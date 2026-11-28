@@ -92,15 +92,23 @@ const endsWith = (m: Mode, id: number) =>
 
 const CHANGED = 'What it saw has changed: check the boxes again.';
 
-const maybeRotated = (label: string) => `If ${label} was rotated, run ${cli.rotate(label)} for a secret you can see.`;
+const maybeRotated = (label: string) => `If ${label} was rotated and no one else has the new secret, run ${cli.rotate(label)} for one you can see.`;
+
+/** An incident read just before a change and found resolved, so nothing was sent. */
+class AlreadyResolved extends Error {
+  constructor(readonly incident: IncidentDetail) {
+    super(`incident ${incident.id} is already resolved`);
+  }
+}
 
 /**
  * What to say when the incident that ended records a rotation of the key, whose new secret
  * is not on this screen; `how` says what ended the incident. Another rotation is advised
- * only when this screen's own answer was lost and the rotation is known to be this
- * operator's (`me`): after anyone else's, one more would end the secret they were given. So
- * while `me` is unknown, whoever is recorded is to be asked first. kman records the
- * rotation in the same step as it resolves the incident, so none recorded is none made.
+ * only when this screen's own answer was lost and the rotation is recorded under this
+ * operator's name (`me`), and then only if no other session received the secret, since two
+ * can use one name: one more rotation would end it. While `me` is unknown, whoever is
+ * recorded is to be asked first. kman records the rotation in the same step as it resolves
+ * the incident, so none recorded is none made.
  */
 function rotationSaid(
   ended: IncidentDetail,
@@ -112,7 +120,7 @@ function rotationSaid(
   if (!done) return undefined;
   const gone = `${key.label} was rotated by ${done.actor}, but no new secret arrived here`;
   if (lost && !me) return `${gone}: check with ${done.actor} before rotating it again. ${how}`;
-  if (lost && done.actor === me) return `${gone}: run ${cli.rotate(key.label)} for one you can see. ${how}`;
+  if (lost && done.actor === me) return `${gone}: if no other session of ${me}’s received it, run ${cli.rotate(key.label)} for one you can see. ${how}`;
   return `${how} ${key.label} was rotated by ${done.actor}, and the new secret did not come here: another rotation would end it.`;
 }
 
@@ -456,7 +464,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
       try {
         await change();
       } catch (err) {
-        after = await client.incident(id).catch(() => undefined);
+        after = err instanceof AlreadyResolved ? err.incident : await client.incident(id).catch(() => undefined);
         throw err;
       }
     });
@@ -474,7 +482,9 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
 
   async function acknowledge(id: number) {
     setNotice({ tone: 'info', text: `Acknowledging incident #${id}…` });
-    const { error, ended } = await onIncident(id, `acknowledging incident #${id}`, false, () => client.acknowledgeIncident(id));
+    const { error, ended } = await onIncident(id, `acknowledging incident #${id}`, false, async () => {
+      incident.amend(await client.acknowledgeIncident(id));
+    });
     if (ended) return;
     if (error) return setNotice({ tone: 'error', text: `Could not acknowledge incident #${id}: ${error}` });
     setNotice({ tone: 'ok', text: `Acknowledged incident #${id}: it stays open. (kman incident ack ${id})` });
@@ -494,7 +504,9 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
     setDialogError(undefined);
     let by: string | undefined;
     const { error, ended } = await onIncident(id, `resolving incident #${id}`, true, async () => {
-      by = (await client.resolveIncident(id, as)).resolved_by;
+      const got = await client.resolveIncident(id, as);
+      incident.amend(got);
+      by = got.resolved_by;
     });
     if (ended) return;
     if (error) return setDialogError(error);
@@ -519,7 +531,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
     const { error, ended } = await onIncident(id, `resolving incident #${id}`, true, async () => {
       // Looked at again first: it may have been resolved, or have seen more, since it was drawn.
       const latest = await client.incident(id);
-      if (latest.state === 'resolved') throw new Error(`incident ${id} is already resolved`);
+      if (latest.state === 'resolved') throw new AlreadyResolved(latest);
       if (kinds.length && JSON.stringify(picks(latest)) !== boxesAre) {
         // Drawn at once: the next key must find the new boxes, not the old ones beside a warning.
         incident.show(latest);
@@ -529,6 +541,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
         id,
         kinds.length ? { add_known_sources: true, kinds, ...(everyKey ? { install_wide: true } : {}) } : { add_known_sources: false },
       );
+      incident.amend(got.incident);
       by = got.incident.resolved_by;
       said = [
         kinds.length ? ` Added ${plural(got.added.length, 'known source')}${everyKey ? ' for every key' : ''}.` : '',
@@ -574,7 +587,10 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
       if (action === 'disable') return client.disableKey(key.id, id);
       // kman records no incident on an enable, so it would not refuse one for an incident
       // resolved since it was asked: look first.
-      if (id !== undefined && (await client.incident(id)).state === 'resolved') throw new Error(`incident ${id} is already resolved`);
+      if (id !== undefined) {
+        const latest = await client.incident(id);
+        if (latest.state === 'resolved') throw new AlreadyResolved(latest);
+      }
       return client.enableKey(key.id);
     };
     const { error: err, ended } =
@@ -600,7 +616,11 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
     const { error, ended } =
       id === undefined
         ? { error: await call('revoke', `revoking ${keyLabel(key)}`, () => client.revokeKey(key.id)), ended: undefined }
-        : await onIncident(id, `revoking ${keyLabel(key)}`, true, () => client.revokeKey(key.id, id));
+        : await onIncident(id, `revoking ${keyLabel(key)}`, true, async () => {
+            await client.revokeKey(key.id, id);
+            // kman resolves the incident in the same step.
+            incident.amend({ id, state: 'resolved', resolution: 'confirmed' });
+          });
     if (ended) return;
     if (error) return setDialogError(error);
     setMode({ kind: 'none' });
@@ -616,6 +636,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
     const { error, ended } = await onIncident(id, `rotating ${keyLabel(key)}`, true, async () => {
       try {
         rotated = await client.rotateKey(key.id, id);
+        incident.amend({ id, state: 'resolved', resolution: 'confirmed' });
       } catch (err) {
         // Only a refusal says that nothing changed. No answer, a success that could not be
         // read, and a failure such as a proxy's 502 may all follow a rotation.
@@ -823,7 +844,13 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
         if (action) ask(action);
         return;
       }
-      // The detail panel has no actions of its own: what the list does waits for Esc.
+      // A key's detail says v shows more, so it does there too.
+      if (input === 'v' && hasRequests && (tab === 'keys' || tab === 'status')) {
+        const id = tab === 'keys' ? selectedId : (attnItem?.key?.id ?? attnItem?.incident?.key_id);
+        // All of the key's requests, whatever the table was last narrowed to.
+        if (id !== undefined) return showRequests(id, 'all');
+      }
+      // The detail panel has no other actions of its own: what the list does waits for Esc.
       if (detail) return;
       if (input === 'n') return offline() || busyNow() ? undefined : setMode({ kind: 'create' });
       if (tab === 'requests') {
@@ -837,11 +864,6 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
           return setRequestKeyId(undefined);
         }
         return;
-      }
-      if (input === 'v' && hasRequests && (tab === 'keys' || tab === 'status')) {
-        const id = tab === 'keys' ? selectedId : (attnItem?.key?.id ?? attnItem?.incident?.key_id);
-        // All of the key's requests, whatever the table was last narrowed to.
-        if (id !== undefined) return showRequests(id, 'all');
       }
       // Enter on a row marked as an incident opens it.
       const marked = tab === 'status' ? (attnItem?.incident ?? incidentFor(data.incidents, attnItem?.key?.id)) : tab === 'keys' ? incidentFor(data.incidents, selectedId) : undefined;

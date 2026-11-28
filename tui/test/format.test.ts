@@ -119,6 +119,11 @@ describe('wrapLines', () => {
     expect(wrapLines('abcdefghij', 4, 5)).toEqual(['abcd', 'efgh', 'ij']);
   });
 
+  it('counts cells as Ink does, for emoji outside the supplementary planes too', () => {
+    for (const wide of ['⌚', '✅', '⭐']) expect(textWidth(wide.repeat(3)), wide).toBe(6);
+    expect(wrapLines('⌚⌚⌚tail', 5, 9)).toEqual(['⌚⌚', '⌚tai', 'l']);
+  });
+
   it('counts the cells a wide character takes, wrapping and cutting', () => {
     expect(wrapLines('ab 界界界界tail', 5, 9)).toEqual(['ab', '界界', '界界t', 'ail']);
     expect(wrapLines('界界 界界', 5, 9)).toEqual(['界界', '界界']);

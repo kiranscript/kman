@@ -226,7 +226,7 @@ export function useIncident(
   client: AdminClient,
   id: number | undefined,
   at: number,
-): IncidentState & { show: (detail: IncidentDetail) => void; outdate: () => void } {
+): IncidentState & { show: (detail: IncidentDetail) => void; amend: (of: Partial<Incident> & { id: number }) => void; outdate: () => void } {
   const [state, setState] = useState<IncidentState>({});
   // The read under way whose answer is still wanted. One at a time, so that a read slower
   // than the polls is not dropped by the next of them.
@@ -268,7 +268,16 @@ export function useIncident(
     reading.current = undefined;
     setState({ id: detail.id, detail });
   }, []);
-  return { ...(state.id === id ? state : { id }), show, outdate };
+  /**
+   * Applies what a change says became of the incident to the detail on screen, ahead of the
+   * next read, which brings the rest.
+   */
+  const amend = useCallback((of: Partial<Incident> & { id: number }) => {
+    if (of.id !== wanted.current) return;
+    reading.current = undefined;
+    setState((s) => (s.id === of.id && s.detail ? { ...s, detail: { ...s.detail, ...of } } : s));
+  }, []);
+  return { ...(state.id === id ? state : { id }), show, amend, outdate };
 }
 
 /** The events asked for at a time. */

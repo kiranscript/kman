@@ -552,16 +552,40 @@ describe('the requests table', () => {
     m.unmount();
   }, 30_000);
 
-  it('wraps an operation of wide characters by the cells it takes', async () => {
+  it.each(['界', '⌚', '✅', '⭐'])('wraps an operation of wide characters (%s) by the cells it takes', async (wide) => {
     const client = traffic();
-    client.requests = [request({ id: 1, operation: `GET /v1/${'界'.repeat(60)}tail`, model: 'gpt-5.4' })];
+    client.requests = [request({ id: 1, operation: `GET /v1/${wide.repeat(60)}tail`, model: 'gpt-5.4' })];
     const m = mount(client);
     await until(() => m.screen().includes('live'), 'the first load');
     await m.press('5');
     await until(() => m.table().length === 1, 'the row');
     await m.settle();
     const joined = m.screen().replace(/[│┃]/g, '').replace(/\s+/g, '');
-    expect(joined).toContain(`${'界'.repeat(60)}tail·gpt-5.4`);
+    expect(joined).toContain(`${wide.repeat(60)}tail·gpt-5.4`);
+    m.unmount();
+  });
+
+  it('shows no country or AS for a request with no key kman knows, though kman sends them', async () => {
+    const client = traffic();
+    client.requests = [request({ id: 1, kind: 'refused', status: 401, refusal_code: 'invalid_key', unidentified_key: true, key_id: undefined, key_name: undefined, country: 'RU', asn: 12389, asn_label: 'Rostelecom', client: 'curl/8' })];
+    const m = mount(client, WIDE);
+    await until(() => m.screen().includes('live'), 'the first load');
+    await m.press('5');
+    await until(() => m.screen().includes('(no key)'), 'the row');
+    await m.settle();
+    expect(m.screen()).toMatch(/\(no key\) +— /);
+    for (const hidden of ['RU', 'AS12389', 'Rostelecom']) expect(m.screen()).not.toContain(hidden);
+    m.unmount();
+  });
+
+  it('opens a key’s requests with v while its detail has the keyboard', async () => {
+    const m = mount();
+    await until(() => m.screen().includes('live'), 'the first load');
+    // checkout is first by name, and its detail is longer than the screen.
+    await m.press('2', ENTER);
+    expect(m.screen()).toContain('Esc back');
+    await m.press('v');
+    await until(() => m.screen().includes('Requests · checkout'), 'its requests');
     m.unmount();
   });
 

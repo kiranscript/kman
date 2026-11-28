@@ -4,7 +4,7 @@ import { Box, Text } from 'ink';
 import { useMemo } from 'react';
 import type { RequestEvent } from '../api.js';
 import { clock, fit, fitMiddle, padEnd, since, textWidth, wrapLines } from '../format.js';
-import { MAX_ROWS, requestFrom, requestKey, resultText } from '../requests.js';
+import { MAX_ROWS, requestFrom, requestKey, requestOrg, resultText } from '../requests.js';
 import type { Flag, RequestFilter } from '../requests.js';
 import { useTick } from '../ui/chrome.js';
 import { Frame } from '../ui/frame.js';
@@ -46,7 +46,7 @@ const value = ({ e, flag }: Flagged, column: Column, now: number): string => {
     case 'from':
       return requestFrom(e);
     case 'org':
-      return e.asn_label ?? '';
+      return requestOrg(e);
     case 'operation':
       return e.operation ?? '';
     case 'model':
@@ -132,7 +132,7 @@ const cells = (r: Flagged, cols: ReturnType<typeof columns>, now: number): Seg[]
  * that the whole of an operation and a model can be read, and why it is flagged.
  */
 function under({ e, flag }: Flagged, width: number, room: number): { text: string; why: boolean }[] {
-  const what = [e.operation || 'no operation', e.model, e.asn_label].filter(Boolean).join(' · ');
+  const what = [e.operation || 'no operation', e.model, requestOrg(e)].filter(Boolean).join(' · ');
   const refusal = e.refusal_code && !flag?.why.includes(e.refusal_code) ? ` · refused: ${e.refusal_code}` : '';
   const why = flag ? `${severityGlyph[flag.severity]} ${flag.why}${refusal}` : 'not flagged';
   return [
