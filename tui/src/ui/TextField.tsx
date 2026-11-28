@@ -125,6 +125,10 @@ export function TextField({ value, focused, width, placeholder, cursor }: Props)
       grew = true;
     }
   }
+  // A mark takes the place of a character with a cell of its own. One with none (a zero-width
+  // space) at a cut end would leave the mark a cell over, so it is left out.
+  if (from > 0) while (from < at && w[from] === 0) from++;
+  if (to < cells.length) while (to - 1 > at && w[to - 1] === 0) to--;
   const view = cells.slice(from, to);
   const i = at - from;
   // A mark where text is cut off, so a scrolled field does not look as if that were all of it.
