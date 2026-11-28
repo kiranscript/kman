@@ -1,6 +1,8 @@
 // Pure formatting: money, time, text widths and bars. No Ink, so it is cheap to
 // test and every view formats the same way.
 
+import stringWidth from 'string-width';
+
 const MICRO = 1_000_000;
 
 /** Microdollars as dollars: $0.036, $5.00, $1,250. */
@@ -115,10 +117,9 @@ export function graphemes(text: string): string[] {
   return segmenter ? Array.from(segmenter.segment(text), (x) => x.segment) : [...text];
 }
 
-/** The cells one grapheme takes: two for CJK and emoji (also joined or with a variation selector), else one. */
+/** The cells one grapheme takes, as Ink counts them: two for CJK and emoji, else one, or none. */
 export function graphemeWidth(g: string): number {
-  if (g.includes('\uFE0F')) return 2;
-  return cellWidth(String.fromCodePoint(g.codePointAt(0) ?? 32));
+  return stringWidth(g);
 }
 
 /** The terminal cells a string takes: a CJK or emoji character is two. */
@@ -284,22 +285,6 @@ export function requestsText(n: number): string {
 
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-/** How many terminal cells a character takes: 2 for the wide East Asian and emoji ranges, else 1. */
-export function cellWidth(ch: string): number {
-  const cp = ch.codePointAt(0) ?? 0;
-  const wide =
-    (cp >= 0x1100 && cp <= 0x115f) ||
-    (cp >= 0x2e80 && cp <= 0xa4cf) ||
-    (cp >= 0xac00 && cp <= 0xd7a3) ||
-    (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0xfe30 && cp <= 0xfe6f) ||
-    (cp >= 0xff00 && cp <= 0xff60) ||
-    (cp >= 0xffe0 && cp <= 0xffe6) ||
-    (cp >= 0x1f000 && cp <= 0x1faff) ||
-    (cp >= 0x20000 && cp <= 0x3fffd);
-  return wide ? 2 : 1;
 }
 
 /** The end of `text` that fits in `max` cells, with a leading ellipsis when the start was cut. */

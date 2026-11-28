@@ -840,7 +840,13 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
         if (action) ask(action);
         return;
       }
-      // The detail panel has no actions of its own: what the list does waits for Esc.
+      // A key's detail says v shows more, so it does there too.
+      if (input === 'v' && hasRequests && (tab === 'keys' || tab === 'status')) {
+        const id = tab === 'keys' ? selectedId : (attnItem?.key?.id ?? attnItem?.incident?.key_id);
+        // All of the key's requests, whatever the table was last narrowed to.
+        if (id !== undefined) return showRequests(id, 'all');
+      }
+      // The detail panel has no other actions of its own: what the list does waits for Esc.
       if (detail) return;
       if (input === 'n') return offline() || busyNow() ? undefined : setMode({ kind: 'create' });
       if (tab === 'requests') {
@@ -854,11 +860,6 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
           return setRequestKeyId(undefined);
         }
         return;
-      }
-      if (input === 'v' && hasRequests && (tab === 'keys' || tab === 'status')) {
-        const id = tab === 'keys' ? selectedId : (attnItem?.key?.id ?? attnItem?.incident?.key_id);
-        // All of the key's requests, whatever the table was last narrowed to.
-        if (id !== undefined) return showRequests(id, 'all');
       }
       // Enter on a row marked as an incident opens it.
       const marked = tab === 'status' ? (attnItem?.incident ?? incidentFor(data.incidents, attnItem?.key?.id)) : tab === 'keys' ? incidentFor(data.incidents, selectedId) : undefined;

@@ -123,9 +123,14 @@ export function resultText(e: RequestEvent, flag: Flag | undefined): string {
     .join(' ');
 }
 
-export const requestKey = (e: RequestEvent) => (e.unidentified_key || !e.key_id ? '(no key)' : e.key_name || e.key_id);
+const noKey = (e: RequestEvent) => e.unidentified_key || !e.key_id;
 
-export const requestFrom = (e: RequestEvent) => [e.country, e.asn ? `AS${e.asn}` : ''].filter(Boolean).join(' ') || '—';
+export const requestKey = (e: RequestEvent) => (noKey(e) ? '(no key)' : e.key_name || e.key_id!);
+
+/** Where it came from. kman says this of a request with no key it knows too, and it is not shown. */
+export const requestFrom = (e: RequestEvent) => (noKey(e) ? '' : [e.country, e.asn ? `AS${e.asn}` : ''].filter(Boolean).join(' ')) || '—';
+
+export const requestOrg = (e: RequestEvent) => (noKey(e) ? '' : (e.asn_label ?? ''));
 
 // ---- The rows held --------------------------------------------------------
 
