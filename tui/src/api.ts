@@ -516,7 +516,7 @@ export function createClient(conn: Connection): AdminClient {
     },
     async thisWasMe(id, input) {
       const got = await request<ThisWasMeResult>('POST', `${incidentPath(id)}/this-was-me`, input);
-      return { ...got, added: got.added ?? [] };
+      return { ...got, incident: withRules(got.incident), added: got.added ?? [] };
     },
     resetCanary: (id) => request<Canary>('POST', `/admin/v1/canaries/${encodeURIComponent(id)}/reset`),
     async canaries() {

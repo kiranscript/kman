@@ -71,11 +71,12 @@ const audited = (c: Fake) => c.audited.map((e) => `${e.action} ${e.incident_id ?
 
 describe('opening an incident', () => {
   it('opens from a key row in Status, shows what fired, and acknowledges nothing', async () => {
+    // How long ago is counted from the real clock, which is set after the fixtures.
+    const wall = vi.spyOn(Date, 'now').mockReturnValue(NOW + 10 * 86_400_000);
     const m = mount(leaked(), WIDE);
     await opened(m);
     const s = m.screen();
-    // The app reads the real clock, so how long ago the fixtures were grows.
-    expect(s).toMatch(/! HIGH · OPEN · opened \d+d ago · last fired \d+d ago · 3 detections/);
+    expect(s).toContain('! HIGH · OPEN · opened 10d ago · last fired 10d ago · 3 detections');
     expect(s).toMatch(/new country +NL +usually US \(9100 requests\)/);
     expect(s).toMatch(/new ASN +AS60729 Stiftung/);
     expect(s).toMatch(/new client +curl\/8 +usually openai-python\/1/);
@@ -92,6 +93,7 @@ describe('opening an incident', () => {
     expect(m.screen()).toContain('NEEDS ATTENTION');
     expect(m.screen()).not.toContain('WHAT FIRED');
     m.unmount();
+    wall.mockRestore();
   });
 
   it('opens from a canary row, offering only acknowledge, resolve and reset', async () => {
@@ -737,7 +739,8 @@ describe('safety', () => {
     const said = m.screen().replace(/\s+/g, ' ');
     expect(said).toContain('timed out');
     expect(said).toContain('prod-api was rotated by owner, but no new secret arrived here');
-    expect(said).toContain('run kman key rotate prod-api for one you can see');
+    // Another session may use this name, and hold the new secret.
+    expect(said).toContain('if no other session of owner’s received it, run kman key rotate prod-api for one you can see');
     expect(said).not.toContain('Could not rotate');
     expect(m.screen()).toContain('Resolved by owner as confirmed');
     m.unmount();
@@ -881,6 +884,58 @@ describe('safety', () => {
     m.unmount();
   });
 
+  it('closes the dialog on what was read before sending, though nothing can be read after', async () => {
+    for (const keys of [['m', ENTER], ['d', 'y', 'e', 'y']]) {
+      const client = leaked();
+      const m = mount(client, WIDE);
+      await opened(m);
+      await m.press(...keys.slice(0, -1));
+      const read = client.incident.bind(client);
+      Object.assign(client.incidents[0]!, { state: 'resolved', resolution: 'false_positive', resolved_by: 'alice', resolved_at: new Date(NOW).toISOString() });
+      let reads = 0;
+      client.incident = async (id) => {
+        if (reads++) throw new ApiError('internal', 'database is locked', 500);
+        return read(id);
+      };
+      client.listKeys = async () => {
+        throw new ApiError('internal', 'database is locked', 500);
+      };
+      await m.press(keys.at(-1)!);
+      const said = m.screen().replace(/\s+/g, ' ');
+      expect(said, keys[0]).toContain('Incident #12 was resolved by alice as false positive.');
+      expect(said, keys[0]).toContain('Resolved by alice as false positive');
+      expect(said, keys[0]).not.toContain('This was you?');
+      expect(changes(client).filter((c) => !c.startsWith('disable'))).toEqual([]);
+      m.unmount();
+    }
+  });
+
+  it('draws what a change made of the incident, though nothing can be read after', async () => {
+    for (const [keys, drawn] of [
+      [['a'], 'HIGH · ACKNOWLEDGED'],
+      [['R', 'c', 'y'], 'Resolved by owner as confirmed'],
+      [['m', ENTER], 'Resolved by owner as false positive'],
+      [['x', 'prod-api', ENTER], 'Resolved as confirmed'],
+      [['o', 'prod-api', ENTER, ENTER], 'Resolved as confirmed'],
+    ] as const) {
+      const client = leaked();
+      const m = mount(client, WIDE);
+      await opened(m);
+      const fail = async () => {
+        throw new ApiError('internal', 'database is locked', 500);
+      };
+      // This was me reads the incident once more before it sends.
+      const read = client.incident.bind(client);
+      let reads = keys[0] === 'm' ? 1 : 0;
+      client.incident = async (id) => (reads-- > 0 ? read(id) : fail());
+      client.listKeys = fail;
+      await m.press(...keys);
+      expect(m.screen(), keys[0]).toContain(drawn);
+      expect(m.screen(), keys[0]).not.toContain('HIGH · OPEN');
+      m.unmount();
+    }
+  }, 30_000);
+
   it('takes a proxy’s 502 after a rotation for a rotation, not a failure', async () => {
     const client = leaked();
     const rotate = client.rotateKey.bind(client);
@@ -893,7 +948,8 @@ describe('safety', () => {
     await m.press('o', 'prod-api', ENTER);
     const said = m.screen().replace(/\s+/g, ' ');
     expect(said).toContain('prod-api was rotated by owner, but no new secret arrived here');
-    expect(said).toContain('run kman key rotate prod-api for one you can see');
+    // Another session may use this name, and hold the new secret.
+    expect(said).toContain('if no other session of owner’s received it, run kman key rotate prod-api for one you can see');
     expect(said).not.toContain('Could not rotate');
     m.unmount();
   });
