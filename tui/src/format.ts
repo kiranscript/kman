@@ -126,9 +126,8 @@ export function graphemeWidth(g: string): number {
 export function textWidth(text: string): number {
   // Most text is plain ASCII, a cell a character, and needs no segmenting.
   if (/^[ -~]*$/.test(text)) return text.length;
-  let n = 0;
-  for (const g of graphemes(text)) n += graphemeWidth(g);
-  return n;
+  // In one call: one for each grapheme is several times slower over a long table.
+  return stringWidth(text);
 }
 
 /** The longest start of `parts` (graphemes) that fits in `cells`. */
