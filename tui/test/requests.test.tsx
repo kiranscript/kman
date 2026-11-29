@@ -578,6 +578,25 @@ describe('the requests table', () => {
     m.unmount();
   });
 
+  it('leaves the panel out of an older kman whose first answer comes after another table was asked for', async () => {
+    const client = traffic();
+    let answer = () => {};
+    const slow = new Promise<void>((r) => (answer = r));
+    client.events = async (query) => {
+      if (!query?.key) await slow;
+      throw new ApiError('not_found', 'no such route', 404);
+    };
+    const m = mount(client, SMALL, 100);
+    await until(() => m.screen().includes('live'), 'the first load');
+    await m.press('2', 'v');
+    expect(m.screen()).toContain('Requests · checkout');
+    answer();
+    await until(() => !m.screen().includes('Requests'), 'the panel gone');
+    await m.press('v');
+    expect(m.screen()).not.toContain('Requests');
+    m.unmount();
+  });
+
   it('opens a key’s requests with v while its detail has the keyboard', async () => {
     const m = mount();
     await until(() => m.screen().includes('live'), 'the first load');

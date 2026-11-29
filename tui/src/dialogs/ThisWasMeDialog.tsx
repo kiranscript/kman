@@ -1,5 +1,5 @@
 import { Box, Text, useInput } from 'ink';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { PickKind } from '../api.js';
 import { cli } from '../commands.js';
 import { plural, wrapLines } from '../format.js';
@@ -15,16 +15,22 @@ const labels: Record<PickKind, string> = { country: 'country', asn: 'ASN', clien
 /** Lines of a box's values before the rest are only counted. */
 const VALUE_LINES = 2;
 
-/** The values on at most VALUE_LINES lines, saying how many do not fit: ticking adds them all. */
-function valueLines(values: string[], width: number): string[] {
+/**
+ * The values on at most VALUE_LINES lines, saying how many do not fit, which `cut` tells:
+ * ticking adds them all.
+ */
+function valueLines(values: string[], width: number): { lines: string[]; cut: boolean } {
   for (let shown = values.length; shown > 0; shown--) {
     const more = values.length - shown;
     const text = `${values.slice(0, shown).join(', ')}${more ? `, +${more} more` : ''}`;
     const lines = wrapLines(text, width, VALUE_LINES + 1);
-    if (lines.length <= VALUE_LINES) return lines;
+    if (lines.length <= VALUE_LINES) return { lines, cut: more > 0 };
   }
-  return [plural(values.length, 'value')];
+  return { lines: [plural(values.length, 'value')], cut: true };
 }
+
+/** The rows of the list of every value that are not the list: the border, a gap and the keys. */
+const LIST_CHROME = 4;
 
 /**
  * "This was me": the incident ends as a false positive, and the places it saw can be added
@@ -35,9 +41,11 @@ export function ThisWasMeDialog({
   picks,
   ticked,
   width,
+  height,
   busy,
   error,
   guardMs = 0,
+  onListing,
   onTick,
   onConfirm,
   onCancel,
@@ -48,9 +56,12 @@ export function ThisWasMeDialog({
   /** The kinds ticked. They are held above, as what the incident saw can change under them. */
   ticked: ReadonlySet<PickKind>;
   width: number;
+  height: number;
   busy: boolean;
   error?: string;
   guardMs?: number;
+  /** Told whether every value of a kind is being listed. */
+  onListing?: (listing: boolean) => void;
   onTick: (kind: PickKind) => void;
   onConfirm: (kinds: PickKind[], everyKey: boolean) => void;
   onCancel: () => void;
@@ -67,13 +78,40 @@ export function ThisWasMeDialog({
   const kinds = boxes.filter((p) => !p.withheld && ticked.has(p.kind)).map((p) => p.kind);
   const panelWidth = Math.min(70, width);
   const valueW = panelWidth - 4 - 16;
+  const shown = boxes.map((p) => valueLines(p.values, valueW));
+  // The kind whose values are all listed, and how far down the list is.
+  const [list, setList] = useState<{ kind: PickKind; top: number } | undefined>();
+  const listed = boxes.find((p) => p.kind === list?.kind && !p.withheld);
+  // A value to a line; what a long one runs on to is indented, so it does not read as another.
+  const all = listed ? listed.values.flatMap((v) => wrapLines(v, panelWidth - 6, v.length).map((line, i) => (i ? `  ${line}` : line))) : [];
+  const room = Math.max(1, height - LIST_CHROME);
+  const top = Math.max(0, Math.min(list?.top ?? 0, all.length - room));
+  const listing = listed !== undefined;
+  useEffect(() => {
+    onListing?.(listing);
+    return () => onListing?.(false);
+  }, [listing, onListing]);
+  // A list whose values went is closed for good: it does not open again unasked.
+  useEffect(() => {
+    if (list && !listed) setList(undefined);
+  }, [list, listed]);
+  /** Whether the box under the cursor has more values than it shows. */
+  const more = shown[at]?.cut === true && boxes[at]?.withheld === false;
 
   useInput((input, key) => {
     if (busy) return;
+    if (listed) {
+      if (key.escape || (input === 'v' && !isChord(key))) return setList(undefined);
+      if (isChord(key)) return;
+      const by = key.upArrow || input === 'k' ? -1 : key.downArrow || input === 'j' ? 1 : key.pageUp ? -room : key.pageDown ? room : 0;
+      if (by) setList({ kind: listed.kind, top: Math.max(0, Math.min(all.length - room, top + by)) });
+      return;
+    }
     if (key.escape) return onCancel();
     if (isChord(key)) return;
     if (key.upArrow || input === 'k') return setCursor(Math.max(0, at - 1));
     if (key.downArrow || input === 'j') return setCursor(Math.min(Math.max(0, rows - 1), at + 1));
+    if (input === 'v' && more) return setList({ kind: boxes[at]!.kind, top: 0 });
     if (!armed() || !picks) return;
     if (key.return) return onConfirm(kinds, everyKey && kinds.length > 0);
     const onScope = at === boxes.length;
@@ -87,6 +125,28 @@ export function ThisWasMeDialog({
       {here ? '>' : ' '}{' '}
     </Text>
   );
+  if (listed) {
+    return (
+      <Panel title={`Every ${labels[listed.kind]} #${id} saw (${listed.values.length})`} width={panelWidth} tone={color.accent}>
+        {all.slice(top, top + room).map((line, i) => (
+          <Text key={top + i} wrap="truncate-end">
+            {line}
+          </Text>
+        ))}
+        <Box marginTop={1}>
+          <Text wrap="truncate-end">
+            {all.length > room ? (
+              <Text dimColor>
+                lines {top + 1}–{top + room} of {all.length}   <Text bold color={color.key}>↑↓</Text> scroll   {''}
+              </Text>
+            ) : null}
+            <Text bold color={color.key}>Esc</Text>
+            <Text dimColor> back</Text>
+          </Text>
+        </Box>
+      </Panel>
+    );
+  }
   return (
     <Panel title={`This was you? Incident #${id}`} width={panelWidth} tone={color.accent}>
       <Text wrap="wrap">It becomes a false positive. Tick what should not count as new:</Text>
@@ -107,7 +167,7 @@ export function ThisWasMeDialog({
                 <Text dimColor>expose_client_addresses is off</Text>
               </>
             ) : (
-              valueLines(p.values, valueW).map((line, i) => <Text key={i}>{line}</Text>)
+              shown[n]!.lines.map((line, i) => <Text key={i}>{line}</Text>)
             )}
           </Box>
         </Box>
@@ -134,6 +194,12 @@ export function ThisWasMeDialog({
         <Text>
           <Text bold color={color.key}>Space</Text>
           <Text dimColor> tick   </Text>
+          {more ? (
+            <>
+              <Text bold color={color.key}>v</Text>
+              <Text dimColor> show all   </Text>
+            </>
+          ) : null}
           <Text bold color={color.key}>Enter</Text>
           <Text dimColor> resolve   </Text>
           <Text bold color={color.key}>Esc</Text>
