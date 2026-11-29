@@ -228,8 +228,12 @@ describe('answering an incident', () => {
     expect(s).toContain('For this key only');
     expect(s).toContain('kman incident this-was-me 12');
     expect(s).not.toContain('--add-known-sources');
+    // The command alone would ask about adding them on a terminal.
+    expect(s).toContain('A shell asks: answer N.');
     expect(s.split('\n').length).toBeLessThanOrEqual(24);
-    await m.press(ENTER);
+    await m.press(' ');
+    expect(m.screen()).not.toContain('A shell asks');
+    await m.press(' ', ENTER);
     expect(changes(m.client)).toEqual(['this-was-me 12 {"add_known_sources":false}']);
     expect(audited(m.client)).toEqual(['incident.this_was_me 12']);
     expect(m.screen()).toContain('#12 resolved: false positive.');
