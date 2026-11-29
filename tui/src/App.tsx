@@ -81,7 +81,11 @@ const endsWith = (m: Mode, id: number) =>
 
 const CHANGED = 'What it saw has changed: check the boxes again.';
 
-const maybeRotated = (label: string) => `If ${label} was rotated and no one else has the new secret, run ${cli.rotate(label)} for one you can see.`;
+/**
+ * Advice to rotate again after the fact names the key by its id: by then its name may have
+ * passed to another key.
+ */
+const maybeRotated = (key: { id: string; label: string }) => `If ${key.label} was rotated and no one else has the new secret, run ${cli.rotate(key.id)} for one you can see.`;
 
 /** An incident read just before a change and found resolved, so nothing was sent. */
 class AlreadyResolved extends Error {
@@ -109,7 +113,7 @@ function rotationSaid(
   if (!done) return undefined;
   const gone = `${key.label} was rotated by ${done.actor}, but no new secret arrived here`;
   if (lost && !me) return `${gone}: check with ${done.actor} before rotating it again. ${how}`;
-  if (lost && done.actor === me) return `${gone}: if no other session of ${me}’s received it, run ${cli.rotate(key.label)} for one you can see. ${how}`;
+  if (lost && done.actor === me) return `${gone}: if no other session of ${me}’s received it, run ${cli.rotate(key.id)} for one you can see. ${how}`;
   return `${how} ${key.label} was rotated by ${done.actor}, and the new secret did not come here: another rotation would end it.`;
 }
 
@@ -147,6 +151,8 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
   // The incident open in the main panel, and the kinds ticked in "this was me".
   const [viewing, setViewing] = useState<number | undefined>();
   const [ticked, setTicked] = useState<ReadonlySet<PickKind>>(new Set());
+  // Whether "this was me" is listing every value of a kind, so Esc goes back to its boxes.
+  const [listing, setListing] = useState(false);
 
   // A success fades. A failure stays until the next key press: someone who looks away
   // must not come back believing a key was disabled when it was not.
@@ -514,7 +520,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
     // An answer that was lost may have been of a rotation that happened: its secret is gone with it.
     if (unanswered) lost.current = { id, key: of };
     // This try, or an earlier one for this incident that brought no secret.
-    const warning = lost.current?.id === id ? maybeRotated(of.label) : undefined;
+    const warning = lost.current?.id === id ? maybeRotated(of) : undefined;
     if (ended) {
       const how = `Incident #${id} ${endedText(ended)}.`;
       const done = rotationSaid(ended, of, how, { me: data.actor, lost: warning !== undefined });
@@ -942,9 +948,11 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
           picks={boxes}
           ticked={ticked}
           width={dw}
+          height={bodyRows}
           busy={working !== undefined}
           error={dialogError}
           guardMs={actionGuardMs}
+          onListing={setListing}
           onTick={(kind) => {
             setDialogError(undefined);
             setTicked((was) => {
@@ -1124,6 +1132,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
                   marked: Boolean(tab === 'status' ? (attnItem?.incident ?? incidentFor(data.incidents, attnItem?.key?.id)) : incidentFor(data.incidents, selectedId)),
                   movable,
                   nameReady,
+                  listing,
                   incident: viewing !== undefined,
                   answered: link.state === 'down' && Boolean(link.answered),
                   offline: link.state === 'down',
@@ -1197,6 +1206,8 @@ interface HintState {
   detail: boolean;
   /** Enter on the selected Status row goes somewhere. */
   openable: boolean;
+  /** A dialog is showing a list of its own, which Esc leaves. */
+  listing?: boolean;
 }
 
 /**
@@ -1204,10 +1215,10 @@ interface HintState {
  * missed go first (`rank`): scrolling and the panel keys, then selecting, and last the
  * actions on the selected row, which stay unless nothing else can.
  */
-function hintsFor({ tab, mode, key, filtered, selectable, movable, nameReady, offline, working, canCreate, hasKeys, scrollable, detail, openable, incident, marked, answered }: HintState): HintItem[] {
+function hintsFor({ tab, mode, key, filtered, selectable, movable, nameReady, offline, working, canCreate, hasKeys, scrollable, detail, openable, incident, marked, answered, listing }: HintState): HintItem[] {
   const canChange = !offline && !working;
   if (mode === 'confirm' || mode === 'reset') return [{ k: 'y', label: 'yes' }, { k: 'n', label: 'cancel' }];
-  if (mode === 'resolve' || mode === 'thisWasMe') return [{ k: 'Esc', label: 'cancel', always: true }];
+  if (mode === 'resolve' || mode === 'thisWasMe') return [{ k: 'Esc', label: listing ? 'back' : 'cancel', always: true }];
   if (mode === 'filter') {
     return [
       { k: 'Enter', label: 'keep filter', always: true },

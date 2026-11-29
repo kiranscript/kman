@@ -1,6 +1,6 @@
 // The incident view: opening it, what it shows, each answer it can send and the safeguard
 // each one has.
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api.js';
 import { App } from '../src/App.js';
 import { detection, fakeClient, incident, key, leak, NOW, tick, until } from './fakes.js';
@@ -11,6 +11,19 @@ const SMALL = { columns: 80, rows: 24 };
 const WIDE = { columns: 140, rows: 40 };
 const ENTER = '\r';
 const ESC = '\u001b';
+// A clock a test stopped does not stay stopped for the next, however it ended.
+afterEach(() => vi.restoreAllMocks());
+
+/**
+ * The clock the key guard goes by, moved only by hand: how long a key takes to land on a
+ * busy machine then decides nothing.
+ */
+function guardClock() {
+  let at = performance.now();
+  vi.spyOn(performance, 'now').mockImplementation(() => at);
+  /** Past the 600ms guard of the screen now shown. */
+  return () => void (at += 650);
+}
 
 /** prod-api with an open incident, and a canary that has fired. */
 function leaked(): Fake {
@@ -72,7 +85,7 @@ const audited = (c: Fake) => c.audited.map((e) => `${e.action} ${e.incident_id ?
 describe('opening an incident', () => {
   it('opens from a key row in Status, shows what fired, and acknowledges nothing', async () => {
     // How long ago is counted from the real clock, which is set after the fixtures.
-    const wall = vi.spyOn(Date, 'now').mockReturnValue(NOW + 10 * 86_400_000);
+    vi.spyOn(Date, 'now').mockReturnValue(NOW + 10 * 86_400_000);
     const m = mount(leaked(), WIDE);
     await opened(m);
     const s = m.screen();
@@ -93,7 +106,6 @@ describe('opening an incident', () => {
     expect(m.screen()).toContain('NEEDS ATTENTION');
     expect(m.screen()).not.toContain('WHAT FIRED');
     m.unmount();
-    wall.mockRestore();
   });
 
   it('opens from a canary row, offering only acknowledge, resolve and reset', async () => {
@@ -411,6 +423,49 @@ describe('at the smallest size', () => {
     m.unmount();
   });
 
+  it('lists every value of a kind that does not fit, and sends nothing from the list', async () => {
+    const client = leaked();
+    client.recorded[12]!.known_source_candidates = [
+      ...Array.from({ length: 60 }, (_, i) => ({ kind: 'country' as const, value: `C${i}` })),
+      { kind: 'client' as const, value: 'curl/8' },
+    ];
+    const m = mount(client);
+    await opened(m);
+    await m.press('m', ' ');
+    expect(m.screen()).toContain('more');
+    expect(m.screen()).not.toContain('C59');
+    expect(m.screen()).toContain('v show all');
+    await m.press('v');
+    expect(m.screen()).toContain('Every country #12 saw (60)');
+    expect(m.screen()).toContain('Esc back');
+    expect(m.screen()).not.toContain('Esc cancel');
+    const seen = new Set<string>();
+    const note = () => {
+      for (const l of m.screen().split('\n')) {
+        const value = /│\s+(C\d+)\s+│/.exec(l)?.[1];
+        if (value) seen.add(value);
+      }
+      expect(m.screen().split('\n').length).toBeLessThanOrEqual(24);
+    };
+    note();
+    for (let n = 0; n < 4; n++) {
+      await m.press('\u001b[6~');
+      note();
+    }
+    expect(seen.size).toBe(60);
+    await m.press('k', ENTER, ' ');
+    expect(changes(client)).toEqual([]);
+    await m.press(ESC);
+    expect(m.screen()).toContain('This was you? Incident #12');
+    expect(m.screen()).toContain('[x] country');
+    // A box that shows all it has offers no list.
+    await m.press('j');
+    expect(m.screen()).not.toContain('show all');
+    await m.press('v');
+    expect(m.screen()).toContain('This was you? Incident #12');
+    m.unmount();
+  });
+
   it('names an action that a resolved or acknowledged incident does not offer', async () => {
     const client = leaked();
     client.incidents[1]!.state = 'acknowledged';
@@ -536,19 +591,20 @@ describe('safety', () => {
   });
 
   it('ignores Enter for a moment when the boxes of this was me change under it', async () => {
+    const pass = guardClock();
     const client = leaked();
     const m = mount(client, WIDE, 600, 100);
     await opened(m);
-    await tick(650);
+    pass();
     await m.press('m');
-    await tick(650);
+    pass();
     await m.press(' ');
     client.recorded[12]!.known_source_candidates!.push({ kind: 'country', value: 'RU' });
     await until(() => m.screen().includes('What it saw has changed'), 'the change');
     await m.press(ENTER, ' ');
     expect(changes(client)).toEqual([]);
     expect(m.screen()).toContain('[ ] country');
-    await tick(650);
+    pass();
     await m.press(ENTER);
     expect(changes(client)).toEqual(['this-was-me 12 {"add_known_sources":false}']);
     m.unmount();
@@ -587,18 +643,19 @@ describe('safety', () => {
   });
 
   it('ignores action keys just after the view appears, and just after a dialog does', async () => {
+    const pass = guardClock();
     const m = mount(leaked(), SMALL, 600);
     await opened(m);
     await m.press('a', 'x');
     expect(changes(m.client)).toEqual([]);
     expect(m.screen()).not.toContain('Revoke prod-api?');
-    await tick(650);
+    pass();
     await m.press('d');
     expect(m.screen()).toContain('Disable this key?');
     await m.press('y');
     expect(changes(m.client)).toEqual([]);
     expect(m.screen()).toContain('Disable this key?');
-    await tick(650);
+    pass();
     await m.press('y');
     expect(changes(m.client)).toEqual(['disable k_prod 12']);
     m.unmount();
@@ -618,20 +675,21 @@ describe('safety', () => {
   });
 
   it('ignores a choice, a y, a tick and Enter in a dialog just shown, but not Esc', async () => {
+    const pass = guardClock();
     const m = mount(leaked(), SMALL, 600);
     await opened(m);
-    await tick(650);
+    pass();
     await m.press('R', 'c');
     expect(m.screen()).toContain('Was it real?');
-    await tick(650);
+    pass();
     await m.press('c', 'y');
     expect(m.screen()).toContain('Resolve it as confirmed?');
     await m.press(ESC);
-    await tick(650);
+    pass();
     await m.press('m', ' ', ENTER);
     expect(m.screen()).toContain('[ ] country');
     await m.press(ESC);
-    await tick(650);
+    pass();
     await m.press('x', 'prod-api', ENTER);
     expect(m.screen()).toContain('Revoke prod-api?');
     expect(changes(m.client)).toEqual([]);
@@ -740,7 +798,7 @@ describe('safety', () => {
     expect(said).toContain('timed out');
     expect(said).toContain('prod-api was rotated by owner, but no new secret arrived here');
     // Another session may use this name, and hold the new secret.
-    expect(said).toContain('if no other session of owner’s received it, run kman key rotate prod-api for one you can see');
+    expect(said).toContain('if no other session of owner’s received it, run kman key rotate k_prod for one you can see');
     expect(said).not.toContain('Could not rotate');
     expect(m.screen()).toContain('Resolved by owner as confirmed');
     m.unmount();
@@ -765,7 +823,7 @@ describe('safety', () => {
       await m.press('o', 'prod-api', ENTER);
       const said = m.screen().replace(/\s+/g, ' ');
       expect(said, failure.message).toContain('prod-api was rotated by alice, and the new secret did not come here');
-      expect(said, failure.message).not.toContain('kman key rotate prod-api');
+      expect(said, failure.message).not.toContain('kman key rotate k_prod');
       m.unmount();
     }
   });
@@ -786,7 +844,7 @@ describe('safety', () => {
     await m.press('o', 'prod-api', ENTER);
     const said = m.screen().replace(/\s+/g, ' ');
     expect(said).toContain('prod-api was rotated by alice, but no new secret arrived here: check with alice before rotating it again');
-    expect(said).not.toContain('kman key rotate prod-api');
+    expect(said).not.toContain('kman key rotate k_prod');
     m.unmount();
   });
 
@@ -936,6 +994,29 @@ describe('safety', () => {
     }
   }, 30_000);
 
+  it('draws a quiet incident resolved as no longer quiet, though nothing can be read after', async () => {
+    const client = leaked();
+    client.incidents[0]!.quiet = true;
+    const resolve = client.resolveIncident.bind(client);
+    // The server leaves `quiet` out when it is false.
+    client.resolveIncident = async (id, as) => {
+      const { quiet: _, ...rest } = await resolve(id, as);
+      return rest;
+    };
+    const m = mount(client, WIDE);
+    await opened(m);
+    expect(m.screen()).toContain('OPEN, quiet');
+    const fail = async () => {
+      throw new ApiError('internal', 'database is locked', 500);
+    };
+    client.incident = fail;
+    client.listKeys = fail;
+    await m.press('R', 'c', 'y');
+    expect(m.screen()).toContain('RESOLVED');
+    expect(m.screen()).not.toContain(', quiet');
+    m.unmount();
+  });
+
   it('takes a proxy’s 502 after a rotation for a rotation, not a failure', async () => {
     const client = leaked();
     const rotate = client.rotateKey.bind(client);
@@ -949,7 +1030,7 @@ describe('safety', () => {
     const said = m.screen().replace(/\s+/g, ' ');
     expect(said).toContain('prod-api was rotated by owner, but no new secret arrived here');
     // Another session may use this name, and hold the new secret.
-    expect(said).toContain('if no other session of owner’s received it, run kman key rotate prod-api for one you can see');
+    expect(said).toContain('if no other session of owner’s received it, run kman key rotate k_prod for one you can see');
     expect(said).not.toContain('Could not rotate');
     m.unmount();
   });
