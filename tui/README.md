@@ -54,7 +54,7 @@ Colour uses the terminal's own 16 colours. `NO_COLOR` turns it off and keeps bol
 | `·` | note or message | `×` | revoked |
 | `✓` | ok | `◆` | new audit entry |
 
-`◌` in the footer, or at the start of Status, means not connected. A `·` between two items of a line only parts them. None of these marks is a character that a terminal may draw as a two-column emoji.
+`◌` in the footer, or at the start of Status, means not connected. A `·` between two items of a line only parts them. None of these marks is a character that a terminal may draw as a two-column emoji, though a terminal set to draw ambiguous-width characters wide, as some are for East Asian text, still draws several of them over two columns.
 
 ## What needs attention
 
@@ -106,7 +106,7 @@ A key's detail opens with its unresolved incident, if it has one (`! incident #1
 | `Enter` | open the request's incident, or else its key |
 | `Esc` | from one key's requests (`v`), back to all keys |
 
-New requests arrive on the 3-second poll, about 5 seconds after they are made. A renamed key's older rows keep the old name until they are read again. The selection stays on the same request as they do, and the title says how many are new above it. At most about 10,000 requests are held: should so many arrive that the selected one would be past that (fewer, the further down it is), the selection goes to the newest and says so. A key's detail lists its last five. If the requests stop loading, the rows are kept and marked old. A kman without the events route has no panel.
+New requests arrive on the 3-second poll, about 5 seconds after they are made. A renamed key's older rows keep the old name until they are read again. The selection stays on the same request as they do, and the title says how many are new above it. At most about 10,000 requests are held: should so many arrive that the selected one would be past that (fewer, the further down it is), the selection goes to the newest and says so. A key's detail lists its last five. If the requests stop loading, the rows are kept and marked old. A kman without the events route has no panel; after upgrading it, restart the TUI to get the panel.
 
 ### What the flags mean
 

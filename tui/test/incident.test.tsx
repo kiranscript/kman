@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api.js';
 import { App } from '../src/App.js';
 import { valueLines } from '../src/dialogs/ThisWasMeDialog.js';
+import { timeline } from '../src/incidents.js';
 import { detection, fakeClient, incident, key, leak, NOW, tick, until } from './fakes.js';
 import type { Fake } from './fakes.js';
 import { render } from './render.js';
@@ -319,6 +320,8 @@ describe('answering an incident', () => {
     await m.press('d');
     expect(m.screen()).toContain('Disable this key?');
     expect(m.screen()).toContain('kman key disable prod-api --incident 12');
+    // The footer answers as the dialog asks: y/N.
+    expect(m.screen().split('\n').at(-1)).toContain('y yes  n no');
     await m.press(ENTER);
     expect(changes(m.client)).toEqual([]);
     await m.press('d', 'y');
@@ -1176,5 +1179,14 @@ describe('safety', () => {
     expect(said).toContain('was resolved by alice as false positive. Could not rotate: cannot reach it: timed out');
     expect(said).not.toContain('was rotated');
     m.unmount();
+  });
+});
+
+describe('the timeline', () => {
+  const action = (name: string, actor: string) => ({ id: 1, time: '2026-11-20T10:00:00Z', actor, action: name, target_kind: 'incident', target_id: '12' });
+
+  it('names who did each thing, but for what nobody did', () => {
+    const d = { ...incident({ id: 12, key_id: 'k_prod' }), detections: [], known_source_candidates: [], actions: [action('incident.this_was_me', 'alice'), action('incident.expire', 'system:detect')] };
+    expect(timeline(d as never).map((a) => a.text)).toEqual(['marked a false positive (this was me) by alice', 'expired (nobody acknowledged it)']);
   });
 });

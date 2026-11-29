@@ -99,6 +99,26 @@ describe('the requests table', () => {
     m.unmount();
   });
 
+  it('gives a model its whole width before a long path takes the rest', () => {
+    const model = 'gpt-4o-mini-2024-07-18';
+    const rows = [{ e: request({ id: 1, model, operation: `/probe/${'x'.repeat(300)}` }) }];
+    const cols = columns(rows, 140, NOW, false);
+    expect(cols.find((c) => c.column === 'model')!.width).toBe(model.length);
+  });
+
+  it('starts every line of the notes on flags in Help at the same column', async () => {
+    const m = mount();
+    await tick(150);
+    await m.press('5', '?');
+    const lines = m.screen().split('\n');
+    const from = lines.findIndex((l) => l.includes('a canary key, or like'));
+    const to = lines.findIndex((l) => l.includes('detections past'));
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    for (const l of lines.slice(from, to + 1)) expect(l, l).toMatch(/^ *[│┃] \S/);
+    m.unmount();
+  });
+
   it('drops the model first, then the operation, then the organisation', () => {
     const rows = [{ e: request({ id: 1 }) }];
     const at = (width: number) => columns(rows, width, NOW, false).map((c) => c.column);
