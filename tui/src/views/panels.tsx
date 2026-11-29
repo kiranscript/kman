@@ -252,7 +252,7 @@ export function StatusPanel({
   const priceSeg = (compact: boolean): Seg[] =>
     price
       ? price.stale
-        ? [{ t: compact ? `${severityGlyph.warn} price stale` : `${severityGlyph.warn} price stale (${price.age_days}d) · upgrade kman`, color: color.warn }]
+        ? [{ t: compact ? `${severityGlyph.warn} prices stale` : `${severityGlyph.warn} prices stale (${price.age_days}d) · upgrade kman`, color: color.warn }]
         : [{ t: `prices ${price.age_days}d old`, dim: true }]
       : [{ t: 'price data unknown', dim: true }];
   const badgeSeg: Seg = { t: `${badge.glyph} ${badge.word}`, color: badge.color, dim: badge.color === undefined };
@@ -287,22 +287,28 @@ export function StatusPanel({
   // from the end.
   const noKeys = keys.length === 0;
   const topItem = items[0];
-  const attentionPart: Seg[] | undefined = topItem
-    ? [
-        // A note's mark is a dot, which already parts it from what is before it: never two.
-        ...(topItem.top === 'info' ? [] : [SEPARATOR, { t: ' ' }]),
-        { t: severityGlyph[topItem.top], color: severityColor[topItem.top], dim: topItem.top === 'info' },
-        // The end of a long name is what tells keys apart.
-        { t: ` ${tailCells(topItem.name, 14)} · ${topRisk(topItem.risks)!.short}${items.length > 1 ? ` · +${items.length - 1} more` : ''}`, dim: topItem.top === 'info' },
-      ]
-    : undefined;
-  const buildCompact = (whereAs?: Seg[]): Seg[] =>
+  /** The first row that needs a look: its mark, its name and, if `reason`, what is wrong. */
+  const firstAs = (reason: boolean): Seg[] | undefined =>
+    topItem
+      ? [
+          // A note's mark is a dot, which already parts it from what is before it: never two.
+          ...(topItem.top === 'info' ? [] : [SEPARATOR, { t: ' ' }]),
+          { t: severityGlyph[topItem.top], color: severityColor[topItem.top], dim: topItem.top === 'info' },
+          // The end of a long name is what tells keys apart.
+          { t: ` ${tailCells(topItem.name, 14)}${reason ? ` · ${topRisk(topItem.risks)!.short}` : ''}`, dim: topItem.top === 'info' },
+        ]
+      : undefined;
+  const firstPart = firstAs(true);
+  /** How many more rows need a look, after the first. */
+  const moreSeg: Seg[] = items.length > 1 ? [{ t: ` · +${items.length - 1} more`, dim: topItem?.top === 'info' }] : [];
+  const attentionPart = firstPart ? [...firstPart, ...moreSeg] : undefined;
+  const buildCompact = (whereAs?: Seg[], first: Seg[] | undefined = attentionPart): Seg[] =>
     fitParts(
       [
         ...badgePart,
         ...priceStale,
         // The first thing to look at comes ahead of the counts: it cannot be seen from another panel.
-        ...(strip && attentionPart ? [attentionPart] : []),
+        ...(strip && first ? [first] : []),
         // An incident, or not knowing of one, comes ahead of the count.
         ...(open || incidentsMissing ? [[SEPARATOR, { t: ' ' }, ...incidentSegs(true)]] : []),
         ...(noKeys
@@ -317,11 +323,25 @@ export function StatusPanel({
       ],
       inner - 1,
     );
-  // Who and where, in full if it fits, else just the address, so the line never loses where it is.
+  // Who and where, in full if it fits, else just the address, so the line never loses where
+  // it is. When the top border carries the address the line leaves both out: not the address
+  // twice, and the bottom border names the owner.
   const whereShort: Seg[] = [SEPARATOR, { t: ' ' + urlOnly, dim: true }];
-  const withFullWhere = buildCompact(inBorder ? undefined : whereSeg);
-  const compactLine: Seg[] =
-    inBorder || withFullWhere.some((x) => x.t.includes(where)) ? withFullWhere : buildCompact(whereShort).some((x) => x.t.includes(urlOnly)) ? buildCompact(whereShort) : withFullWhere;
+  const located = (): Seg[] => {
+    if (borderText) return buildCompact();
+    const full = buildCompact(whereSeg);
+    if (full.some((x) => x.t.includes(where))) return full;
+    const short = buildCompact(whereShort);
+    return short.some((x) => x.t.includes(urlOnly)) ? short : full;
+  };
+  // A strip's count of incidents comes ahead of how many more rows there are, and then of
+  // what is wrong with the first.
+  const counts = (line: Seg[]) => line.some((x) => x.t.includes(incidentSegs(true)[0]!.t));
+  const compactLine = (): Seg[] => {
+    const line = located();
+    if (!strip || !(open || incidentsMissing) || counts(line)) return line;
+    return [firstPart, firstAs(false)].map((first) => buildCompact(whereShort, first)).find(counts) ?? line;
+  };
   // When the border carries the address the line says only who: not the address twice.
   // It stops a cell short of the border, as the line starts one in.
   const whereLine: Seg[] = [
@@ -377,7 +397,7 @@ export function StatusPanel({
   // the price and a stale warning longest. Nothing is said twice.
   const tierFor = (n: number): Seg[][] => {
     // With no keys to count, the one row is what is left: updated and the price (and the problem, if stacked short).
-    if (n <= 1) return [noKeys && !strip && !open && !incidentsMissing ? head(false) : compactLine];
+    if (n <= 1) return [noKeys && !strip && !open && !incidentsMissing ? head(false) : compactLine()];
     if (n === 2) return [head(true), watch2(head(true))];
     return [head(false), countsLine, watch2(head(false)), ...(inBorder ? [] : [whereLine])];
   };
@@ -392,7 +412,7 @@ export function StatusPanel({
   // are none, and it carries no warning of exposed keys.
   const isWatch = (l: Seg[]) => watchFitted.length > 0 && l.includes(watchFitted[0]!);
   const watchSpare = exposureSegs.length === 0 && (open ? count !== undefined : !incidentsMissing);
-  const staleLine = (l: Seg[]) => l.some((x) => x.t.includes('price stale'));
+  const staleLine = (l: Seg[]) => l.some((x) => x.t.includes('prices stale'));
   // What must keep its row, as far as rows go: the first line, what only a line says, and an
   // address the top border cannot carry.
   const must = (l: Seg[]) => l === chosen[0] || (!borderText && l === whereLine) || (isWatch(l) && !watchSpare) || staleLine(l);

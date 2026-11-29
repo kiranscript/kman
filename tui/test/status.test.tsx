@@ -65,6 +65,25 @@ describe('Status at every size', () => {
     expect(wrong.slice(0, 5).join('\n\n'), `${wrong.length} of ${cases.length}`).toBe('');
   }, 30_000);
 
+  const base = { focused: false, url: LOCAL, actor: 'owner', keys: 13 };
+
+  it('says the address once when the top border carries it', () => {
+    for (const width of [44, 49, 56]) {
+      const { screen } = draw({ ...base, width, height: 3, incidents: 1 });
+      expect(screen.split('127.0.0.1:8081'), screen).toHaveLength(2);
+      expect(screen).toContain('owner');
+      expect(screen).toContain('prices 45d old');
+    }
+  });
+
+  it('keeps the count of incidents on a strip, ahead of how many more rows there are', () => {
+    for (const width of [56, 60, 70, 80]) {
+      const { screen } = draw({ ...base, width, height: 1, incidents: 2, link: 'down' });
+      expect(screen, `${width}`).toContain('2 incidents');
+      expect(screen, `${width}`).toContain('key-0');
+    }
+  });
+
   it('cuts no line mid-word when offline, and fills none to the border', () => {
     for (const width of [44, 48]) {
       const { screen } = draw({ width, height: 8, focused: false, url: LONG, actor: ACTORS[1]!, incidents: 2, keys: 3, link: 'down' });

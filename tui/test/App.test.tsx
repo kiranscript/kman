@@ -915,7 +915,7 @@ describe('App', () => {
       client.priceStatus = async () => ({ age_days: 175, generated_at: '2026-05-01T00:00:00Z', stale: true });
       const m = mount(client, { columns: 80, rows: 24 });
       await loaded(m);
-      expect(m.screen()).toContain('▲ price stale');
+      expect(m.screen()).toContain('▲ prices stale');
       m.unmount();
     });
 
@@ -1865,7 +1865,7 @@ describe('review round 1', () => {
       client.priceStatus = async () => ({ age_days: 70, generated_at: '2026-09-01T00:00:00Z', stale: true });
       const m = mount(client, size);
       await loaded(m);
-      expect(m.screen()).toMatch(/▲ price stale/);
+      expect(m.screen()).toMatch(/▲ prices stale/);
       m.unmount();
     }
   });
@@ -1968,7 +1968,7 @@ describe('review round 1', () => {
       const m = mount(client, size);
       await loaded(m);
       await m.press('2');
-      expect(m.screen()).toContain('▲ price stale');
+      expect(m.screen()).toContain('▲ prices stale');
       m.unmount();
     }
   });
@@ -3014,7 +3014,7 @@ describe('a note mark', () => {
     await loaded(m);
     await m.press('2');
     const strip = m.screen().split('\n').find((l) => l.includes('[1] Status'))!;
-    expect(strip).toContain('▲ price stale · solo · no cap');
+    expect(strip).toContain('▲ prices stale · solo · no cap');
     expect(strip).not.toContain('· · ');
     m.unmount();
   });
