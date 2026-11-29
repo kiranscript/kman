@@ -133,6 +133,7 @@ const actionWords: Record<string, string> = {
   'key.enable': 'key enabled',
   'key.rotate': 'key rotated',
   'key.revoke': 'key revoked',
+  'credential.compromise': 'credential compromised',
 };
 
 /** What was done, oldest first: "acknowledged by owner". */
