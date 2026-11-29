@@ -145,6 +145,18 @@ describe('who and where, beside the incidents', () => {
     }
   });
 
+  it('keeps the counts of keys when the owner can go to the bottom border instead', async () => {
+    for (const size of [{ columns: 100, rows: 30 }, WIDE]) {
+      const m = await mount(leaked(), size, '2');
+      const status = m.lines().slice(0, m.lines().findIndex((l) => l.includes('[2] Keys'))).join('\n');
+      expect(status, `${size.columns}`).toContain('disabled · ');
+      expect(status, `${size.columns}`).toContain('owner');
+      expect(status, `${size.columns}`).toContain('127.0.0.1:8081');
+      expect(status, `${size.columns}`).toContain('2 incidents');
+      m.unmount();
+    }
+  });
+
   it('puts an address too long for the top border on screen all the same', async () => {
     for (const [size, url] of [
       [{ columns: 100, rows: 30 }, 'https://kman.prod.internal:8443'],
@@ -279,8 +291,9 @@ describe('an AS organisation', () => {
       const m = await mount(placed(), size, '2');
       expect(m.screen(), String(size.columns)).toContain(`AS60729 ${ORG}`);
       expect(m.screen()).toContain('57 refused');
-      // Its neighbours keep their counts beside them.
+      // Its neighbours keep their counts beside them, in a column that stays wide enough to read.
       expect(m.lines().find((l) => l.includes('DE '))).toContain('57 refused');
+      expect(m.lines().find((l) => l.includes('DE '))).toMatch(/DE {10,}/);
       m.unmount();
     }
   });

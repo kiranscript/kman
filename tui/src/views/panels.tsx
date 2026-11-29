@@ -417,11 +417,9 @@ export function StatusPanel({
   // What must keep its row, as far as rows go: the first line, what only a line says, and an
   // address the top border cannot carry.
   const must = (l: Seg[]) => l === chosen[0] || (!borderText && l === whereLine) || (isWatch(l) && !watchSpare) || staleLine(l);
-  const spare = (lines: Seg[][]) => {
-    const watch = watchSpare ? lines.find(isWatch) : undefined;
-    // With incidents open their line is worth more than the counts of keys, which the Keys panel gives too.
-    return open ? [countsLine, watch] : [watch, countsLine];
-  };
+  // First the owner's line, where the top border has the address: the bottom one names the
+  // owner then. Next the incidents', which the title or its absence already tells.
+  const spare = (lines: Seg[][]) => [borderText ? whereLine : undefined, watchSpare ? lines.find(isWatch) : undefined, countsLine];
   // Such an address takes a row where one can be had, even one the shorter summaries leave it out of.
   const wanted = !borderText && !strip && summaryHeight >= 2 && !chosen.includes(whereLine) ? [...chosen, whereLine] : chosen;
   const base = borderText || strip ? chosen : intoRows(wanted, summaryHeight, spare(wanted), must);

@@ -258,7 +258,8 @@ function Places({ state, k, width, perKind, now }: { state: PlacesState | undefi
   const split = room - counts < Math.min(Math.max(0, ...rows.map(wide)), 24);
   const beside = split ? room : room - counts;
   const under = (r: (typeof rows)[number]) => split || wide(r) > beside;
-  const valueW = Math.min(beside, Math.max(0, ...rows.filter((r) => wide(r) <= beside).map(wide)));
+  // A value that takes its own line does not narrow the column of the others below 24.
+  const valueW = Math.min(beside, Math.max(Math.min(24, Math.max(0, ...rows.map(wide))), ...rows.filter((r) => wide(r) <= beside).map(wide)));
   // Left to right the same on one line or two.
   const stats = (r: (typeof rows)[number]) => (
     <Text wrap="truncate-end">
