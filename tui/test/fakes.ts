@@ -273,6 +273,8 @@ export function fakeClient(keys: Key[] = defaultKeys()): Fake {
       guard();
       fake.calls.push(`acknowledge ${id}`);
       const i = unresolved(id);
+      // As kman does, acknowledging again changes and records nothing.
+      if (i.state === 'acknowledged') return structuredClone(i);
       Object.assign(i, { state: 'acknowledged', acknowledged_by: 'owner', acknowledged_at: new Date(NOW).toISOString() });
       audited('incident.acknowledge', String(id), id);
       return structuredClone(i);
