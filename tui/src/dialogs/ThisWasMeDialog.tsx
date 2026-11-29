@@ -1,5 +1,5 @@
 import { Box, Text, useInput } from 'ink';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PickKind } from '../api.js';
 import { cli } from '../commands.js';
 import { plural, wrapLines } from '../format.js';
@@ -19,14 +19,23 @@ const VALUE_LINES = 2;
  * The values on at most VALUE_LINES lines, saying how many do not fit, which `cut` tells:
  * ticking adds them all.
  */
-function valueLines(values: string[], width: number): { lines: string[]; cut: boolean } {
-  for (let shown = values.length; shown > 0; shown--) {
-    const more = values.length - shown;
-    const text = `${values.slice(0, shown).join(', ')}${more ? `, +${more} more` : ''}`;
+export function valueLines(values: string[], width: number): { lines: string[]; cut: boolean } {
+  const fits = (text: string) => {
     const lines = wrapLines(text, width, VALUE_LINES + 1);
-    if (lines.length <= VALUE_LINES) return { lines, cut: more > 0 };
+    return lines.length <= VALUE_LINES ? lines : undefined;
+  };
+  let best = { lines: [plural(values.length, 'value')], cut: true };
+  // From the front, and only until the values alone are too long: an incident can have
+  // seen thousands, which are not all to be wrapped to show a few.
+  let head = '';
+  for (let shown = 1; shown <= values.length; shown++) {
+    head += `${shown > 1 ? ', ' : ''}${values[shown - 1]}`;
+    if (!fits(head)) break;
+    const more = values.length - shown;
+    const lines = more ? fits(`${head}, +${more} more`) : fits(head);
+    if (lines) best = { lines, cut: more > 0 };
   }
-  return { lines: [plural(values.length, 'value')], cut: true };
+  return best;
 }
 
 /** The rows of the list of every value that are not the list: the border, a gap and the keys. */
@@ -78,12 +87,16 @@ export function ThisWasMeDialog({
   const kinds = boxes.filter((p) => !p.withheld && ticked.has(p.kind)).map((p) => p.kind);
   const panelWidth = Math.min(70, width);
   const valueW = panelWidth - 4 - 16;
-  const shown = boxes.map((p) => valueLines(p.values, valueW));
+  // Worked out when the values change, not at every key.
+  const shown = useMemo(() => (picks ?? []).map((p) => valueLines(p.values, valueW)), [picks, valueW]);
   // The kind whose values are all listed, and how far down the list is.
   const [list, setList] = useState<{ kind: PickKind; top: number } | undefined>();
   const listed = boxes.find((p) => p.kind === list?.kind && !p.withheld);
   // A value to a line; what a long one runs on to is indented, so it does not read as another.
-  const all = listed ? listed.values.flatMap((v) => wrapLines(v, panelWidth - 6, v.length).map((line, i) => (i ? `  ${line}` : line))) : [];
+  const all = useMemo(
+    () => (listed ? listed.values.flatMap((v) => wrapLines(v, panelWidth - 6, v.length).map((line, i) => (i ? `  ${line}` : line))) : []),
+    [listed, panelWidth],
+  );
   const room = Math.max(1, height - LIST_CHROME);
   const top = Math.max(0, Math.min(list?.top ?? 0, all.length - room));
   const listing = listed !== undefined;
