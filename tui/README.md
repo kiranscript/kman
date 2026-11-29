@@ -49,12 +49,12 @@ Colour uses the terminal's own 16 colours. `NO_COLOR` turns it off and keeps bol
 
 | Mark | Means | Mark | Means |
 |---|---|---|---|
-| `!` | danger | `●` | active |
+| `!` | danger | `●` | active, or live in the footer |
 | `▲` | warning | `○` | disabled |
 | `·` | note or message | `×` | revoked |
 | `✓` | ok | `◆` | new audit entry |
 
-`◌` in the footer means not connected. None of these marks is a character that a terminal may draw as a two-column emoji.
+`◌` in the footer means not connected. A `·` between two items of a line only parts them. None of these marks is a character that a terminal may draw as a two-column emoji.
 
 ## What needs attention
 
@@ -84,7 +84,7 @@ With the detail beside the list, an incident or exposure warning has the kman co
 | `x` | revoke the key | the key's name | resolved as confirmed |
 | `z` | arm a canary again | y/N | unchanged |
 
-A canary offers only acknowledge, resolve and reset. A fired canary stays silent until it is reset, so reset is still offered once its incident is resolved. "This was me" picks places by kind (country, ASN, client, network), so a ticked box adds every value of its kind (where they do not all fit, `v` lists every one); if the incident sees something else while the dialog is open, the boxes are unticked and it asks again. With nothing ticked no known source is added. A network cannot be added while `expose_client_addresses` is off.
+A canary offers only acknowledge, resolve and reset. A fired canary stays silent until it is reset, so reset is still offered once its incident is resolved. "This was me" picks places by kind (country, ASN, client, network), so a ticked box adds every value of its kind (where they do not all fit, `v` lists every one); if the incident sees something else of a ticked kind while the dialog is open, that box is unticked and it asks again. With nothing ticked no known source is added. A network cannot be added while `expose_client_addresses` is off.
 
 Every dialog shows the kman command that does the same. Disabling, rotating and revoking from this view are audited with the incident's id; kman records no incident on an enable or a canary reset. `d` and `x` in the Keys panel are not linked to an incident ([ADR 0014](../docs/adr/0014-an-incident-is-one-case-per-key-and-an-operator-answers-it-with-commands.md)).
 

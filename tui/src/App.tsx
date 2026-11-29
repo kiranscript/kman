@@ -12,7 +12,7 @@ import { ThisWasMeDialog } from './dialogs/ThisWasMeDialog.js';
 import { TypeNameDialog } from './dialogs/TypeNameDialog.js';
 import { cli, resolutionWord } from './commands.js';
 import { fit, plural } from './format.js';
-import { actionFor, actions, endedText, incidentFor, isCanary, picks } from './incidents.js';
+import { actionFor, actions, endedText, incidentFor, isCanary, pickChanged, picks } from './incidents.js';
 import type { Action } from './incidents.js';
 import { isChord, keyLabel, visibleKeys } from './keys.js';
 import { attention, otherIncidents, unknowns, upstreamAttention } from './risk.js';
@@ -289,10 +289,15 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
     setNotice({ tone: 'error', text: (of && rotationSaid(opened, of, how, { me: data.actor, lost: true })) || how });
   }, [opened]);
 
-  // A box ticks every value of its kind, so what was ticked is ticked again if they change.
+  // A box ticks every value of its kind, so one whose values change is to be ticked again.
+  const boxesWere = useRef(boxes);
   useEffect(() => {
-    if (mode.kind !== 'thisWasMe' || ticked.size === 0) return;
-    setTicked(new Set());
+    const before = boxesWere.current;
+    boxesWere.current = boxes;
+    if (mode.kind !== 'thisWasMe') return;
+    const kept = [...ticked].filter((kind) => !pickChanged(before, boxes, kind));
+    if (kept.length === ticked.size) return;
+    setTicked(new Set(kept));
     setDialogError(CHANGED);
   }, [boxesAre]);
 
@@ -534,7 +539,8 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
       // Looked at again first: it may have been resolved, or have seen more, since it was drawn.
       const latest = await client.incident(id);
       if (latest.state === 'resolved') throw new AlreadyResolved(latest);
-      if (kinds.length && JSON.stringify(picks(latest)) !== boxesAre) {
+      const now = picks(latest);
+      if (kinds.some((kind) => pickChanged(boxes, now, kind))) {
         // Drawn at once: the next key must find the new boxes, not the old ones beside a warning.
         incident.show(latest);
         throw new Error(CHANGED);
@@ -552,10 +558,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
       ].join('');
     });
     if (ended) return;
-    if (error) {
-      if (error === CHANGED) setTicked(new Set());
-      return setDialogError(error);
-    }
+    if (error) return setDialogError(error);
     setMode({ kind: 'none' });
     // Marked a false positive since it was looked at: kman takes it again, and still adds
     // what was ticked.

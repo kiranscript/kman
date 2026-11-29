@@ -270,11 +270,23 @@ describe('answering an incident', () => {
     m.unmount();
   });
 
+  it('this was me: keeps the tick of a kind that saw nothing new', async () => {
+    const m = mount();
+    await opened(m);
+    await m.press('m', ' ');
+    m.client.recorded[12]!.known_source_candidates!.push({ kind: 'client', value: 'wget/9' });
+    await m.press(ENTER);
+    expect(changes(m.client)).toEqual(['this-was-me 12 {"add_known_sources":true,"kinds":["country"]}']);
+    m.unmount();
+  });
+
   it('resolves only after a choice, which has no default, and a y', async () => {
     const m = mount();
     await opened(m);
     await m.press('R');
     expect(m.screen()).toContain('Was it real?');
+    expect(m.screen()).toContain('kman incident resolve 12 --as confirmed');
+    expect(m.screen()).toContain('kman incident resolve 12 --as false-positive');
     await m.press(ENTER, 'y');
     expect(m.screen()).toContain('Was it real?');
     await m.press('c');

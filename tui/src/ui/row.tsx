@@ -12,6 +12,8 @@ export interface Seg {
   color?: string;
   dim?: boolean;
   bold?: boolean;
+  /** It parts two items of a line, so a line that would open with it leaves it out. */
+  separator?: boolean;
 }
 
 const len = (segs: Seg[]) => segs.reduce((n, s) => n + textWidth(s.t), 0);
