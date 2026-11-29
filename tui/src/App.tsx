@@ -1430,7 +1430,8 @@ interface HintState {
 function hintsFor({ tab, mode, key, filtered, selectable, movable, nameReady, offline, working, canCreate, hasKeys, scrollable, detail, openable, incident, marked, answered, panels, requests, oneKey, unlisted, listing }: HintState): HintItem[] {
   const jump = `1-${panels}`;
   const canChange = !offline && !working;
-  if (mode === 'confirm' || mode === 'reset') return [{ k: 'y', label: 'yes' }, { k: 'n', label: 'cancel' }];
+  // From an incident the dialog asks y/N, so the footer says "no" as it does.
+  if (mode === 'confirm' || mode === 'reset') return [{ k: 'y', label: 'yes' }, { k: 'n', label: incident ? 'no' : 'cancel' }];
   if (mode === 'resolve' || mode === 'thisWasMe') return [{ k: 'Esc', label: listing ? 'back' : 'cancel', always: true }];
   if (mode === 'filter') {
     return [

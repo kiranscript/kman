@@ -54,7 +54,7 @@ Colour uses the terminal's own 16 colours. `NO_COLOR` turns it off and keeps bol
 | `·` | note or message | `×` | revoked |
 | `✓` | ok | `◆` | new audit entry |
 
-`◌` in the footer, or at the start of Status, means not connected. A `·` between two items of a line only parts them. None of these marks is a character that a terminal may draw as a two-column emoji.
+`◌` in the footer, or at the start of Status, means not connected. A `·` between two items of a line only parts them. None of these marks is a character that a terminal may draw as a two-column emoji, though a terminal set to draw ambiguous-width characters wide, as some are for East Asian text, still draws several of them over two columns.
 
 ## What needs attention
 
