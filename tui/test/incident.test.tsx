@@ -200,6 +200,17 @@ describe('opening an incident', () => {
 });
 
 describe('answering an incident', () => {
+  it('says who had acknowledged it already, between two polls', async () => {
+    const m = mount();
+    await opened(m);
+    Object.assign(m.client.incidents.find((i) => i.id === 12)!, { state: 'acknowledged', acknowledged_by: 'bob', acknowledged_at: new Date(NOW).toISOString() });
+    await m.press('a');
+    expect(m.screen()).toContain('Incident #12 was already acknowledged by bob: it stays open.');
+    expect(m.screen()).not.toContain('Acknowledged incident #12');
+    expect(m.screen()).toContain('Acknowledged by bob');
+    m.unmount();
+  });
+
   it('acknowledges with a, leaving it unresolved', async () => {
     const m = mount();
     await opened(m);

@@ -106,7 +106,7 @@ describe('the requests table', () => {
     expect(cols.find((c) => c.column === 'model')!.width).toBe(model.length);
   });
 
-  it('starts every line of the notes on flags in Help at the same column', async () => {
+  it('hangs a long note on flags in Help under its text, past its mark', async () => {
     const m = mount();
     await tick(150);
     await m.press('5', '?');
@@ -115,7 +115,7 @@ describe('the requests table', () => {
     const to = lines.findIndex((l) => l.includes('detections past'));
     expect(from).toBeGreaterThan(0);
     expect(to).toBeGreaterThan(from);
-    for (const l of lines.slice(from, to + 1)) expect(l, l).toMatch(/^ *[│┃] \S/);
+    for (const l of lines.slice(from, to + 1)) expect(l, l).toMatch(/^ *[│┃] (?:[!▲] |  )\S/);
     m.unmount();
   });
 
