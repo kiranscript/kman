@@ -1,7 +1,6 @@
 import { Box, Text, useInput } from 'ink';
 import type { Tab } from '../ui/chrome.js';
-import { Panel, SectionTitle } from '../ui/parts.js';
-import { wrapLines } from '../format.js';
+import { Panel, SectionTitle, Wrapped } from '../ui/parts.js';
 import { color, newEntryGlyph, offlineGlyph, okGlyph, severityGlyph, statusStyle } from '../ui/theme.js';
 
 // Grouped as lazygit's keybindings menu is: what works everywhere, then per panel.
@@ -55,9 +54,9 @@ const groups: { title: string; panel?: Tab; rows: [string, string][] }[] = [
 ];
 
 /** What the flags of the requests table claim, and what they cannot. */
-const FLAG_NOTES = [
-  `${severityGlyph.danger} a canary key, or like what an open incident saw (maybe your own use).`,
-  `${severityGlyph.warn} refused, or unknown key. Never ${severityGlyph.danger}: what no rule raised (learning, a known source), resolved incidents, and detections past the 100 listed.`,
+const FLAG_NOTES: [mark: string, text: string][] = [
+  [severityGlyph.danger, 'a canary key, or like what an open incident saw (maybe your own use).'],
+  [severityGlyph.warn, `refused, or unknown key. Never ${severityGlyph.danger}: what no rule raised (learning, a known source), resolved incidents, and detections past the 100 listed.`],
 ];
 
 const DETAIL = {
@@ -148,11 +147,8 @@ export function HelpDialog({
       ))}
       {mine?.panel === 'requests' ? (
         <Box marginTop={1} flexDirection="column">
-          {/* Wrapped here: Ink would start a line with the space it broke at. */}
-          {FLAG_NOTES.flatMap((note) => wrapLines(note, WIDTH - 4, 3)).map((l) => (
-            <Text key={l} dimColor>
-              {l}
-            </Text>
+          {FLAG_NOTES.map(([mark, text]) => (
+            <Wrapped key={mark} marker={`${mark} `} text={text} width={WIDTH - 4} maxLines={3} dim />
           ))}
         </Box>
       ) : null}
