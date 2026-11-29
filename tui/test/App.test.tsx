@@ -489,6 +489,9 @@ describe('App', () => {
     const s = m.screen();
     expect(s).toContain('PgUp PgDn');
     expect(s).toContain('MARKS');
+    // Each line of the legend whole: one made longer would wrap.
+    expect(s).toContain('● active  ○ disabled  × revoked  ✓ ok');
+    expect(s).toContain('! danger  ▲ warning  · note or message  ◆ new entry  ◌ not connected');
     expect(s.split('\n').length).toBeLessThanOrEqual(24);
     m.unmount();
   });
