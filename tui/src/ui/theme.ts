@@ -37,6 +37,12 @@ export const severityGlyph: Record<Severity, string> = {
 /** All is well: said of a change that worked, and of there being nothing to look at. */
 export const okGlyph = '✓';
 
+/** An audit entry that arrived since the screen was last looked at. */
+export const newEntryGlyph = '◆';
+
+/** kman is not answering, or has not answered yet. */
+export const offlineGlyph = '◌';
+
 export const statusStyle: Record<KeyStatus, { glyph: string; color: string | undefined; dim: boolean }> = {
   active: { glyph: '●', color: color.ok, dim: false },
   disabled: { glyph: '○', color: color.warn, dim: false },

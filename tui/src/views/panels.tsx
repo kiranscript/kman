@@ -13,7 +13,7 @@ import { Frame, Strip, stripLabelWidth, subtitleFits } from '../ui/frame.js';
 import type { ReactNode } from 'react';
 import { Row } from '../ui/row.js';
 import type { Seg } from '../ui/row.js';
-import { color, okGlyph, severityColor, severityGlyph, statusStyle } from '../ui/theme.js';
+import { color, newEntryGlyph, okGlyph, severityColor, severityGlyph, statusStyle } from '../ui/theme.js';
 import type { Link } from '../useAdmin.js';
 import { actionColor, rowTarget } from './audit.js';
 import type { Names } from './audit.js';
@@ -666,7 +666,7 @@ export function AuditPanel({
           selected={e === audit[sel]}
           focused={focused}
           left={[
-            { t: fresh.has(e.id) ? '◆' : lead, color: color.accent },
+            { t: fresh.has(e.id) ? newEntryGlyph : lead, color: color.accent },
             { t: padEnd(clock(e.time, now), timeW), dim: true },
             { t: padEnd(e.action, actionW), color: actionColor(e.action) },
             { t: rowTarget(e, names) },
