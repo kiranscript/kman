@@ -275,7 +275,8 @@ export function useIncident(
   const amend = useCallback((of: Partial<Incident> & { id: number }) => {
     if (of.id !== wanted.current) return;
     reading.current = undefined;
-    setState((s) => (s.id === of.id && s.detail ? { ...s, detail: { ...s.detail, ...of } } : s));
+    // `quiet` is left out of an answer when it is false, as it is once resolved.
+    setState((s) => (s.id === of.id && s.detail ? { ...s, detail: { ...s.detail, quiet: undefined, ...of } } : s));
   }, []);
   return { ...(state.id === id ? state : { id }), show, amend, outdate };
 }
