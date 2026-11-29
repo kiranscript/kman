@@ -88,10 +88,10 @@ export function HelpDialog({ onClose, focus, detail }: { onClose: () => void; fo
       <Box marginTop={1} flexDirection="column">
         <SectionTitle>MARKS</SectionTitle>
         <Text dimColor>
-          {statusStyle.active.glyph} active   {statusStyle.disabled.glyph} disabled   {statusStyle.revoked.glyph} revoked   {okGlyph} ok
+          {statusStyle.active.glyph} active  {statusStyle.disabled.glyph} disabled  {statusStyle.revoked.glyph} revoked  {okGlyph} ok
         </Text>
         <Text dimColor>
-          {severityGlyph.danger} danger   {severityGlyph.warn} warning   {severityGlyph.info} note or message   {newEntryGlyph} new entry   {offlineGlyph} not connected
+          {severityGlyph.danger} danger  {severityGlyph.warn} warning  {severityGlyph.info} note or message  {newEntryGlyph} new entry  {offlineGlyph} not connected
         </Text>
       </Box>
     </Panel>
