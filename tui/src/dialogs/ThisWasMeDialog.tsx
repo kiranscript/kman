@@ -197,7 +197,10 @@ export function ThisWasMeDialog({
       ) : null}
       <Box marginTop={1}>
         <Text dimColor wrap="wrap">
-          {kinds.length ? `Adds what is ticked as known sources, ${everyKey ? 'for every key' : 'for this key'}.` : 'Nothing ticked: it adds no known source.'}
+          {kinds.length
+            ? `Adds what is ticked as known sources, ${everyKey ? 'for every key' : 'for this key'}.`
+            : // Run on a terminal, the command below asks whether to add every place it saw.
+              `Nothing ticked: it adds no known source.${boxes.length ? ' A shell asks: answer N.' : ''}`}
         </Text>
       </Box>
       <Command marginTop={0}>{cli.thisWasMe(id, kinds, everyKey)}</Command>
