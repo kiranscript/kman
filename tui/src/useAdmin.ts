@@ -341,7 +341,7 @@ export function useRequests(
   }
   // Without a key the route is always there on a kman that has it, so only that answer
   // says an older kman lacks it: an unknown key is not found too.
-  const unsupported = useRef(false);
+  const [unsupported, setUnsupported] = useState(false);
   // The install began giving addresses out: the rows held lack them, so are read again.
   const wasExposed = useRef(exposed);
   const again = useRef(false);
@@ -366,7 +366,7 @@ export function useRequests(
   }, [exposed]);
 
   useEffect(() => {
-    if (!at || polling.current || unsupported.current) return;
+    if (!at || polling.current || unsupported) return;
     polling.current = true;
     const mine = generation.current;
     const stale = () => mine !== generation.current;
@@ -394,17 +394,15 @@ export function useRequests(
           return { ...next, lost: (s.lost ?? 0) + (gone ? 1 : 0), loaded: true, at: Date.now(), error: undefined };
         });
       } catch (err) {
+        // Of the route, so it holds though another table has been asked for since.
+        if (!key && isMissingRoute(err)) return setUnsupported(true);
         if (stale()) return;
-        if (!key && isMissingRoute(err)) {
-          unsupported.current = true;
-          return update(query, () => ({ unsupported: true }));
-        }
         update(query, () => ({ error: err instanceof Error ? err.message : String(err) }));
       } finally {
         if (!stale()) polling.current = false;
       }
     })();
-  }, [client, query, key, kind, at, exposed, update]);
+  }, [client, query, key, kind, at, exposed, unsupported, update]);
 
   // The install stopped giving addresses out: those held go, whatever the next page holds.
   useEffect(() => {
@@ -437,7 +435,7 @@ export function useRequests(
   const shown: Requests = state.query === query ? { ...state, loadingOlder: state.loadingOlder && older.current } : noRequests;
   // The count of what was let go is of every table: one that went back to nothing and
   // returned would be taken for a new loss.
-  return { ...shown, lost: state.lost ?? 0, unsupported: unsupported.current, loadOlder };
+  return { ...shown, lost: state.lost ?? 0, unsupported, loadOlder };
 }
 
 /**

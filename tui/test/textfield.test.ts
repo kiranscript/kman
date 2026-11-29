@@ -72,15 +72,17 @@ describe('TextField', () => {
   it('keeps its width where a character with no cell is at a cut end', async () => {
     // A zero-width space and a soft hyphen, among narrow and wide characters.
     const value = 'bbbbbbbbbb\u200bccccc\u00ad界界界\u200bdd';
+    // One renderer for them all: a new one for each is slow.
+    const m = render(createElement(TextField, { value, cursor: 0, focused: true, width: 4 }));
     for (const width of [4, 7, 10, 11]) {
       for (let cursor = 0; cursor <= [...value].length; cursor++) {
-        const m = render(createElement(TextField, { value, cursor, focused: true, width }));
+        m.rerender(createElement(TextField, { value, cursor, focused: true, width }));
         await tick(1);
         const frame = m.lastFrame() ?? '';
         expect(frame.split('\n'), `width ${width}, cursor ${cursor}`).toHaveLength(1);
         expect(textWidth(frame), `width ${width}, cursor ${cursor}: ${frame}`).toBe(width + 2);
-        m.unmount();
       }
     }
-  });
+    m.unmount();
+  }, 30_000);
 });

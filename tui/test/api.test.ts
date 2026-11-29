@@ -50,6 +50,12 @@ describe('the admin client', () => {
     expect(got.places[0]?.label).toBe('Evil [31m Org  ');
   });
 
+  it('keeps a stored request to one line, whatever its operation holds', async () => {
+    respond = (_r, res) => json(res, 200, { events: [{ id: 1, operation: 'GET /foo\nbar\r\u2028baz', model: 'a\tb' }] });
+    const [got] = (await createClient({ url, token: 't' }).events()).events;
+    expect(got).toMatchObject({ operation: 'GET /foo bar  baz', model: 'a b' });
+  });
+
   it('reads every page of open incidents', async () => {
     respond = (r, res) =>
       r.url?.includes('before=')
