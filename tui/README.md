@@ -47,7 +47,7 @@ Colour uses the terminal's own 16 colours. `NO_COLOR` turns it off and keeps bol
 
 | Mark | Means | Mark | Means |
 |---|---|---|---|
-| `!` | danger | `●` | active |
+| `!` | danger | `●` | active, or live in the footer |
 | `▲` | warning | `○` | disabled |
 | `·` | note or message | `×` | revoked |
 | `✓` | ok | `◆` | new audit entry |
