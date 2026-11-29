@@ -17,13 +17,14 @@ const VALUE_LINES = 2;
 
 /**
  * The values on at most VALUE_LINES lines, saying how many do not fit, which `cut` tells:
- * ticking adds them all.
+ * ticking adds them all. No values are no lines, and nothing cut.
  */
 export function valueLines(values: string[], width: number): { lines: string[]; cut: boolean } {
   const fits = (text: string) => {
     const lines = wrapLines(text, width, VALUE_LINES + 1);
     return lines.length <= VALUE_LINES ? lines : undefined;
   };
+  if (values.length === 0) return { lines: [], cut: false };
   let best = { lines: [plural(values.length, 'value')], cut: true };
   // From the front, and only until the values alone are too long: an incident can have
   // seen thousands, which are not all to be wrapped to show a few.

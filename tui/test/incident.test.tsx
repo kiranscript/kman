@@ -392,17 +392,23 @@ describe('the values on a box of this was me', () => {
     // All of them fit, though one fewer with its count would not.
     expect(valueLines(['aaaa', 'bbbb', 'cccc', 'dd'], 12)).toEqual({ lines: ['aaaa, bbbb,', 'cccc, dd'], cut: false });
     expect(valueLines(['a'.repeat(40), 'b'], 12)).toEqual({ lines: ['2 values'], cut: true });
-    expect(valueLines([], 12)).toEqual({ lines: ['0 values'], cut: true });
+    expect(valueLines([], 12)).toEqual({ lines: [], cut: false });
   });
 
-  it('does not wrap thousands of values to show a few', () => {
+  it('reads only the first of thousands of values to show a few', () => {
     const values = Array.from({ length: 5_000 }, (_, i) => `203.0.${i >> 8}.${i & 255}/32`);
-    const start = performance.now();
-    const got = valueLines(values, 50);
-    // Wrapping the whole list once for each value dropped from it took seconds.
-    expect(performance.now() - start).toBeLessThan(2000);
+    const read = new Set<string>();
+    const watched = new Proxy(values, {
+      get(target, name, receiver) {
+        if (typeof name === 'string' && /^\d+$/.test(name)) read.add(name);
+        return Reflect.get(target, name, receiver) as unknown;
+      },
+    });
+    const got = valueLines(watched, 50);
     expect(got.lines).toHaveLength(2);
     expect(got.lines[1]).toMatch(/\+\d+ more$/);
+    // Two lines of 50 hold six of these; a seventh and eighth show that no more do.
+    expect(read.size).toBeLessThan(10);
   });
 });
 

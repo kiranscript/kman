@@ -3,7 +3,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { textWidth } from '../src/format.js';
-import { okGlyph, severityGlyph, statusStyle } from '../src/ui/theme.js';
+import { newEntryGlyph, offlineGlyph, okGlyph, severityGlyph, statusStyle } from '../src/ui/theme.js';
 
 const src = fileURLToPath(new URL('../src', import.meta.url));
 
@@ -29,7 +29,13 @@ describe('marks', () => {
   });
 
   it('are one column each, and no two say different things with the same character', () => {
-    const marks = [...Object.values(severityGlyph), okGlyph, ...Object.values(statusStyle).map((s) => s.glyph)];
+    const marks = [
+      ...Object.values(severityGlyph),
+      okGlyph,
+      newEntryGlyph,
+      offlineGlyph,
+      ...Object.values(statusStyle).map((s) => s.glyph),
+    ];
     for (const mark of marks) expect(textWidth(mark), mark).toBe(1);
     expect(new Set(marks).size).toBe(marks.length);
   });

@@ -2,7 +2,7 @@ import { Box, Text } from 'ink';
 import { useEffect, useState } from 'react';
 import { fit, wrapLines } from '../format.js';
 import { Hint } from './parts.js';
-import { color, okGlyph, severityGlyph } from './theme.js';
+import { color, offlineGlyph, okGlyph, severityGlyph } from './theme.js';
 import type { Link } from '../useAdmin.js';
 
 /** The panels on the left, in order. The number is the key that jumps to each. */
@@ -28,11 +28,11 @@ export function linkBadge(link: Link): { glyph: string; word: string; color?: st
         const word = st < 400 ? 'invalid reply' : st >= 500 ? 'server error' : st === 429 ? 'rate limited' : 'refused';
         return { glyph: severityGlyph.danger, word, color: color.danger };
       }
-      return { glyph: '◌', word: link.lastOk ? 'offline' : 'cannot connect', color: color.warn };
+      return { glyph: offlineGlyph, word: link.lastOk ? 'offline' : 'cannot connect', color: color.warn };
     case 'denied':
       return { glyph: severityGlyph.danger, word: 'token refused', color: color.danger };
     default:
-      return { glyph: '◌', word: 'connecting' };
+      return { glyph: offlineGlyph, word: 'connecting' };
   }
 }
 
