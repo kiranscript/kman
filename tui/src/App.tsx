@@ -1326,7 +1326,7 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
                   tab,
                   mode: mode.kind,
                   key: tab === 'status' ? attnItem?.key : selectedKey,
-                  canary: Boolean(attnItem?.incident),
+                  unlisted: Boolean(attnItem?.incident),
                   filtered: filter !== '',
                   selectable,
                   // A part that did not load has nothing to open.
@@ -1404,8 +1404,8 @@ interface HintState {
   requests: boolean;
   /** The requests table shows one key. */
   oneKey: boolean;
-  /** The selected Status row is a canary's incident, whose key is not listed. */
-  canary: boolean;
+  /** The selected Status row is an incident of a key that is not listed: a canary, or one gone. */
+  unlisted: boolean;
   offline: boolean;
   /** A change is being sent: another cannot start. */
   working: boolean;
@@ -1427,7 +1427,7 @@ interface HintState {
  * missed go first (`rank`): scrolling and the panel keys, then selecting, and last the
  * actions on the selected row, which stay unless nothing else can.
  */
-function hintsFor({ tab, mode, key, filtered, selectable, movable, nameReady, offline, working, canCreate, hasKeys, scrollable, detail, openable, incident, marked, answered, panels, requests, oneKey, canary, listing }: HintState): HintItem[] {
+function hintsFor({ tab, mode, key, filtered, selectable, movable, nameReady, offline, working, canCreate, hasKeys, scrollable, detail, openable, incident, marked, answered, panels, requests, oneKey, unlisted, listing }: HintState): HintItem[] {
   const jump = `1-${panels}`;
   const canChange = !offline && !working;
   if (mode === 'confirm' || mode === 'reset') return [{ k: 'y', label: 'yes' }, { k: 'n', label: 'cancel' }];
@@ -1510,7 +1510,7 @@ function hintsFor({ tab, mode, key, filtered, selectable, movable, nameReady, of
     return [
       ...select,
       ...(openable ? [{ k: 'Enter', label: marked ? 'incident' : 'open', rank: 5 }] : []),
-      ...(requests && (key || canary) ? [{ k: 'v', label: 'requests', rank: 2.95 }] : []),
+      ...(requests && (key || unlisted) ? [{ k: 'v', label: 'requests', rank: 2.95 }] : []),
       ...create,
       ...common,
     ];
