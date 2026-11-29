@@ -126,8 +126,8 @@ const actionWords: Record<string, string> = {
   'incident.escalate': 'escalated',
   'incident.acknowledge': 'acknowledged',
   'incident.resolve': 'resolved',
-  'incident.this_was_me': 'marked this was me, a false positive',
-  'incident.expire': 'expired: nobody acknowledged it',
+  'incident.this_was_me': 'marked a false positive (this was me)',
+  'incident.expire': 'expired (nobody acknowledged it)',
   'known_source.create': 'known source added',
   'key.disable': 'key disabled',
   'key.enable': 'key enabled',
@@ -136,9 +136,12 @@ const actionWords: Record<string, string> = {
   'credential.compromise': 'credential compromised',
 };
 
-/** What was done, oldest first: "acknowledged by owner". */
+/** What was done, oldest first: "acknowledged by owner". Nobody expires an incident, so that is by no one. */
 export const timeline = (d: IncidentDetail) =>
-  d.actions.map((a) => ({ id: a.id, time: a.time, text: `${actionWords[a.action] ?? `${a.action} ${a.target_id}`} by ${a.actor}` }));
+  d.actions.map((a) => {
+    const what = actionWords[a.action] ?? `${a.action} ${a.target_id}`;
+    return { id: a.id, time: a.time, text: a.action === 'incident.expire' ? what : `${what} by ${a.actor}` };
+  });
 
 export interface Pick {
   kind: PickKind;
