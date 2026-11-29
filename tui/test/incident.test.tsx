@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api.js';
 import { App } from '../src/App.js';
+import { valueLines } from '../src/dialogs/ThisWasMeDialog.js';
 import { detection, fakeClient, incident, key, leak, NOW, tick, until } from './fakes.js';
 import type { Fake } from './fakes.js';
 import { render } from './render.js';
@@ -382,6 +383,26 @@ describe('answering an incident', () => {
     expect(changes(m.client)).toEqual(['disable k_prod', 'revoke k_prod']);
     expect(audited(m.client)).toEqual(['key.disable -', 'key.revoke -']);
     m.unmount();
+  });
+});
+
+describe('the values on a box of this was me', () => {
+  it('shows as many as two lines hold, and counts the rest', () => {
+    expect(valueLines(['aaaa', 'bbbb', 'cccc', 'dddd', 'eeee'], 14)).toEqual({ lines: ['aaaa, bbbb,', 'cccc, +2 more'], cut: true });
+    // All of them fit, though one fewer with its count would not.
+    expect(valueLines(['aaaa', 'bbbb', 'cccc', 'dd'], 12)).toEqual({ lines: ['aaaa, bbbb,', 'cccc, dd'], cut: false });
+    expect(valueLines(['a'.repeat(40), 'b'], 12)).toEqual({ lines: ['2 values'], cut: true });
+    expect(valueLines([], 12)).toEqual({ lines: ['0 values'], cut: true });
+  });
+
+  it('does not wrap thousands of values to show a few', () => {
+    const values = Array.from({ length: 5_000 }, (_, i) => `203.0.${i >> 8}.${i & 255}/32`);
+    const start = performance.now();
+    const got = valueLines(values, 50);
+    // Wrapping the whole list once for each value dropped from it took seconds.
+    expect(performance.now() - start).toBeLessThan(2000);
+    expect(got.lines).toHaveLength(2);
+    expect(got.lines[1]).toMatch(/\+\d+ more$/);
   });
 });
 
