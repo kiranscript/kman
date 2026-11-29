@@ -3,10 +3,10 @@
 // NO_COLOR set (https://no-color.org) every colour here is undefined, but bold, dim
 // and inverse stay, so the active panel and the selected line are still visible.
 // Nothing relies on colour alone: a status always has a glyph and a word.
-// A mark is one column to Ink and to Windows Terminal alike, so none is a character that
-// can be drawn as an emoji (U+2716 and U+2714 are, over the next cell, in Windows
-// Terminal). A terminal set to draw ambiguous-width characters wide, as some are for
-// East Asian text, still draws several of these over two columns.
+// No mark is a character a terminal may draw as an emoji (Windows Terminal does so with
+// U+2716 and U+2714, over the next cell), so each is one column to Ink and to Windows
+// Terminal alike. A terminal set to draw ambiguous-width characters wide, as some are
+// for East Asian text, still draws several of these over two columns.
 import type { Severity } from '../risk.js';
 import type { KeyStatus } from '../api.js';
 
