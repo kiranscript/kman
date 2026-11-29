@@ -809,7 +809,13 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
         const by = (n: number) => setScrollTop((t) => Math.max(0, Math.min(scrollMax, t + n)));
         if (viewing !== undefined) {
           if (key.escape) return setViewing(undefined);
-        } else if (key.escape || key.return) return setDetail(false);
+        } else {
+          // A key's detail says "Enter to answer" of its incident, which may have arrived
+          // while the detail had the keyboard.
+          const due = tab === 'keys' ? incidentFor(data.incidents, selectedId) : undefined;
+          if (key.return && due) return open(due.id);
+          if (key.escape || key.return) return setDetail(false);
+        }
         if (key.pageUp) return by(-Math.max(1, viewRows - 1));
         if (key.pageDown) return by(Math.max(1, viewRows - 1));
         if (key.home || input === 'g') return setScrollTop(0);
@@ -1470,6 +1476,7 @@ function hintsFor({ tab, mode, key, filtered, selectable, movable, nameReady, of
       { k: '↑↓', label: 'scroll', always: true },
       { k: 'PgUp/PgDn', label: 'page', rank: 1 },
       { k: 'g/G', label: 'top/bottom', rank: 0 },
+      ...(marked && tab === 'keys' ? [{ k: 'Enter', label: 'incident', always: true }] : []),
       { k: 'Esc', label: 'back to list', always: true },
       { k: jump, label: 'panels', rank: 0 },
       { k: '?', label: 'help', always: true },

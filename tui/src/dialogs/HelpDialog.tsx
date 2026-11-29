@@ -65,7 +65,7 @@ const DETAIL = {
     ['↑ ↓  j k', 'scroll a line'],
     ['PgUp  PgDn', 'scroll a page'],
     ['g  G  Home  End', 'top, bottom'],
-    ['Esc  Enter', 'give the keyboard back to the list'],
+    ['Esc  Enter', 'give the keyboard back; Enter: the incident'],
   ] as [string, string][],
 };
 

@@ -31,7 +31,7 @@ The screen follows [lazygit](https://github.com/jesseduffield/lazygit): numbered
 | `↑` `↓`, `j` `k`, `PgUp` `PgDn`, `g` `G` | move |
 | `Enter` | on a row marked as an incident, in Status or Keys: open the incident (see [Answering an incident](#answering-an-incident)) |
 | `Enter` (Status) | open the selected key from Needs attention |
-| `Enter` | on any other row of Keys, Upstreams or Audit: hand the keyboard to the main panel, so the arrow keys, `PgUp`/`PgDn`, `g`/`G` scroll it; `Esc` gives it back (on Status, `Enter` opens the selected key or upstream) |
+| `Enter` | on any other row of Keys, Upstreams or Audit: hand the keyboard to the main panel, so the arrow keys, `PgUp`/`PgDn`, `g`/`G` scroll it; `Esc` gives it back, and `Enter` opens the key's incident if one has arrived meanwhile (on Status, `Enter` opens the selected key or upstream) |
 | `J` `K` | scroll the main panel without leaving the list, when its content is taller than it (the bottom border says so) |
 | `/`, `Esc` | filter keys by name, id, tag or upstream, and clear the filter |
 | `n` | create a key |

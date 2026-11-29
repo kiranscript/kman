@@ -394,7 +394,8 @@ export function StatusPanel({
       inner - 1,
     );
   // As rows run out the summary shrinks, keeping the connection, the count, the incidents,
-  // the price and a stale warning longest. Nothing is said twice.
+  // the price and a stale warning longest. No tier says a thing twice. The title's count of
+  // incidents is plain words, so their line, with its mark and colour, stays beside it.
   const tierFor = (n: number): Seg[][] => {
     // With no keys to count, the one row is what is left: updated and the price (and the problem, if stacked short).
     if (n <= 1) return [noKeys && !strip && !open && !incidentsMissing ? head(false) : compactLine()];

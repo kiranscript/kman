@@ -48,6 +48,23 @@ describe('the head of a key’s detail', () => {
     }
   });
 
+  it('is answered by Enter, also when it arrived while the detail had the keyboard', async () => {
+    const client = fakeClient();
+    // Used from enough places that the detail has more than it shows.
+    const places = (['country', 'asn', 'client'] as const).flatMap((kind) => [1, 2, 3].map((i) => place({ kind, value: `${i}${kind}` })));
+    client.places.k_checkout = { key_id: 'k_checkout', places };
+    const m = await mount(client, SMALL, '2', '\r');
+    expect(m.lines().at(-1)).toContain('Esc back to list');
+    expect(m.lines().at(-1)).not.toContain('Enter incident');
+    client.incidents = leaked().incidents;
+    m.stdin.write('r');
+    await until(() => m.screen().includes('Enter to answer'), 'the incident');
+    expect(m.lines().at(-1)).toContain('Enter incident');
+    m.stdin.write('\r');
+    await until(() => m.screen().includes('Incident #12'), 'the incident view');
+    m.unmount();
+  });
+
   it('marks an acknowledged one as such', async () => {
     const m = await mount(leaked(), WIDE, '2', 'j');
     expect(m.screen()).toContain('▲ incident #14 · Enter to answer');
