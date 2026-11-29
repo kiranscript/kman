@@ -489,12 +489,24 @@ export function App({ client, url, configDir, tokenFromEnv, intervalMs, size, co
 
   async function acknowledge(id: number) {
     setNotice({ tone: 'info', text: `Acknowledging incident #${id}…` });
+    let by: string | undefined;
     const { error, ended } = await onIncident(id, `acknowledging incident #${id}`, false, async () => {
-      incident.amend(await client.acknowledgeIncident(id));
+      const got = await client.acknowledgeIncident(id);
+      incident.amend(got);
+      by = got.acknowledged_by;
     });
     if (ended) return;
     if (error) return setNotice({ tone: 'error', text: `Could not acknowledge incident #${id}: ${error}` });
-    setNotice({ tone: 'ok', text: `Acknowledged incident #${id}: it stays open. (kman incident ack ${id})` });
+    // Acknowledging it again changes nothing, so it may be someone else's.
+    setNotice(
+      by && data.actor && by !== data.actor
+        ? { tone: 'error', text: `Incident #${id} was already acknowledged by ${by}: it stays open.` }
+        : {
+            tone: 'ok',
+            // Not knowing who this is, whoever kman records is named.
+            text: `${by && !data.actor ? `Incident #${id} is acknowledged, by ${by}` : `Acknowledged incident #${id}`}: it stays open. (kman incident ack ${id})`,
+          },
+    );
   }
 
   /** Whether a dialog's change cannot be sent now, saying why in the dialog. */
