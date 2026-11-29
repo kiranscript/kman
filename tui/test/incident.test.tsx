@@ -466,6 +466,27 @@ describe('at the smallest size', () => {
     m.unmount();
   });
 
+  it('indents what a long value runs on to, and does not open a list again once its values went', async () => {
+    const client = leaked();
+    const agents = Array.from({ length: 6 }, (_, i) => ({ kind: 'client' as const, value: `agent-${i}/1.0 (a platform with a long name) AppleWebKit/537.36 (like Gecko) end-${i}` }));
+    client.recorded[12]!.known_source_candidates = agents;
+    const m = mount(client, SMALL, 0, 100);
+    await opened(m);
+    await m.press('m', 'v');
+    expect(m.screen()).toContain('Every client #12 saw (6)');
+    expect(m.screen()).toMatch(/│ agent-0\/1\.0/);
+    expect(m.screen()).toMatch(/│   \S.*end-0/);
+    // Withheld while the list is open, and then given again.
+    client.recorded[12]!.known_source_candidates = [{ kind: 'client', withheld: true }];
+    await until(() => m.screen().includes('This was you?'), 'the boxes');
+    client.recorded[12]!.known_source_candidates = agents;
+    await until(() => m.screen().includes('v show all'), 'the values again');
+    await m.settle();
+    expect(m.screen()).toContain('This was you? Incident #12');
+    expect(m.screen()).toContain('Esc cancel');
+    m.unmount();
+  });
+
   it('names an action that a resolved or acknowledged incident does not offer', async () => {
     const client = leaked();
     client.incidents[1]!.state = 'acknowledged';
@@ -823,7 +844,7 @@ describe('safety', () => {
       await m.press('o', 'prod-api', ENTER);
       const said = m.screen().replace(/\s+/g, ' ');
       expect(said, failure.message).toContain('prod-api was rotated by alice, and the new secret did not come here');
-      expect(said, failure.message).not.toContain('kman key rotate k_prod');
+      expect(said, failure.message).not.toContain('kman key rotate');
       m.unmount();
     }
   });
@@ -844,7 +865,7 @@ describe('safety', () => {
     await m.press('o', 'prod-api', ENTER);
     const said = m.screen().replace(/\s+/g, ' ');
     expect(said).toContain('prod-api was rotated by alice, but no new secret arrived here: check with alice before rotating it again');
-    expect(said).not.toContain('kman key rotate k_prod');
+    expect(said).not.toContain('kman key rotate');
     m.unmount();
   });
 
@@ -1043,7 +1064,7 @@ describe('safety', () => {
     const m = mount(client, WIDE);
     await opened(m);
     await m.press('o', 'prod-api', ENTER);
-    expect(m.screen().replace(/[│\s]+/g, ' ')).toContain('If prod-api was rotated');
+    expect(m.screen().replace(/[│\s]+/g, ' ')).toContain('If prod-api was rotated and no one else has the new secret, run kman key rotate k_prod for one you can see.');
     client.rotateKey = async () => {
       Object.assign(client.incidents[0]!, { state: 'resolved', resolution: 'false_positive', resolved_by: 'alice' });
       throw new ApiError('conflict', 'incident 12 is already resolved', 409);

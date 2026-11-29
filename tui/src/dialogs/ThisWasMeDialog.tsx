@@ -82,8 +82,8 @@ export function ThisWasMeDialog({
   // The kind whose values are all listed, and how far down the list is.
   const [list, setList] = useState<{ kind: PickKind; top: number } | undefined>();
   const listed = boxes.find((p) => p.kind === list?.kind && !p.withheld);
-  // A value to a line, wrapped where long.
-  const all = listed ? listed.values.flatMap((v) => wrapLines(v, panelWidth - 4, v.length)) : [];
+  // A value to a line; what a long one runs on to is indented, so it does not read as another.
+  const all = listed ? listed.values.flatMap((v) => wrapLines(v, panelWidth - 6, v.length).map((line, i) => (i ? `  ${line}` : line))) : [];
   const room = Math.max(1, height - LIST_CHROME);
   const top = Math.max(0, Math.min(list?.top ?? 0, all.length - room));
   const listing = listed !== undefined;
@@ -91,6 +91,10 @@ export function ThisWasMeDialog({
     onListing?.(listing);
     return () => onListing?.(false);
   }, [listing, onListing]);
+  // A list whose values went is closed for good: it does not open again unasked.
+  useEffect(() => {
+    if (list && !listed) setList(undefined);
+  }, [list, listed]);
   /** Whether the box under the cursor has more values than it shows. */
   const more = shown[at]?.cut === true && boxes[at]?.withheld === false;
 
@@ -133,7 +137,7 @@ export function ThisWasMeDialog({
           <Text wrap="truncate-end">
             {all.length > room ? (
               <Text dimColor>
-                {top + 1}–{top + room} of {all.length}   <Text bold color={color.key}>↑↓</Text> scroll   {''}
+                lines {top + 1}–{top + room} of {all.length}   <Text bold color={color.key}>↑↓</Text> scroll   {''}
               </Text>
             ) : null}
             <Text bold color={color.key}>Esc</Text>
