@@ -103,8 +103,9 @@ export function columns(rows: Flagged[], width: number, now: number, oneKey: boo
   }
   // What is left goes to the result, and then to the columns that are cut.
   let spare = width - used() - wanted;
-  // An IPv6 address is long: it is shown whole before the others grow.
-  for (const c of ['address', 'org', 'operation', 'model'] as Column[]) {
+  // An IPv6 address is long: it is shown whole before the others grow. A path can be longer
+  // than any model's name, such as a probe's, so the model is made whole before it.
+  for (const c of ['address', 'org', 'model', 'operation'] as Column[]) {
     const have = widths.get(c);
     if (have === undefined || spare <= 0) continue;
     const grow = Math.max(0, Math.min(spare, longest(c) - have));

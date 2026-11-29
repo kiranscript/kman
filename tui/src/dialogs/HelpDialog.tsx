@@ -1,10 +1,12 @@
 import { Box, Text, useInput } from 'ink';
 import type { Tab } from '../ui/chrome.js';
 import { Panel, SectionTitle } from '../ui/parts.js';
+import { wrapLines } from '../format.js';
 import { color, newEntryGlyph, offlineGlyph, okGlyph, severityGlyph, statusStyle } from '../ui/theme.js';
 
 // Grouped as lazygit's keybindings menu is: what works everywhere, then per panel.
 const KEY_W = 24;
+const WIDTH = 78;
 const groups: { title: string; panel?: Tab; rows: [string, string][] }[] = [
   {
     title: 'GLOBAL',
@@ -125,7 +127,7 @@ export function HelpDialog({
     if (key.escape || key.return || _i === '?') onClose();
   });
   return (
-    <Panel title="Keybindings" width={78} tone={color.accent}>
+    <Panel title="Keybindings" width={WIDTH} tone={color.accent}>
       {ordered.map((g, i) => (
         <Box key={g.title} flexDirection="column" marginTop={i === 0 ? 0 : 1}>
           <SectionTitle>{g.title === mine?.title ? `${g.title} (this panel)` : g.title}</SectionTitle>
@@ -146,8 +148,9 @@ export function HelpDialog({
       ))}
       {mine?.panel === 'requests' ? (
         <Box marginTop={1} flexDirection="column">
-          {FLAG_NOTES.map((l) => (
-            <Text key={l} dimColor wrap="wrap">
+          {/* Wrapped here: Ink would start a line with the space it broke at. */}
+          {FLAG_NOTES.flatMap((note) => wrapLines(note, WIDTH - 4, 3)).map((l) => (
+            <Text key={l} dimColor>
               {l}
             </Text>
           ))}
