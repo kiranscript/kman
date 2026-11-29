@@ -82,8 +82,8 @@ export function layout(
 ): Layout {
   // Stacked, whatever the width, when the main panel needs all of it, as a table does.
   const wide = columns >= WIDE && !stacked;
-  // As wide as a list's names, marks and targets need (44 cells, a few more on a wide
-  // screen), and no more: the width goes to the main panel. A long address of the install,
+  // By the screen's width, 44 cells and a few more on a wide one: room for a list's names,
+  // marks and targets, and the rest goes to the main panel. A long address of the install,
   // `address` cells with its border, widens it up to two fifths of the screen and 56, as
   // which install this is must be on screen; one that would not fit even then does not.
   const usual = Math.min(48, Math.max(44, Math.floor(columns * 0.3)));

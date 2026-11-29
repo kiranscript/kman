@@ -53,13 +53,16 @@ describe('the head of a key’s detail', () => {
     // Used from enough places that the detail has more than it shows.
     const places = (['country', 'asn', 'client'] as const).flatMap((kind) => [1, 2, 3].map((i) => place({ kind, value: `${i}${kind}` })));
     client.places.k_checkout = { key_id: 'k_checkout', places };
-    const m = await mount(client, SMALL, '2', '\r');
-    expect(m.lines().at(-1)).toContain('Esc back to list');
+    const m = await mount(client, SMALL, '2');
+    // Enter takes the keyboard only once the places have made the detail long.
+    await until(() => m.lines().at(-1)!.includes('Enter details'), 'a detail with more than it shows');
+    m.stdin.write('\r');
+    await until(() => m.lines().at(-1)!.includes('Esc back to list'), 'the detail to have the keyboard');
     expect(m.lines().at(-1)).not.toContain('Enter incident');
     client.incidents = leaked().incidents;
     m.stdin.write('r');
-    await until(() => m.screen().includes('Enter to answer'), 'the incident');
-    expect(m.lines().at(-1)).toContain('Enter incident');
+    await until(() => m.lines().at(-1)!.includes('Enter incident'), 'the incident');
+    expect(m.screen()).toContain('Enter to answer');
     m.stdin.write('\r');
     await until(() => m.screen().includes('Incident #12'), 'the incident view');
     m.unmount();
