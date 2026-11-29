@@ -4,7 +4,7 @@ import { render } from './render.js';
 
 // The colours the selected line is drawn with. Ink only writes them when told the output
 // takes colour, which has to be said before Ink is loaded.
-async function draw(env: { NO_COLOR?: string }, focused: boolean): Promise<string> {
+async function draw(env: { NO_COLOR?: string }, focused: boolean, note = false): Promise<string> {
   vi.resetModules();
   vi.stubEnv('NO_COLOR', env.NO_COLOR ?? '');
   const { Row } = await import('../src/ui/row.js');
@@ -14,8 +14,8 @@ async function draw(env: { NO_COLOR?: string }, focused: boolean): Promise<strin
       width={30}
       selected
       focused={focused}
-      left={[{ t: '! ', color: color.danger }, { t: 'prod-api' }]}
-      right={[{ t: 'incident', color: color.danger }, { t: ' old', dim: true }]}
+      left={note ? [{ t: '· ', dim: true }, { t: 'prod-api' }] : [{ t: '! ', color: color.danger }, { t: 'prod-api' }]}
+      right={note ? [{ t: 'no cap', dim: true }] : [{ t: 'incident', color: color.danger }, { t: ' old', dim: true }]}
     />,
   );
   const frame = app.lastFrame() ?? '';
@@ -95,6 +95,13 @@ describe('the selected line', () => {
     expect(frame).not.toContain(DIM);
     // The mark and the word still say how severe it is.
     expect(plain(frame)).toMatch(/^! prod-api +incident old$/);
+  });
+
+  it('draws a note, dim elsewhere, in full on the bar', async () => {
+    const frame = await draw({}, true, true);
+    expect(frame).not.toContain(DIM);
+    expect(plain(frame)).toMatch(/^· prod-api +no cap$/);
+    expect(await draw({}, false, true)).toContain(DIM);
   });
 
   it('keeps its colours in a panel that is not focused', async () => {

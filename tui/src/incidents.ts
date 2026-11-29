@@ -130,6 +130,7 @@ const actionWords: Record<string, string> = {
   'incident.expire': 'expired: nobody acknowledged it',
   'known_source.create': 'known source added',
   'key.disable': 'key disabled',
+  'key.enable': 'key enabled',
   'key.rotate': 'key rotated',
   'key.revoke': 'key revoked',
 };
@@ -152,6 +153,10 @@ const pickKinds: { kind: PickKind; source: SourceKind }[] = [
   { kind: 'client', source: 'client' },
   { kind: 'network', source: 'cidr' },
 ];
+
+/** Whether ticking `kind` would add something else among `after` than it would among `before`. */
+export const pickChanged = (before: Pick[] | undefined, after: Pick[] | undefined, kind: PickKind): boolean =>
+  JSON.stringify(before?.find((p) => p.kind === kind)) !== JSON.stringify(after?.find((p) => p.kind === kind));
 
 /** The boxes of "this was me": the API picks places by kind, so one box for each kind seen. */
 export function picks(d: IncidentDetail): Pick[] {

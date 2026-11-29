@@ -79,7 +79,8 @@ export function ResolveDialog({
               </Box>
             </Box>
           ))}
-          <Command>{`kman incident resolve ${id} --as <confirmed|false-positive>`}</Command>
+          {/* Each as it would be run: a shell cannot run a choice still to be made. */}
+          <Command>{choices.map((c) => cli.resolve(id, c.as)).join('\n')}</Command>
         </Box>
       )}
       {error ? (

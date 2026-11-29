@@ -54,8 +54,8 @@ const groups: { title: string; panel?: Tab; rows: [string, string][] }[] = [
 
 /** What the flags of the requests table claim, and what they cannot. */
 const FLAG_NOTES = [
-  '! a canary key, or like what an open incident saw (maybe your own use).',
-  '▲ refused, or unknown key. Never !: what no rule raised (learning, a known',
+  `${severityGlyph.danger} a canary key, or like what an open incident saw (maybe your own use).`,
+  `${severityGlyph.warn} refused, or unknown key. Never ${severityGlyph.danger}: what no rule raised (learning, a known`,
   'source), resolved incidents, and detections past the 100 listed.',
 ];
 
@@ -157,10 +157,10 @@ export function HelpDialog({
       <Box marginTop={1} flexDirection="column">
         <SectionTitle>MARKS</SectionTitle>
         <Text dimColor>
-          {statusStyle.active.glyph} active   {statusStyle.disabled.glyph} disabled   {statusStyle.revoked.glyph} revoked   {okGlyph} ok
+          {statusStyle.active.glyph} active  {statusStyle.disabled.glyph} disabled  {statusStyle.revoked.glyph} revoked  {okGlyph} ok
         </Text>
         <Text dimColor>
-          {severityGlyph.danger} danger   {severityGlyph.warn} warning   {severityGlyph.info} note or message   {newEntryGlyph} new entry   {offlineGlyph} not connected
+          {severityGlyph.danger} danger  {severityGlyph.warn} warning  {severityGlyph.info} note or message  {newEntryGlyph} new entry  {offlineGlyph} not connected
         </Text>
       </Box>
     </Panel>

@@ -2,7 +2,7 @@ import { Box, Text } from 'ink';
 import { useEffect, useState } from 'react';
 import { fit, wrapLines } from '../format.js';
 import { Hint } from './parts.js';
-import { color, offlineGlyph, okGlyph, severityGlyph } from './theme.js';
+import { color, offlineGlyph, okGlyph, severityGlyph, statusStyle } from './theme.js';
 import type { Link } from '../useAdmin.js';
 
 /** The panels on the left, in order. The number is the key that jumps to each. */
@@ -20,7 +20,8 @@ export const TABS: { id: Tab; label: string }[] = [
 export function linkBadge(link: Link): { glyph: string; word: string; color?: string } {
   switch (link.state) {
     case 'ok':
-      return { glyph: '●', word: 'live', color: color.ok };
+      // The dot of an active key, on purpose: both say that it works.
+      return { glyph: statusStyle.active.glyph, word: 'live', color: color.ok };
     case 'down':
       // The server answered, so it is there: say what kind of answer, not "offline".
       if (link.answered) {

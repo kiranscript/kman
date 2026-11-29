@@ -73,14 +73,14 @@ const segLen = (segs: Seg[]) => segs.reduce((n, x) => n + textWidth(x.t), 0);
 const pad = (segs: Seg[], w: number): Seg[] => [...segs, { t: ' '.repeat(Math.max(0, w - segLen(segs))) }];
 
 /** Between two parts of a summary line. */
-const SEPARATOR: Seg = { t: '·', dim: true };
+const SEPARATOR: Seg = { t: '·', dim: true, separator: true };
 
 /**
  * The segments without a separator at the start, and the space after it: a line has none
- * to open it. It is told by identity, as the mark for a note is the same dot and stays.
+ * to open it. It is told by its flag, as the mark for a note is the same dot and stays.
  */
 function withoutLeadingSeparator(segs: Seg[]): Seg[] {
-  if (segs[0] !== SEPARATOR) return segs;
+  if (!segs[0]?.separator) return segs;
   const rest = segs.slice(1);
   while (rest[0] && rest[0].t.trim() === '') rest.shift();
   if (rest[0]) rest[0] = { ...rest[0], t: rest[0].t.trimStart() };
