@@ -1,0 +1,51 @@
+# Throwaway, never merged: the browser checks behind ADR 0016 (kman#154).
+name: dashboard browser checks
+
+on:
+  push:
+    branches: [research/dashboard-browser-checks]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: ${{ matrix.os }} ${{ matrix.browser }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26, macos-15, windows-latest]
+        browser: [chrome, firefox, edge, safari, safari-plain]
+        exclude:
+          - { os: ubuntu-latest, browser: safari }
+          - { os: ubuntu-latest, browser: safari-plain }
+          - { os: ubuntu-latest, browser: edge }
+          - { os: windows-latest, browser: safari }
+          - { os: windows-latest, browser: safari-plain }
+          - { os: macos-26, browser: edge }
+          - { os: macos-15, browser: edge }
+          - { os: macos-15, browser: chrome }
+          - { os: macos-15, browser: firefox }
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Let safaridriver drive Safari
+        if: matrix.browser == 'safari'
+        run: sudo safaridriver --enable
+      - name: Run the checks
+        shell: bash
+        env:
+          BROWSER: ${{ matrix.browser }}
+          CHECK_NAME: ${{ matrix.os }}-${{ matrix.browser }}
+        run: node docs/research/dashboard-browser-checks/harness.mjs "$BROWSER"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ matrix.os }}-${{ matrix.browser }}
+          path: docs/research/dashboard-browser-checks/results-*.json
