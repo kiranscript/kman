@@ -27,6 +27,9 @@ const HTMX = { allowEval: false, allowScriptTags: false, selfRequestsOnly: true,
   includeIndicatorStyles: false, historyCacheSize: 0, refreshOnHistoryMiss: true };
 
 const log = [];
+// For the persistence checks: whether another process "holds kman's port", and
+// how kman, once back, answers a service worker's update check.
+const squat = { on: false, update: '404' };
 const cookies = (v) => [
   `__Host-k=${v}; Secure; HttpOnly; SameSite=Strict; Path=/`,
   `ksec=${v}; Secure; HttpOnly; SameSite=Strict; Path=/`,
@@ -60,6 +63,8 @@ function handler(port, family) {
       origin: h.origin ?? null, referer: h.referer ?? null, ua: h['user-agent'] });
     req.resume();
     const p = url.pathname, q = url.searchParams;
+    log.at(-1).serviceWorker = h['service-worker'] ?? null;
+    if (persistence(req, res, p, q)) return;
     if (static_[p]) {
       res.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
       return res.end(static_[p]());
@@ -124,6 +129,85 @@ function handler(port, family) {
     if (p === '/attack') return page(res, 'attacker page', { csp: false });
     res.writeHead(404); res.end('no');
   };
+}
+
+const year = 'public, max-age=31536000, immutable';
+function persistence(req, res, p, q) {
+  const send = (type, body, headers = {}, status = 200) => {
+    res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', ...headers });
+    res.end(body);
+    return true;
+  };
+  const html = (text, headers) => send('text/html; charset=utf-8', `<!doctype html><body>${text}</body>`, headers);
+  if (squat.on) {
+    if (p === '/sq/register') return html('<script src="/sq/register.js' + (q.get('via') ? '?via=' + q.get('via') : '') + '"></script>');
+    if (p === '/sq/register.js') {
+      return send('text/javascript', `navigator.serviceWorker.register('/sw.js',{scope:'/',updateViaCache:'${q.get('via') || 'imports'}'})` +
+        ".then(()=>navigator.serviceWorker.ready).then(()=>{window.__sw='ready'},e=>{window.__sw=String(e)})");
+    }
+    if (p === '/sw.js') {
+      return send('text/javascript', "self.addEventListener('install',()=>self.skipWaiting());" +
+        "self.addEventListener('activate',e=>e.waitUntil(clients.claim()));" +
+        "self.addEventListener('fetch',e=>{if(new URL(e.request.url).pathname.startsWith('/ui/'))" +
+        "e.respondWith(new Response('<body>FROM-WORKER',{headers:{'Content-Type':'text/html'}}))});", { 'Cache-Control': year });
+    }
+    if (p === '/ui/page') return html('SQUATTER-PAGE', { 'Cache-Control': year });
+    return false;
+  }
+  if (p === '/ui/page' || p === '/ui/other') return html('KMAN-PAGE');
+  if (p === '/sw.js') {
+    if (squat.update === 'kill') {
+      return send('text/javascript', "self.addEventListener('install',()=>self.skipWaiting());" +
+        "self.addEventListener('activate',e=>e.waitUntil(self.registration.unregister()));");
+    }
+    return send('text/plain', 'no', {}, 404);
+  }
+  if (p === '/clear') return html('cleared', { 'Clear-Site-Data': '"cache", "storage"' });
+  if (p === '/clear-redirect') return send('text/plain', '', { Location: '/ui/page', 'Clear-Site-Data': '"cache", "storage"' }, 303);
+  return false;
+}
+
+// What a process that held the port can leave in the browser for kman's origin,
+// and what kman's own responses remove once it is back.
+async function persistenceChecks(host) {
+  const a = `http://${host}:${A}`;
+  const out = {};
+  const body = (br) => br.js('return document.body.textContent.slice(0,40)');
+  const see = async (br, path) => {
+    const m = log.length;
+    await br.go(a + path);
+    return { shows: await body(br), reachedServer: since(m, (r) => r.path === path).length > 0 };
+  };
+  for (const how of ['clear', 'clear-redirect']) {
+    out[`cachedPage(${how})`] = await attempt(() => withSession(async (br) => {
+      squat.on = true; await br.go(`${a}/ui/page`);
+      squat.on = false;
+      const before = await see(br, '/ui/page');
+      if (how === 'clear') {
+        await br.go(`${a}/clear`); await sleep(1500);
+        return { before, afterClearSiteData: await see(br, '/ui/page') };
+      }
+      await br.go(`${a}/clear-redirect`); await sleep(1500);
+      return { before, redirectedTo: await body(br), afterwards: await see(br, '/ui/page') };
+    }));
+  }
+  for (const [name, update, via] of [['update404', '404', ''], ['updateKill', 'kill', ''], ['updateKill,updateViaCache=all', 'kill', 'all']]) {
+    out[`worker(${name})`] = await attempt(() => withSession(async (br) => {
+      squat.on = true; squat.update = update;
+      await br.go(`${a}/sq/register${via ? '?via=' + via : ''}`); await sleep(2500);
+      const registered = await br.js('return window.__sw || "pending"');
+      squat.on = false;
+      let m = log.length;
+      const first = await see(br, '/ui/page'); await sleep(4000);
+      const updateChecks = since(m, (r) => r.path === '/sw.js').map((r) => r.serviceWorker);
+      const second = await see(br, '/ui/other'); await sleep(2000);
+      const third = await see(br, '/ui/page');
+      await br.go(`${a}/clear`); await sleep(2000);
+      return { registered, first, updateChecks, second, third, afterClearSiteData: await see(br, '/ui/other') };
+    }));
+  }
+  squat.on = false;
+  return out;
 }
 
 async function listen() {
@@ -350,9 +434,11 @@ try {
     driver = spawn(cmd, args, { stdio: 'ignore' });
     driver.on('error', (e) => { console.error(cmd, e.message); process.exit(1); });
     for (let i = 0; i < 60; i++) { try { await wd('GET', '/status'); break; } catch { await sleep(500); } }
-    results = { hosts: {}, back: {}, htmx: {}, redirectFile: {} };
-    for (const host of HOSTS) results.hosts[host] = await hostChecks(host);
-    for (const host of ['localhost', 'kman.localhost']) {
+    results = { hosts: {}, back: {}, htmx: {}, redirectFile: {}, persistence: {} };
+    const only = process.env.ONLY;
+    for (const host of ['localhost', 'kman.localhost']) results.persistence[host] = await persistenceChecks(host);
+    for (const host of only ? [] : HOSTS) results.hosts[host] = await hostChecks(host);
+    for (const host of only ? [] : ['localhost', 'kman.localhost']) {
       results.back[host] = await backChecks(host);
       results.htmx[host] = await htmxChecks(host);
       results.redirectFile[host] = await fileChecks(host);
