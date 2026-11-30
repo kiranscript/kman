@@ -66,6 +66,14 @@ _Avoid_: User, admin (too vague)
 The web interface, served by kman itself, for watching keys and responding to leaks.
 _Avoid_: Web UI, console, TUI (the TUI is a separate client; see below)
 
+**Login link**:
+The single-use address `kman dashboard` gives an operator to sign a browser in. It works once, for 60 seconds, and only its page's "Sign in" button uses it.
+_Avoid_: Magic link, token (a login link is not an admin token)
+
+**Dashboard session**:
+A browser's signed-in state, made by a login link or a pasted admin token, acting under that admin token's name. kman holds it only in memory: it ends after 12 hours idle or 7 days, on sign-out, when its admin token is rotated or revoked, and when kman stops.
+_Avoid_: Session (alone it means a realtime session)
+
 **TUI**:
 A terminal client of the admin API that watches a running kman. `kman tui` is read-only and part of the binary; the one in `tui/` also shows recent requests, flagging those that used a canary, look like an open incident or were refused, and can disable, enable, revoke and create virtual keys and answer an incident (acknowledge it, say it was you, resolve it, rotate its key or arm its canary again), and is a separate package. Neither runs the server.
 _Avoid_: Dashboard (the dashboard is the web interface served by kman)
