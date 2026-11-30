@@ -1,23 +1,37 @@
 package main
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
-func TestDashboardURLIsOptionalAndMustBeAnHTTPAddress(t *testing.T) {
-	c, err := loadConfig(writeConfig(t, goodConfig), noEnv)
-	if err != nil || c.Dashboard.URL != "" {
-		t.Fatalf("with no dashboard.url: %v, %q; want none, which is the default", err, c.Dashboard.URL)
+func TestDashboardConfigAcceptsTheURLAndOffSwitch(t *testing.T) {
+	for _, tc := range []struct {
+		yaml     string
+		url      string
+		disabled bool
+	}{
+		{"", "", false},
+		{"dashboard:\n  url: https://kman.example.com\n", "https://kman.example.com", false},
+		{"dashboard: false\n", "", true},
+		{"dashboard: true\n", "", false},
+	} {
+		c, err := loadConfig(writeConfig(t, goodConfig+tc.yaml), noEnv)
+		if err != nil || c.Dashboard.URL != tc.url || c.Dashboard.Disabled != tc.disabled {
+			t.Errorf("dashboard from %q: %+v, %v", tc.yaml, c.Dashboard, err)
+		}
 	}
-	c, err = loadConfig(writeConfig(t, goodConfig+"dashboard:\n  url: https://kman.example.com\n"), noEnv)
-	if err != nil || c.Dashboard.URL != "https://kman.example.com" {
-		t.Fatalf("with dashboard.url: %v, %q", err, c.Dashboard.URL)
+	_, err := loadConfig(writeConfig(t, goodConfig+"dashboard:\n  wrong: true\n"), noEnv)
+	if err == nil {
+		t.Error("dashboard accepted an unknown setting")
 	}
-	for name, v := range map[string]string{"no scheme": "kman.example.com", "another scheme": "ftp://kman.example.com", "a login": "https://u:p@kman.example.com"} {
-		_, err := loadConfig(writeConfig(t, goodConfig+"dashboard:\n  url: "+v+"\n"), noEnv)
-		if err == nil || !strings.Contains(err.Error(), "dashboard.url") {
-			t.Errorf("%s: loadConfig = %v, want an error naming dashboard.url", name, err)
+}
+
+func TestDashboardURLMisconfigurationLeavesAdminEnabled(t *testing.T) {
+	for _, raw := range []string{"ftp://kman.example.com", "http://kman.example.com", "http://u:p@127.0.0.1", "https://kman.example.com/ui"} {
+		c, err := loadConfig(writeConfig(t, goodConfig+"dashboard:\n  url: "+raw+"\n"), noEnv)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.planDashboard(); err == nil {
+			t.Errorf("dashboard available at invalid URL %q", raw)
 		}
 	}
 }

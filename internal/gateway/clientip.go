@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// clientIP is the address a request is counted as coming from: the connection's,
+// ClientIP is the address a request is counted as coming from: the connection's,
 // or, when the connection is from a trusted proxy, the client that proxy
 // reports in X-Forwarded-For. It is the zero Addr when there is none, as on a
 // Unix socket.
@@ -18,7 +18,7 @@ import (
 // (an internal one). An entry that isn't an address ends the walk at the
 // proxy's own address, which is safe: it throttles all of that proxy's clients
 // as one.
-func clientIP(r *http.Request, trusted []netip.Prefix) netip.Addr {
+func ClientIP(r *http.Request, trusted []netip.Prefix) netip.Addr {
 	peer := parseConn(r.RemoteAddr)
 	if !peer.IsValid() || !isTrusted(trusted, peer) {
 		return peer

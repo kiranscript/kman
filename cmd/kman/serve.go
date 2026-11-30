@@ -12,11 +12,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 	"github.com/kiranscript/kman/internal/adminapi"
 	"github.com/kiranscript/kman/internal/alerts"
+	"github.com/kiranscript/kman/internal/dashboard"
 	"github.com/kiranscript/kman/internal/detect"
 	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/gateway"
@@ -70,6 +72,10 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	cfg, err := loadConfig(filepath.Join(configDir, configFile), s.getenv)
 	if err != nil {
 		return err
+	}
+	dash, err := cfg.planDashboard()
+	if err != nil {
+		log.Warn("dashboard disabled", "reason", err)
 	}
 	// serve never initialises an empty data directory: store.Open would.
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, store.FileName)); err != nil {
@@ -125,7 +131,14 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	// (ADR 0008). The vault holds each channel's address once admin has loaded it.
 	var svc *admin.Service       // made below, after alerts, which it calls; the warnings read its settings
 	var incidents *detect.Engine // made just below, after alerts, which it alerts through and which records a canary's use with it
-	alert := alerts.New(alerts.Options{Store: st, Secret: v.Credential, Now: s.now, DashboardURL: cfg.Dashboard.URL, Log: log,
+	var dashboardReady atomic.Bool
+	alert := alerts.New(alerts.Options{Store: st, Secret: v.Credential, Now: s.now, Log: log,
+		DashboardURL: func() string {
+			if dashboardReady.Load() {
+				return dash.origin.String()
+			}
+			return ""
+		},
 		Limits: alertLimits, Settings: alertSettings(func() *admin.Service { return svc }),
 		CanaryIncident: func(tx *store.Tx, keyID string, at time.Time, ev store.Evidence) (int64, bool, error) {
 			// A canary's use opens or escalates the canary's incident. The canary's
@@ -140,8 +153,8 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	// The update check is the one thing kman asks the network by itself, and only
 	// when the operator turned it on (ADR 0008).
 	var updates *updateChecker
-	var proxyURL string // assigned after binding, before the first admin request
-	adminOpts := admin.Options{ProxyURL: func() string { return proxyURL }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
+	var proxyURL, dashboardURL, dashboardPort string // assigned after binding, before the first admin request
+	adminOpts := admin.Options{ProxyURL: func() string { return proxyURL }, DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
 		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo),
 		Spend: func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) }}
 	if cfg.UpdateCheck {
@@ -205,16 +218,51 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 		more = append(more, updateMetric(updates))
 	}
 	metrics := pipe.handler(s.now, priceDataGenerated(), more...)
-	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus, TrustedProxies: cfg.trustedProxies()}
+	trustedProxies := cfg.trustedProxies()
+	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus, TrustedProxies: trustedProxies}
 	if geo != nil { // a nil *geoip.DB in the interface would be a database that knows nothing
 		gwOpts.Geo = geo
 	}
 	proxy := gateway.New(gwOpts)
-	ls, err := listen(cfg, log, proxy, adminHandler(svc, log, metrics))
+	ls, err := listen(cfg, dash, log, proxy, adminHandler(svc, log, metrics))
 	if err != nil {
 		return err
 	}
 	proxyURL = ls[0].localURL(cfg.ProxyListen)
+	if dash.addr != "" {
+		origin := dash.origin
+		for _, l := range ls {
+			if l.name != dash.name() {
+				continue
+			}
+			_, dashboardPort, _ = net.SplitHostPort(l.l.Addr().String())
+			if origin.Host == "" {
+				origin, err = dashboard.ParseOrigin("http://kman.localhost:"+dashboardPort, false)
+				if err != nil {
+					for _, l := range ls {
+						l.l.Close()
+					}
+					return err
+				}
+			}
+			dashboardURL = origin.String()
+			break
+		}
+		ui := dashboard.New(origin, svc, dashboard.Options{
+			Log: log, Now: s.now,
+			ClientIP: func(r *http.Request) string {
+				if ip := gateway.ClientIP(r, trustedProxies); ip.IsValid() {
+					return ip.String()
+				}
+				return ""
+			},
+		})
+		for _, l := range ls {
+			if l.name == dash.name() {
+				l.srv.Handler = ui.Wrap(l.srv.Handler)
+			}
+		}
+	}
 	if cfg.MetricsListen != "" {
 		ml, err := newListener("metrics", cfg.MetricsListen, ListenerTLS{}, metricsOnly(metrics), log)
 		if err != nil {
@@ -232,6 +280,7 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	for _, l := range ls {
 		go func() { errs <- l.serve() }()
 	}
+	dashboardReady.Store(true)
 	log.Info("kman is running")
 
 	select {
@@ -240,6 +289,7 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	case err = <-errs:
 		log.Error("a listener failed; shutting down", "err", err)
 	}
+	dashboardReady.Store(false)
 	if s.stopSignals != nil {
 		s.stopSignals() // a second signal ends the process at once
 	}
@@ -315,22 +365,36 @@ func (l *listener) serve() error {
 	return fmt.Errorf("%s listener: %w", l.name, err)
 }
 
-// listen binds the proxy and admin listeners, or neither.
-func listen(cfg Config, log *slog.Logger, proxyH, adminH http.Handler) ([]*listener, error) {
+// listen binds all configured listeners, or closes them all on failure.
+func listen(cfg Config, dash dashboardPlan, log *slog.Logger, proxyH, adminH http.Handler) ([]*listener, error) {
 	proxy, err := newListener("proxy", cfg.ProxyListen, cfg.TLS.Proxy, proxyH, log)
 	if err != nil {
 		return nil, err
 	}
-	adm, err := newListener("admin", cfg.AdminListen, cfg.TLS.Admin, adminH, log)
+	ls := []*listener{proxy}
+	switch {
+	case dash.shared:
+		ls, err = appendDashboardListeners(ls, dash, adminH, log)
+	default:
+		var adm *listener
+		adm, err = newListener("admin", cfg.AdminListen, cfg.TLS.Admin, adminH, log)
+		if err == nil {
+			ls = append(ls, adm)
+		}
+		if err == nil && dash.addr != "" {
+			ls, err = appendDashboardListeners(ls, dash, http.NotFoundHandler(), log)
+		}
+	}
 	if err != nil {
-		proxy.l.Close()
+		for _, l := range ls {
+			l.l.Close()
+		}
 		return nil, err
 	}
-	return []*listener{proxy, adm}, nil
+	return ls, nil
 }
 
-// adminHandler serves the admin listener: the admin API under /admin/v1, and
-// /metrics behind an admin token. The dashboard (M3) is not served yet.
+// adminHandler serves the admin API and /metrics behind an admin token.
 func adminHandler(svc *admin.Service, log *slog.Logger, metrics http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle(adminapi.Prefix+"/", adminapi.Handler(svc, log))
@@ -360,7 +424,7 @@ func newListener(name, addr string, t ListenerTLS, h http.Handler, log *slog.Log
 		}
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%s listener: %w", name, err)
+		return nil, fmt.Errorf("%s listener on %s: %w", name, addr, err)
 	}
 	log.Info(name+" listening", "addr", shown, "tls", tc != nil)
 	srv := &http.Server{

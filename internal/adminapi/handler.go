@@ -67,6 +67,9 @@ func authenticated(svc Service, log *slog.Logger, rt route) http.Handler {
 			return
 		}
 		ctx := admin.WithCaller(r.Context(), admin.Caller{Actor: actor, ClientIP: clientIP(r)})
+		if rt.id == createDashboardLoginLink {
+			ctx = admin.WithAdminTokenProof(ctx, strings.TrimSpace(secret))
+		}
 		var req any
 		if rt.req != nil {
 			if req, err = bind(r, rt.req); err != nil {

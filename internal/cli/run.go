@@ -25,6 +25,8 @@ type Env struct {
 	Stdout, Stderr io.Writer
 	Stdin          io.Reader
 	Getenv         func(string) string
+	// OnWSL detects WSL when its environment variables are absent.
+	OnWSL func() bool
 	// ConfigDir is the default config directory, which holds the
 	// credentials file. --config-dir overrides it.
 	ConfigDir string
@@ -59,6 +61,7 @@ type command struct {
 }
 
 var commands = []command{
+	{"dashboard", "open a single-use sign-in link for the web dashboard", cmdWebDashboard},
 	{"tui", "browse keys, exposure, audit and upstreams in a terminal", cmdDashboard},
 	{"login", "save an admin URL and token for the commands on this machine", cmdLogin},
 	{"logout", "remove the saved admin URL and token", cmdLogout},

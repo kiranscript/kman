@@ -122,6 +122,11 @@ func unwrapURLError(err error) error {
 	return err
 }
 
+func (c *client) CreateDashboardLoginLink(ctx context.Context, req admin.CreateDashboardLoginLinkRequest) (admin.DashboardLoginLink, error) {
+	var out admin.DashboardLoginLink
+	return out, c.do(ctx, "POST", "/dashboard/login-links", nil, req, &out)
+}
+
 func (c *client) Whoami(ctx context.Context) (admin.Whoami, error) {
 	var out admin.Whoami
 	return out, c.do(ctx, "GET", "/whoami", nil, nil, &out)

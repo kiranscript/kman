@@ -1,0 +1,83 @@
+package dashboard
+
+templ layout(p pageData) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="htmx-config" content={ `{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}` }/>
+			<title>kman Dashboard</title>
+			if p.kind != pageOrigin {
+				<link rel="stylesheet" href={ p.assets + "dashboard.css" }/>
+			}
+			if p.kind == pageHome {
+				<script src={ p.assets + "htmx.min.js" } defer></script>
+				<script src={ p.assets + "htmx-sse.js" } defer></script>
+			}
+			if p.kind == pageReload {
+				<script src={ p.assets + "reload.js" } defer></script>
+			}
+		</head>
+		<body>
+			if p.kind == pageHome {
+				<div class="shell">
+					<header class="masthead">
+						<span class="brand">kman</span>
+						<form action="/ui/logout" method="post"><button type="submit">Sign out</button></form>
+					</header>
+					<main class="workspace" aria-label="Dashboard">
+						<aside class="rail" aria-hidden="true"></aside>
+						<div class="list-pane"></div>
+						<div class="detail-pane"></div>
+					</main>
+				</div>
+			} else {
+				<main class="card">
+					<span class="brand">kman</span>
+					switch p.kind {
+						case pagePaste:
+							@pastePage(p)
+						case pageLink:
+							<h1>Sign in to kman</h1>
+							<form method="post">
+								<input type="hidden" name="next" value={ p.next }/>
+								<button type="submit">Sign in</button>
+							</form>
+						case pageExpired:
+							<h1>Sign-in link expired or already used</h1>
+							<p>Run <code>kman dashboard</code> again. If you did not use the link, check <code>kman audit</code> and rotate your admin token.</p>
+						case pageOrigin:
+							<h1>Open the dashboard</h1>
+							<p><a href={ templ.URL(p.origin) }>Continue to the kman dashboard</a></p>
+							<p>If your browser cannot open this address, set <code>dashboard.url</code> in your configuration.</p>
+						case pageReload:
+							<h1>Opening the dashboard</h1>
+							<p>If the page does not open, reload it to continue.</p>
+						default:
+							<h1>Page not found</h1>
+							<p><a href="/ui/">Return to the dashboard</a></p>
+					}
+				</main>
+			}
+		</body>
+	</html>
+}
+
+templ pastePage(p pageData) {
+	<h1>Sign in to kman</h1>
+	<p>Run this command in your terminal to open a sign-in link.</p>
+	<pre><code>{ p.command() }</code></pre>
+	<details open?={ p.wrongToken }>
+		<summary>No terminal?</summary>
+		if p.wrongToken {
+			<p role="alert">That admin token could not sign in.</p>
+		}
+		<form action="/ui/login" method="post">
+			<input type="hidden" name="next" value={ p.next }/>
+			<label for="token">Admin token</label>
+			<input id="token" name="token" type="password" autocomplete="off" required/>
+			<button type="submit">Sign in</button>
+		</form>
+	</details>
+}

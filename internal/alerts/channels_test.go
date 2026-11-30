@@ -108,7 +108,7 @@ func TestAnAlertLinksToItsIncidentOnlyWhenTheDashboardURLIsSet(t *testing.T) {
 	}{{"unset", "", false}, {"set", "https://kman.example.com/", true}} {
 		t.Run(c.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				in := newInstall(t, func(o *alerts.Options) { o.DashboardURL = c.dashboard })
+				in := newInstall(t, func(o *alerts.Options) { o.DashboardURL = func() string { return c.dashboard } })
 				in.channel("ch_s", "slack", "slack.test", "low", true, "")
 				in.channel("ch_w", "webhook", "hook.test", "low", true, "kmwhsec_x")
 				in.svc.Notify(context.Background(), a)

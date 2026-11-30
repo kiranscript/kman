@@ -13,6 +13,7 @@ import (
 	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/registry"
 	"github.com/kiranscript/kman/internal/store"
+	"github.com/kiranscript/kman/internal/token"
 	"github.com/kiranscript/kman/internal/vault"
 )
 
@@ -20,6 +21,8 @@ import (
 // the CLI's client implements it over /admin/v1. Each method reads its
 // caller from ctx.
 type API interface {
+	CreateDashboardLoginLink(ctx context.Context, req CreateDashboardLoginLinkRequest) (DashboardLoginLink, error)
+
 	Whoami(ctx context.Context) (Whoami, error)
 
 	CreateAdminToken(ctx context.Context, req CreateAdminTokenRequest) (CreatedAdminToken, error)
@@ -101,6 +104,8 @@ type Options struct {
 	Store *store.Store
 	// ProxyURL returns the bound proxy origin as reached from the server host.
 	ProxyURL func() string
+	// DashboardOrigin returns the origin once serve has bound the dashboard, or empty if off.
+	DashboardOrigin func() (origin, listenPort string)
 	// Now is the clock: admin never reads the wall clock itself.
 	Now func() time.Time
 	// Rand is where new secrets come from. It defaults to crypto/rand; the
@@ -165,7 +170,9 @@ type Service struct {
 	update  func() UpdateStatus
 
 	// The proxy address is available once serve has bound its listeners.
-	proxyURL func() string
+	proxyURL        func() string
+	dashboardOrigin func() (origin, listenPort string)
+	dashboard       dashboardCredentials
 
 	// bus is where live event streams subscribe, and streams are the ones open.
 	bus          *events.Bus
@@ -185,6 +192,9 @@ type Service struct {
 func New(opts Options) *Service {
 	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams()}
 	s.settle = make(chan struct{}, 1)
+	s.dashboardOrigin = opts.DashboardOrigin
+	s.dashboard.links = make(map[token.Hash]dashboardCredential)
+	s.dashboard.sessions = make(map[token.Hash]dashboardCredential)
 	if s.rand == nil {
 		s.rand = rand.Reader
 	}

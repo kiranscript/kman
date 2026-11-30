@@ -51,7 +51,7 @@ func (g *Gateway) limit(x *exchange) *refusal {
 // too. A key that is revoked, expired or disabled was presented by someone who
 // holds its secret, and isn't counted.
 func (g *Gateway) guarded(x *exchange) *refusal {
-	x.ip = clientIP(x.r, g.opts.TrustedProxies)
+	x.ip = ClientIP(x.r, g.opts.TrustedProxies)
 	if !g.limiter.AllowInvalid(x.ip) {
 		return &refusal{code: codeRateLimited, retryAfter: time.Minute,
 			message: "Too many invalid virtual keys have come from this address. Try again in a minute."}

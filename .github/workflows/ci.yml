@@ -9,9 +9,8 @@
 # job passed.
 #
 # The canary deadline gate (e2e, TestCanaryDeadlineGate) is its own
-# job below, and also runs with go test. Two gates of SPEC §17 join later, with
-# the code they check: templ generate with no diff (the dashboard, M3), and the
-# secret-leak sweep (after v0.1.0).
+# job below, and also runs with go test. The secret-leak sweep joins after
+# v0.1.0.
 #
 # Speed: every job starts at once, so a run takes as long as its slowest job.
 # Go's build and test caches come from the last push to main
@@ -67,6 +66,11 @@ jobs:
         run: |
           go mod tidy -diff
           go -C tools mod tidy -diff
+      - name: templ generate has no diff
+        run: |
+          go -C tools tool templ generate -path ../internal/dashboard
+          git diff --exit-code -- internal/dashboard
+          test -z "$(git status --porcelain --untracked-files=all -- internal/dashboard)"
       - uses: ./.github/actions/save-go-cache
 
   test:
@@ -91,6 +95,24 @@ jobs:
         if: runner.os == 'Linux'
         run: go -C tools test ./...
       - uses: ./.github/actions/save-go-cache
+
+  dashboard-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          cache: test
+      - name: Dashboard browser gate
+        env:
+          KMAN_E2E_BROWSER: google-chrome
+        run: go test -count=1 -run '^(TestDashboardBrowserSignIn|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters)$' ./e2e
 
   sdk-e2e:
     # SPEC §17: the pinned official SDKs, through the real binary. KMAN_E2E_SDK
@@ -408,7 +430,7 @@ jobs:
 
   required:
     if: always()
-    needs: [lint, test, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench, tui]
+    needs: [lint, test, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench, tui]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0

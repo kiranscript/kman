@@ -110,14 +110,14 @@ func (h *home) serve(t *testing.T, args ...string) *server {
 			line := sc.Text()
 			s.logs.add(line)
 			if m := listening.FindStringSubmatch(line); m != nil {
-				if m[1] == "proxy" {
+				if m[1] == "proxy" && s.proxy == "" {
 					s.proxy = m[2]
-				} else {
+				} else if m[1] == "admin" && s.admin == "" {
 					s.admin = m[2]
 				}
-				if s.proxy != "" && s.admin != "" {
-					close(up)
-				}
+			}
+			if strings.HasSuffix(line, `msg="kman is running"`) && s.proxy != "" && s.admin != "" {
+				close(up)
 			}
 		}
 		io.Copy(io.Discard, stderr)
