@@ -1,0 +1,196 @@
+{
+  "mode": "edge",
+  "version": {
+    "browser": "MicrosoftEdge",
+    "version": "158.0.4370.33",
+    "platform": "windows"
+  },
+  "os": "Windows_NT 10.0.26100",
+  "date": "2026-11-30",
+  "listening": {
+    "v4:28481": "listening",
+    "v6:28481": "listening",
+    "v4:28499": "listening",
+    "v6:28499": "listening"
+  },
+  "hosts": {},
+  "back": {},
+  "htmx": {},
+  "redirectFile": {},
+  "persistence": {
+    "localhost": {
+      "cachedPage(clear)": {
+        "before": {
+          "shows": "SQUATTER-PAGE",
+          "reachedServer": false
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "cachedPage(clear-redirect)": {
+        "before": {
+          "shows": "SQUATTER-PAGE",
+          "reachedServer": false
+        },
+        "redirectedTo": "KMAN-PAGE",
+        "afterwards": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "worker(update404)": {
+        "registered": "ready",
+        "first": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "updateChecks": [
+          "script"
+        ],
+        "second": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "third": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "worker(updateKill)": {
+        "registered": "ready",
+        "first": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "updateChecks": [
+          "script"
+        ],
+        "second": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        },
+        "third": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "worker(updateKill,updateViaCache=all)": {
+        "registered": "ready",
+        "first": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "updateChecks": [],
+        "second": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "third": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      }
+    },
+    "kman.localhost": {
+      "cachedPage(clear)": {
+        "before": {
+          "shows": "SQUATTER-PAGE",
+          "reachedServer": false
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "cachedPage(clear-redirect)": {
+        "before": {
+          "shows": "SQUATTER-PAGE",
+          "reachedServer": false
+        },
+        "redirectedTo": "KMAN-PAGE",
+        "afterwards": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "worker(update404)": {
+        "registered": "ready",
+        "first": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "updateChecks": [
+          "script"
+        ],
+        "second": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "third": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "worker(updateKill)": {
+        "registered": "ready",
+        "first": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "updateChecks": [
+          "script"
+        ],
+        "second": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        },
+        "third": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      },
+      "worker(updateKill,updateViaCache=all)": {
+        "registered": "ready",
+        "first": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "updateChecks": [],
+        "second": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "third": {
+          "shows": "FROM-WORKER",
+          "reachedServer": false
+        },
+        "afterClearSiteData": {
+          "shows": "KMAN-PAGE",
+          "reachedServer": true
+        }
+      }
+    }
+  }
+}

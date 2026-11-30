@@ -20,12 +20,20 @@ and macOS 15 Chrome and Firefox from
 [run 46415820572](https://github.com/kiranscript/kman/actions/runs/46415820572),
 whose other finished jobs agreed with the first run.
 
+The `results-persistence-*` files are from
+[run 46420331415](https://github.com/kiranscript/kman/actions/runs/46420331415)
+(`ONLY=persistence`, which is also what the workflow now runs): what a process
+that held the port can leave in the browser, and what the real server's responses
+remove. `reachedServer: false` means the browser showed it without asking.
+
 ## Reading them
 
 - Cookie names: `__Host-k` and `ksec` are `Secure`, with and without the prefix;
   `kplain` has no `Secure`; `__Host-nosecure` is the control every browser must drop.
 - `otherPortOverwrites`, `subdomainTossing` and `__Host-` rows say nothing about
   Safari: it dropped the `Secure` cookies those checks write.
+- In `persistence`, Safari 27.2 on macOS 15 cannot resolve `kman.localhost`, so
+  those rows are empty.
 - `redirectFile` fails under safaridriver, which does not load `file://`;
   `safari-plain` covers that path.
 - `back` under safaridriver on macOS 15 fails for `kman.localhost`, which that
