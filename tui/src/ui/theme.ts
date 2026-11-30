@@ -3,6 +3,10 @@
 // NO_COLOR set (https://no-color.org) every colour here is undefined, but bold, dim
 // and inverse stay, so the active panel and the selected line are still visible.
 // Nothing relies on colour alone: a status always has a glyph and a word.
+// No mark is a character a terminal may draw as an emoji (Windows Terminal does so with
+// U+2716 and U+2714, over the next cell), so each is one column to Ink and to Windows
+// Terminal alike. A terminal set to draw ambiguous-width characters wide, as some are
+// for East Asian text, still draws several of these over two columns.
 import type { Severity } from '../risk.js';
 import type { KeyStatus } from '../api.js';
 
@@ -27,15 +31,24 @@ export const severityColor: Record<Severity, string | undefined> = {
 };
 
 export const severityGlyph: Record<Severity, string> = {
-  danger: '✖',
+  danger: '!',
   warn: '▲',
-  info: '○',
+  info: '·',
 };
+
+/** All is well: said of a change that worked, and of there being nothing to look at. */
+export const okGlyph = '✓';
+
+/** An audit entry that arrived since the screen was last looked at. */
+export const newEntryGlyph = '◆';
+
+/** kman is not answering, or has not answered yet. */
+export const offlineGlyph = '◌';
 
 export const statusStyle: Record<KeyStatus, { glyph: string; color: string | undefined; dim: boolean }> = {
   active: { glyph: '●', color: color.ok, dim: false },
-  disabled: { glyph: '◐', color: color.warn, dim: false },
-  revoked: { glyph: '✖', color: undefined, dim: true },
+  disabled: { glyph: '○', color: color.warn, dim: false },
+  revoked: { glyph: '×', color: undefined, dim: true },
 };
 
 /** The colour of a spend bar by how full it is. */
