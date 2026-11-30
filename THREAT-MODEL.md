@@ -156,12 +156,12 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 **Wants.** To run script, or make requests, as the operator, from the page that shows their leaked key being used.
 
-**How.** By putting markup in a field the dashboard shows. Whoever holds a leaked key picks the `User-Agent` of their requests. Anyone who can reach the proxy, with no key at all, picks the path an event keeps (up to 256 bytes of any characters). Others are the model name, a key's name, note and tags, a canary's planted location, an upstream's name, an AS organisation from the GeoIP database, a known source's label, and the incident evidence and audit entries built from these. htmx widens it: injected `hx-post` and `hx-trigger` attributes make requests with the session even where no script can run.
+**How.** By putting markup in a field the dashboard shows. Whoever holds a leaked key picks the `User-Agent` of their requests. Anyone who can reach the proxy, with no key at all, picks the request's method and the path an event keeps (up to 256 bytes of any characters). Others are the model name, a key's name, note and tags, a canary's planted location, an upstream's name, an AS organisation from the GeoIP database, a known source's label, and the incident evidence and audit entries built from these. htmx widens it: injected `hx-post` and `hx-trigger` attributes make requests with the session even where no script can run.
 
 **What kman does.**
 
 - Templates (templ) escape every value for where it lands. Nothing bypasses that: no `templ.Raw`, no `templ.SafeURL` of a value that is not a constant. A value kman did not mint or validate never goes into a URL, an `hx-` attribute, a style or a script.
-- Control and bidirectional-override characters are shown visibly, and each such string is isolated (`<bdi>`), so it cannot reorder the text around it.
+- Control and bidirectional-override characters are shown visibly, and each such string is isolated (`<bdi>`), so it cannot reorder the text around it. That element also carries `hx-disable`, so htmx ignores attributes inside it.
 - The policy allows scripts and styles only from kman's own files, with no inline and no `eval`, and htmx is set to run nothing from swapped content.
 - Earlier layers narrow two fields: an event keeps only a reduced **client** ([ADR 0012](docs/adr/0012-an-event-records-the-calling-client-reduced.md)) and only a model name that is a plain id. The templates do not rely on it.
 
@@ -174,7 +174,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestDashboardLint` | No `templ.Raw`, non-constant `SafeURL`, inline script or style, `hx-on`, `unsafe-*`, polling, or fetch on a live event | #155 |
 | `TestDashboardSecurityHeaders` | The policy and the other headers are on every response, refusals included, and the htmx settings are on every page | #155 |
 
-**What is left.** An attacker's text is still shown, and text can lie: a path or a key note that reads as an instruction, or a look-alike letter. Treat what a thief could have typed as theirs. The policy is a second layer for script only; against injected htmx attributes, escaping is the defence. A browser extension can read and change the page.
+**What is left.** An attacker's text is still shown, and text can lie: a path or a key note that reads as an instruction, or a look-alike letter. Treat what a thief could have typed as theirs. The policy is a second layer for script only. Against injected htmx attributes the defence is escaping: `hx-disable` holds only for markup that stays inside its element, and injected markup that closes it gets out. A browser extension can read and change the page.
 
 ### A login link leaks
 
@@ -186,7 +186,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 - A link works **once** and for **60 seconds**, holds 256 random bits, is kept only as a hash in memory, and dies with a restart or with the rotation of the admin token that made it.
 - **Fetching it uses nothing.** The page has a "Sign in" button that POSTs, and nothing submits by itself.
-- The command to type carries no secret. The link is **printed only when no browser is opened**, and is never a program's argument: the browser is opened on a `0600` file that forwards to it.
+- The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), and is never a program's argument: the browser is opened on a `0600` file that forwards to it. kman then says how to get a printed link if no dashboard appeared.
 - `Referrer-Policy: same-origin` sends it to no other origin, the sign-in page loads only kman's own files, and kman logs neither the link nor the `Referer`.
 - By the time it is in browser history, it is used.
 - Minting and signing in are audited, and the "used or expired" page tells an operator who did not use it what to do.
@@ -202,7 +202,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestDashboardLogsNoLoginLinkOrToken` | The server log holds neither, nor a pasted admin token | #155 |
 | `FuzzLoginToken` | The parser accepts exactly its format | #155 |
 
-**What is left.** Whoever gets an unused link within 60 seconds **and can reach the dashboard** signs in. The operator sees a used link, and `kman audit` shows a `dashboard.sign_in`; both alerts are low severity, so a channel hears of them only with `min_severity` low. Rotate the admin token that made it. A link on a published `dashboard.url` can be reached from anywhere, and its proxy logs it. A browser packaged so that it cannot read the config directory needs the printed link, which then sits in scrollback.
+**What is left.** Whoever gets an unused link within 60 seconds **and can reach the dashboard** signs in. The operator sees a used link, and `kman audit` shows a `dashboard.sign_in`; both alerts are low severity, so a channel hears of them only with `min_severity` low. Rotate the admin token that made it. A link on a published `dashboard.url` can be reached from anywhere, and its proxy logs it. A browser packaged so that it cannot read the config directory needs the printed link, which then sits in scrollback. If the system opens `.html` files in an editor, the editor shows the link.
 
 ### A hostile web page in the same browser
 
@@ -216,20 +216,23 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 - Any other request from another site or port is refused unless it is a top-level navigation.
 - The `Host` header must be the dashboard's own, so a rebound name is refused before anything else happens.
 - `frame-ancestors 'none'` and `X-Frame-Options: DENY`; `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` `same-origin`; no CORS header.
+- A control that changes something does nothing until the operator has moved the pointer or pressed a key on that page, and for half a second after the page appears or regains focus, so that the second click of a double-click begun elsewhere cannot land on it.
 - The cookie is `HttpOnly` and `SameSite=Strict`, and the admin API and `/metrics` never accept it.
 
 **Evidence.**
 
 | Test | Proves | Ticket |
 |---|---|---|
-| `TestDashboardRouteTable` | Every route needs a session (but sign-in and static files), sets the headers, changes only by POST, and sits behind the checks | #155 |
+| `TestDashboardRouteTable` | Every route needs a session (but sign-in, static files and the aliveness route), sets the headers, changes only by POST, and sits behind the checks | #155 |
 | `TestDashboardRefusesCrossOriginRequests` | Cross-site, same-site from another port, a foreign `Origin` with no `Sec-Fetch-Site`, and a subresource GET are refused | #155 |
 | `TestDashboardRefusesAForeignHost` | A rebound name gets 421; another loopback name gets the fixed page and no cookie | #155 |
 | `TestCrossSiteDeepLinkKeepsTheSession` | A link from another site reaches the signed-in page, and does nothing else | #155 |
-| `TestADashboardCookieIsNeverAccepted` | The admin API refuses a cookie | passes today |
+| `TestAChangeNeedsAGestureOnThePage` | A click that arrives with no earlier movement or key, or just after the page appears or regains focus, changes nothing | #156 |
+| `TestSignInReturnsOnlyToADashboardPath` | `next` cannot send a browser off `/ui/` | #155 |
+| `TestADashboardCookieIsNeverAccepted` | The admin API ignores cookies: today one named `kman_session` holding an admin token. #155 repeats it with a live session's cookie | passes today; extended by #155 |
 | `TestMetricsRefusesTheDashboardCookie` | So does `/metrics` | #155 |
 
-**What is left.** A browser too old to send `Sec-Fetch-Site` is judged by `Origin` against `Host`, port included. `SameSite` is not the defence here: every browser treats the ports of one host as one site, and Safari 27.2 (on macOS 26, under WebDriver) sent the cookie on a navigation from a `localhost` page to `kman.localhost`. A page can still make the browser navigate to the dashboard, which shows the operator their own page and the attacker nothing.
+**What is left.** A browser too old to send `Sec-Fetch-Site` is judged by `Origin` against `Host`, port included. `SameSite` is not the defence here: every browser treats the ports of one host as one site, and Safari 27.2 (on macOS 26, under WebDriver) sent the cookie on a navigation from a `localhost` page to `kman.localhost`. A page can still make the browser navigate to a dashboard page, signed in. The attacker cannot read it, but can try to time the operator's clicks onto it: the guard above stops a double-click, not an operator talked into moving the pointer and clicking where a button will be. Revoking and credential compromise also need a name typed.
 
 ### Cookies are not isolated by port
 
@@ -249,7 +252,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `FuzzSessionCookie` | The parser accepts exactly its format, and reads a bounded number | #155 |
 | [Browser checks](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#what-the-browsers-do) | Which names get the cookie, in Chrome, Edge, Firefox and Safari | recorded 2026-11-30; #165 reruns |
 
-**What is left.** **A server that means to steal it still can.** Someone who can listen on any port of the machine, another user included, and can get the operator's browser to `kman.localhost:<their port>` (a link or a redirect from any page is enough) receives the cookie, and with it the session. No browser kman supports ties a cookie to a port. Over plain HTTP the cookie has no `Secure` or `__Host-` (Safari drops both), so such a server can also overwrite it, which signs the operator out. On a machine shared with people you do not trust, serve the dashboard over HTTPS on a name of its own: a `Secure` cookie then goes only to a server holding a certificate for that name. With `dashboard.url` set to `http://localhost:…`, as Safari before macOS 26 needs, the separation from development servers is gone too.
+**What is left.** **A server that means to steal it still can.** Someone who can listen on any port of the machine, another user included, and can get the operator's browser to `kman.localhost:<their port>` (a link or a redirect from any page is enough) receives the cookie, and with it the session. No browser kman supports ties a cookie to a port. Over plain HTTP the cookie has no `Secure` or `__Host-` (Safari drops both), so such a server can also overwrite it, which signs the operator out. On a machine shared with people you do not trust, serve the dashboard over HTTPS on a name of its own **that is not a loopback name**: a `Secure` cookie then goes only to a server holding a certificate for that name. HTTPS on `kman.localhost`, `localhost` or a loopback address does not do this, since browsers treat plain HTTP there as secure and send the cookie to it. With `dashboard.url` set to `http://localhost:…`, as Safari before macOS 26 needs, the separation from development servers is gone too.
 
 ### Secrets in the browser
 
@@ -286,6 +289,8 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 - On a loopback address kman holds **both** `127.0.0.1` and `[::1]`, and does not start if it cannot, so nobody sits on the one a browser tries first. The printed `ssh` tunnel fails unless it gets both.
 - No lockout on wrong tokens, so another user cannot lock the operator out.
 - **Sessions end when kman stops,** so a cookie sent to whatever takes the port while kman is down is worthless afterwards.
+- An open page that loses its server sends no cookie and shows nothing new until the server proves it is the same run.
+- Once back, kman clears the origin's cache and storage at sign-in, serves its own files under a path new to each start, and tells a service worker to unregister.
 
 **Evidence.**
 
@@ -297,8 +302,14 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestWrongTokensDoNotLockOutTheRightOne` | A flood of wrong tokens does not stop a sign-in | #155 |
 | `TestRestartEndsEverySession` | An old cookie is refused by a new run | #155 |
 | `TestDashboardRefusesPlainHTTPOffLoopback` | No sign-in over plain HTTP to a name that is not loopback | #155 |
+| `TestStaticFilesHaveANewPathEachStart` | A path from an earlier run is not used again | #155 |
+| `TestSignInClearsTheBrowsersCacheAndStorage` | Every sign-in response carries `Clear-Site-Data`, and a page cached by another server is gone after it (`chromedp`) | #155 |
+| `TestAServiceWorkerCheckGetsOneThatUnregisters` | On any path, and a worker another server registered is gone on the next load (`chromedp`) | #155 |
+| `TestAPageResumesOnlyWithTheSameServer` | Against a restarted or a foreign server, an open page sends no cookie, swaps nothing and does not reload | #156 |
 
-**What is left.** **While kman is not running, whoever listens on its port is the dashboard** as far as a browser can tell, and can show a sign-in page that asks for an admin token. A pasted token is the operator's whole authority and works when kman is back. Sign in with a link from `kman dashboard`, paste a token only when you know kman is running, and if `kman serve` fails because its port is taken, find out what took it and rotate any token you pasted. The same listener can catch the CLI's token, which is older than the dashboard. With a published container port or a tunnel you made yourself, hold both loopback addresses yourself. Root, and anyone who can read your files, are not defended against.
+**What is left.** **While kman is not running, whoever listens on its port is the dashboard** as far as a browser can tell, over plain HTTP: it can show a sign-in page that asks for an admin token, and a pasted token is the operator's whole authority and works when kman is back. **It can also leave something behind.** In the [browser checks](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#what-the-browsers-do), a page it cached was still shown in Chrome, Edge and Firefox after the real server returned, and a service worker it registered stayed in all four browsers, until `Clear-Site-Data` or, for most workers, an unregistering script removed it. kman's clearing is not complete: a worker registered to hold on can keep answering, the sign-in link included, until the browser next fetches its script, and a cached page at a fixed address is shown until something clears it. A page like that can act as you after you sign in.
+
+So: if `kman serve` fails because its port is taken, or you opened the dashboard while kman was down on a machine others use, **clear the browser's data for the dashboard's origin**, sign in with a link from `kman dashboard`, and rotate any admin token you pasted. HTTPS on the listener stops another process posing as the dashboard, as long as it cannot read the key. The same listener can catch the CLI's token, which is older than the dashboard. With a published container port or a tunnel you made yourself, hold both loopback addresses yourself. Root, and anyone who can read your files, are not defended against.
 
 ### A stolen session
 
@@ -317,7 +328,7 @@ It cannot read a credential or an existing secret, change where an existing upst
 
 **How long.** Until 12 hours with no request, and never more than 7 days. A thief who keeps using it is stopped only by the 7 days, or by you.
 
-**How you end it.** `kman admin-token rotate <name>` (or `revoke`) ends every session and unused link of that token at once, live streams included. Restarting kman ends every session. Signing out ends only the session in that browser, which is the thief's too only if they copied your cookie. Then read `kman audit`: every change is there under the token's name, and undo what you did not do.
+**How you end it.** `kman admin-token rotate <name>` (or `revoke`) ends every session and unused link of that token at once, live streams included. Restarting kman ends every session. Signing out ends only the session in that browser, which is the thief's too only if they copied your cookie. Then read `kman audit`: every change is there under the token's name, and undo what you did not do. **Ending the session undoes nothing**: a key the thief created works until it expires (up to the maximum key lifetime) or you revoke it, and a secret they saw by rotating a key works until you rotate that key again.
 
 **Evidence.**
 
@@ -330,7 +341,7 @@ It cannot read a credential or an existing secret, change where an existing upst
 | `TestLiveStreamDoesNotKeepASessionAlive` | An open tab goes idle | #156 |
 | `TestStreamsCloseWithTheirSession` | Within a second of sign-out or rotation, 15 seconds of a timeout | #156 |
 
-**What is left.** A replayed cookie makes no new `dashboard.sign_in` entry, and its changes are audited under the same name, and often from the same loopback address, as yours. Some of what it can do alerts only at low severity (creating a key, changing a policy): set a channel's `min_severity` to low to hear of those.
+**What is left.** A replayed cookie makes no new `dashboard.sign_in` entry, and its changes are audited under the same name, and often from the same loopback address, as yours. Some of what it can do alerts only at low severity: creating a key or a canary, changing a key's policy, **widening a canary's ignore list**, adding an upstream and acknowledging an incident. Set a channel's `min_severity` to low to hear of those.
 
 ## Assumptions
 
