@@ -45,7 +45,7 @@ These hold in every milestone. Each has a test.
 5. **The request path takes no locks** and reads an immutable snapshot ([ADR 0006](docs/adr/0006-module-map.md)).
 6. **kman makes no network call the operator didn't configure or ask for** ([ADR 0008](docs/adr/0008-no-network-call-unless-configured.md)).
 7. **Price data changes only with a release or an audited price override** ([ADR 0007](docs/adr/0007-price-data-ships-with-releases.md)).
-8. **No listener is public by default.** Both bind to `127.0.0.1`. Plain HTTP on a non-loopback admin or dashboard address is refused unless explicitly enabled.
+8. **No listener is public by default.** Both bind to loopback (`127.0.0.1`, and `[::1]` too where the dashboard is served). Plain HTTP on a non-loopback admin or dashboard address is refused unless explicitly enabled, and the dashboard never signs a browser in over plain HTTP to a name that is not loopback ([ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md)).
 
 ## 2. Architecture
 
@@ -82,7 +82,7 @@ Import rule: transports import only `admin`. `admin` imports `store`, `registry`
 **`kman init`** asks nothing:
 - Writes `kman.yaml` and `master.key` (`0600`) to the **config directory**, creates the **data directory**, prints the `owner` admin token once, saves it to a `0600` credentials file in the config directory (`--no-save-token` skips this), and prints the next three commands.
 - Directories: `~/.config/kman/` and `~/.local/share/kman/` on Linux and macOS; `%APPDATA%\kman\` and `%LOCALAPPDATA%\kman\` on Windows.
-- Listeners: proxy `127.0.0.1:8080`, admin `127.0.0.1:8081`. The admin API may instead be a Unix socket (`0600`), in which case the dashboard needs `dashboard_listen`.
+- Listeners: proxy `127.0.0.1:8080`, admin `127.0.0.1:8081`. The admin API may instead be a Unix socket (`0600`), in which case the dashboard needs `dashboard_listen`. Where the dashboard is served on a loopback address, kman holds both `127.0.0.1` and `[::1]` at that port.
 - Every choice is a flag (`--data-dir`, `--key-source file|systemd-creds|passphrase|env`).
 - In a container with no key source, `init` refuses and prints the Docker steps. In a container it never saves the token. `serve` never initialises an empty data directory by itself.
 
@@ -229,7 +229,7 @@ The default LLM allowlists exclude batch, files, fine-tune, and multipart audio 
 - **Alerts** go through a persisted outbox with retries and backoff, throttled per incident.
   - Channels: Slack and signed webhook in M1; Discord and ntfy in M2. A webhook can bridge to anything else.
   - Each channel has `min_severity` (default medium) and a toggle for spend and lifecycle warnings (default on).
-  - Contents: key name and id, severity, rules, evidence, the incident id, and copy-paste CLI commands. Never a secret or request content. No action links; a deep link to the incident page only if `dashboard.url` is set.
+  - Contents: key name and id, severity, rules, evidence, the incident id, and copy-paste CLI commands. Never a secret or request content. No action links; a deep link to the incident page only if `dashboard.url` is set (to an origin the dashboard is served from, once it ships).
 - M1 producers: the audit log, soft budgets, and credential and expiry warnings. The code goes beyond that list with the **priority lane's** alerts: the use of a disabled key (high) and of a canary key (critical). They name the key and where the request came from (address, country, ASN and its organisation, and client), and never the request's path or anything else it said. A canary's alert also says where it was planted, and its use is recorded on its row, and as a detection on its incident, in the transaction that queues the alert ([ADR 0013](docs/adr/0013-a-canary-is-a-key-with-no-credential-and-a-row-of-its-own.md), [ADR 0014](docs/adr/0014-an-incident-is-one-case-per-key-and-an-operator-answers-it-with-commands.md)); the alert names the incident. An incident that opens or escalates has an alert of its own (kind `incident`): its severity, the key, the rules, what the detection saw (the address too, since it goes to the operator's own channel), the incident id and the commands to respond; high and critical ones take the priority lane.
 - Prometheus metrics are served on the admin listener at `/metrics`, behind the admin token. An opt-in `metrics_listen` serves them without auth for scrapers.
 
@@ -287,8 +287,8 @@ From [realtime](https://github.com/kiranscript/kman/issues/13), [ADR 0005](docs/
 - **The CLI covers everything.** It is the admin API's one typed client, except for offline commands (`init`, `keygen`, `rekey`, `restore`, `scan`, `detection test`, `demo`) that work without a running server.
 - Every read command takes `--json`. Exit codes: 0 OK, 1 error, 3 findings exist.
 - **Command set:**
-  - Install: `init`, `keygen`, `rekey`, `serve`, `login`, `logout`, `dashboard`, `demo`, `version [--check]`, `geoip update`, `backup`, `restore`, `prune`, `settings get|set`, plain `kman` (status summary).
-  - Admin tokens: `admin-token create|list|rotate|revoke`. Rotating or revoking a token ends its dashboard sessions.
+  - Install: `init`, `keygen`, `rekey`, `serve`, `login`, `logout`, `dashboard [--print-link] [--next <path>]`, `demo`, `version [--check]`, `geoip update`, `backup`, `restore`, `prune`, `settings get|set`, plain `kman` (status summary).
+  - Admin tokens: `admin-token create|list|rotate|revoke`. Rotating or revoking a token ends its dashboard sessions and unused login links.
   - Upstreams and credentials: `upstream add|list|show|update|rm|sync`, `credential add|update|rm|compromise`.
   - Keys: `key create|list|show|places|clients|update|disable|enable|revoke|rotate [--grace]`, `canary create|list|show|update|reset`. `canary create [<name>] --planted <where> [--format env|mcp|shell|ci] [--var <NAME>] [--base-url <url>] [--tag <tag>]... [--ignore <address>]...` prints the snippet to plant once. `canary list` shows each canary, where it was planted, whether it has fired and when it last did, and where the last use came from; the admin API (`/admin/v1/canaries`) withholds that address unless `expose_client_addresses` is on, and still says that it fired and when. `key clients` (`GET /admin/v1/keys/{id}/clients`) groups a key's events by client address and works only with `expose_client_addresses` on. `key places` (`GET /admin/v1/keys/{id}/places`) lists the countries, ASNs, networks and clients a key was used from; its networks (a client's /24 or /64) are left out unless `expose_client_addresses` is on, and its clients, which name a program and not a person, never are.
   - Events: `events [--key] [--refused] [--code] [--since] [--limit] [--follow]`, which shows each event's client beside its address. `GET /admin/v1/events` lists stored events, newest first, filtered by key, kind (`forwarded` or `refused`), refusal code and time, and paged by `before`; `GET /admin/v1/events/stream` is a server-sent events stream of new ones with the same filters. Both leave out an event's client address unless `expose_client_addresses` is on, and say so (`client_addresses_withheld`, `client_address_withheld`).
@@ -302,12 +302,15 @@ From [realtime](https://github.com/kiranscript/kman/issues/13), [ADR 0005](docs/
 
 ## 13. Dashboard
 
-From [dashboard look and flows](https://github.com/kiranscript/kman/issues/16) and [roles](https://github.com/kiranscript/kman/issues/10). All in M3.
+From [dashboard look and flows](https://github.com/kiranscript/kman/issues/16) and [roles](https://github.com/kiranscript/kman/issues/10), with sign-in and protections as [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md) has them and the threats in [the threat model](THREAT-MODEL.md#dashboard). All in M3.
 - Server-rendered with templ and vendored htmx, with SSE for live updates (one stream per page). No Node, no CDN, assets embedded, works air-gapped.
 - Served under `/ui/` on the admin listener, or on `dashboard_listen` when admin is a Unix socket.
-- **Login:** a single-use link from `kman dashboard` (valid 60 s; on a headless host it prints the link and the `ssh -L` tunnel command), with a fallback form for pasting an admin token.
-- **Session:** an `HttpOnly`, `SameSite=Strict` cookie, about 12 h idle and 7 d absolute.
-- **Protections:** `CrossOriginProtection`, a Host allowlist, a strict CSP, `frame-ancestors 'none'`.
+- **One origin:** `dashboard.url` (an origin with no path; `https`, or `http` for a loopback name), else `http://kman.localhost:<port>`, so that the cookie reaches no server on `localhost` or `127.0.0.1`. With TLS on the listener, `dashboard.url` is required. Safari before macOS 26 cannot open `kman.localhost`, and needs another browser or `dashboard.url: http://localhost:<port>`.
+- **Login:** a single-use link from `kman dashboard` (256 bits, valid 60 s, held hashed in memory; a GET does not use it, its "Sign in" button POSTs), with a fallback form for pasting an admin token. The link is never a program's argument: the browser opens a `0600` file that forwards to it. With no browser to open, under WSL, and with `--print-link`, it prints the link and the `ssh -L` tunnel command, which must get both local loopback addresses; otherwise it says how to get a printed link. `--next <path>`, and the same on the paste form, returns to the page a session ended on; it is a plain path under `/ui/` or ignored. The page leads with the command and keeps the paste form closed.
+- **Session:** held in memory, so it ends when kman stops; 12 h idle and 7 d absolute, ended by sign-out and by rotating or revoking its admin token. The cookie is `HttpOnly`, `SameSite=Strict`: `kman_session_<port>` over loopback HTTP (Safari drops `Secure` cookies there), `__Host-kman_session_<port>` and `Secure` over HTTPS.
+- **Protections:** a Host allowlist of the one origin, `CrossOriginProtection` and a refusal of other sites' subresource requests, changes by POST only, a CSP with no `unsafe-*`, `frame-ancestors 'none'`, `no-store` everywhere, and htmx set to run and keep nothing. A change does nothing for a second after its page appears or regains focus; sign-in clears what the browser cached for the origin, in case something else held the port.
+- **Live stream:** one per visible tab (at most 6 per session, 64 in all), a heartbeat every 15 s, each connection beginning with the current state. A page that loses its server or session goes quiet and says which; it reopens the stream only with proof the server is the same run.
+- The dashboard calls a fixed list of admin commands: no admin tokens, login links, settings, alert channels, price overrides, backup or prune, and no change to where an existing upstream sends requests.
 - **Layout (prototype variant B), light theme:** rail (Needs attention, Keys, Upstreams, Live feed, Audit log), list, detail pane. The list and pane swap with `hx-get` and `hx-push-url`, so every pane has a reloadable URL. A live update never re-renders a form being typed in.
 - **Needs attention:** open and acknowledged incidents first, most severe first; then **keys at risk** with their reasons; then models without a price; then the stale-data and preset-update notes; then recently resolved. With nothing selected, the pane shows today's spend and the open-incident and active-key counts.
 - **Incident pane:** header, evidence, the dry-run note, and a numbered checklist that ticks itself from state: seen it → was this you? → contain → replace the secret → did the real credential leak? → close it. Each step confirms inline and shows its exact `kman` command. Canary incidents drop "was this you?" and "contain" and instead point at the planted location.
@@ -322,9 +325,9 @@ From [dashboard look and flows](https://github.com/kiranscript/kman/issues/16) a
 The full table-by-table schema is in [the schema ticket](https://github.com/kiranscript/kman/issues/25). The build follows it, with the flush interval corrected to 5 s (see [Consistency fixes](#consistency-fixes)). In brief:
 - `modernc.org/sqlite` (pure Go), WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `trusted_schema=OFF`, `auto_vacuum=INCREMENTAL`. Files `0600`, data directory `0700`.
 - `STRICT` tables, Unix-millisecond integer timestamps, integer microdollars rounded up per request, prefixed random `TEXT` ids, integer incident ids, JSON as `TEXT`, one install-wide `generation` stamped per admin transaction, soft deletes for configuration rows, no tenant column.
-- One migration per milestone (`0001` M1 core, `0002` detection, `0003` dashboard sessions, `0004` realtime session columns), tracked by `user_version`, forward-only.
+- At most one migration per milestone (`0001` M1 core, `0002` detection, then M4's realtime session columns; M3 needs none for sign-in), numbered in order, tracked by `user_version`, forward-only.
 - Spend is `spend_daily`, written only as increments. `usage_hourly` is incremented with each event batch. The audit log is append-only, enforced by a trigger.
-- **Never persisted:** reservations, limiter windows, child keys, live sessions, login links, plaintext secrets. **Rebuilt at startup:** the registry snapshot, detection's rolling windows (from the last 24 h of events), and month-to-date spend.
+- **Never persisted:** reservations, limiter windows, child keys, live sessions, dashboard sessions, login links, plaintext secrets. **Rebuilt at startup:** the registry snapshot, detection's rolling windows (from the last 24 h of events), and month-to-date spend.
 - **Retention defaults:** events 30 days, hourly usage 400 days, daily spend, key places (`baseline_places`), when each key began learning (`key_learning`), incidents, and the audit log forever, the alert outbox 30 days after delivery. `retention: keep_everything` disables pruning. `kman prune --before <date>` is always available and audited, including a guarded prune of the audit log.
 - **Known gap:** the `budget_alerts` table (the periods a budget warning has already been sent for) has no retention and grows by a few rows per key per period.
 - **Unreleased migrations:** while a migration is not in a tagged release, tickets extend it in place, and `Open` refuses a database that ran an earlier build of it with "rebuild the data directory (unreleased migration changed)". `0002` so far adds `baseline_places`, `key_learning`, `events.client`, `canaries`, `incidents`, `detections` and `known_sources`.
@@ -426,7 +429,7 @@ Notice a leak before the bill does.
 See and respond from a browser.
 
 **Build order:**
-1. **Shell:** migration `0003`, dashboard sessions, login links, the cookie, the protections, the rail and list-and-pane layout, SSE plumbing.
+1. **Shell:** dashboard sessions, login links, the cookie, the protections, the rail and list-and-pane layout, SSE plumbing.
 2. **Needs attention and incidents:** the attention list and the incident checklist with inline confirms.
 2. **Keys:** the key page with gauges and every section.
 2. **Upstreams:** the upstream list and pane, add-an-upstream, credential compromise inline, the show-once modal.
@@ -444,7 +447,7 @@ Contain keys used for long-lived sessions and from browsers.
 
 **Build order:**
 1. **Live checks:** the six checks in [section 11](#11-realtime), recorded in the ticket, with any fallback taken updating this spec.
-2. **WebSocket core:** the terminating pump, handshake key presentation, `sessions` with `CloseKey`, migration `0004`.
+2. **WebSocket core:** the terminating pump, handshake key presentation, `sessions` with `CloseKey`, and the realtime migration.
 3. **Adapters:** OpenAI Realtime and Responses WS (per Response), GPT-Live and xAI (ticks), Gemini Live (with its preset path).
 3. **Child keys:** the mint route, client-secret interception, the `ek_kmn_` format in parsing and `scan`.
 4. **WebRTC broker** for OpenAI Realtime, and `examples/realtime-browser`.
