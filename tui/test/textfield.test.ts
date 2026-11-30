@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Key } from 'ink';
-import { editField } from '../src/ui/TextField.js';
+import { createElement } from 'react';
+import { textWidth } from '../src/format.js';
+import { editField, TextField } from '../src/ui/TextField.js';
+import { tick } from './fakes.js';
+import { render } from './render.js';
 
 const key = (over: Partial<Key> = {}): Key =>
   ({ upArrow: false, downArrow: false, leftArrow: false, rightArrow: false, pageDown: false, pageUp: false, home: false, end: false, return: false, escape: false, ctrl: false, shift: false, tab: false, backspace: false, delete: false, meta: false, ...over }) as Key;
@@ -62,4 +66,23 @@ describe('typing a character that joins the one before it', () => {
     state = editField(state, 'x', key());
     expect(state.value).toBe('a\u0301xZ');
   });
+});
+
+describe('TextField', () => {
+  it('keeps its width where a character with no cell is at a cut end', async () => {
+    // A zero-width space and a soft hyphen, among narrow and wide characters.
+    const value = 'bbbbbbbbbb\u200bccccc\u00ad界界界\u200bdd';
+    // One renderer for them all: a new one for each is slow.
+    const m = render(createElement(TextField, { value, cursor: 0, focused: true, width: 4 }));
+    for (const width of [4, 7, 10, 11]) {
+      for (let cursor = 0; cursor <= [...value].length; cursor++) {
+        m.rerender(createElement(TextField, { value, cursor, focused: true, width }));
+        await tick(1);
+        const frame = m.lastFrame() ?? '';
+        expect(frame.split('\n'), `width ${width}, cursor ${cursor}`).toHaveLength(1);
+        expect(textWidth(frame), `width ${width}, cursor ${cursor}: ${frame}`).toBe(width + 2);
+      }
+    }
+    m.unmount();
+  }, 30_000);
 });

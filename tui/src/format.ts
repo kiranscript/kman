@@ -1,6 +1,8 @@
 // Pure formatting: money, time, text widths and bars. No Ink, so it is cheap to
 // test and every view formats the same way.
 
+import stringWidth from 'string-width';
+
 const MICRO = 1_000_000;
 
 /** Microdollars as dollars: $0.036, $5.00, $1,250. */
@@ -115,17 +117,17 @@ export function graphemes(text: string): string[] {
   return segmenter ? Array.from(segmenter.segment(text), (x) => x.segment) : [...text];
 }
 
-/** The cells one grapheme takes: two for CJK and emoji (also joined or with a variation selector), else one. */
+/** The cells one grapheme takes, as Ink counts them: two for CJK and emoji, else one, or none. */
 export function graphemeWidth(g: string): number {
-  if (g.includes('\uFE0F')) return 2;
-  return cellWidth(String.fromCodePoint(g.codePointAt(0) ?? 32));
+  return stringWidth(g);
 }
 
 /** The terminal cells a string takes: a CJK or emoji character is two. */
 export function textWidth(text: string): number {
-  let n = 0;
-  for (const g of graphemes(text)) n += graphemeWidth(g);
-  return n;
+  // Most text is plain ASCII, a cell a character, and needs no segmenting.
+  if (/^[ -~]*$/.test(text)) return text.length;
+  // In one call: one for each grapheme is several times slower over a long table.
+  return stringWidth(text);
 }
 
 /** The longest start of `parts` (graphemes) that fits in `cells`. */
@@ -142,25 +144,24 @@ function takeCells(parts: string[], cells: number): string {
 }
 
 /**
- * Text wrapped on words into lines of at most `width`, with no leading spaces, in at most
- * `maxLines`. When more would be needed, the last line ends in "…".
+ * Text wrapped on words into lines of at most `width` cells, with no leading spaces, in at
+ * most `maxLines`. When more would be needed, the last line ends in "…".
  */
 export function wrapLines(text: string, width: number, maxLines: number): string[] {
   if (width <= 0 || maxLines <= 0) return [];
   const lines: string[] = [];
   let cur = '';
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    let rest = [...word];
-    while (rest.length > width) {
+    let w = word;
+    if (textWidth(w) > width) {
       if (cur) lines.push(cur);
       cur = '';
-      lines.push(rest.slice(0, width).join(''));
-      rest = rest.slice(width);
+      const pieces = cutCells(graphemes(w), width);
+      w = pieces.pop()!;
+      lines.push(...pieces);
     }
-    const w = rest.join('');
-    if (!w) continue;
     if (!cur) cur = w;
-    else if ([...cur].length + 1 + rest.length <= width) cur += ` ${w}`;
+    else if (textWidth(cur) + 1 + textWidth(w) <= width) cur += ` ${w}`;
     else {
       lines.push(cur);
       cur = w;
@@ -169,9 +170,31 @@ export function wrapLines(text: string, width: number, maxLines: number): string
   if (cur) lines.push(cur);
   if (lines.length <= maxLines) return lines;
   const kept = lines.slice(0, maxLines);
-  const chars = [...kept[maxLines - 1]!];
-  kept[maxLines - 1] = (chars.length >= width ? chars.slice(0, width - 1).join('') : chars.join('')) + '…';
+  const last = kept[maxLines - 1]!;
+  kept[maxLines - 1] = (textWidth(last) >= width ? takeCells(graphemes(last), width - 1) : last) + '…';
   return kept;
+}
+
+/**
+ * Graphemes cut into pieces of at most `width` cells. One wider than that has a piece to
+ * itself.
+ */
+function cutCells(parts: string[], width: number): string[] {
+  const pieces: string[] = [];
+  let piece = '';
+  let used = 0;
+  for (const g of parts) {
+    const w = graphemeWidth(g);
+    if (piece && used + w > width) {
+      pieces.push(piece);
+      piece = '';
+      used = 0;
+    }
+    piece += g;
+    used += w;
+  }
+  if (piece) pieces.push(piece);
+  return pieces;
 }
 
 /**
@@ -254,29 +277,13 @@ export function shortCount(n: number): string {
   return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
 }
 
-/** "424 requests", or "12k reqs" once the count would not fit a card. */
+/** "424 requests", or "12k requests": a long count is shortened, never the word. */
 export function requestsText(n: number): string {
-  return n < 1000 ? plural(n, 'request') : `${shortCount(n)} reqs`;
+  return n < 1000 ? plural(n, 'request') : `${shortCount(n)} requests`;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
-}
-
-/** How many terminal cells a character takes: 2 for the wide East Asian and emoji ranges, else 1. */
-export function cellWidth(ch: string): number {
-  const cp = ch.codePointAt(0) ?? 0;
-  const wide =
-    (cp >= 0x1100 && cp <= 0x115f) ||
-    (cp >= 0x2e80 && cp <= 0xa4cf) ||
-    (cp >= 0xac00 && cp <= 0xd7a3) ||
-    (cp >= 0xf900 && cp <= 0xfaff) ||
-    (cp >= 0xfe30 && cp <= 0xfe6f) ||
-    (cp >= 0xff00 && cp <= 0xff60) ||
-    (cp >= 0xffe0 && cp <= 0xffe6) ||
-    (cp >= 0x1f000 && cp <= 0x1faff) ||
-    (cp >= 0x20000 && cp <= 0x3fffd);
-  return wide ? 2 : 1;
 }
 
 /** The end of `text` that fits in `max` cells, with a leading ellipsis when the start was cut. */
