@@ -1,0 +1,772 @@
+{
+  "mode": "chrome",
+  "version": {
+    "browser": "chrome",
+    "version": "158.0.8127.36",
+    "platform": "mac"
+  },
+  "os": "Darwin 25.6.0",
+  "date": "2026-11-30",
+  "listening": {
+    "v4:28481": "listening",
+    "v6:28481": "listening",
+    "v4:28499": "listening",
+    "v6:28499": "listening"
+  },
+  "hosts": {
+    "localhost": {
+      "load": {
+        "cookie": "",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "familiesSeen": [
+        "v6"
+      ],
+      "page": {
+        "clipboard": "function",
+        "secureContext": true
+      },
+      "signIn(no-referrer)": {
+        "post": {
+          "cookie": "",
+          "sfs": "same-origin",
+          "origin": "null",
+          "referer": null,
+          "family": "v6"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": null,
+          "family": "v6"
+        }
+      },
+      "signIn(same-origin)": {
+        "post": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": "http://localhost:28481",
+          "referer": "http://localhost:28481/login?rp=same-origin",
+          "family": "v6"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://localhost:28481/login?rp=same-origin",
+          "family": "v6"
+        }
+      },
+      "otherPortSameHost_receives": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "formFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": "http://localhost:28499",
+        "referer": "http://localhost:28499/",
+        "family": "v6"
+      },
+      "imageFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": null,
+        "referer": "http://localhost:28499/",
+        "family": "v6"
+      },
+      "crossSiteNavigationToKman": {
+        "cookie": "",
+        "sfs": "cross-site",
+        "origin": null,
+        "referer": "http://127.0.0.1:28499/",
+        "family": "v6"
+      },
+      "crossSiteDeepLinkThenRefresh": [
+        {
+          "query": "",
+          "cookie": "",
+          "sfs": "cross-site"
+        },
+        {
+          "query": "?again=1",
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin"
+        }
+      ],
+      "lureToOtherPort": {
+        "navigation": {
+          "cookie": "",
+          "sfs": "cross-site",
+          "origin": null,
+          "referer": "http://127.0.0.1:28499/",
+          "family": "v6"
+        },
+        "thenSubresource": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://localhost:28499/attack",
+          "family": "v6"
+        }
+      },
+      "eventSource": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-origin",
+        "origin": null,
+        "referer": "http://localhost:28481/echo",
+        "family": "v6"
+      },
+      "otherPortOverwrites": {
+        "cookie": "ksec=A; kplain=A; __Host-k=overwritten",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      }
+    },
+    "127.0.0.1": {
+      "load": {
+        "cookie": "",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v4"
+      },
+      "familiesSeen": [
+        "v4"
+      ],
+      "page": {
+        "clipboard": "function",
+        "secureContext": true
+      },
+      "signIn(no-referrer)": {
+        "post": {
+          "cookie": "",
+          "sfs": "same-origin",
+          "origin": "null",
+          "referer": null,
+          "family": "v4"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": null,
+          "family": "v4"
+        }
+      },
+      "signIn(same-origin)": {
+        "post": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": "http://127.0.0.1:28481",
+          "referer": "http://127.0.0.1:28481/login?rp=same-origin",
+          "family": "v4"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://127.0.0.1:28481/login?rp=same-origin",
+          "family": "v4"
+        }
+      },
+      "otherPortSameHost_receives": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v4"
+      },
+      "formFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": "http://127.0.0.1:28499",
+        "referer": "http://127.0.0.1:28499/",
+        "family": "v4"
+      },
+      "imageFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": null,
+        "referer": "http://127.0.0.1:28499/",
+        "family": "v4"
+      },
+      "crossSiteNavigationToKman": {
+        "cookie": "",
+        "sfs": "cross-site",
+        "origin": null,
+        "referer": "http://localhost:28499/",
+        "family": "v4"
+      },
+      "crossSiteDeepLinkThenRefresh": [
+        {
+          "query": "",
+          "cookie": "",
+          "sfs": "cross-site"
+        },
+        {
+          "query": "?again=1",
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin"
+        }
+      ],
+      "lureToOtherPort": {
+        "navigation": {
+          "cookie": "",
+          "sfs": "cross-site",
+          "origin": null,
+          "referer": "http://localhost:28499/",
+          "family": "v4"
+        },
+        "thenSubresource": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://127.0.0.1:28499/attack",
+          "family": "v4"
+        }
+      },
+      "eventSource": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-origin",
+        "origin": null,
+        "referer": "http://127.0.0.1:28481/echo",
+        "family": "v4"
+      },
+      "otherPortOverwrites": {
+        "cookie": "ksec=A; kplain=A; __Host-k=overwritten",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v4"
+      }
+    },
+    "[::1]": {
+      "load": {
+        "cookie": "",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "familiesSeen": [
+        "v6"
+      ],
+      "page": {
+        "clipboard": "function",
+        "secureContext": true
+      },
+      "signIn(no-referrer)": {
+        "post": {
+          "cookie": "",
+          "sfs": "same-origin",
+          "origin": "null",
+          "referer": null,
+          "family": "v6"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": null,
+          "family": "v6"
+        }
+      },
+      "signIn(same-origin)": {
+        "post": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": "http://[::1]:28481",
+          "referer": "http://[::1]:28481/login?rp=same-origin",
+          "family": "v6"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://[::1]:28481/login?rp=same-origin",
+          "family": "v6"
+        }
+      },
+      "otherPortSameHost_receives": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "formFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": "http://[::1]:28499",
+        "referer": "http://[::1]:28499/",
+        "family": "v6"
+      },
+      "imageFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": null,
+        "referer": "http://[::1]:28499/",
+        "family": "v6"
+      },
+      "crossSiteNavigationToKman": {
+        "cookie": "",
+        "sfs": "cross-site",
+        "origin": null,
+        "referer": "http://localhost:28499/",
+        "family": "v6"
+      },
+      "crossSiteDeepLinkThenRefresh": [
+        {
+          "query": "",
+          "cookie": "",
+          "sfs": "cross-site"
+        },
+        {
+          "query": "?again=1",
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin"
+        }
+      ],
+      "lureToOtherPort": {
+        "navigation": {
+          "cookie": "",
+          "sfs": "cross-site",
+          "origin": null,
+          "referer": "http://localhost:28499/",
+          "family": "v6"
+        },
+        "thenSubresource": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://[::1]:28499/attack",
+          "family": "v6"
+        }
+      },
+      "eventSource": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-origin",
+        "origin": null,
+        "referer": "http://[::1]:28481/echo",
+        "family": "v6"
+      },
+      "otherPortOverwrites": {
+        "cookie": "ksec=A; kplain=A; __Host-k=overwritten",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      }
+    },
+    "kman.localhost": {
+      "load": {
+        "cookie": "",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "familiesSeen": [
+        "v6"
+      ],
+      "page": {
+        "clipboard": "function",
+        "secureContext": true
+      },
+      "signIn(no-referrer)": {
+        "post": {
+          "cookie": "",
+          "sfs": "same-origin",
+          "origin": "null",
+          "referer": null,
+          "family": "v6"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": null,
+          "family": "v6"
+        }
+      },
+      "signIn(same-origin)": {
+        "post": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": "http://kman.localhost:28481",
+          "referer": "http://kman.localhost:28481/login?rp=same-origin",
+          "family": "v6"
+        },
+        "after": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://kman.localhost:28481/login?rp=same-origin",
+          "family": "v6"
+        }
+      },
+      "otherPortSameHost_receives": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "formFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": "http://kman.localhost:28499",
+        "referer": "http://kman.localhost:28499/",
+        "family": "v6"
+      },
+      "imageFromOtherPort": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-site",
+        "origin": null,
+        "referer": "http://kman.localhost:28499/",
+        "family": "v6"
+      },
+      "crossSiteNavigationToKman": {
+        "cookie": "",
+        "sfs": "cross-site",
+        "origin": null,
+        "referer": "http://localhost:28499/",
+        "family": "v6"
+      },
+      "crossSiteDeepLinkThenRefresh": [
+        {
+          "query": "",
+          "cookie": "",
+          "sfs": "cross-site"
+        },
+        {
+          "query": "?again=1",
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin"
+        }
+      ],
+      "lureToOtherPort": {
+        "navigation": {
+          "cookie": "",
+          "sfs": "cross-site",
+          "origin": null,
+          "referer": "http://localhost:28499/",
+          "family": "v6"
+        },
+        "thenSubresource": {
+          "cookie": "__Host-k=A; ksec=A; kplain=A",
+          "sfs": "same-origin",
+          "origin": null,
+          "referer": "http://kman.localhost:28499/attack",
+          "family": "v6"
+        }
+      },
+      "eventSource": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-origin",
+        "origin": null,
+        "referer": "http://kman.localhost:28481/echo",
+        "family": "v6"
+      },
+      "elsewhere_receives": {
+        "localhost": {
+          "cookie": "",
+          "sfs": "none",
+          "origin": null,
+          "referer": null,
+          "family": "v6"
+        },
+        "127.0.0.1": {
+          "cookie": "",
+          "sfs": "none",
+          "origin": null,
+          "referer": null,
+          "family": "v4"
+        },
+        "other.localhost": {
+          "cookie": "",
+          "sfs": "none",
+          "origin": null,
+          "referer": null,
+          "family": "v6"
+        }
+      },
+      "subdomainTossing": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A; ksec=tossed",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "otherPortOverwrites": {
+        "cookie": "ksec=A; kplain=A; ksec=tossed; __Host-k=overwritten",
+        "sfs": "none",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      }
+    }
+  },
+  "back": {
+    "localhost": {
+      "noStoreOnly": {
+        "secretAfterBack": true,
+        "restoredFromBfcache": true,
+        "refetched": false
+      },
+      "withPagehideRemoval": {
+        "secretAfterBack": false,
+        "restoredFromBfcache": true,
+        "refetched": false
+      }
+    },
+    "kman.localhost": {
+      "noStoreOnly": {
+        "secretAfterBack": true,
+        "restoredFromBfcache": true,
+        "refetched": false
+      },
+      "withPagehideRemoval": {
+        "secretAfterBack": false,
+        "restoredFromBfcache": true,
+        "refetched": false
+      }
+    }
+  },
+  "htmx": {
+    "localhost": {
+      "adr": {
+        "swapped": true,
+        "ran": [],
+        "sseRow": true,
+        "violations": [
+          "style-src-attr inline",
+          "script-src-attr inline"
+        ],
+        "storageKeys_holdSecret": [
+          [
+            "htmx-current-path-for-history",
+            false
+          ]
+        ],
+        "back": {
+          "secretShown": false,
+          "requests": [
+            "/pushed",
+            "/v.js"
+          ],
+          "violations": []
+        }
+      },
+      "adrClean": {
+        "swapped": true,
+        "ran": [],
+        "sseRow": true,
+        "violations": [],
+        "storageKeys_holdSecret": [
+          [
+            "htmx-current-path-for-history",
+            false
+          ]
+        ],
+        "back": {
+          "secretShown": false,
+          "requests": [
+            "/pushed",
+            "/v.js"
+          ],
+          "violations": []
+        }
+      },
+      "default": {
+        "swapped": true,
+        "ran": [
+          "src",
+          "src"
+        ],
+        "sseRow": true,
+        "violations": [
+          "style-src-elem inline",
+          "style-src-attr inline",
+          "script-src-attr inline",
+          "script-src-elem inline",
+          "script-src eval"
+        ],
+        "storageKeys_holdSecret": [
+          [
+            "htmx-current-path-for-history",
+            false
+          ],
+          [
+            "htmx-history-cache",
+            true
+          ]
+        ],
+        "back": {
+          "secretShown": true,
+          "requests": [
+            "/evil.js",
+            "/nope"
+          ],
+          "violations": [
+            "style-src-elem inline",
+            "style-src-attr inline",
+            "script-src-attr inline",
+            "script-src-elem inline",
+            "script-src eval",
+            "script-src-attr inline",
+            "style-src-attr inline",
+            "script-src-attr inline",
+            "script-src-elem inline"
+          ]
+        }
+      }
+    },
+    "kman.localhost": {
+      "adr": {
+        "swapped": true,
+        "ran": [],
+        "sseRow": true,
+        "violations": [
+          "style-src-attr inline",
+          "script-src-attr inline"
+        ],
+        "storageKeys_holdSecret": [
+          [
+            "htmx-current-path-for-history",
+            false
+          ]
+        ],
+        "back": {
+          "secretShown": false,
+          "requests": [
+            "/pushed",
+            "/v.js"
+          ],
+          "violations": []
+        }
+      },
+      "adrClean": {
+        "swapped": true,
+        "ran": [],
+        "sseRow": true,
+        "violations": [],
+        "storageKeys_holdSecret": [
+          [
+            "htmx-current-path-for-history",
+            false
+          ]
+        ],
+        "back": {
+          "secretShown": false,
+          "requests": [
+            "/pushed",
+            "/v.js"
+          ],
+          "violations": []
+        }
+      },
+      "default": {
+        "swapped": true,
+        "ran": [
+          "src",
+          "src"
+        ],
+        "sseRow": true,
+        "violations": [
+          "style-src-elem inline",
+          "style-src-attr inline",
+          "script-src-attr inline",
+          "script-src-elem inline",
+          "script-src eval"
+        ],
+        "storageKeys_holdSecret": [
+          [
+            "htmx-current-path-for-history",
+            false
+          ],
+          [
+            "htmx-history-cache",
+            true
+          ]
+        ],
+        "back": {
+          "secretShown": true,
+          "requests": [
+            "/evil.js",
+            "/nope"
+          ],
+          "violations": [
+            "style-src-elem inline",
+            "style-src-attr inline",
+            "script-src-attr inline",
+            "script-src-elem inline",
+            "script-src eval",
+            "script-src-attr inline",
+            "style-src-attr inline",
+            "script-src-attr inline",
+            "script-src-elem inline"
+          ]
+        }
+      }
+    }
+  },
+  "redirectFile": {
+    "localhost": {
+      "get": {
+        "cookie": "",
+        "sfs": "cross-site",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "post": {
+        "cookie": "",
+        "sfs": "same-origin",
+        "origin": "http://localhost:28481",
+        "referer": "http://localhost:28481/login",
+        "family": "v6"
+      },
+      "after": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-origin",
+        "origin": null,
+        "referer": "http://localhost:28481/login",
+        "family": "v6"
+      }
+    },
+    "kman.localhost": {
+      "get": {
+        "cookie": "",
+        "sfs": "cross-site",
+        "origin": null,
+        "referer": null,
+        "family": "v6"
+      },
+      "post": {
+        "cookie": "",
+        "sfs": "same-origin",
+        "origin": "http://kman.localhost:28481",
+        "referer": "http://kman.localhost:28481/login",
+        "family": "v6"
+      },
+      "after": {
+        "cookie": "__Host-k=A; ksec=A; kplain=A",
+        "sfs": "same-origin",
+        "origin": null,
+        "referer": "http://kman.localhost:28481/login",
+        "family": "v6"
+      }
+    }
+  }
+}
