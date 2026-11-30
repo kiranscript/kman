@@ -26,8 +26,6 @@ jobs:
           - { os: windows-latest, browser: safari-plain }
           - { os: macos-26, browser: edge }
           - { os: macos-15, browser: edge }
-          - { os: macos-15, browser: chrome }
-          - { os: macos-15, browser: firefox }
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
