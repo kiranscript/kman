@@ -9,7 +9,7 @@ templ forIncidentField(incident int64) {
 	}
 }
 
-templ compromiseFields(incident int64, upstream string) {
+templ compromiseFields(incident int64, upstream, problem string) {
 	@forIncidentField(incident)
 	<div class="field">
 		<label for="compromise-secret">
@@ -17,7 +17,20 @@ templ compromiseFields(incident int64, upstream string) {
 			@untrusted(upstream)
 			, made after you revoked the leaked one there
 		</label>
-		<input id="compromise-secret" name="secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-secret-field/>
+		<input
+			id="compromise-secret"
+			name="secret"
+			type="password"
+			autocomplete="off"
+			autocapitalize="off"
+			spellcheck="false"
+			data-secret-field
+			if problem != "" {
+				aria-invalid="true"
+				aria-describedby="compromise-secret-error"
+			}
+		/>
+		@fieldProblem("compromise-secret", problem)
 	</div>
 }
 

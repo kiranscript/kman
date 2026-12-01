@@ -27,6 +27,13 @@ func init() {
 			return newUpstreamPath, form
 		}
 	}
+	// leaking seeds a credential with two keys and opens its compromise.
+	leaking := func(d *live) string {
+		u := d.upstream("openai")
+		d.key("web", "openai", `{}`)
+		d.key("worker", "openai", safePolicy)
+		return "/ui/upstreams/openai/compromise/" + u.Credentials[0].ID
+	}
 	const secret = "sk-command-case-credential-0123456789"
 	commandCases = append(commandCases,
 		commandCase{name: "add an upstream from a preset", calls: "AddUpstream", review: adding(url.Values{"preset": {"anthropic"}})},
@@ -38,5 +45,7 @@ func init() {
 			review: adding(url.Values{"preset": {"custom"}, "name": {"local"}, "base_url": {"http://localhost:11434/v1"}, "paths": {"POST /v1/chat/completions"}})},
 		// The command's prompt is given the same secret.
 		commandCase{name: "add a first credential", calls: "AddCredential", seed: bare("openai", "openai"), typed: []string{"secret", secret}, input: secret + "\n"},
+		commandCase{name: "upstream page: credential compromise", calls: "CompromiseCredential", seed: leaking,
+			typed: []string{"confirm_name", "openai-prod", "secret", secret}, input: secret + "\n"},
 	)
 }

@@ -8,6 +8,8 @@ import "github.com/a-h/templ"
 type confirmation struct {
 	id    string // distinguishes it on its page
 	title string
+	// first is what to do before confirming, set apart from the rest.
+	first string
 	does  []string
 	// spares is what the action does not touch.
 	spares     []string

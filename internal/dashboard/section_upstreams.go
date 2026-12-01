@@ -18,6 +18,7 @@ type upstreamsAdmin interface {
 	AddCredential(context.Context, admin.AddCredentialRequest) (admin.Credential, error)
 	Events(context.Context, admin.EventQuery) (admin.EventPage, error)
 	newKeyAdmin
+	compromiseAdmin
 }
 
 // upstreamsSection is the upstreams and their credentials: the list, a page for
@@ -44,6 +45,7 @@ func (s *Server) upstreamsSection() section {
 		routes: []route{
 			{path: newUpstreamPath, methods: []string{"POST"}, handle: (*Server).addUpstreamChange},
 			{path: newUpstreamPath + "/", prefix: true, methods: []string{"POST"}, handle: (*Server).setupChange},
+			{path: upstreamsPath + "/", prefix: true, methods: []string{"POST"}, handle: (*Server).upstreamChange},
 		},
 		live: s.onChange(s.upstreamsUpdates),
 	}

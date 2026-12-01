@@ -39,6 +39,10 @@ templ upstreamPane(p *upstreamPage) {
 	{{ regions := p.regions() }}
 	<div class="upstream-page">
 		@liveRegion(regions[0].id, regions[0].content)
+		// Not a live region: an open confirmation is never drawn again.
+		if c := p.confirmation(); c != nil {
+			@inlineConfirm(*c)
+		}
 		for _, r := range regions[1:] {
 			@liveRegion(r.id, r.content)
 		}

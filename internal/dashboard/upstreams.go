@@ -7,6 +7,7 @@ package dashboard
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -134,8 +135,9 @@ type upstreamPage struct {
 	// preset is the title of the preset the upstream was copied from, "" for a
 	// custom one.
 	preset string
-	// open is the credential whose compromise is being confirmed.
-	open string
+	// open is the credential whose compromise is being confirmed, and
+	// secretProblem what is wrong with the new key typed into it.
+	open, secretProblem string
 	// refused says why the change just asked for was not made.
 	refused *failure
 }
@@ -181,6 +183,16 @@ func (p *upstreamPage) view() view {
 
 func (p *upstreamPage) regions() []region {
 	return []region{{"upstream-head", upstreamHead(p)}, {"upstream-credentials", upstreamCredentials(p)}, {"upstream-settings", upstreamSettings(p)}}
+}
+
+func (p *upstreamPage) confirmation() *confirmation {
+	credential, ok := p.credential(p.open)
+	if !ok {
+		return nil
+	}
+	c := compromiseConfirmation(compromiseTarget{credential: credential, keys: p.keys, secretProblem: p.secretProblem,
+		path: p.path() + "/compromise/" + credential.ID, back: p.path()})
+	return &c
 }
 
 // keySentAs is how the upstream is given its credential.
@@ -237,8 +249,65 @@ func (s *Server) upstreamView(r *http.Request) (view, error) {
 	} else if err != nil {
 		return view{}, err
 	}
+	if _, ok := p.credential(credential); credential != "" && !ok {
+		return missingCredential(), nil
+	}
 	p.open = credential
 	return p.view(), nil
+}
+
+func missingCredential() view {
+	return view{title: "No such credential", status: http.StatusNotFound, pane: errorState(failure{
+		title:    "No such credential",
+		happened: "This upstream holds no credential at this address.",
+		next:     "It may have been removed. Check the list.",
+		command:  cmdListUpstreams(),
+		home:     true,
+	})}
+}
+
+// upstreamChange takes the one change of an upstream's page: the compromise of
+// one of its credentials.
+func (s *Server) upstreamChange(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
+	ref, credential, ok := parseUpstreamPath(r.URL.Path)
+	if !ok || credential == "" {
+		s.respond(w, r, "upstreams", missingCredential())
+		return
+	}
+	var problem string
+	takeChange(s, w, r, change[*upstreamPage]{
+		section: "upstreams", secret: true, missing: missingCredential,
+		read: func(ctx context.Context) (*upstreamPage, error) {
+			p, err := s.readUpstreamPage(ctx, ref)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := p.credential(credential); !ok {
+				return nil, &admin.Error{Code: admin.CodeNotFound, Message: "no such credential on this upstream"}
+			}
+			return p, nil
+		},
+		do: func(ctx context.Context, p *upstreamPage, form url.Values) (outcome, error) {
+			c, _ := p.credential(credential)
+			if err := typedName(form, c.Name); err != nil {
+				return outcome{}, err
+			}
+			if problem = secretProblem(strings.TrimSpace(form.Get("secret")), p.upstream.Auth); problem != "" {
+				return outcome{}, formError("Nothing was changed. Correct what is marked below.")
+			}
+			secrets, err := s.compromise(ctx, c, form, 0, nil)
+			if err != nil {
+				return outcome{}, err
+			}
+			return outcome{secrets: secrets, toast: "Credential replaced."}, nil
+		},
+		show: func(p *upstreamPage, refused *failure) view {
+			if refused != nil {
+				p.open, p.refused, p.secretProblem = credential, refused, problem
+			}
+			return p.view()
+		},
+	})
 }
 
 // upstreamUpdates are the parts of an upstream's page, kept current. A
