@@ -47,14 +47,30 @@ func (h *home) waitClient(t *testing.T, key, client string) {
 	}
 }
 
+// pageState is what explains a step that did not happen: where the page is,
+// whether it may send, and what it told the operator.
+const pageState = `JSON.stringify({
+	path: location.pathname,
+	link: document.documentElement.dataset.link,
+	settled: 'settled' in document.documentElement.dataset,
+	focus: document.activeElement?.outerHTML.slice(0, 120),
+	confirmation: !!document.querySelector('.pane-body [data-confirm]'),
+	toasts: document.querySelector('#toasts')?.textContent.trim(),
+})`
+
 // until waits for a condition to hold on the page.
 func until(t *testing.T, ctx context.Context, condition string) {
 	t.Helper()
 	// A page that is loading has no document yet to ask: ask again.
-	for {
+	for started := time.Now(); ; {
 		ok, err := chromedp.Run(ctx, chromedp.Evaluate[bool]("!!document.body && !!("+condition+")"))
 		if err == nil && ok {
 			return
+		}
+		// While the browser still answers, say what the page shows instead.
+		if time.Since(started) > 20*time.Second {
+			t.Fatalf("waiting for %s; the page: %s", condition,
+				browserResult(t, ctx, chromedp.Evaluate[string](pageState)))
 		}
 		if err := chromedp.Do(ctx, chromedp.Sleep(25*time.Millisecond)); err != nil {
 			t.Fatalf("waiting for %s: %v", condition, err)
@@ -160,10 +176,10 @@ func TestDashboardBrowserLeakResponse(t *testing.T) {
 	absent("after the modal closed")
 	stepDone(t, ctx, "4")
 	stepDone(t, ctx, "6")
-	browserRun(t, ctx, chromedp.Evaluate[chromedp.Void](`history.back()`))
+	browserRun(t, ctx, chromedp.Evaluate[chromedp.Void](`setTimeout(() => history.back())`))
 	until(t, ctx, `location.pathname !== '/ui/incidents/1' && document.documentElement.dataset.link === 'live'`)
 	absent("after Back")
-	browserRun(t, ctx, chromedp.Evaluate[chromedp.Void](`history.forward()`))
+	browserRun(t, ctx, chromedp.Evaluate[chromedp.Void](`setTimeout(() => history.forward())`))
 	until(t, ctx, `location.pathname === '/ui/incidents/1' && document.documentElement.dataset.link === 'live'`)
 	stepDone(t, ctx, "6")
 	absent("on the incident again")
