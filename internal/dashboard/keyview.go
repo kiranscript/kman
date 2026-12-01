@@ -31,6 +31,13 @@ func keyMeta(p *keyPage) templ.Component {
 		parts = append(parts, own(" · "))
 		parts = append(parts, onUpstream(p.key)...)
 	}
+	if c := p.canary; c != nil {
+		// A canary's use is recorded on the canary at once, ahead of its events.
+		if c.LastFiredAt == nil {
+			return prose(append(parts, own(" · never used"))...)
+		}
+		return prose(append(parts, own(" · last used "), when(*c.LastFiredAt))...)
+	}
 	seen := p.key.LastSeen
 	if seen == nil {
 		return prose(append(parts, own(" · never used"))...)
@@ -165,7 +172,7 @@ func oldSecret(p *keyPage, r admin.KeyRotation) []said {
 		parts = []said{own("Stopped working "), when(r.OldSecretUntil), own(" (grace period " + graceWords(r.GraceSeconds) + ").")}
 	}
 	if r.OldSecretKeptUntil.After(p.now) {
-		parts = append(parts, own(" kman keeps its hash until "), when(r.OldSecretKeptUntil), own(", to recognise it."))
+		parts = append(parts, own(" kman keeps its hash, to recognise it, and forgets it "), when(r.OldSecretKeptUntil), own("."))
 	}
 	return parts
 }

@@ -221,7 +221,7 @@ func (p *keyPage) regions() []region {
 	if p.canary != nil {
 		return []region{head, {"key-incident", keyIncidentCallout(p)}, {"key-canary", canaryFacts(p)}, {"key-incidents", keyIncidents(p)}}
 	}
-	return []region{head, {"key-incident", keyIncidentCallout(p)}, {"key-used", keyPlaces(p)}, {"key-callers", keyCallers(p)},
+	return []region{head, {"key-incident", keyIncidentCallout(p)}, {"key-risks", keyRisks(p)}, {"key-used", keyPlaces(p)}, {"key-callers", keyCallers(p)},
 		{"key-incidents", keyIncidents(p)}, {"key-spend", keySpend(p)}, {"key-policy", keyPolicySection(p)},
 		{"key-known", keyKnown(p)}, {"key-rotations", keyRotations(p)}}
 }

@@ -90,6 +90,10 @@ func untilExpiry(now, at time.Time) string {
 }
 
 func expiryGauge(key admin.Key, policy keyPolicy, now time.Time) gauge {
+	if key.Status == admin.KeyRevoked {
+		return gauge{label: "Expires", value: "Revoked", status: &look{"neutral", iconBlocked, "Never works again"},
+			note: "A revoked key is over, whatever its expiry was."}
+	}
 	g := gauge{label: "Expires", value: untilExpiry(now, key.ExpiresAt), locked: policy.locked(), status: &look{"good", iconCheckRing, "Not soon"}}
 	switch {
 	case key.Expired:

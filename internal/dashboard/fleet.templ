@@ -11,7 +11,7 @@ templ keyRowTags(k listedKey) {
 	<span class="key-tags" data-key-state={ string(keyState(k.key)) } data-key-risk?={ len(k.risks) > 0 }>
 		@badge("state", l)
 		if len(k.risks) > 0 {
-			<span class="badge badge-risk tone-warn">
+			<span class="badge badge-risk tone-warn" title={ "At risk: " + k.riskWords(ctx) }>
 				@icon(iconHigh)
 				<span><span class="sr-only">At risk: </span>{ k.riskWords(ctx) }</span>
 			</span>
@@ -61,11 +61,13 @@ templ keysSummary(f fleet) {
 		if len(f.keys) > 0 {
 			@gaugeRow(f.summaryGauges()...)
 			<p>
-				What makes a
-				@hint("Key at risk")
-				? An
+				A
+				{ " " }
 				@hint("Virtual key")
-				is what each app uses in place of the provider’s own key.
+				is what an app uses in place of the provider’s own key. A
+				{ " " }
+				@hint("Key at risk")
+				is one whose leak would cost more than it should.
 			</p>
 		} else if !f.canTakeKeys() {
 			<div class="next-step tone-info">

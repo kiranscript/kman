@@ -240,3 +240,35 @@ func TestAKeysPageReloadsWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestAKeyThatIsOverDoesNotCountDownToItsExpiry(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	id := d.key("gone", "openai", safePolicy).Key.ID
+	if _, err := d.svc.RevokeKey(d.asOwner(t.Context()), containRequest(id)); err != nil {
+		t.Fatal(err)
+	}
+	_, read := sectionsOf(paneOf(d.operator().get("/ui/keys/" + id).body))
+	spend := read["Spend and expiry"]
+	if !strings.Contains(spend, "Revoked") || strings.Contains(spend, "Not soon") || strings.Contains(spend, "in 89 days") {
+		t.Errorf("expiry of a revoked key: %s", spend)
+	}
+}
+
+func TestAUsedCanaryDoesNotSayItWasNeverUsed(t *testing.T) {
+	d := serveDashboard(t)
+	id := d.canary("decoy", "a wiki page").Canary.ID
+	o := d.operator()
+	head := func() string {
+		head, _, _ := strings.Cut(paneOf(o.get("/ui/keys/"+id).body), "<section")
+		return readable(head)
+	}
+	if got := head(); !strings.Contains(got, "never used") {
+		t.Errorf("before: %s", got)
+	}
+	// A use is recorded on the canary at once, ahead of its events.
+	d.useCanary(id, store.Evidence{Client: "curl/8"})
+	if got := head(); !strings.Contains(got, "last used just now") || strings.Contains(got, "never used") {
+		t.Errorf("after: %s", got)
+	}
+}

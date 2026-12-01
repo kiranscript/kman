@@ -56,8 +56,7 @@ templ keyButtons(p *keyPage) {
 	}
 }
 
-// keyStanding says why a key cannot be used, or why a leak of it would cost
-// more than it should.
+// keyStanding says why a key cannot be used.
 templ keyStanding(p *keyPage) {
 	switch p.state() {
 		case stateRevoked:
@@ -86,25 +85,6 @@ templ keyStanding(p *keyPage) {
 				</div>
 			</div>
 	}
-	if risks := p.risks(); len(risks) > 0 {
-		<div class="callout tone-warn">
-			@icon(iconHigh)
-			<div class="callout-body">
-				<p>
-					<strong>
-						This is a
-						@hint("Key at risk")
-						. A leak of it would cost more than it should:
-					</strong>
-				</p>
-				<ul class="risks">
-					for _, r := range risks {
-						<li><strong>{ riskText(r, p.now) }</strong>: { riskAdvice[r.Reason] }.</li>
-					}
-				</ul>
-			</div>
-		</div>
-	}
 }
 
 templ keyIncidentCallout(p *keyPage) {
@@ -126,6 +106,30 @@ templ keyIncidentCallout(p *keyPage) {
 	}
 }
 
+// keyRisks says why a leak of the key would cost more than it should.
+templ keyRisks(p *keyPage) {
+	if risks := p.risks(); len(risks) > 0 {
+		<div class="callout tone-warn">
+			@icon(iconHigh)
+			<div class="callout-body">
+				<p>
+					<strong>
+						A leak of this
+						{ " " }
+						@hint("Key at risk")
+						would cost more than it should:
+					</strong>
+				</p>
+				<ul class="risks">
+					for _, r := range risks {
+						<li><strong>{ riskText(r, p.now) }</strong>: { riskAdvice[r.Reason] }.</li>
+					}
+				</ul>
+			</div>
+		</div>
+	}
+}
+
 templ keyPlaces(p *keyPage) {
 	<section class="section">
 		<h2>Where it is used</h2>
@@ -134,8 +138,10 @@ templ keyPlaces(p *keyPage) {
 		} else {
 			<p class="footnote">
 				Every
+				{ " " }
 				@hint("Place")
 				the key has turned up at, with requests kman forwarded and refused, kept for good. A program is what a
+				{ " " }
 				@hint("Client")
 				calls itself.
 			</p>
@@ -293,6 +299,7 @@ templ keyIncidents(p *keyPage) {
 		if len(p.incidents.Incidents) == 0 {
 			<p>
 				No
+				{ " " }
 				@hint("Incident")
 				on this key.
 			</p>
@@ -327,8 +334,10 @@ templ keySpend(p *keyPage) {
 		if p.metered() {
 			<p class="footnote">
 				A
+				{ " " }
 				@hint("Spend cap")
 				refuses requests past it. A
+				{ " " }
 				@hint("Soft budget")
 				only warns.
 			</p>
@@ -371,6 +380,7 @@ templ keyKnown(p *keyPage) {
 		if len(p.known) == 0 {
 			<p>
 				No
+				{ " " }
 				@hint("Known source")
 				applies to this key.
 			</p>
@@ -409,6 +419,7 @@ templ keyRotations(p *keyPage) {
 		<h2>Rotation history</h2>
 		<p class="footnote">
 			The key id never changes. Each
+			{ " " }
 			@hint("Rotation")
 			gives the key a new secret.
 		</p>
@@ -437,6 +448,7 @@ templ keyRotations(p *keyPage) {
 							<td>
 								@prose(oldSecret(p, r)...)
 								if r.IncidentID != 0 {
+									{ " " }
 									<a href={ link(incidentPath(r.IncidentID)) } hx-get={ link(incidentPath(r.IncidentID)) } hx-target="#pane" hx-push-url="true">{ incidentWord(r.IncidentID) }</a>
 								}
 							</td>
@@ -455,9 +467,10 @@ templ canaryFacts(p *keyPage) {
 	<section class="section">
 		<h2>Planted at</h2>
 		<p>
-			This is a
+			A
+			{ " " }
 			@hint("Canary key")
-			. It forwards nothing, and any use of it raises an alert.
+			forwards nothing, and any use of it raises an alert.
 		</p>
 		<blockquote class="planted">
 			@untrusted(p.canary.Planted)
@@ -469,7 +482,7 @@ templ canaryFacts(p *keyPage) {
 		} else {
 			<p>Nothing has used it.</p>
 		}
-		<p>Change it and arm it again from a terminal:</p>
+		<p>See it, change it or arm it again from a terminal:</p>
 		@command(cmdShowCanary(p.canary.ID))
 	</section>
 }
