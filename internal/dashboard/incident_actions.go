@@ -186,7 +186,7 @@ func thisWasMeConfirmation(p *incidentPage, t keyTarget) confirmation {
 	if add && withheld {
 		c.spares = append(c.spares, "The network is not added: adding it would show a client address while expose_client_addresses is off.")
 	}
-	c.undo = "A resolved incident cannot be reopened. A known source can be removed with kman known-source rm."
+	c.undo = "A resolved incident cannot be reopened. A known source can be removed under Keys, on the Known sources page."
 	return c
 }
 

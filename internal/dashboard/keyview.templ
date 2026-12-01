@@ -405,7 +405,10 @@ templ keyKnown(p *keyPage) {
 			</table>
 			<p class="footnote">A known source never counts as a new location. It never silences a canary.</p>
 		}
-		<p class="footnote">Manage them from a terminal:</p>
+		<p>
+			<a href={ link(sourcesPath) } hx-get={ link(sourcesPath) } hx-target="#pane" hx-push-url="true">Add or remove known sources</a>
+		</p>
+		<p class="footnote">Or from a terminal:</p>
 		@command(cmdKnownSources(p.key.ID))
 	</section>
 }
