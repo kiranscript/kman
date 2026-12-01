@@ -106,7 +106,7 @@ func newBubbleInstall(t *testing.T) *bubbleInstall {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := &bubbleInstall{svc: admin.New(admin.Options{Store: db, Now: time.Now})}
+	in := &bubbleInstall{svc: admin.New(admin.Options{Store: db, Now: time.Now, Prices: freshPrices(time.Now)})}
 	in.ui = New(origin, in.svc, Options{Now: time.Now})
 	in.h = in.ui.Wrap(http.NotFoundHandler())
 	token, err := in.svc.CreateAdminToken(in.owner(t.Context()), admin.CreateAdminTokenRequest{Name: "owner"})

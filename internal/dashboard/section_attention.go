@@ -23,6 +23,8 @@ type attentionAdmin interface {
 	incidentActionsAdmin
 	keyActionsAdmin
 	compromiseAdmin
+	ListPrices(context.Context, admin.PriceQuery) (admin.PriceList, error)
+	PriceDataStatus(context.Context) (admin.PriceDataStatus, error)
 }
 
 // attentionSection is Needs attention, the home page, and the incidents under
@@ -44,7 +46,8 @@ func (s *Server) attentionSection() section {
 			}
 			return listView{id: "attention", title: "Needs attention", note: "Most severe first", rows: a.rows(ctx)}, nil
 		},
-		pages:  []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}, {path: "/ui/incidents/", prefix: true, render: s.incidentView}},
+		pages: []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}, {path: "/ui/incidents/", prefix: true, render: s.incidentView},
+			{path: pricesPath, render: s.pricesView}},
 		routes: []route{{path: "/ui/incidents/", prefix: true, methods: []string{"POST"}, handle: (*Server).incidentChange}},
 		live:   s.onChange(s.attentionUpdates),
 	}
@@ -70,6 +73,13 @@ func (s *Server) attentionUpdates(ctx context.Context, path string) ([]update, e
 		}
 		updates = append(updates, pane...)
 	}
+	if path == pricesPath {
+		region, err := regionUpdate(ctx, "prices", pricesBody(a.unpriced))
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, region)
+	}
 	if path == "/ui" || path == "/ui/" {
 		summary, err := regionUpdate(ctx, "attention-summary", attentionSummary(a))
 		if err != nil {
@@ -78,6 +88,14 @@ func (s *Server) attentionUpdates(ctx context.Context, path string) ([]update, e
 		updates = append(updates, summary)
 	}
 	return updates, nil
+}
+
+func (s *Server) pricesView(r *http.Request) (view, error) {
+	a, err := s.readAttention(r.Context())
+	if err != nil {
+		return view{}, err
+	}
+	return view{title: "Models without a price", pane: pricesPane(a.unpriced)}, nil
 }
 
 // isIncidentPath says whether path is under an incident's page.

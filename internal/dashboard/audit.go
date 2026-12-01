@@ -15,7 +15,6 @@ import (
 	"strings"
 	"time"
 
-
 	"github.com/kiranscript/kman/internal/admin"
 )
 
@@ -495,7 +494,6 @@ func (s *Server) auditLive(ctx context.Context, path string) ([]update, <-chan [
 	}()
 	return []update{now}, updates, nil
 }
-
 
 // offered are the values a filter offers: those an address can hold, and the
 // one chosen even if the log holds none of it.

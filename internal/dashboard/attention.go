@@ -19,6 +19,8 @@ type attention struct {
 	open     []admin.Incident // unresolved, most severe first
 	atRisk   []keyAtRisk      // without those that have an unresolved incident
 	resolved []admin.Incident // newest resolution first
+	unpriced []unpricedModel  // refused for want of a price, newest first
+	prices   admin.PriceDataStatus
 	// What kman is watching.
 	keys, canaries int
 	spentToday     int64
@@ -100,6 +102,12 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 			a.canaries++
 		}
 	}
+	if a.unpriced, err = s.unpriced(ctx, keys.Keys, upstreams.Upstreams); err != nil {
+		return a, err
+	}
+	if a.prices, err = s.auth.PriceDataStatus(ctx); err != nil {
+		return a, err
+	}
 	events, err := s.auth.Events(ctx, admin.EventQuery{Limit: 1})
 	if err != nil {
 		return a, err
@@ -162,6 +170,13 @@ func (a attention) rows(ctx context.Context) []listRow {
 		for _, k := range a.atRisk {
 			rows = append(rows, keyRiskRow(k.key.ID, keyLabel(k.key.Name, k.key.ID), k.words(clock(ctx))))
 		}
+	}
+	if len(a.unpriced) > 0 {
+		group("prices", "Models without a price")
+		rows = append(rows, unpricedRow(a.unpriced))
+	}
+	if a.prices.Stale {
+		rows = append(rows, listRow{ID: "stale-prices", block: stalePrices(a.prices)})
 	}
 	if len(a.resolved) > 0 {
 		group("resolved", "Recently resolved")

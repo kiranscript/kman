@@ -10,7 +10,8 @@ import (
 // answers to an incident, a key's actions and credential compromise.
 func init() {
 	allowedCommands = append(allowedCommands,
-		"Events", "GetCanary", "GetIncident", "GetKey", "ListCanaries", "ListIncidents", "ListKeys", "ListUpstreams", "Places",
+		"Events", "GetCanary", "GetIncident", "GetKey", "ListCanaries", "ListIncidents", "ListKeys", "ListPrices", "ListUpstreams", "Places",
+		"PriceDataStatus",
 		"AckIncident", "CompromiseCredential", "DisableKey", "EnableKey", "ResolveIncident", "RevokeKey", "RotateKey", "ThisWasMe",
 	)
 	changingCommands = append(changingCommands,

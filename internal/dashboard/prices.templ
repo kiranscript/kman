@@ -1,0 +1,53 @@
+package dashboard
+
+templ pricesPane(models []unpricedModel) {
+	@paneHeader(paneHead{title: "Models without a price", meta: words("What kman refused because it could not tell what it would cost.")})
+	@liveRegion("prices", pricesBody(models))
+}
+
+templ pricesBody(models []unpricedModel) {
+	<div class="prices">
+		if len(models) == 0 {
+			@emptyState(empty{icon: iconCheckRing, title: "Every model your keys have asked for has a price", text: "One that does not is listed here after kman refuses it."})
+		} else {
+			<p>
+				A key with a spend cap or a list of models may only use models kman has a price for, so kman refuses the others. Set the price and the next request goes through.
+				The dashboard does not set prices: run the command in a terminal, with the three values in angle brackets filled in. Prices are dollars per million tokens, and the tokens are the most one response can have.
+			</p>
+			for _, m := range models {
+				<section class="section unpriced">
+					<h2 class="unpriced-model">
+						if m.model == "" {
+							A name kman does not keep
+						} else {
+							@untrusted(m.model)
+						}
+					</h2>
+					<p>
+						@prose(own(counted(m.refused, "request")+" refused on upstream "), theirs(m.upstream), own(", the last "), when(m.last), own(". Asked for by "))
+						for i, k := range m.keys {
+							if i > 0 {
+								{ ", " }
+							}
+							if path := keyPath(k.id); path != "" {
+								<a href={ link(path) } hx-get={ link(path) } hx-target="#workspace" hx-push-url="true">
+									@untrusted(k.label)
+								</a>
+							} else {
+								@untrusted(k.label)
+							}
+						}
+						.
+					</p>
+					if m.settable() {
+						@command(cmdSetPrice(m.model, m.upstream))
+					} else {
+						<p>The name holds characters that a command should not repeat, so there is none to show. See the requests, and ask whoever sends them which model they mean:</p>
+						@command([]string{"kman", "events", "--code", unpricedCode})
+					}
+				</section>
+			}
+			<p class="prices-note">Read from the requests kman still holds. A key with no spend cap and no list of models is not refused: what it spends on such a model shows as unmetered.</p>
+		}
+	</div>
+}

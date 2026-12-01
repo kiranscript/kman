@@ -110,3 +110,10 @@ func cmdFollowEvents(key, outcome string) []string {
 func cmdOlderEvents(limit int, key, outcome string) []string {
 	return eventsNarrowed([]string{"kman", "events", "--limit", strconv.Itoa(limit)}, key, outcome)
 }
+
+// cmdSetPrice gives a model a price on an upstream. The operator fills in the
+// three values; as they stand, the shell takes them as text and kman refuses
+// them.
+func cmdSetPrice(model, upstream string) []string {
+	return []string{"kman", "price", "set", model, "--upstream", upstream, "--input", "<dollars>", "--output", "<dollars>", "--max-output", "<tokens>"}
+}
