@@ -3,6 +3,7 @@ package dashboard
 // Canaries, under Keys: the list, creating one, and a canary's own page.
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -75,4 +76,13 @@ func TestAnInstallWithoutCanariesSaysWhereToPlantOne(t *testing.T) {
 	pane := paneOf(d.operator().get("/ui/keys/canaries").body)
 	checkReads(t, pane, "No canary yet", "a repository", "a wiki page", "a CI secret", "Plant a canary",
 		`kman canary create --planted`)
+}
+
+func TestNeedsAttentionNamesWhereAUsedCanaryWasPlanted(t *testing.T) {
+	d, o, _, incident := firedCanary(t)
+	row := []string{"incident-" + strconv.FormatInt(incident, 10), "decoy", "Critical", "Canary planted at the deploy repo's .env", "1 detection"}
+	checkRows(t, o.get("/ui/").body, []string{"group-incidents"}, row)
+	// It still says so once it is resolved.
+	d.resolve(incident, "confirmed")
+	checkRows(t, o.get("/ui/").body, []string{"all-clear"}, []string{"group-resolved"}, row[:4])
 }
