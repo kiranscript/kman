@@ -11,12 +11,17 @@ import (
 func init() {
 	allowedCommands = append(allowedCommands,
 		"CreateKey", "KeyCallers", "KeyRotations", "ListKnownSources",
-		"DisableKey", "EnableKey", "RevokeKey", "RotateKey", "GetCanary", "GetKey", "ListIncidents", "ListKeys", "ListUpstreams", "Places",
+		"DisableKey", "EnableKey", "RevokeKey", "RotateKey", "UpdateKey", "GetCanary", "GetKey", "ListIncidents", "ListKeys", "ListUpstreams", "Places",
 	)
-	changingCommands = append(changingCommands, "CreateKey")
+	changingCommands = append(changingCommands, "CreateKey", "UpdateKey")
 }
 
 func (a readsOnly) CreateKey(context.Context, admin.CreateKeyRequest) (admin.CreatedKey, error) {
 	a.t.Error("read request tried to create a key")
 	return admin.CreatedKey{}, nil
+}
+
+func (a readsOnly) UpdateKey(context.Context, admin.KeyUpdate) (admin.Key, error) {
+	a.t.Error("read request tried to update a key")
+	return admin.Key{}, nil
 }

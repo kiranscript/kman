@@ -47,6 +47,9 @@ templ keyHead(p *keyPage) {
 }
 
 templ keyButtons(p *keyPage) {
+	if p.canary == nil && editable(p.key) {
+		@editButton(p.key.ID)
+	}
 	for _, name := range p.offers() {
 		@offerButton(p.path()+"/"+name, offer{action: name, label: keyActions[name].label, danger: keyActions[name].danger}, name == "enable")
 	}
@@ -366,7 +369,11 @@ templ keyPolicySection(p *keyPage) {
 			<p class="footnote">This key’s policy holds settings this page does not show. See it whole:</p>
 			@command(cmdShowKey(p.key.ID))
 		}
-		<p class="footnote">Policy is read-only here. docs/policy.md says how to change it from a terminal.</p>
+		if editable(p.key) {
+			<p class="actions">
+				@editButton(p.key.ID)
+			</p>
+		}
 	</section>
 }
 
