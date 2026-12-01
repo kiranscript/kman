@@ -137,10 +137,10 @@
     }
     const words = part(el, 'state');
     if (words) {
-      words.dataset.words ??= words.textContent;
+      words.dataset.running ??= words.textContent;
       const link = document.documentElement.dataset.link;
-      let said = words.dataset.words;
-      if (s.paused) said = 'Paused.';
+      let said = s.trimmed ? words.dataset.trimmed : words.dataset.running;
+      if (s.paused) said = 'Paused. New requests are held back.';
       if (link && link !== 'live' && link !== 'connecting') said = 'Not live: nothing new appears until the page is live again.';
       if (words.textContent !== said) words.textContent = said;
     }

@@ -29,6 +29,9 @@ type tableView struct {
 	rows    []templ.Component
 	// pausable tables have a button that holds new rows back.
 	pausable bool
+	// running says that new rows appear, and trimmed that the oldest have been
+	// let go and where they are.
+	running, trimmed string
 	empty    empty
 	// end is under the table: where older rows are.
 	end templ.Component

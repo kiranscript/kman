@@ -2,15 +2,12 @@ package dashboard
 
 import (
 	"html"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/kiranscript/kman/internal/admin"
 	"github.com/kiranscript/kman/internal/store"
 )
-
-var entryRow = regexp.MustCompile(`(?s)<tr class="entry[^"]*"[^>]*>.*?</tr>\s*(?:<!--end-->)?`)
 
 // entriesOf are the rows of a page's table, in order, as they read.
 func entriesOf(page string) []string {

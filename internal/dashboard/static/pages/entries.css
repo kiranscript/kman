@@ -45,3 +45,28 @@ code.cell-sub { font-family: var(--mono); }
 .changes dd { padding: 0; }
 .changes .was { color: var(--muted); }
 .changes .none { color: var(--muted); font-style: italic; }
+
+/* The feed. A row is the same height whatever it says, and whatever it comes to
+   be marked with, so that nothing moves a row but a newer one above it. What a
+   cell cannot hold is cut off, and given in full on hover. */
+.entries-feed th:nth-child(1) { width: 12%; }
+.entries-feed th:nth-child(2) { width: 18%; }
+.entries-feed th:nth-child(3) { width: 20%; }
+.entries-feed th:nth-child(4) { width: 22%; }
+.entries-feed td { height: 4.75rem; vertical-align: top; }
+.entries-feed .cell-main, .entries-feed .cell-sub { height: 1.3rem; line-height: 1.3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.entries-feed .untrusted { white-space: pre; }
+.entries-feed a:focus-visible { outline-offset: -2px; }
+.entries-feed .outcome { font-weight: 650; font-variant-numeric: tabular-nums; }
+.entries-feed .result .cell-sub, .mark { display: -webkit-box; height: auto; max-height: 2.4rem; overflow: hidden; font-size: var(--text-xs); line-height: 1.2rem; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.mark { font-weight: 650; color: var(--tone); }
+.mark .icon { width: 0.875rem; height: 0.875rem; margin-right: var(--space-1); vertical-align: -0.15em; stroke-width: 1.8; }
+.mark a { color: inherit; text-decoration: underline; }
+.mark .untrusted { white-space: normal; }
+.entries tbody tr.is-critical td:first-child { border-left-color: var(--critical); }
+.entries tbody tr.is-warn td:first-child { border-left-color: var(--warn-line); }
+.entries tbody tr.is-critical { background: var(--critical-soft); }
+.entries tbody tr.is-warn { background: var(--warn-soft); }
+.hidden-addresses summary { min-height: 1.5rem; font-size: var(--text-s); color: var(--accent); cursor: pointer; }
+.hidden-addresses p { margin: var(--space-2) 0; font-size: var(--text-s); }
+.entries-end p { margin-bottom: var(--space-2); }

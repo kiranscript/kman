@@ -7,10 +7,12 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"testing"
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 	"github.com/kiranscript/kman/internal/detect"
+	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/policy"
 	"github.com/kiranscript/kman/internal/profiles"
 	"github.com/kiranscript/kman/internal/registry"
@@ -21,6 +23,10 @@ import (
 type world struct {
 	db     *store.Store
 	engine *detect.Engine
+
+	bus *events.Bus
+	// priceAge is how old the built-in price table is.
+	priceAge time.Duration
 
 	spendLock sync.Mutex
 	spent     map[string]admin.KeySpend // by key id: what is spent, beside the policy's caps
@@ -48,6 +54,9 @@ func (d *live) furnish(o admin.Options) {
 	}
 	reg := registry.New()
 	o.Vault, o.Presets, o.NormalizePolicy, o.Apply, o.Spend = keys, profiles.Presets(), policy.Normalize, reg.Apply, d.spend
+	o.Prices = d.prices
+	d.bus = runBus(t)
+	o.Events = d.bus
 	o.ProxyURL = func() string { return "http://127.0.0.1:8080" }
 	d.engine = detect.New(detect.Options{Store: o.Store, Now: o.Now})
 	d.svc = admin.New(o)
@@ -60,6 +69,22 @@ func (w *world) spend(keyID, policyJSON string) admin.KeySpend {
 	caps, _ := policy.Parse(policyJSON)
 	s.Today.CapMicro, s.Month.CapMicro = caps.DailyCapMicro, caps.MonthlyCapMicro
 	return s
+}
+
+// runBus is an event bus that hands events on until the test ends.
+func runBus(t *testing.T) *events.Bus {
+	bus := events.New(events.Options{Capacity: 20000})
+	ctx, stop := context.WithCancel(context.Background())
+	var done sync.WaitGroup
+	done.Go(func() { bus.Run(ctx) })
+	t.Cleanup(func() { stop(); done.Wait() })
+	return bus
+}
+
+// prices is a table with one global model, as old as the test says.
+func (w *world) prices() admin.PriceTable {
+	return admin.PriceTable{GeneratedAt: time.Now().Add(-w.priceAge), StaleAfter: 60 * 24 * time.Hour,
+		Models: []admin.PriceModel{{Model: "gpt-5.4", Mode: "chat", InputMicro: 1, OutputMicro: 1, MaxOutput: 1}}}
 }
 
 // spends sets what a key has spent today and this month, in microdollars.

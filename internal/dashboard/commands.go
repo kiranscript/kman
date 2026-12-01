@@ -89,3 +89,24 @@ func cmdFollowAudit(actor, action string) []string {
 func cmdAuditBefore(before int64, limit int, actor, action string) []string {
 	return auditNarrowed([]string{"kman", "audit", "--limit", strconv.Itoa(limit), "--before", strconv.FormatInt(before, 10)}, actor, action)
 }
+
+// eventsNarrowed adds the feed's filters; outcome is "", "forwarded" or
+// "refused".
+func eventsNarrowed(words []string, key, outcome string) []string {
+	if key != "" {
+		words = append(words, "--key", key)
+	}
+	if outcome != "" {
+		words = append(words, "--"+outcome)
+	}
+	return words
+}
+
+func cmdFollowEvents(key, outcome string) []string {
+	return eventsNarrowed([]string{"kman", "events", "--follow"}, key, outcome)
+}
+
+// cmdOlderEvents lists the stored events, newest first.
+func cmdOlderEvents(limit int, key, outcome string) []string {
+	return eventsNarrowed([]string{"kman", "events", "--limit", strconv.Itoa(limit)}, key, outcome)
+}

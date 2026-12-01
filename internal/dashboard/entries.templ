@@ -22,7 +22,7 @@ templ entryTable(t tableView) {
 						<span data-stream-pause-label>Pause</span>
 					</button>
 				}
-				<p class="entries-state" role="status" data-stream-state>New entries appear at the top as they are made.</p>
+				<p class="entries-state" role="status" data-stream-state data-trimmed={ t.trimmed }>{ t.running }</p>
 				<p class="entries-held" data-stream-held></p>
 				<div role="status">
 					<button type="button" class="entries-pill" data-stream-pill data-new-pill="entries" hidden>

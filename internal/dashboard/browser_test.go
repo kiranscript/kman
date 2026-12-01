@@ -53,6 +53,12 @@ type live struct {
 
 func serveDashboard(t *testing.T, setup ...func(*Server)) *live {
 	t.Helper()
+	return serveInstall(t, nil, setup...)
+}
+
+// serveInstall is serveDashboard with the admin service as tune leaves it.
+func serveInstall(t *testing.T, tune func(*admin.Options), setup ...func(*Server)) *live {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +71,11 @@ func serveDashboard(t *testing.T, setup ...func(*Server)) *live {
 	}
 	t.Cleanup(func() { db.Close() })
 	d.db = db
-	d.furnish(admin.Options{Store: db, Now: time.Now, DashboardOrigin: func() (string, string) { return d.url, port }})
+	options := admin.Options{Store: db, Now: time.Now, DashboardOrigin: func() (string, string) { return d.url, port }}
+	if tune != nil {
+		tune(&options)
+	}
+	d.furnish(options)
 	token, err := d.svc.CreateAdminToken(d.asOwner(t.Context()), admin.CreateAdminTokenRequest{Name: "owner"})
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +321,13 @@ func (b *browser) run(script string) {
 // until waits for a condition on the page to hold.
 func (b *browser) until(what, condition string) {
 	b.t.Helper()
-	ctx, cancel := context.WithTimeout(b.ctx, 15*time.Second)
+	b.untilWithin(15*time.Second, what, condition)
+}
+
+// untilWithin is until with its own patience.
+func (b *browser) untilWithin(patience time.Duration, what, condition string) {
+	b.t.Helper()
+	ctx, cancel := context.WithTimeout(b.ctx, patience)
 	defer cancel()
 	// A page that is loading has no document yet to ask: ask again.
 	for {

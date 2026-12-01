@@ -391,6 +391,9 @@ func (p auditPage) table() tableView {
 		kind: "audit", caption: "Audit entries, newest first", columns: []string{"When", "Who", "What", "Changed", "Details"},
 		empty: empty{icon: iconAudit, title: "No entry matches", text: "Nothing in the log is by this actor and of this action. Show everything to see the rest."},
 		end:   auditEnd(p),
+
+		running: "New entries appear at the top as they are made.",
+		trimmed: "Showing the newest " + strconv.Itoa(keptEntries) + " entries. Older ones are linked under the table.",
 	}
 	if p.filter.before == 0 {
 		t.stream = p.filter.path()
