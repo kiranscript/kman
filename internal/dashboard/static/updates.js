@@ -56,9 +56,31 @@
     return item.getBoundingClientRect().top >= Math.min(frame.getBoundingClientRect().bottom, innerHeight) - 1;
   };
 
-  function list({ target, rows = [] }) {
+  // A press is finished by its release, and the browser sends no click for a
+  // press on something that has gone. While a button is down, then, a list is
+  // left as it is, and the latest update to it is shown once the button is up.
+  let pressed = false;
+  const awaiting = new Map(); // list id -> the update to show then
+  function release() {
+    pressed = false;
+    for (const [, update] of awaiting) list(update);
+    awaiting.clear();
+  }
+  document.addEventListener('pointerdown', (event) => {
+    if (event.target.closest?.('[data-live-list]')) pressed = true;
+  }, true);
+  // The click comes after the release, in the same task.
+  for (const name of ['pointerup', 'pointercancel']) document.addEventListener(name, () => setTimeout(release), true);
+  addEventListener('blur', release);
+
+  function list(update) {
+    const { target, rows = [] } = update;
     const ul = named('data-live-list', target);
     if (!ul) return;
+    if (pressed) {
+      awaiting.set(target, update);
+      return;
+    }
     const incoming = rows.map(({ id, html }) => ({ id, item: parse(html).firstElementChild }));
     newest.set(target, incoming);
     // With no row shown, nothing can move from under the pointer.

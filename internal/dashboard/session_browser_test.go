@@ -365,6 +365,14 @@ func (b *browser) remember(what string) {
 	b.run(`addEventListener('pageshow', (e) => { if (e.persisted) console.log('restored holding=' + (` + everywhere + `).includes(` + quoteJS(what) + `)) })`)
 }
 
+// restoredFromCache says that the browser has brought a page back from its
+// cache.
+func (b *browser) restoredFromCache() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.restores > 0
+}
+
 // restored is what such a page said, and "" if none was brought back.
 func (b *browser) restored() string {
 	b.mu.Lock()
@@ -382,87 +390,121 @@ const everywhere = `document.documentElement.outerHTML + JSON.stringify(localSto
 func TestDashboardBackShowsNoSecret(t *testing.T) {
 	for _, cached := range []bool{false, true} {
 		t.Run("kept for Back "+strconv.FormatBool(cached), func(t *testing.T) {
-			b := openBrowser(t)
-			d := serveDashboard(t)
-			// Two keys turned up somewhere new, to be rotated from their incidents.
-			first := aLeak(d)
-			second := d.key("batch", "openai", safePolicy).Key.ID
-			d.fire(second, "new_country", store.SeverityHigh, time.Minute, newCountry("FR"))
-			if cached {
-				d.stop()
-				d.wrap = cacheable
-				d.resume()
-			}
-			b.signIn(d)
-			rotate := func(incident, key string) (secret string) {
-				t.Helper()
-				b.settled()
-				b.click(`.checklist a[href="/ui/incidents/` + incident + `/rotate"]`)
-				b.confirming()
-				b.click(submitButton)
-				b.until("the secret", `document.querySelector('#modal dialog:modal [data-copy-source]')`)
-				secret = eval[string](b, `document.querySelector('#modal [data-copy-source]').textContent`)
-				if parsed, err := token.Parse(secret); err != nil || string(parsed.ID) != key {
-					t.Fatalf("the modal shows no new secret of the key: %v", err)
+			// Whether the browser keeps a page for Back is its own choice, which
+			// it makes otherwise under load: it takes a page left in a hurry from
+			// no one. The page must be shown not to hold the secret when it does,
+			// so it is tried again when it does not.
+			for attempt := 1; ; attempt++ {
+				if kept := backShowsNoSecret(t, cached); !cached || kept {
+					return
 				}
-				return secret
-			}
-			var shown []string
-			absent := func(when string) {
-				t.Helper()
-				page := eval[string](b, everywhere)
-				for i, secret := range shown {
-					if strings.Contains(page, secret) {
-						t.Errorf("%s secret %d is still in the page, its address or its storage", when, i+1)
-					}
+				if attempt == 3 {
+					t.Fatal("the browser kept no page for Back in 3 tries, so a page brought back with a secret is not ruled out")
 				}
-			}
-			b.open(d, "/ui/incidents/1")
-			shown = append(shown, rotate("1", first))
-			// Esc does not close it, however often.
-			b.press(kb.Escape, kb.Escape, kb.Escape)
-			if !eval[bool](b, secretShown) {
-				t.Fatal("Esc closed the secret")
-			}
-			// Nor does a click outside it.
-			b.do(chromedp.MouseClickXY(5, 5))
-			if !eval[bool](b, secretShown) {
-				t.Fatal("a click outside closed the secret")
-			}
-			b.click(`[data-secret-done]`)
-			b.until("the secret to go", `!document.querySelector('#modal dialog')`)
-			absent("after closing")
-
-			// Left open, it goes with the page, and so does what was typed into a
-			// field for a secret.
-			b.visit("/ui/incidents/2")
-			const typedSecret = "sk-typed-into-a-field-0123456789abcdef"
-			b.run(`const f = document.createElement('input'); f.type = 'password'; document.querySelector('.pane-body').append(f); f.value = ` + quoteJS(typedSecret))
-			shown = append(shown, rotate("2", second), typedSecret)
-			b.remember(shown[1])
-			b.run(`location.assign('/ui/audit')`)
-			b.until("another page", `location.pathname === '/ui/audit' && document.documentElement.dataset.link === 'live'`)
-			absent("on another page")
-			b.do(chromedp.Evaluate[chromedp.Void](`history.back()`))
-			b.until("the page again", `location.pathname === '/ui/incidents/2' && document.documentElement.dataset.link === 'live' && document.querySelector('.pane-head')`)
-			absent("after Back")
-			if got := b.restored(); cached && got != "holding=false" {
-				t.Errorf("the page brought back from the cache: %q, want it brought back without the secret", got)
-			}
-			b.do(chromedp.Evaluate[chromedp.Void](`history.back()`))
-			b.until("the page before", `location.pathname === '/ui/incidents/1' && document.documentElement.dataset.link === 'live'`)
-			absent("after Back again")
-			rotations := 0
-			for _, action := range d.actions() {
-				if strings.HasSuffix(action, " key.rotate") {
-					rotations++
-				}
-			}
-			if rotations != 2 {
-				t.Errorf("%d rotations, want 2: Back must not repeat one", rotations)
+				t.Log("the browser did not keep the page for Back; trying again")
 			}
 		})
 	}
+}
+
+// backShowsNoSecret is one try at it. It reports whether the browser brought
+// the page back from its cache.
+func backShowsNoSecret(t *testing.T, cached bool) (kept bool) {
+	b := openBrowser(t)
+	d := serveDashboard(t)
+	// Two keys turned up somewhere new, to be rotated from their incidents.
+	first := aLeak(d)
+	second := d.key("batch", "openai", safePolicy).Key.ID
+	d.fire(second, "new_country", store.SeverityHigh, time.Minute, newCountry("FR"))
+	if cached {
+		d.stop()
+		d.wrap = cacheable
+		d.resume()
+	}
+	b.signIn(d)
+	rotate := func(incident, key string) (secret string) {
+		t.Helper()
+		b.settled()
+		b.click(`.checklist a[href="/ui/incidents/` + incident + `/rotate"]`)
+		b.confirming()
+		b.click(submitButton)
+		b.until("the secret", `document.querySelector('#modal dialog:modal [data-copy-source]')`)
+		secret = eval[string](b, `document.querySelector('#modal [data-copy-source]').textContent`)
+		if parsed, err := token.Parse(secret); err != nil || string(parsed.ID) != key {
+			t.Fatalf("the modal shows no new secret of the key: %v", err)
+		}
+		return secret
+	}
+	var shown []string
+	absent := func(when string) {
+		t.Helper()
+		page := eval[string](b, everywhere)
+		for i, secret := range shown {
+			if strings.Contains(page, secret) {
+				t.Errorf("%s secret %d is still in the page, its address or its storage", when, i+1)
+			}
+		}
+	}
+	b.open(d, "/ui/incidents/1")
+	shown = append(shown, rotate("1", first))
+	// Esc does not close it, however often.
+	b.press(kb.Escape, kb.Escape, kb.Escape)
+	if !eval[bool](b, secretShown) {
+		t.Fatal("Esc closed the secret")
+	}
+	// Nor does a click outside it.
+	b.do(chromedp.MouseClickXY(5, 5))
+	if !eval[bool](b, secretShown) {
+		t.Fatal("a click outside closed the secret")
+	}
+	b.click(`[data-secret-done]`)
+	b.until("the secret to go", `!document.querySelector('#modal dialog')`)
+	absent("after closing")
+
+	// Left open, it goes with the page, and so does what was typed into a
+	// field for a secret.
+	b.visit("/ui/incidents/2")
+	const typedSecret = "sk-typed-into-a-field-0123456789abcdef"
+	b.run(`const f = document.createElement('input'); f.type = 'password'; document.querySelector('.pane-body').append(f); f.value = ` + quoteJS(typedSecret))
+	shown = append(shown, rotate("2", second), typedSecret)
+	b.remember(shown[1])
+	// back goes Back and waits for the page to have been loaded. One
+	// brought back from the cache, or whose address htmx pushed, says it
+	// is there and live and then loads again: only a new window, without
+	// the mark, is the page that stays.
+	back := func(what, condition string) {
+		t.Helper()
+		b.do(chromedp.Evaluate[chromedp.Void](`setTimeout(() => history.back())`))
+		b.until(what, `!window.left && `+condition+` && document.documentElement.dataset.link === 'live'`)
+	}
+	b.run(`window.left = true; setTimeout(() => location.assign('/ui/audit'))`)
+	b.until("another page", `location.pathname === '/ui/audit' && document.documentElement.dataset.link === 'live'`)
+	absent("on another page")
+	back("the page again", `location.pathname === '/ui/incidents/2' && document.querySelector('.pane-head')`)
+	absent("after Back")
+	// What the restored page said reaches the test in its own time.
+	for i := 0; cached && b.restoredFromCache() && i < 100 && b.restored() == ""; i++ {
+		b.wait(50 * time.Millisecond)
+	}
+	kept = cached && b.restoredFromCache()
+	if kept {
+		if got := b.restored(); got != "holding=false" {
+			t.Errorf("the page brought back from the cache: %q, want it brought back without the secret", got)
+		}
+	}
+	b.run(`window.left = true`)
+	back("the page before", `location.pathname === '/ui/incidents/1'`)
+	absent("after Back again")
+	rotations := 0
+	for _, action := range d.actions() {
+		if strings.HasSuffix(action, " key.rotate") {
+			rotations++
+		}
+	}
+	if rotations != 2 {
+		t.Errorf("%d rotations, want 2: Back must not repeat one", rotations)
+	}
+	return kept
 }
 
 func TestBackAfterSignOutShowsNoData(t *testing.T) {

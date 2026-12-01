@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
@@ -255,4 +256,38 @@ func TestDashboardControls(t *testing.T) {
 	// Copy says it has copied.
 	b.click(`.confirm [data-copy]`)
 	b.until("the copy", `document.querySelector('.confirm [data-copy-label]').textContent === 'Copied'`)
+}
+
+// A press on a row is finished by the release, and a live update that comes
+// between them leaves the row as it is, so that the click is not lost: the
+// browser sends no click for a press on something that has gone. What the
+// update said is shown once the button is up.
+func TestAListUpdateBetweenPressAndReleaseKeepsTheClick(t *testing.T) {
+	b, _, _ := onALeak(t, "/ui/")
+	b.settled()
+	const row = `#row-attention-incident-1 a`
+	b.until("the row", `!!document.querySelector(`+quoteJS(row)+`)`)
+	centre := eval[[]float64](b, `(() => { const r = document.querySelector(`+quoteJS(row)+`).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()`)
+	mouse := func(kind input.DispatchMouseEventType) {
+		t.Helper()
+		if _, err := chromedp.Call(b.ctx, input.DispatchMouseEvent, input.DispatchMouseEventParams{
+			Type: kind, X: centre[0], Y: centre[1], Button: input.MouseButtonLeft, ClickCount: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The page the click opens brings the server's own list, which undoes the
+	// rename, so what is shown meanwhile is noted.
+	b.run(`new MutationObserver(() => {
+		if (document.querySelector(` + quoteJS(row+" .row-title") + `)?.textContent.includes('renamed-meanwhile')) window.renamed = true;
+	}).observe(document.body, { childList: true, subtree: true, characterData: true })`)
+	mouse(input.DispatchMouseEventTypeMousePressed)
+	// The server's list as the stream sends it, with the key renamed.
+	b.run(`window.kman.apply({ op: 'list', target: 'attention', rows: [...document.querySelectorAll('[data-live-list="attention"] > li')].map((li) => {
+		const row = li.cloneNode(true);
+		row.querySelectorAll('.row-title').forEach((title) => { title.textContent = 'renamed-meanwhile' });
+		return { id: li.dataset.row, html: row.outerHTML };
+	}) })`)
+	mouse(input.DispatchMouseEventTypeMouseReleased)
+	b.until("the incident", `location.pathname === '/ui/incidents/1'`)
+	b.until("what the update said", `window.renamed === true`)
 }

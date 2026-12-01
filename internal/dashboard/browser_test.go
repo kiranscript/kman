@@ -174,6 +174,7 @@ type browser struct {
 	mu       sync.Mutex
 	problems []string
 	logged   []string // what the page's console was told
+	restores int      // pages the browser has brought back from its cache
 }
 
 // openBrowser starts a browser, or skips the test where the browser gate does
@@ -253,6 +254,12 @@ func watch(t *testing.T, ctx context.Context) *browser {
 			problem = "uncaught: " + e.ExceptionDetails.Text
 			if x := e.ExceptionDetails.Exception; x != nil {
 				problem += " " + x.Description
+			}
+		case *page.EventFrameNavigated:
+			if e.Type == page.NavigationTypeBackForwardCacheRestore {
+				b.mu.Lock()
+				b.restores++
+				b.mu.Unlock()
 			}
 		case *cdpruntime.EventConsoleAPICalled:
 			for _, arg := range e.Args {
