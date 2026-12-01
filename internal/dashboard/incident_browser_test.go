@@ -218,3 +218,58 @@ func TestTheFirstStepIsInSightAsAnIncidentOpens(t *testing.T) {
 		t.Errorf("the first step's button ends %.0f px down, below a 768 px window", bottom)
 	}
 }
+
+// asSoonAs has the page act the moment it shows what selector finds, before it
+// does anything else: no click and no live update can come sooner, and either
+// may come that soon.
+func (b *browser) asSoonAs(selector, act string) {
+	b.t.Helper()
+	b.run(`const seen = new MutationObserver(() => {
+		const shown = document.querySelector(` + quoteJS(selector) + `);
+		if (!shown) return;
+		seen.disconnect();
+		` + act + `;
+	});
+	seen.observe(document.body, { childList: true, subtree: true })`)
+}
+
+// A step offered by an answer just swapped in opens in place at the first click,
+// however quick. Followed as a plain link instead, it would load a new page,
+// which holds back the confirming click for a second.
+func TestAnOfferAnswersAClickAsSoonAsItIsShown(t *testing.T) {
+	b, _, _ := onALeak(t, "/ui/incidents/1")
+	c := &clicks{b: b}
+	c.on(offering("acknowledge"))
+	b.confirming()
+	b.run(`window.sameDocument = true`)
+	b.asSoonAs(`.checklist > li.step-done ~ li a[href="/ui/incidents/1/disable"]`, `shown.click()`)
+	c.on(submitButton)
+	b.confirming()
+	if !eval[bool](b, `window.sameDocument === true`) {
+		t.Error("the click loaded a new page")
+	}
+	b.click(submitButton)
+	b.stepIs(3, "done")
+}
+
+// A confirmation's button works as soon as it is shown. A rotation's sends
+// nothing by itself, so an unanswered click would make no secret and say nothing.
+func TestAConfirmationsButtonWorksAsSoonAsItIsShown(t *testing.T) {
+	b, _, _ := onALeak(t, "/ui/incidents/1")
+	b.settled()
+	b.asSoonAs(submitButton, `shown.click()`)
+	b.click(offering("rotate"))
+	b.until("the secret", secretShown)
+}
+
+// A live update that arrives as a confirmation is shown leaves it open, such as
+// one read before the confirmation was asked for, which does not hold it.
+func TestALiveUpdateAsAConfirmationIsShownLeavesItOpen(t *testing.T) {
+	b, _, _ := onALeak(t, "/ui/incidents/1")
+	b.settled()
+	b.asSoonAs(submitButton, `window.kman.apply({ op: 'region', target: 'incident-steps', html: '<p>As it stood before.</p>', revision: 'before' })`)
+	b.click(offering("disable"))
+	b.confirming()
+	b.click(submitButton)
+	b.stepIs(3, "done")
+}

@@ -135,10 +135,10 @@ Cache-Control: no-store
 htmx 2 is vendored at a pinned version with a checksum test (its SSE extension was to be too; #156 does without it, since it reconnects by itself, and the page's own script opens the stream), configured by
 
 ```html
-<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true,"defaultSettleDelay":0}'>
 ```
 
-The first four are what the policy needs (the indicator styles move into the stylesheet). The last two keep htmx from saving pages in `sessionStorage` for Back, which then loads from the server. Moving to htmx 4 means running these checks again.
+The first four are what the policy needs (the indicator styles move into the stylesheet). The next two keep htmx from saving pages in `sessionStorage` for Back, which then loads from the server. The last has htmx wire up what it swaps in as it swaps it in, rather than 20 ms after showing it, so that a button works as soon as it can be pressed and no live update arrives while a confirmation is shown and not yet focused. Moving to htmx 4 means running these checks again.
 
 A show-once secret is only ever in the response to an htmx POST: never in a GET, a URL, a redirect, a cookie or an event. kman's own script removes it when the dialog closes and on `pagehide`, clears secret fields on `pagehide`, and reloads a page restored from the back/forward cache. Actions that issue or take a secret need script and have no plain-form fallback.
 

@@ -215,7 +215,7 @@ func TestDashboardSecurityHeaders(t *testing.T) {
 		s.Wrap(http.NotFoundHandler()).ServeHTTP(w, r)
 		checkSecurityHeaders(t, w.Header())
 		if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
-			for _, setting := range []string{"allowEval&#34;:false", "allowScriptTags&#34;:false", "selfRequestsOnly&#34;:true", "includeIndicatorStyles&#34;:false", "historyCacheSize&#34;:0", "refreshOnHistoryMiss&#34;:true"} {
+			for _, setting := range []string{"allowEval&#34;:false", "allowScriptTags&#34;:false", "selfRequestsOnly&#34;:true", "includeIndicatorStyles&#34;:false", "historyCacheSize&#34;:0", "refreshOnHistoryMiss&#34;:true", "defaultSettleDelay&#34;:0"} {
 				if !strings.Contains(w.Body.String(), setting) {
 					t.Errorf("%s: missing htmx setting %s", tc.path, setting)
 				}
