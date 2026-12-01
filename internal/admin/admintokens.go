@@ -120,6 +120,8 @@ func (s *Service) RotateAdminToken(ctx context.Context, req AdminTokenName) (Cre
 	if err != nil {
 		return CreatedAdminToken{}, err
 	}
+	s.dashboard.mu.Lock()
+	defer s.dashboard.mu.Unlock()
 	var out CreatedAdminToken
 	err = s.command(ctx, func(tx *store.Tx, now time.Time) ([]audit, error) {
 		t, err := tx.RotateAdminToken(req.Name, m.Hash[:])
@@ -129,6 +131,9 @@ func (s *Service) RotateAdminToken(ctx context.Context, req AdminTokenName) (Cre
 		out = CreatedAdminToken{Token: adminTokenDTO(t), Secret: m.Reveal()}
 		return []audit{{action: "admin_token.rotate", kind: "admin_token", id: t.Name}}, nil
 	})
+	if err == nil {
+		s.dashboard.endForToken(req.Name)
+	}
 	return out, err
 }
 
@@ -136,6 +141,8 @@ func (s *Service) RotateAdminToken(ctx context.Context, req AdminTokenName) (Cre
 // request on. The install's last live token cannot be revoked, since
 // nothing could manage the install after it.
 func (s *Service) RevokeAdminToken(ctx context.Context, req AdminTokenName) (AdminToken, error) {
+	s.dashboard.mu.Lock()
+	defer s.dashboard.mu.Unlock()
 	var out AdminToken
 	err := s.command(ctx, func(tx *store.Tx, now time.Time) ([]audit, error) {
 		ts, err := tx.AdminTokens()
@@ -159,6 +166,9 @@ func (s *Service) RevokeAdminToken(ctx context.Context, req AdminTokenName) (Adm
 		out = adminTokenDTO(t)
 		return []audit{{action: "admin_token.revoke", kind: "admin_token", id: t.Name}}, nil
 	})
+	if err == nil {
+		s.dashboard.endForToken(req.Name)
+	}
 	return out, err
 }
 

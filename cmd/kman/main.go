@@ -96,6 +96,13 @@ func cliEnv(s *sys) cli.Env {
 	}
 	return cli.Env{Stdout: s.stdout, Stderr: s.stderr, Stdin: s.stdin, Getenv: s.getenv,
 		ConfigDir: configDir, ReadSecret: s.readSecret, Interactive: s.interactive,
+		OnWSL: func() bool {
+			if s.goos != "linux" {
+				return false
+			}
+			release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
+			return strings.Contains(strings.ToLower(string(release)), "microsoft")
+		},
 		LocalPriceData: func() admin.PriceDataStatus { return builtinPrices().Status(s.now()) },
 		BinaryAge:      func() (time.Time, int, bool) { return binaryAge(s.now()) },
 		Now:            s.now,

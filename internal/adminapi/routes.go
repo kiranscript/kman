@@ -77,6 +77,7 @@ func opDownload(method, path, id, summary string, fn func(Service, context.Conte
 // then regenerates the committed OpenAPI document.
 var routes = []route{
 	op0("GET", "/whoami", "whoami", "Name the admin token this request is made with", Service.Whoami),
+	op("POST", "/dashboard/login-links", "createDashboardLoginLink", "Mint a single-use dashboard sign-in link, valid for 60 seconds; audited", http.StatusCreated, Service.CreateDashboardLoginLink),
 
 	op0("GET", "/admin-tokens", "listAdminTokens", "List every admin token, live or revoked", Service.ListAdminTokens),
 	op("POST", "/admin-tokens", "createAdminToken", "Create a named admin token; its secret is returned only this once", http.StatusCreated, Service.CreateAdminToken),

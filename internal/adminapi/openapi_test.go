@@ -117,6 +117,7 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 		}
 	}
 	for want, id := range map[string]string{
+		"post /admin/v1/dashboard/login-links":        "createDashboardLoginLink",
 		"get /admin/v1/whoami":                        "whoami",
 		"get /admin/v1/admin-tokens":                  "listAdminTokens",
 		"post /admin/v1/admin-tokens":                 "createAdminToken",
@@ -176,8 +177,8 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 			t.Errorf("%s has operationId %q, want %q", want, ops[want], id)
 		}
 	}
-	if len(ops) != 58 {
-		t.Errorf("the document has %d operations, want 58: %v", len(ops), ops)
+	if len(ops) != 59 {
+		t.Errorf("the document has %d operations, want 59: %v", len(ops), ops)
 	}
 	// The live feed is server-sent events, not JSON.
 	if _, ok := doc.Paths["/admin/v1/events/stream"]["get"].Responses["200"].Content["text/event-stream"]; !ok {

@@ -151,13 +151,7 @@ func TestServeBindsAdminToAPrivateUnixSocket(t *testing.T) {
 		t.Skip("Unix socket permissions are POSIX")
 	}
 	h := installed(t)
-	// Socket paths are limited to about 100 bytes, which t.TempDir can pass.
-	dir, err := os.MkdirTemp("", "kman")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "admin.sock")
+	sock := shortUnixSocketPath(t)
 	h.editConfig(t, "admin_listen: 127.0.0.1:0", "admin_listen: unix:"+sock)
 	s := h.serve(t)
 	if s.admin != "unix:"+sock {
@@ -167,6 +161,17 @@ func TestServeBindsAdminToAPrivateUnixSocket(t *testing.T) {
 	if code := get(t, s.admin, "/"); code == 0 {
 		t.Error("the admin socket did not answer")
 	}
+}
+
+func shortUnixSocketPath(t *testing.T) string {
+	t.Helper()
+	// Socket paths are limited to about 100 bytes, which t.TempDir can exceed.
+	dir, err := os.MkdirTemp("", "kman")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return filepath.Join(dir, "admin.sock")
 }
 
 // selfSigned writes a certificate for 127.0.0.1 and its key under dir.

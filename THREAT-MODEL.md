@@ -148,7 +148,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ## Dashboard
 
-**Not built yet.** The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). A test marked with a ticket is to come in that ticket; the ticket renames it here if it ends up under another name.
+The sign-in and session shell is implemented. The page script, live stream and data pages follow in #156 through #162. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it.
 
 The dashboard adds two actors to the table above: **a web page the operator visits**, which can make their browser send requests, and **a server on another port of the operator's machine**, which their browser may talk to. What the attacker is after is the operator's session, because a session can do most of what an operator can.
 
@@ -186,7 +186,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 - A link works **once** and for **60 seconds**, holds 256 random bits, is kept only as a hash in memory, and dies with a restart or with the rotation of the admin token that made it.
 - **Fetching it uses nothing.** The page has a "Sign in" button that POSTs, and nothing submits by itself.
-- The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), and is never a program's argument: the browser is opened on a `0600` file that forwards to it. kman then says how to get a printed link if no dashboard appeared.
+- The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), and is never a program's argument: the browser is opened on a `0600` file that forwards to it, kept in a directory of its own under the config directory. kman then says how to get a printed link if no dashboard appeared.
 - `Referrer-Policy: same-origin` sends it to no other origin, the sign-in page loads only kman's own files, and kman logs neither the link nor the `Referer`.
 - By the time it is in browser history, it is used.
 - Minting and signing in are audited, and the "used or expired" page tells an operator who did not use it what to do.
@@ -224,13 +224,13 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 | Test | Proves | Ticket |
 |---|---|---|
-| `TestDashboardRouteTable` | Every route needs a session (but sign-in, static files and the aliveness route), sets the headers, changes only by POST, and sits behind the checks | #155 |
+| `TestDashboardRouteTable` | Every shell route except sign-in and static files needs a session, carries the headers, changes only by POST, and sits behind the checks. #156 adds the sessionless aliveness route. | #155, #156 |
 | `TestDashboardRefusesCrossOriginRequests` | Cross-site, same-site from another port, a foreign `Origin` with no `Sec-Fetch-Site`, and a subresource GET are refused | #155 |
 | `TestDashboardRefusesAForeignHost` | A rebound name gets 421; another loopback name gets the fixed page and no cookie | #155 |
 | `TestCrossSiteDeepLinkKeepsTheSession` | A link from another site reaches the signed-in page, and does nothing else | #155 |
 | `TestAChangeWaitsForThePageToSettle` | Within a second of the page appearing or regaining focus nothing changes; after it, Enter, Space, a script's click and a touch tap work | #156 |
 | `TestSignInReturnsOnlyToADashboardPath` | `next` cannot send a browser off `/ui/`, and neither the page nor `kman dashboard --next` shows or accepts one holding a shell character | #155, #156 |
-| `TestADashboardCookieIsNeverAccepted` | The admin API ignores cookies: today one named `kman_session` holding an admin token. #155 repeats it with a live session's cookie | passes today; extended by #155 |
+| `TestADashboardCookieIsNeverAccepted` | The admin API ignores cookies: today one named `kman_session` holding an admin token. #155 repeats it with a live session's cookie | passes with both an injected admin token and a live dashboard session cookie |
 | `TestMetricsRefusesTheDashboardCookie` | So does `/metrics` | #155 |
 
 **What is left.** A browser too old to send `Sec-Fetch-Site` is judged by `Origin` against `Host`, port included. `SameSite` is not the defence here: every browser treats the ports of one host as one site, and Safari 27.2 (on macOS 26, under WebDriver) sent the cookie on a navigation from a `localhost` page to `kman.localhost`. A page can still make the browser navigate to a dashboard page, signed in. The attacker cannot read it, but can try to time the operator's clicks onto it: the wait above stops a double-click at ordinary speeds, not one set slower than a second, nor an operator talked into clicking later where a button will be. Revoking and credential compromise also need a name typed.
@@ -250,7 +250,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestDashboardServesOnlyItsOwnOrigin` | Links and cookies use the one origin; `localhost` and `127.0.0.1` set no cookie | #155 |
 | `TestSessionCookieAttributes` | Name, attributes, no `Domain` or lifetime, on `http` and on `https` | #155 |
 | `TestACookieAddedBesideTheSessionDoesNothing` | A second cookie of the name signs nobody in or out | #155 |
-| `FuzzSessionCookie` | The parser accepts exactly its format, and reads a bounded number | #155 |
+| `FuzzSessionCookie` | The parser accepts exactly the canonical 43-character representation. The duplicate-cookie test verifies the eight-cookie limit. | #155 |
 | [Browser checks](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#what-the-browsers-do) | Which names get the cookie, in Chrome, Edge, Firefox and Safari | recorded 2026-11-30; #165 reruns |
 
 **What is left.** **A server that means to steal it still can.** Someone who can listen on any port of the machine, another user included, and can get the operator's browser to `kman.localhost:<their port>` (a link or a redirect from any page is enough) receives the cookie, and with it the session. No browser kman supports ties a cookie to a port. Over plain HTTP the cookie has no `Secure` or `__Host-` (Safari drops both), so such a server can also overwrite it, which signs the operator out. On a machine shared with people you do not trust, serve the dashboard over HTTPS on a name of its own **that is not a loopback name**: a `Secure` cookie then goes only to a server holding a certificate for that name. HTTPS on `kman.localhost`, `localhost` or a loopback address does not do this, since browsers treat plain HTTP there as secure and send the cookie to it. With `dashboard.url` set to `http://localhost:…`, as Safari before macOS 26 needs, the separation from development servers is gone too.
@@ -302,8 +302,10 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestDashboardBindsBothLoopbackAddresses` | Both are held; serve refuses to start if either is taken | #155 |
 | `TestDashboardPrintsATunnelThatNeedsBothAddresses` | The printed command has both forwards and `ExitOnForwardFailure`, and the one without IPv6 is marked as only for such a machine | #155 |
 | `TestWrongTokensDoNotLockOutTheRightOne` | A flood of wrong tokens does not stop a sign-in | #155 |
-| `TestRestartEndsEverySession` | An old cookie is refused by a new run | #155 |
+| `TestRestartEndsEverySession` | An old cookie and an unused link are refused by a new run | #155 |
+| `TestDashboardBrowserSignIn` | Chrome opens a CLI-minted login link, shows the frame after sign-in, and the server refuses the old cookie after sign-out | #155 |
 | `TestDashboardRefusesPlainHTTPOffLoopback` | No sign-in over plain HTTP to a name that is not loopback | #155 |
+| `TestPlainHTTPNeverCarriesThePastedAdminToken` | Chrome loads the paste form of an HTTPS dashboard from its plain HTTP backend, and the token typed into it leaves only over HTTPS | #155 |
 | `TestStaticFilesHaveANewPathEachStart` | A path from an earlier run is not used again | #155 |
 | `TestSignInClearsTheBrowsersCacheAndStorage` | Every sign-in response carries `Clear-Site-Data`, and a page cached by another server is gone after it (`chromedp`) | #155 |
 | `TestAServiceWorkerCheckGetsOneThatUnregisters` | On any path of the listener, and a worker another server registered is gone on the next load (`chromedp`) | #155 |

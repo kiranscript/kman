@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -71,7 +70,7 @@ type Config struct {
 	MetricsListen string `yaml:"metrics_listen,omitempty"`
 
 	// TrustedProxies are the addresses or networks (CIDR) of reverse proxies in
-	// front of the proxy listener, whose X-Forwarded-For kman believes. With none,
+	// front of the proxy listener or dashboard, whose X-Forwarded-For kman believes. With none,
 	// a request's address is its connection's.
 	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
 
@@ -87,6 +86,8 @@ type Config struct {
 	GeoIP GeoIPConfig `yaml:"geoip,omitempty"`
 
 	Dashboard DashboardConfig `yaml:"dashboard,omitempty"`
+	// DashboardListen serves the dashboard over TCP when admin_listen is a Unix socket.
+	DashboardListen string `yaml:"dashboard_listen,omitempty"`
 }
 
 // DashboardConfig is where the dashboard is reachable from outside.
@@ -94,7 +95,39 @@ type DashboardConfig struct {
 	// URL is the address operators use for the dashboard, such as
 	// https://kman.example.com. Only when it is set do alerts carry a link to
 	// their incident's page.
-	URL string `yaml:"url,omitempty"`
+	URL      string `yaml:"url,omitempty"`
+	Disabled bool   `yaml:"-"`
+}
+
+func (c *DashboardConfig) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		if n.Tag == "!!bool" {
+			var enabled bool
+			if err := n.Decode(&enabled); err != nil {
+				return err
+			}
+			c.Disabled = !enabled
+			return nil
+		}
+	case yaml.MappingNode:
+		for i := 0; i < len(n.Content); i += 2 {
+			if n.Content[i].Value != "url" {
+				return fmt.Errorf("unknown dashboard setting %q", n.Content[i].Value)
+			}
+		}
+		type fields DashboardConfig
+		return n.Decode((*fields)(c))
+	}
+	return errors.New("dashboard must be true, false or a mapping with url")
+}
+
+func (c DashboardConfig) MarshalYAML() (any, error) {
+	if c.Disabled {
+		return false, nil
+	}
+	type fields DashboardConfig
+	return fields(c), nil
 }
 
 // Retention settings.
@@ -134,8 +167,9 @@ func parseProxy(s string) (netip.Prefix, error) {
 
 // TLSConfig turns on TLS per listener.
 type TLSConfig struct {
-	Proxy ListenerTLS `yaml:"proxy,omitempty"`
-	Admin ListenerTLS `yaml:"admin,omitempty"`
+	Proxy     ListenerTLS `yaml:"proxy,omitempty"`
+	Admin     ListenerTLS `yaml:"admin,omitempty"`
+	Dashboard ListenerTLS `yaml:"dashboard,omitempty"`
 }
 
 // ListenerTLS is a certificate and its private key, both PEM files. Both
@@ -208,15 +242,9 @@ func (c Config) check() error {
 	for _, l := range []struct {
 		name string
 		tls  ListenerTLS
-	}{{"proxy", c.TLS.Proxy}, {"admin", c.TLS.Admin}} {
+	}{{"proxy", c.TLS.Proxy}, {"admin", c.TLS.Admin}, {"dashboard", c.TLS.Dashboard}} {
 		if l.tls.enabled() && (l.tls.CertFile == "" || l.tls.KeyFile == "") {
 			return fmt.Errorf("tls.%s needs both cert_file and key_file", l.name)
-		}
-	}
-	if c.Dashboard.URL != "" {
-		u, err := url.Parse(c.Dashboard.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
-			return errors.New("dashboard.url must be an http or https address with a host and no login, such as https://kman.example.com")
 		}
 	}
 	if c.MetricsListen != "" {
@@ -236,6 +264,15 @@ func (c Config) check() error {
 	if path, ok := strings.CutPrefix(c.AdminListen, unixPrefix); ok {
 		if !filepath.IsAbs(path) {
 			return fmt.Errorf("admin_listen %q: the socket path is not absolute", c.AdminListen)
+		}
+		if !c.Dashboard.Disabled && c.DashboardListen != "" {
+			host, err := tcpAddr("dashboard_listen", c.DashboardListen)
+			if err != nil {
+				return err
+			}
+			if !isLoopback(host) && !c.TLS.Dashboard.enabled() && !c.AllowPlainHTTP {
+				return errors.New("dashboard_listen off loopback needs tls.dashboard or allow_plain_http: true")
+			}
 		}
 		return nil
 	}
@@ -266,7 +303,7 @@ func tcpAddr(key, addr string) (string, error) {
 // wildcard means every interface, and a name other than localhost could
 // resolve anywhere, so neither counts.
 func isLoopback(host string) bool {
-	if host == "localhost" {
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 	ip, err := netip.ParseAddr(host)

@@ -18,7 +18,7 @@ if [ "${KMAN_RECORD_INNER:-}" != 1 ]; then
 fi
 
 work=$(mktemp -d)
-trap 'kill $sniffer $serve 2>/dev/null; rm -rf "$work"' EXIT
+trap 'kill $sniffer $serve 2>/dev/null || true; rm -rf "$work"' EXIT
 sniffer= serve=
 export HOME="$work/home" XDG_CONFIG_HOME= XDG_DATA_HOME=
 mkdir -p "$HOME"
@@ -57,6 +57,33 @@ serve=$!
 sleep 1.5
 run
 run version
+run dashboard --print-link
+# Dial loopback directly so resolving the browser's reserved .localhost name is
+# outside this recorder. The HTTP authority is still the dashboard's origin.
+python3 -I - "$work/out" <<'PYD'
+import http.client, sys, urllib.parse
+
+with open(sys.argv[1]) as output:
+    link = next(line.strip() for line in output if line.startswith("http://"))
+origin = urllib.parse.urlsplit(link)
+conn = http.client.HTTPConnection("127.0.0.1", origin.port, timeout=5)
+headers = {"Host": origin.netloc}
+def request(method, path, headers, body=None):
+    conn.request(method, path, headers=headers, body=body)
+    resp = conn.getresponse()
+    resp.read()
+    return resp
+
+assert request("GET", origin.path, headers).status == 200
+headers.update({"Origin": origin.scheme + "://" + origin.netloc,
+                "Content-Type": "application/x-www-form-urlencoded"})
+resp = request("POST", origin.path, headers, body="")
+assert resp.status == 303
+headers["Cookie"] = resp.getheader("Set-Cookie").split(";", 1)[0]
+assert request("GET", "/ui/", headers).status == 200
+assert request("POST", "/ui/logout", headers, body="").status == 303
+conn.close()
+PYD
 run settings get
 run price list
 run key list

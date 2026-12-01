@@ -56,9 +56,9 @@ type Options struct {
 	// ThrottleWindow is how long a key's repeated use, which alerts through the
 	// priority lane, is held to one alert. Default DefaultThrottleWindow.
 	ThrottleWindow time.Duration
-	// DashboardURL is dashboard.url from kman.yaml. Only when it is set does an
-	// alert carry a link, and then only to its incident's page.
-	DashboardURL string
+	// DashboardURL returns the configured origin while the dashboard is
+	// serving, or an empty string if alerts should carry no link.
+	DashboardURL func() string
 	// Limits reads a key's policy as the amounts its spend warnings count from.
 	// The composition root fills it from the policy module, which alerts may not
 	// import (SPEC §2). Without it no key has a spend warning.

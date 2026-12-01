@@ -218,10 +218,14 @@ func (s *Service) send(ctx context.Context, c store.AlertChannel, a Alert, deliv
 
 // link is the deep link to an alert's incident, only when dashboard.url is set.
 func (s *Service) link(a Alert) string {
-	if s.o.DashboardURL == "" || a.IncidentID == 0 {
+	if s.o.DashboardURL == nil || a.IncidentID == 0 {
 		return ""
 	}
-	return strings.TrimRight(s.o.DashboardURL, "/") + "/ui/incidents/" + strconv.FormatInt(a.IncidentID, 10)
+	origin := s.o.DashboardURL()
+	if origin == "" {
+		return ""
+	}
+	return strings.TrimRight(origin, "/") + "/ui/incidents/" + strconv.FormatInt(a.IncidentID, 10)
 }
 
 // classify turns a response into an outcome. A channel that is busy or broken
