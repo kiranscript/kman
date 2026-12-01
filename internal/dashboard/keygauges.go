@@ -98,7 +98,7 @@ func expiryGauge(key admin.Key, policy keyPolicy, now time.Time) gauge {
 	switch {
 	case key.Expired:
 		g.status = &look{"critical", iconCritical, "Expired"}
-	case key.ExpiresAt.Sub(now) < admin.ExpiringSoon:
+	case admin.ExpiresSoon(key.ExpiresAt, now):
 		g.status = &look{"warn", iconHigh, "Expires soon"}
 	}
 	g.note = "On " + exactTime(key.ExpiresAt) + ". " + visible(policy.lock()) + "."

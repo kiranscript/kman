@@ -32,6 +32,12 @@ const (
 	ExpiringSoon = 7 * 24 * time.Hour
 )
 
+// ExpiresSoon says a key that expires at expiresAt (zero for never) is about to
+// expire at now, whether it has expired already or not.
+func ExpiresSoon(expiresAt, now time.Time) bool {
+	return !expiresAt.IsZero() && expiresAt.Sub(now) < ExpiringSoon
+}
+
 // KeyRisk is one reason a key is at risk.
 type KeyRisk struct {
 	Reason string
@@ -70,7 +76,7 @@ func KeyRisks(key Key, metered bool, now time.Time) ([]KeyRisk, error) {
 			risks = append(risks, KeyRisk{Reason: RiskNearSpendCap, Period: period, Used: used})
 		}
 	}
-	if !key.ExpiresAt.IsZero() && key.ExpiresAt.Sub(now) < ExpiringSoon {
+	if ExpiresSoon(key.ExpiresAt, now) {
 		risks = append(risks, KeyRisk{Reason: RiskExpiringSoon, ExpiresAt: key.ExpiresAt})
 	}
 	return risks, nil
