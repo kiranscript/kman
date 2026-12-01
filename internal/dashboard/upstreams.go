@@ -29,15 +29,15 @@ type connected struct {
 	nextCredential string
 }
 
-// live are the upstream's keys that are not revoked.
-func (c connected) live() int {
-	n := 0
+// liveKeys are the upstream's keys that are not revoked.
+func (c connected) liveKeys() []admin.Key {
+	var keys []admin.Key
 	for _, k := range c.keys {
 		if k.Status != admin.KeyRevoked {
-			n++
+			keys = append(keys, k)
 		}
 	}
-	return n
+	return keys
 }
 
 // on are the keys made on one credential, by name.
@@ -136,10 +136,10 @@ func (p providers) rows() []listRow {
 		switch {
 		case len(c.upstream.Credentials) == 0:
 			row.Badge = badge("upstream", look{"warn", iconHigh, "No credential"})
-		case c.live() == 0:
+		case len(c.liveKeys()) == 0:
 			row.Badge = badge("upstream", look{"info", iconKey, "No key yet"})
 		default:
-			row.Badge = badge("upstream", look{"neutral", iconKey, counted(c.live(), "key")})
+			row.Badge = badge("upstream", look{"neutral", iconKey, counted(len(c.liveKeys()), "key")})
 		}
 		rows = append(rows, row)
 	}

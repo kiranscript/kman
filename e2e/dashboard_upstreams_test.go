@@ -210,7 +210,7 @@ func TestDashboardBrowserAnswersALeakedCredentialFromItsUpstream(t *testing.T) {
 	gone("after its modal closed")
 	browserRun(t, ctx, chromedp.Navigate(origin+"/ui/audit"))
 	until(t, ctx, `location.pathname === '/ui/audit' && document.documentElement.dataset.link === 'live'`)
-	browserRun(t, ctx, chromedp.Evaluate[chromedp.Void](`history.back()`))
+	browserRun(t, ctx, chromedp.Evaluate[chromedp.Void](`setTimeout(() => history.back())`))
 	until(t, ctx, `location.pathname === '/ui/upstreams/mock' && document.documentElement.dataset.link === 'live'`)
 	gone("after Back")
 

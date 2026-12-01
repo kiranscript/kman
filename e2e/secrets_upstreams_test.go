@@ -145,7 +145,7 @@ func init() {
 			save("key rotated in the browser from an upstream's page")
 			browserRun(t, p.ctx, chromedp.Evaluate[chromedp.Void](`location.assign('/ui/audit')`))
 			until(t, p.ctx, `location.pathname === '/ui/audit' && document.documentElement.dataset.link === 'live'`)
-			browserRun(t, p.ctx, chromedp.Evaluate[chromedp.Void](`history.back()`))
+			browserRun(t, p.ctx, chromedp.Evaluate[chromedp.Void](`setTimeout(() => history.back())`))
 			until(t, p.ctx, `location.pathname === '/ui/upstreams/made-in-the-browser' && document.documentElement.dataset.link === 'live'`)
 			everywhere("after Back to the upstream")
 		},

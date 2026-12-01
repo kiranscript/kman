@@ -3,8 +3,6 @@ package dashboard
 import (
 	"strconv"
 	"time"
-
-	"github.com/kiranscript/kman/internal/admin"
 )
 
 templ setupPane(p *setupPage) {
@@ -165,7 +163,8 @@ templ upstreamSaved(p *setupPage) {
 	<a href={ link(p.upstream.path()) } hx-get={ link(p.upstream.path()) } hx-target="#pane" hx-push-url="true">See the upstream</a>
 }
 
-templ credentialSaved(c admin.Credential) {
+templ credentialSaved(u *connected) {
+	{{ c := u.upstream.Credentials[0] }}
 	<p>
 		Sealed as
 		<strong>
@@ -179,14 +178,12 @@ templ credentialSaved(c admin.Credential) {
 
 templ keysSaved(c *connected) {
 	<ul class="saved-keys">
-		for _, k := range c.keys {
-			if k.Status != admin.KeyRevoked {
-				<li>
-					<a href={ link(keyPath(k.ID)) } hx-get={ link(keyPath(k.ID)) } hx-target="#pane" hx-push-url="true">
-						@untrusted(keyLabel(k.Name, k.ID))
-					</a>
-				</li>
-			}
+		for _, k := range c.liveKeys() {
+			<li>
+				<a href={ link(keyPath(k.ID)) } hx-get={ link(keyPath(k.ID)) } hx-target="#pane" hx-push-url="true">
+					@untrusted(keyLabel(k.Name, k.ID))
+				</a>
+			</li>
 		}
 	</ul>
 }
@@ -219,8 +216,8 @@ templ firstRequestSection(p *setupPage) {
 	</section>
 }
 
-templ seeKey(k admin.Key) {
-	<a class="button button-primary" href={ link(keyPath(k.ID)) } hx-get={ link(keyPath(k.ID)) } hx-target="#pane" hx-push-url="true">See the key</a>
+templ seeKey(id string) {
+	<a class="button button-primary" href={ link(keyPath(id)) } hx-get={ link(keyPath(id)) } hx-target="#pane" hx-push-url="true">See the key</a>
 }
 
 // firstStatus is how the wait stands. Until a request gets through it holds
@@ -249,7 +246,7 @@ templ firstStatus(p *setupPage) {
 				<p>
 					@prose(theirs(e.Operation), own(" · answered "+strconv.Itoa(e.Status)))
 				</p>
-				@seeKey(*p.key)
+				@seeKey(p.key.ID)
 			</div>
 		</div>
 	} else if e := p.first.failed; e != nil {

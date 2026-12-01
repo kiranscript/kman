@@ -1,7 +1,5 @@
 package dashboard
 
-import "github.com/kiranscript/kman/internal/admin"
-
 templ connectButton(primary bool) {
 	<a class={ "button", templ.KV("button-primary", primary) } href={ link(newUpstreamPath) } hx-get={ link(newUpstreamPath) } hx-target="#pane" hx-push-url="true">Connect a provider</a>
 }
@@ -109,15 +107,15 @@ templ upstreamCredentials(p *upstreamPage) {
 						{{ leak := p.path() + "/compromise/" + c.ID }}
 						<a class="button button-danger" href={ link(leak) } hx-get={ link(leak) } hx-target="#pane" hx-replace-url="true">This credential leaked…</a>
 					</div>
-					@credentialKeys(p.on(c.ID))
+					@credentialKeys(p.connected, c.ID)
 				</div>
 			}
 		</section>
 	}
 }
 
-templ credentialKeys(keys []admin.Key) {
-	if len(keys) == 0 {
+templ credentialKeys(c connected, credential string) {
+	if keys := c.on(credential); len(keys) == 0 {
 		<p class="footnote">No key uses this credential.</p>
 	} else {
 		<table class="table credential-keys">

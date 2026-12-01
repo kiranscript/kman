@@ -280,7 +280,7 @@ func (p *setupPage) steps() []step {
 		key.why = "Save step 2 first."
 		return []step{upstream, credential, key}
 	}
-	credential.state, credential.why, credential.body = stepDone, "", credentialSaved(p.upstream.upstream.Credentials[0])
+	credential.state, credential.why, credential.body = stepDone, "", credentialSaved(p.upstream)
 	if p.keyBody != nil {
 		key.state, key.why, key.body = stepCurrent, "", p.keyBody
 	} else {
