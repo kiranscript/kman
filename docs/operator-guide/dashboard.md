@@ -46,7 +46,7 @@ What you do in the dashboard is done as that admin token, from your browser's ad
 - **Live feed** (`/ui/feed`): requests as `kman events --follow` shows them, narrowed by key and by outcome. A request that used a canary, looks like an open incident or was refused is marked, with the reason. It can be paused.
 - **Audit log** (`/ui/audit`): every change, who made it and what it changed, as `kman audit` shows them.
 
-The pages follow changes as they happen. A part of the page you are typing in or pointing at is not redrawn under you, and rows that would push the ones you are reading wait behind an **Update the list** button.
+The pages follow changes as they happen. A part of the page you are typing in or pointing at is not redrawn under you, and rows that would push the ones you are reading wait behind a button over the list. It says **N new** (for example **2 new**) when new rows are waiting, and **Update the list** when the list only needs to be put in order or has lost rows. Press it to show the list as it now stands.
 
 ## Each action's command
 
