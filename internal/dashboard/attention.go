@@ -22,8 +22,8 @@ type attention struct {
 	// What kman is watching.
 	keys, canaries int
 	spentToday     int64
-	metered        bool           // some spend is known
-	lastRequest    *admin.Event   // nil when none is recorded
+	metered        bool         // some spend is known
+	lastRequest    *admin.Event // nil when none is recorded
 }
 
 func (s *Server) openIncidents(ctx context.Context) ([]admin.Incident, error) {
@@ -204,4 +204,3 @@ func (a attention) summaryGauges() []gauge {
 	}
 	return []gauge{incidents, keys, spend}
 }
-

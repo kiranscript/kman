@@ -8,7 +8,7 @@ const (
 	stepDone    stepState = "done"
 	stepCurrent stepState = "current"
 	stepBlocked stepState = "blocked"
-	stepAhead   stepState = "ahead" // can be done, after the current one
+	stepAhead   stepState = "ahead"   // can be done, after the current one
 	stepPassed  stepState = "passed"  // not done, with a later one taken
 	stepSkipped stepState = "skipped" // not taken, and no longer to be
 )

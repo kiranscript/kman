@@ -183,7 +183,6 @@ func (p *incidentPage) sightings() []sighting {
 	return out
 }
 
-
 func asText(asn int64, org string) string {
 	if asn == 0 {
 		return ""
@@ -286,15 +285,15 @@ func (g sighting) raw() [][2]string {
 
 // actionWords are the audit log's actions as an incident's timeline says them.
 var actionWords = map[string]string{
-	"incident.open":        "Incident opened",
-	"incident.escalate":    "Incident escalated",
-	"incident.acknowledge": "Acknowledged",
-	"incident.resolve":     "Resolved",
-	"incident.this_was_me": "Resolved: it was them",
-	"incident.expire":      "Expired",
-	"key.disable":          "Disabled the key",
-	"key.rotate":           "Rotated the secret",
-	"key.revoke":           "Revoked the key",
+	"incident.open":         "Incident opened",
+	"incident.escalate":     "Incident escalated",
+	"incident.acknowledge":  "Acknowledged",
+	"incident.resolve":      "Resolved",
+	"incident.this_was_me":  "Resolved: it was them",
+	"incident.expire":       "Expired",
+	"key.disable":           "Disabled the key",
+	"key.rotate":            "Rotated the secret",
+	"key.revoke":            "Revoked the key",
 	"credential.compromise": "Replaced the leaked credential",
 	"known_source.add":      "Added a known source",
 }

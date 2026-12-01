@@ -18,7 +18,7 @@ func TestAKeyAtRiskIsOpenUncappedNearItsCapOrAboutToExpire(t *testing.T) {
 	safe := func() admin.Key {
 		return admin.Key{ID: "k1", Kind: "standard", Status: admin.KeyActive, Policy: json.RawMessage(`{"allowed_cidrs":["203.0.113.0/24"]}`),
 			ExpiresAt: now.Add(30 * day),
-			Spend: &admin.KeySpend{Today: admin.SpendPeriod{CostMicro: 100, CapMicro: 1000}, Month: admin.SpendPeriod{CostMicro: 100, CapMicro: 10_000}}}
+			Spend:     &admin.KeySpend{Today: admin.SpendPeriod{CostMicro: 100, CapMicro: 1000}, Month: admin.SpendPeriod{CostMicro: 100, CapMicro: 10_000}}}
 	}
 	spend := func(today, month admin.SpendPeriod) func(*admin.Key) {
 		return func(k *admin.Key) { k.Spend = &admin.KeySpend{Today: today, Month: month} }

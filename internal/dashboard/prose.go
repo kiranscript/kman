@@ -18,8 +18,8 @@ type said struct {
 	at          *time.Time
 }
 
-func own(s string) said    { return said{own: s} }
-func theirs(s string) said { return said{theirs: s} }
+func own(s string) said     { return said{own: s} }
+func theirs(s string) said  { return said{theirs: s} }
 func when(t time.Time) said { return said{at: &t} }
 
 // prose is the pieces of a sentence, set side by side.

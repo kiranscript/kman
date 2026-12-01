@@ -44,7 +44,7 @@ func (s *Server) attentionSection() section {
 			}
 			return listView{id: "attention", title: "Needs attention", note: "Most severe first", rows: a.rows(ctx)}, nil
 		},
-		pages: []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}, {path: "/ui/incidents/", prefix: true, render: s.incidentView}},
+		pages:  []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}, {path: "/ui/incidents/", prefix: true, render: s.incidentView}},
 		routes: []route{{path: "/ui/incidents/", prefix: true, methods: []string{"POST"}, handle: (*Server).incidentChange}},
 		live:   s.onChange(s.attentionUpdates),
 	}
