@@ -111,7 +111,9 @@ templ feedRow(l eventLine) {
 			</span>
 		</td>
 		<td class="result">
-			<span class="cell-main outcome">{ outcomeText(l.event) }</span>
+			<span class="cell-main outcome" title={ visible(outcomeLine(l.event)) }>
+				@untrusted(outcomeLine(l.event))
+			</span>
 			if l.mark != nil {
 				<span class={ "mark", "tone-" + l.mark.tone }>
 					if l.mark.tone == "critical" {

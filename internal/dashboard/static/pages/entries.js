@@ -39,11 +39,21 @@
       rows.querySelector('details[open], :popover-open') !== null || (rows.children.length > 0 && readDown(el));
   }
 
+  // A row's links are readied for htmx only once the operator reaches for one:
+  // readying hundreds of rows as they arrive would slow a busy feed.
+  const readied = new WeakSet();
   function ready(row) {
-    window.htmx?.process(row);
+    readied.delete(row);
     kman.init?.(row);
     return row;
   }
+  function reached(event) {
+    const row = event.target.closest?.('[data-stream-rows] > tr, [data-stream-missed]');
+    if (!row || readied.has(row)) return;
+    readied.add(row);
+    window.htmx?.process(row);
+  }
+  for (const name of ['pointerover', 'focusin']) document.addEventListener(name, reached, true);
 
   // swap changes what a row says and leaves the row, with its place, its focus
   // and whether it is open.

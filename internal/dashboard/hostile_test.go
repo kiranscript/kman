@@ -42,6 +42,8 @@ const (
 	hostilePath   hostileField = "path"
 	hostileModel  hostileField = "model"
 	hostileASOrg  hostileField = "as-org"
+	// The code of a refusal, which is kman's own and shown as hostile all the same.
+	hostileCode hostileField = "refusal-code"
 	// What a detection saw, and the names of rules.
 	hostileCountry    hostileField = "country"
 	hostileAddress    hostileField = "address"
@@ -280,10 +282,10 @@ func TestDashboardHostileDataRunsNoScript(t *testing.T) {
 // still to come.
 func TestHostileFieldsAreShownSomewhere(t *testing.T) {
 	// A page's ticket takes its fields off this list as it adds its rows.
-	pending := []hostileField{hostileMethod, hostilePath, hostileModel, hostileSourceName, hostileSource, hostileBefore, hostileAfter, hostileCanaryName}
+	pending := []hostileField{hostileSourceName, hostileSource}
 	for _, f := range []hostileField{hostileKeyName, hostileKeyNote, hostileKeyTag, hostileUpstream, hostileCredential, hostileCanaryName, hostilePlanted,
 		hostileClient, hostileMethod, hostilePath, hostileModel, hostileASOrg, hostileCountry, hostileAddress, hostileNetwork, hostileUsual, hostileObserved,
-		hostileBaseline, hostileDetail, hostileRule, hostileSourceName, hostileSource, hostileActor, hostileAction, hostileBefore, hostileAfter} {
+		hostileBaseline, hostileDetail, hostileRule, hostileSourceName, hostileSource, hostileActor, hostileAction, hostileBefore, hostileAfter, hostileCode} {
 		shown := slices.ContainsFunc(hostilePages, func(p hostilePage) bool { return slices.Contains(p.shows, f) })
 		if !shown && !slices.Contains(pending, f) {
 			t.Errorf("no page of the harness shows the %s", f)

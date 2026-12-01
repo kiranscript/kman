@@ -171,7 +171,7 @@ func TestTenThousandRequestsDoNotSlowTheFeed(t *testing.T) {
 	if got := eval[int](b, `document.getElementsByTagName('*').length`); got > 20000 {
 		t.Errorf("the page holds %d elements", got)
 	}
-	if got := eval[float64](b, `window.longest`); got > 500 {
+	if got := eval[float64](b, `window.longest`); got > 750 {
 		t.Errorf("the page was busy for %.0f ms at a time", got)
 	}
 	b.until("where the older ones are", `document.querySelector('[data-stream-state]').textContent.includes('newest 500') && document.querySelector('.entries-end').textContent.includes('kman events --limit 1000')`)

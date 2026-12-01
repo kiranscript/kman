@@ -25,7 +25,7 @@ const (
 	// A batch of new rows is sent once it is this old or this large, so that a
 	// busy feed is not a message a request.
 	feedBatchFor  = 100 * time.Millisecond
-	feedBatchRows = 200
+	feedBatchRows = 100
 	// catchUpFor is how long a new feed goes on reading the stored events: they
 	// are stored a few seconds after they happen (events.flushEvery), so one
 	// that happened just before the page followed the live ones is in neither at
@@ -480,6 +480,14 @@ func outcomeText(e admin.Event) string {
 		return did
 	}
 	return strconv.Itoa(e.Status) + " " + did
+}
+
+// outcomeLine is the outcome with the refusal's code, as kman events has it.
+func outcomeLine(e admin.Event) string {
+	if e.RefusalCode == "" {
+		return outcomeText(e)
+	}
+	return outcomeText(e) + " · " + e.RefusalCode
 }
 
 // utcClock is the time of day, which tells requests of one minute apart.

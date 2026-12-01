@@ -116,6 +116,9 @@ func TestTheFeedShowsEachRequestAsKmanEventsDoes(t *testing.T) {
 	if strings.Contains(entryRows(pane)[1], "<a ") {
 		t.Errorf("a request with no key links somewhere: %s", entryRows(pane)[1])
 	}
+	// A refusal keeps its code, as kman events shows it, whatever marks it.
+	checkReads(t, "<tr "+entryRows(pane)[0], "401 Refused · invalid_key", "Used a canary key")
+	checkReads(t, "<tr "+entryRows(pane)[2], "403 Refused · model_not_allowed", "Refused: the key may not use this model")
 	if strings.Contains(page.body, "198.51.100.9") {
 		t.Error("an address is shown while expose_client_addresses is off")
 	}
