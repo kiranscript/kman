@@ -15,6 +15,7 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 | [`kman version`](#kman-version) | print the version, the commit and the build date; --check asks GitHub for a newer release |
 | [`kman geoip`](#kman-geoip) | download the DB-IP Lite GeoIP databases that country locks and events read (the one command that reaches DB-IP) |
 | [`kman scan`](#kman-scan) | find kman keys in files, offline, and say which key each is |
+| [`kman demo`](#kman-demo) | try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer |
 | [`kman dashboard`](#kman-dashboard) | open a single-use sign-in link for the web dashboard |
 | [`kman tui`](#kman-tui) | browse keys, exposure, audit and upstreams in a terminal |
 | [`kman login`](#kman-login) | save an admin URL and token for the commands on this machine |
@@ -154,6 +155,18 @@ A match is confirmed by its checksum, and a secret is never printed: a finding i
 Exit codes: 0 nothing found, 3 a key was found, 1 an error or a file it could not read.
   -json
     	print the findings as JSON
+```
+
+## `kman demo`
+
+Try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer.
+
+```
+usage: kman demo [flags]
+  -config-dir string
+    	refused: the demo makes an install of its own
+  -print-link
+    	print the sign-in link and SSH tunnel commands instead of opening a browser
 ```
 
 ## `kman dashboard`

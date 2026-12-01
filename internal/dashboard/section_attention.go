@@ -112,6 +112,9 @@ func (s *Server) incidentView(r *http.Request) (view, error) {
 	} else if err != nil {
 		return view{}, err
 	}
+	if s.demo != nil {
+		s.demoOpened.Store(true) // the demo's first step has done its work
+	}
 	p.open, p.option = action, option
 	return p.view(incidentPane(p)), nil
 }

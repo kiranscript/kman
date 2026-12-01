@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
@@ -75,6 +76,9 @@ type Server struct {
 	refusals refusals
 	sections []section
 	routes   []route
+	demo     *Demo
+	// demoOpened says the operator of the demo has opened an incident.
+	demoOpened atomic.Bool
 }
 
 // Options supplies the logger, the clock and the connection address policy.
@@ -84,6 +88,8 @@ type Options struct {
 	Now func() time.Time
 	// ClientIP resolves the browser address. By default, only the peer is used.
 	ClientIP func(*http.Request) string
+	// Demo is set by kman demo, and only by it.
+	Demo *Demo
 }
 
 // New makes a dashboard with an asset path and a page-proof key unique to this
@@ -104,7 +110,7 @@ func New(origin Origin, auth dashboardAdmin, opts Options) *Server {
 	s := &Server{
 		origin: origin, auth: auth, log: opts.Log, now: opts.Now, static: "/ui/static/" + rand.Text() + "/",
 		crossOrigin: http.NewCrossOriginProtection(), clientIP: opts.ClientIP,
-		failures: pasteFailures{log: opts.Log},
+		failures: pasteFailures{log: opts.Log}, demo: opts.Demo,
 		streams:  streams{perSession: streamsPerSession, inAll: streamsInAll},
 	}
 	rand.Read(s.runKey[:])
@@ -223,7 +229,7 @@ func (s *Server) match(method, path string) route {
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	setHeaders(w)
-	r = r.WithContext(withClock(r.Context(), s.now))
+	r = r.WithContext(withDemo(withClock(r.Context(), s.now), s.demo))
 	rt := s.match(r.Method, r.URL.Path)
 	if !rt.logsPost || r.Method != http.MethodPost {
 		s.log.Info("dashboard request", "route", rt.path)

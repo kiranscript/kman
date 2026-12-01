@@ -28,7 +28,7 @@ func command(words []string) templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		line, copyable := commandText(words)
+		line, copyable := commandText(demoWords(ctx, words))
 		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"cli\"><span class=\"cli-prompt\" aria-hidden=\"true\">$</span> <bdi hx-disable class=\"cli-text\"><code data-copy-source>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err

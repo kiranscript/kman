@@ -148,7 +148,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ## Dashboard
 
-The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, so are the key list, the key pages and creating a key (#158), the welcome of a fresh install, the upstream pages, connecting a provider and credential compromise from an upstream (#159), the live feed, the audit log and the price notes (#160), which only read, canaries and known sources under Keys (#161), and editing a key’s policy (#162), a form whose save is held to the revision it was reviewed at. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
+The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, so are the key list, the key pages and creating a key (#158), the welcome of a fresh install, the upstream pages, connecting a provider and credential compromise from an upstream (#159), the live feed, the audit log and the price notes (#160), which only read, canaries and known sources under Keys (#161), and editing a key’s policy (#162), a form whose save is held to the revision it was reviewed at, and `kman demo` and the dashboard’s docs (#163). The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
 
 The dashboard adds two actors to the table above: **a web page the operator visits**, which can make their browser send requests, and **a server on another port of the operator's machine**, which their browser may talk to. What the attacker is after is the operator's session, because a session can do most of what an operator can.
 
@@ -344,6 +344,31 @@ So: if `kman serve` fails because its port is taken, or you opened the dashboard
 | `TestTenThousandRequestsDoNotSlowTheFeed` | The page stays quick and keeps 500 rows | #160 |
 
 **What is left.** A flood pushes what matters off the 500 rows, and the bus itself can drop events when its own queue is full (counted in `/metrics`, not on the page). Incidents and alerts do not depend on the page. A mark says what resembles an incident, not that it is part of it, and an unmarked request is not thereby yours.
+
+### `kman demo` reaching an install that is not its own
+
+**Wants.** Nothing: this is a mistake, and the cost of it is real. The demo's dashboard shows commands to copy, with ids that are small integers (`kman incident ack 1`) and names an operator may also use. Pasted into the shell of someone who runs kman, one could act on their install.
+
+**How.** By a command copied from the demo to a terminal whose `KMAN_ADMIN_URL` and `KMAN_ADMIN_TOKEN` name a real install (they win over `--config-dir`'s credentials file), or by the demo itself reading a real install's settings.
+
+**Defences.**
+
+- The demo is a second kman: a temporary directory of its own, its own master key, ports chosen by the system, and none of a real install's files read or written. It refuses `--config-dir`, and ignores `KMAN_ADMIN_URL`, `KMAN_ADMIN_TOKEN` and every other `KMAN_` setting, so it runs on a machine that has an install.
+- Every command its dashboard shows ends in `--config-dir <the demo's directory>`, and its credentials file is marked as the demo's: a command for it ignores `KMAN_ADMIN_URL` and `KMAN_ADMIN_TOKEN` and says `DEMO` on standard error. A command copied from the demo therefore reaches the demo from any shell, and one that reaches a real install is not the demo's.
+- The demo's upstream is a server inside it on a loopback port; its credential is fake and its places are documentation addresses. `scripts/record-network.sh` runs it and counts the packets that leave the machine: none.
+- It deletes its directory when it stops, by Ctrl+C, SIGTERM or a closed terminal. A killed demo leaves a `kman-demo-*` directory in the temporary directory, which holds a master key that protects nothing.
+
+**Evidence.**
+
+| Test | Proves | Ticket |
+|---|---|---|
+| `TestDemoRefusesAnExistingConfigAndTouchesNothing`, `TestDemoRefusesARealConfig` | Pointed at an install, the demo refuses and changes nothing | #163 |
+| `TestDemoRunsOnItsOwnAndLeavesNothingBehind`, `TestDemoRunsBesideAnInstallAndNeverTouchesIt` | With a real install running and its `KMAN_` settings in the environment, the demo reaches none of it, and the install's files are as they were | #163 |
+| `TestEveryCommandTheDemoShowsNamesTheDemosInstall` | No command a page of the demo shows lacks `--config-dir` | #163 |
+| `TestACommandForTheDemosInstallIgnoresTheEnvironmentsAdminSettings` | A command for the demo takes nothing from `KMAN_ADMIN_URL` or `KMAN_ADMIN_TOKEN` | #163 |
+| `TestDashboardBrowserDemoLeakIsAnswered` | A browser signs in with the demo's link, answers the decoy's incident, and the stopped demo leaves no directory | #163 |
+
+**What is left.** A demo killed with SIGKILL leaves its directory. A command copied from a demo that has stopped reaches nothing: its directory is gone.
 
 ### A stolen session
 

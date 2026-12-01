@@ -48,7 +48,7 @@ func cmdWebDashboard(ctx context.Context, c *call) error {
 	if !*printLink && !wsl {
 		if path, err := c.forwardingPage(u.String()); err == nil {
 			if openDashboardPage(path, c.env.Getenv) == nil {
-				fmt.Fprintln(c.env.Stdout, "If the dashboard did not open, run kman dashboard --print-link.")
+				fmt.Fprintln(c.env.Stdout, "If the dashboard did not open, run "+printLinkAgain(login, c.configDir)+".")
 				if oldMacOS() {
 					printSafariNote(c.env.Stderr)
 				}
@@ -179,4 +179,13 @@ func printDashboardLink(w io.Writer, u *url.URL, listenPort string) error {
 		"  ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:%[2]s:127.0.0.1:%[3]s user@host\n", u, port, listenPort)
 	printSafariNote(w)
 	return err
+}
+
+// printLinkAgain is the command that prints a sign-in link when none opened. For
+// kman demo's install it names the install, which is not the default one.
+func printLinkAgain(l login, configDir string) string {
+	if !l.demo {
+		return "kman dashboard --print-link"
+	}
+	return "kman dashboard --print-link --config-dir '" + strings.ReplaceAll(configDir, "'", `'\''`) + "'"
 }

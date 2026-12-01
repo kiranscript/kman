@@ -4,7 +4,9 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -97,5 +99,50 @@ func TestDashboardBindsEachLoopbackAddressOnce(t *testing.T) {
 		if len(ls) > 3 {
 			t.Errorf("%s: bound %d listeners, want the proxy and at most two for the admin API", addr, len(ls))
 		}
+	}
+}
+
+// A dashboard on a port the system chooses (the demo's) must hold that port on
+// both loopback addresses. When something else holds it on [::1], the system
+// is asked for another.
+func TestDashboardOnAChosenPortLooksForOneFreeOnBothLoopbackAddresses(t *testing.T) {
+	var tried []string
+	real := listenTCP
+	listenTCP = func(addr string) (net.Listener, error) {
+		if host, _, _ := net.SplitHostPort(addr); host == "::1" && len(tried) == 0 {
+			tried = append(tried, addr)
+			return nil, &net.OpError{Op: "listen", Err: &os.SyscallError{Syscall: "bind", Err: syscall.EADDRINUSE}}
+		}
+		return real(addr)
+	}
+	t.Cleanup(func() { listenTCP = real })
+	cfg := Config{ProxyListen: "127.0.0.1:0", AdminListen: "127.0.0.1:0"}
+	plan, err := cfg.planDashboard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls, err := listen(cfg, plan, slog.New(slog.DiscardHandler), http.NotFoundHandler(), http.NotFoundHandler())
+	if err != nil {
+		t.Fatalf("a port taken on ::1 failed the listen instead of choosing another: %v", err)
+	}
+	defer func() {
+		for _, l := range ls {
+			l.l.Close()
+		}
+	}()
+	if len(tried) == 0 {
+		t.Fatal("the test never made ::1 busy")
+	}
+	var ports []string
+	for _, l := range ls[1:] {
+		_, port, _ := net.SplitHostPort(l.l.Addr().String())
+		ports = append(ports, port)
+	}
+	if len(ports) == 2 && ports[0] != ports[1] {
+		t.Errorf("the dashboard holds %v: one port for both addresses is the rule", ports)
+	}
+	_, busy, _ := net.SplitHostPort(tried[0])
+	if len(ports) > 0 && ports[0] == busy {
+		t.Errorf("the dashboard kept port %s, which another process held on ::1", busy)
 	}
 }

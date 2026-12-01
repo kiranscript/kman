@@ -3,7 +3,7 @@ package dashboard
 // command shows a kman command with a button that copies it. The button needs
 // the page's script, which unhides it.
 templ command(words []string) {
-	{{ line, copyable := commandText(words) }}
+	{{ line, copyable := commandText(demoWords(ctx, words)) }}
 	<div class="cli">
 		<span class="cli-prompt" aria-hidden="true">$</span>
 		<bdi hx-disable class="cli-text"><code data-copy-source>{ line }</code></bdi>

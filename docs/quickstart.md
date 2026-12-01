@@ -43,6 +43,13 @@ curl http://127.0.0.1:8080/v1/chat/completions \
 
 kman checks the key, forwards the request to OpenAI with your real key, and passes the answer back as it arrives, streams included. It reads the response's usage as it passes and charges it to the virtual key.
 
+## See it
+
+Two commands open the [dashboard](operator-guide/dashboard.md), kman's web interface. Neither is part of the setup above: they stay in the foreground or open a browser.
+
+- **`kman dashboard`** opens your install's dashboard in your browser, signed in by a link that works once.
+- **`kman demo`** runs a throwaway install with a mock upstream and fake data, a week of traffic already behind it and a leaked key to answer, and opens its dashboard. It is for seeing a leak found and answered before you trust kman with a real key. It touches nothing of your install, and stopping it with Ctrl+C deletes it.
+
 ## Cap it, watch it, kill it
 
 <!-- quickstart-next:begin -->

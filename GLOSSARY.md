@@ -67,8 +67,12 @@ Who made a change: an admin token, by name, or kman itself acting on a detection
 _Avoid_: User, admin (too vague)
 
 **Dashboard**:
-The web interface, served by kman itself, for watching keys and responding to leaks.
+The web interface, served by kman itself, for watching keys and responding to leaks. `kman dashboard` opens it; it is operated by one person on their own machine.
 _Avoid_: Web UI, console, TUI (the TUI is a separate client; see below)
+
+**Demo**:
+A throwaway install made by `kman demo` in a temporary directory, with a mock upstream and fake data, a week of traffic behind it and a few leaks to answer. It is never an install of the operator's: it reads and writes nothing of one, shows "DEMO" on every dashboard page and every command for it, and is deleted when it stops.
+_Avoid_: Sandbox, trial, test install
 
 **Login link**:
 The single-use address `kman dashboard` gives an operator to sign a browser in. It works once, for 60 seconds, and only its page's "Sign in" button uses it.

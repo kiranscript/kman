@@ -52,7 +52,7 @@ func main() {
 // offline lists the commands main runs itself; every other command is one
 // of the CLI's online commands. A new offline command adds its case to run
 // and its name here.
-var offline = []string{"init", "serve", "keygen", "rekey", "restore", "version", "geoip", "scan"}
+var offline = []string{"init", "serve", "keygen", "rekey", "restore", "version", "geoip", "scan", "demo"}
 
 // usageLine lists the commands.
 var usageLine = "usage: kman <" + strings.Join(append(slices.Clone(offline), cli.Commands()...), "|") + ">"
@@ -81,6 +81,8 @@ func run(ctx context.Context, args []string, s *sys) int {
 		return cmdScan(rest, s)
 	case "restore":
 		return cmdRestore(ctx, rest, s)
+	case "demo":
+		return cmdDemo(ctx, rest, s)
 	}
 	if slices.Contains(cli.Commands(), args[0]) {
 		return cli.Run(ctx, args, cliEnv(s))

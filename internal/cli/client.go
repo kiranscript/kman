@@ -385,6 +385,10 @@ func (c *call) connect() (*client, login, error) {
 		return nil, login{}, err
 	}
 	cl, err := newClient(l.url, l.token)
+	if l.demo {
+		// On stderr, so that what a script reads is the answer alone.
+		fmt.Fprintln(c.env.Stderr, demoNote)
+	}
 	return cl, l, err
 }
 
@@ -406,3 +410,6 @@ func (c *call) printJSON(v any) error {
 	_, err = c.env.Stdout.Write(append(b, '\n'))
 	return err
 }
+
+// demoNote is said by every command that reaches kman demo's install.
+const demoNote = "DEMO: this is kman demo's throwaway install, with a mock upstream and fake data."

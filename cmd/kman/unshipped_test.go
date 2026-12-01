@@ -15,7 +15,6 @@ import (
 // they do not have. SPEC "Deferred past v0.1.0" lists them. When one ships, take
 // it off this list.
 var unshipped = []string{
-	"demo",
 	"detection", "detections", "metrics",
 }
 
