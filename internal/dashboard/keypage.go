@@ -273,6 +273,13 @@ func init() {
 				return outcome{secrets: secrets}, err
 			},
 		},
+		"reset": {label: "Arm again",
+			confirm: func(t keyTarget, _ string) confirmation { return resetConfirmation(t) },
+			do: func(s *Server, ctx context.Context, p *keyPage, _ url.Values, _ int64) (outcome, error) {
+				_, err := s.auth.ResetCanary(ctx, admin.CanaryRef{ID: p.key.ID})
+				return outcome{toast: "Canary armed again. Its next use raises an alert."}, err
+			},
+		},
 		"revoke": {label: "Revoke", danger: true,
 			confirm: func(t keyTarget, _ string) confirmation { return revokeConfirmation(t) },
 			do: func(s *Server, ctx context.Context, p *keyPage, form url.Values, incident int64) (outcome, error) {
@@ -280,6 +287,9 @@ func init() {
 					return outcome{}, err
 				}
 				_, err := s.auth.RevokeKey(ctx, admin.ContainKeyRequest{ID: p.key.ID, IncidentID: incident})
+				if p.canary != nil {
+					return outcome{toast: "Canary revoked."}, err
+				}
 				return outcome{toast: "Key revoked."}, err
 			},
 		},
@@ -290,12 +300,17 @@ func init() {
 // over, and a canary is held to nothing.
 func editable(k admin.Key) bool { return k.Kind != canaryKind && k.Status != admin.KeyRevoked }
 
-// offers are the actions the key takes as it stands. A revoked key is over, and
-// a canary is managed as one.
+// offers are the actions the key takes as it stands. A revoked key is over. A
+// canary is armed again once it fired, or revoked: nothing else may change what
+// its use looks like.
 func (p *keyPage) offers() []string {
 	switch {
-	case p.canary != nil || p.key.Status == admin.KeyRevoked:
+	case p.key.Status == admin.KeyRevoked:
 		return nil
+	case p.canary != nil && p.canary.State == admin.CanaryFired:
+		return []string{"reset", "revoke"}
+	case p.canary != nil:
+		return []string{"revoke"}
 	case p.key.Status == admin.KeyDisabled:
 		return []string{"enable", "rotate", "revoke"}
 	}

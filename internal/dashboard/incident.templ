@@ -157,7 +157,10 @@ templ plantedAt(planted string) {
 
 templ canaryAfter(id string, now state) {
 	if now == stateFired {
-		<p>The canary stays fired until you arm it again, once nobody else can read the place it is planted:</p>
+		<p>The canary stays fired until you arm it again, once nobody else can read the place it is planted.</p>
+		<div class="actions">
+			<a class="button button-primary" href={ link(keyPath(id) + "/reset") } hx-get={ link(keyPath(id) + "/reset") } hx-target="#pane" hx-push-url="true">Arm it again…</a>
+		</div>
 		@command(cmdResetCanary(id))
 	} else if now == stateArmed {
 		<p>The canary is armed: its next use raises an alert.</p>

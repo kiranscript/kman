@@ -186,7 +186,7 @@ func thisWasMeConfirmation(p *incidentPage, t keyTarget) confirmation {
 	if add && withheld {
 		c.spares = append(c.spares, "The network is not added: adding it would show a client address while expose_client_addresses is off.")
 	}
-	c.undo = "A resolved incident cannot be reopened. A known source can be removed with kman known-source rm."
+	c.undo = "A resolved incident cannot be reopened. A known source can be removed under Keys, on the Known sources page."
 	return c
 }
 
@@ -228,7 +228,7 @@ func resolveConfirmation(p *incidentPage, t keyTarget) confirmation {
 	}
 	c.spares = []string{"The key keeps its state: resolving does not block or unblock anything."}
 	if p.canary != nil {
-		c.spares = []string{"The canary stays fired: resolving does not arm it again."}
+		c.spares = []string{"The canary stays fired: resolving does not arm it again. Its page does that."}
 	}
 	c.undo = "A resolved incident cannot be reopened. A new detection opens a new one."
 	return c

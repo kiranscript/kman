@@ -73,6 +73,8 @@ The page says what happened, in sentences with the recorded values beneath, and 
 
 Rotating or revoking resolves the incident. Its page keeps the checklist, so that you can still answer whether the real credential leaked.
 
+Under **Keys**, **Known sources** (`/ui/keys/known-sources`) lists every [known source](#known-sources), those "this was me" added among them, with who added it, and adds and removes them. Removing one does not make a place new that a key has already been used from. [Canaries](canaries.md#on-the-dashboard) are under Keys too.
+
 The **Live feed** shows each request as `kman events --follow` does, and marks those worth a look, with the reason: a canary key used, a request like what an unresolved incident saw (the same country, network operator and client; a new network only while client addresses are shown), and every refusal. A mark leads to the incident or the key. Pause holds new requests back and counts them. The page starts with the newest 100, keeps 500, and shows the command that lists older ones; if it falls behind it says how many it missed.
 
 The **Audit log** shows every change as `kman audit --follow` does, with who made it, what it changed and what was recorded of the change, and narrows by actor and by action.

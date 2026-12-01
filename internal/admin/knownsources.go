@@ -221,13 +221,38 @@ func (s *Service) ListKnownSources(ctx context.Context, req KnownSourceQuery) (K
 	return out, err
 }
 
+// sourceKind is a known source's kind as it is stored.
+func sourceKind(kind string) string { return strings.ToLower(strings.TrimSpace(kind)) }
+
+// CheckKnownSource says what is wrong with a new known source, field by field:
+// the rules AddKnownSource keeps, for a form to show beside each field. It
+// reads nothing, so a key that cannot take one, and a source there already, are
+// not found here.
+func CheckKnownSource(req AddKnownSourceRequest) []FieldProblem {
+	var out []FieldProblem
+	if err := checkSourceLabel(req.Label); err != nil {
+		out = append(out, FieldProblem{Field: "label", Message: err.Error()})
+	}
+	kind := sourceKind(req.Kind)
+	if _, err := normalizeSource(kind, req.Value); err != nil {
+		field := "value"
+		switch kind {
+		case store.SourceCIDR, store.SourceCountry, store.SourceASN, store.SourceClient:
+		default:
+			field = "kind"
+		}
+		out = append(out, FieldProblem{Field: field, Message: err.Error()})
+	}
+	return out
+}
+
 // AddKnownSource adds a labelled CIDR, country, ASN or client the operator says
 // is legitimate, for every key or one. It is audited. A canary takes none.
 func (s *Service) AddKnownSource(ctx context.Context, req AddKnownSourceRequest) (KnownSource, error) {
-	if err := checkSourceLabel(req.Label); err != nil {
-		return KnownSource{}, err
+	if problems := CheckKnownSource(req); len(problems) > 0 {
+		return KnownSource{}, errorf(CodeInvalid, "%s", problems[0].Message)
 	}
-	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	kind := sourceKind(req.Kind)
 	value, err := normalizeSource(kind, req.Value)
 	if err != nil {
 		return KnownSource{}, err

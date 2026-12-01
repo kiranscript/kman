@@ -1,0 +1,138 @@
+package dashboard
+
+import "strconv"
+
+// canaryStanding says whether a canary is watching.
+templ canaryStanding(p *keyPage) {
+	switch state(p.canary.State) {
+		case stateArmed:
+			<div class="callout tone-info">
+				@icon(iconShield)
+				<div class="callout-body">
+					<p><strong>Armed: its next use raises a critical alert.</strong> It forwards nothing, and whoever tries it is refused.</p>
+				</div>
+			</div>
+		case stateFired:
+			<div class="callout tone-warn">
+				@icon(iconBolt)
+				<div class="callout-body">
+					<p>
+						<strong>Somebody read the place it is planted, and used it.</strong>
+						{ " " }
+						Further uses are counted, and alert at most once every 10 minutes. Arm it again once nobody else can read that place.
+					</p>
+					<p>
+						if p.openIncident() != nil {
+							Arming it again does not resolve the incident, and resolving the incident does not arm it again.
+						} else {
+							Resolving an incident does not arm it again: that is done here.
+						}
+					</p>
+				</div>
+			</div>
+		case stateRevoked:
+			<div class="callout tone-neutral">
+				@icon(iconBlocked)
+				<div class="callout-body">
+					<p><strong>Revoked: it raises nothing, and can never be armed again.</strong> What it recorded stays.</p>
+				</div>
+			</div>
+	}
+}
+
+// canaryFacts is where a canary is planted and what it has recorded.
+templ canaryFacts(p *keyPage) {
+	<div class="canary-facts">
+	<section class="section">
+		<h2>Planted at</h2>
+		<blockquote class="planted">
+			@untrusted(p.canary.Planted)
+		</blockquote>
+		<p class="footnote">
+			A
+			{ " " }
+			@hint("Canary key")
+			forwards nothing, and any use of it raises an alert.
+		</p>
+	</section>
+	<section class="section">
+		<h2>What it recorded</h2>
+		<dl class="settings">
+			<div>
+				<dt>Uses counted</dt>
+				<dd>{ strconv.FormatInt(p.canary.Fires, 10) }</dd>
+			</div>
+			<div>
+				<dt>First use since armed</dt>
+				<dd>
+					if p.canary.FiredAt == nil {
+						None
+					} else {
+						@relTime(*p.canary.FiredAt)
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Last used</dt>
+				<dd>
+					if p.canary.LastFiredAt == nil {
+						Never
+					} else {
+						@relTime(*p.canary.LastFiredAt)
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Last from</dt>
+				<dd>
+					if from := originWords(p.canary.LastUse); from != "" {
+						@untrusted(from)
+					} else {
+						Nothing recorded
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Armed</dt>
+				<dd>
+					@relTime(p.canary.ArmedAt)
+				</dd>
+			</div>
+			<div>
+				<dt>Made</dt>
+				<dd>
+					@relTime(p.canary.CreatedAt)
+				</dd>
+			</div>
+			<div>
+				<dt>Ignore list</dt>
+				<dd>
+					if len(p.canary.Ignore) == 0 {
+						Empty
+					} else {
+						@untrusted(joined(p.canary.Ignore))
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Tags</dt>
+				<dd>
+					if len(p.canary.Tags) == 0 {
+						None
+					} else {
+						@untrusted(joined(p.canary.Tags))
+					}
+				</dd>
+			</div>
+		</dl>
+		if p.canary.LastUse != nil && p.canary.LastUse.AddressWithheld {
+			<div class="withheld">
+				<p>The address of the last use is hidden: it is personal data. To show client addresses:</p>
+				@command(cmdExposeAddresses())
+			</div>
+		}
+		<p class="footnote">Use from an address on the ignore list, such as your own scanner’s, does not set it off. To change that list, where it is planted or its tags, use kman canary update. See it whole from a terminal:</p>
+		@command(cmdShowCanary(p.canary.ID))
+	</section>
+	</div>
+}

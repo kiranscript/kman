@@ -203,3 +203,13 @@ func (d *live) actions() []string {
 func adminRef(id int64) admin.IncidentRef { return admin.IncidentRef{ID: id} }
 
 func containRequest(key string) admin.ContainKeyRequest { return admin.ContainKeyRequest{ID: key} }
+
+// known adds a known source, for one key or, with "", for every key.
+func (d *live) known(kind, value, label, key string) admin.KnownSource {
+	d.t.Helper()
+	k, err := d.svc.AddKnownSource(d.asOwner(d.t.Context()), admin.AddKnownSourceRequest{Kind: kind, Value: value, Label: label, Key: key})
+	if err != nil {
+		d.t.Fatal(err)
+	}
+	return k
+}

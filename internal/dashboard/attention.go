@@ -23,9 +23,11 @@ type attention struct {
 	prices   admin.PriceDataStatus
 	// What kman is watching.
 	keys, canaries int
-	spentToday     int64
-	metered        bool         // some spend is known
-	lastRequest    *admin.Event // nil when none is recorded
+	// planted is where each canary was planted, by key id.
+	planted     map[string]string
+	spentToday  int64
+	metered     bool         // some spend is known
+	lastRequest *admin.Event // nil when none is recorded
 }
 
 func (s *Server) openIncidents(ctx context.Context) ([]admin.Incident, error) {
@@ -97,7 +99,9 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if err != nil {
 		return a, err
 	}
+	a.planted = map[string]string{}
 	for _, c := range canaries.Canaries {
+		a.planted[c.ID] = c.Planted
 		if c.State != admin.CanaryRevoked {
 			a.canaries++
 		}
@@ -150,6 +154,19 @@ func incidentListRow(i admin.Incident) listRow {
 	return row
 }
 
+// incidentRow is an incident's row. A canary's says where it was planted, which
+// is where to look for the leak, in place of the rule's name.
+func (a attention) incidentRow(i admin.Incident) listRow {
+	row := incidentListRow(i)
+	if place, ok := a.planted[i.KeyID]; ok {
+		row.Sub = "Canary planted at " + place + " · " + counted(i.DetectionCount, "detection")
+		if i.Quiet {
+			row.Sub += " · quiet"
+		}
+	}
+	return row
+}
+
 // rows are the list's. A heading or a note is a row too, so that a live update
 // moves it as calmly as any other.
 func (a attention) rows(ctx context.Context) []listRow {
@@ -162,7 +179,7 @@ func (a attention) rows(ctx context.Context) []listRow {
 	} else {
 		group("incidents", "Open incidents")
 		for _, i := range a.open {
-			rows = append(rows, incidentListRow(i))
+			rows = append(rows, a.incidentRow(i))
 		}
 	}
 	if len(a.atRisk) > 0 {
@@ -181,7 +198,7 @@ func (a attention) rows(ctx context.Context) []listRow {
 	if len(a.resolved) > 0 {
 		group("resolved", "Recently resolved")
 		for _, i := range a.resolved {
-			rows = append(rows, incidentListRow(i))
+			rows = append(rows, a.incidentRow(i))
 		}
 	}
 	return rows

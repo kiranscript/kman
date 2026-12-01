@@ -101,6 +101,7 @@ type CreatedCanary struct {
 // CanaryList is every canary, oldest first.
 type CanaryList struct {
 	Canaries []Canary `json:"canaries"`
+	ProxyURL string   `json:"proxy_url,omitempty" doc:"The running proxy origin as reached from the server host, including its bound port: where a new canary's base_url starts, if the address is one a thief could reach. Absent when the proxy is not listening."`
 }
 
 // CanaryRef names a canary by its key id.
@@ -273,37 +274,48 @@ func canaryDTO(k store.VirtualKey, c store.Canary, expose bool) (Canary, error) 
 	return out, nil
 }
 
+// CheckCanaryRequest says what is wrong with each field of a new canary, in
+// the order of the request: the rules CreateCanary keeps, for a form to show
+// beside each field. It reads nothing, so a name already taken is not found
+// here.
+func CheckCanaryRequest(req CreateCanaryRequest) []FieldProblem {
+	var out []FieldProblem
+	check := func(field string, err error) {
+		if err != nil {
+			out = append(out, FieldProblem{Field: field, Message: err.Error()})
+		}
+	}
+	if req.Name != "" {
+		check("name", checkName("canary", req.Name))
+	}
+	check("planted", checkPlanted(req.Planted))
+	switch req.Format {
+	case "", FormatEnv, FormatMCP, FormatShell, FormatCI:
+	default:
+		check("format", errorf(CodeInvalid, "format %q is not one of env, mcp, shell or ci", req.Format))
+	}
+	if req.Var != "" && !envVar.MatchString(req.Var) {
+		check("var", errorf(CodeInvalid, "var %q: use capital letters, digits and '_', starting with a letter, as an environment variable is named", req.Var))
+	}
+	if req.BaseURL != "" {
+		check("base_url", checkBaseURL(req.BaseURL))
+	}
+	check("tags", checkTags(req.Tags))
+	_, err := ignoreList(req.Ignore)
+	check("ignore", err)
+	return out
+}
+
 // CreateCanary makes a canary: a key in the standard format that has no
 // credential, so it forwards nothing, and no expiry, since an expired key answers
 // key_expired and a canary must go on telling it was used. Its secret and the
 // snippet to plant are returned once.
 func (s *Service) CreateCanary(ctx context.Context, req CreateCanaryRequest) (CreatedCanary, error) {
-	if req.Name != "" {
-		if err := checkName("canary", req.Name); err != nil {
-			return CreatedCanary{}, err
-		}
-	}
-	if err := checkPlanted(req.Planted); err != nil {
-		return CreatedCanary{}, err
+	if problems := CheckCanaryRequest(req); len(problems) > 0 {
+		return CreatedCanary{}, errorf(CodeInvalid, "%s", problems[0].Message)
 	}
 	format := cmp.Or(req.Format, FormatEnv)
-	switch format {
-	case FormatEnv, FormatMCP, FormatShell, FormatCI:
-	default:
-		return CreatedCanary{}, errorf(CodeInvalid, "format %q is not one of env, mcp, shell or ci", req.Format)
-	}
 	variable := cmp.Or(req.Var, defaultVar)
-	if !envVar.MatchString(variable) {
-		return CreatedCanary{}, errorf(CodeInvalid, "var %q: use capital letters, digits and '_', starting with a letter, as an environment variable is named", variable)
-	}
-	if req.BaseURL != "" {
-		if err := checkBaseURL(req.BaseURL); err != nil {
-			return CreatedCanary{}, err
-		}
-	}
-	if err := checkTags(req.Tags); err != nil {
-		return CreatedCanary{}, err
-	}
 	tags, err := marshalTags(req.Tags)
 	if err != nil {
 		return CreatedCanary{}, err
@@ -362,6 +374,9 @@ func (s *Service) CreateCanary(ctx context.Context, req CreateCanaryRequest) (Cr
 // ListCanaries returns every canary, oldest first, revoked ones too.
 func (s *Service) ListCanaries(ctx context.Context) (CanaryList, error) {
 	out := CanaryList{Canaries: []Canary{}}
+	if s.proxyURL != nil {
+		out.ProxyURL = s.proxyURL()
+	}
 	err := s.read(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {
