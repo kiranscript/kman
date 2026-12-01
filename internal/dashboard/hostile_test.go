@@ -280,7 +280,7 @@ func TestDashboardHostileDataRunsNoScript(t *testing.T) {
 // still to come.
 func TestHostileFieldsAreShownSomewhere(t *testing.T) {
 	// A page's ticket takes its fields off this list as it adds its rows.
-	pending := []hostileField{hostileMethod, hostilePath, hostileModel, hostileSourceName, hostileSource, hostileBefore, hostileAfter, hostileCanaryName}
+	pending := []hostileField{hostileMethod, hostilePath, hostileBefore, hostileAfter}
 	for _, f := range []hostileField{hostileKeyName, hostileKeyNote, hostileKeyTag, hostileUpstream, hostileCredential, hostileCanaryName, hostilePlanted,
 		hostileClient, hostileMethod, hostilePath, hostileModel, hostileASOrg, hostileCountry, hostileAddress, hostileNetwork, hostileUsual, hostileObserved,
 		hostileBaseline, hostileDetail, hostileRule, hostileSourceName, hostileSource, hostileActor, hostileAction, hostileBefore, hostileAfter} {

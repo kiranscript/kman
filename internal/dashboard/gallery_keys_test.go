@@ -211,7 +211,7 @@ func init() {
 				{Kind: "country", Value: "DE", Requests: 4000, FirstSeen: now.Add(-30 * 24 * time.Hour), LastSeen: now.Add(-2 * time.Minute), Known: []admin.SourceMatch{{Label: "Office"}}},
 				{Kind: "client", Other: true, Refused: 12, FirstSeen: now.Add(-time.Hour), LastSeen: now.Add(-time.Hour)},
 			}},
-			callers: admin.KeyCallers{Total: 80, AddressesWithheld: true, Callers: []admin.KeyCaller{{Requests: 3, LastSeen: now}}},
+			callers:   admin.KeyCallers{Total: 80, AddressesWithheld: true, Callers: []admin.KeyCaller{{Requests: 3, LastSeen: now}}},
 			incidents: admin.IncidentList{More: true, Incidents: []admin.Incident{{ID: 41, State: "acknowledged", Severity: "medium", Rules: []string{"new_client"}, DetectionCount: 2, LastFiredAt: now}}},
 			known:     []admin.KnownSource{{Kind: "asn", Value: "3320", Label: "Home provider"}},
 			rotations: admin.KeyRotations{Total: 60, Rotations: []admin.KeyRotation{

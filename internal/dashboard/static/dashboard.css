@@ -256,7 +256,7 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 
 /* Gauges */
 .gauges { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: var(--space-3); }
-.gauge { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-m); }
+.gauge { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-m); }
 .gauge-label { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .gauge-value strong { font-size: var(--text-2xl); font-weight: 650; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .gauge-value span { font-size: var(--text-s); color: var(--muted); }
@@ -266,7 +266,7 @@ input[type="checkbox"], input[type="radio"] { width: 1.125rem; height: 1.125rem;
 .gauge-tick { stroke: var(--text); stroke-width: 2; }
 .gauge-projected { stroke: var(--text); stroke-width: 2; stroke-dasharray: 2 2; }
 .gauge-level { display: flex; align-items: center; gap: var(--space-1); font-size: var(--text-s); font-weight: 600; color: var(--tone); }
-.gauge-note { font-size: var(--text-s); color: var(--muted); }
+.gauge-note { font-size: var(--text-s); color: var(--muted); overflow-wrap: anywhere; }
 
 /* The checklist */
 .checklist { display: flex; flex-direction: column; gap: var(--space-2); padding: 0; list-style: none; }

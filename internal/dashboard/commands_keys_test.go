@@ -26,7 +26,9 @@ func init() {
 		}
 	}
 	// With an open incident, an action names it.
-	incident := func(d *live, key string) { d.fire(key, "new_country", store.SeverityHigh, time.Minute, newCountry("FR")) }
+	incident := func(d *live, key string) {
+		d.fire(key, "new_country", store.SeverityHigh, time.Minute, newCountry("FR"))
+	}
 	// reviewing fills the form of a new key, on an install with an upstream of two
 	// credentials.
 	reviewing := func(typed url.Values) func(*live) (string, url.Values) {
