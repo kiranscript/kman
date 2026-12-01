@@ -290,7 +290,7 @@ var actionWords = map[string]string{
 	"key.rotate":            "Rotated the secret",
 	"key.revoke":            "Revoked the key",
 	"credential.compromise": "Replaced the leaked credential",
-	"known_source.add":      "Added a known source",
+	"known_source.create":   "Added a known source",
 }
 
 func actionText(action string) string {

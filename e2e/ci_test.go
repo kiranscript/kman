@@ -24,7 +24,8 @@ func TestEveryBrowserTestRunsInCI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, job, found := strings.Cut(string(workflow), "\n  dashboard-browser:\n")
+	// A Windows checkout ends its lines in CR LF.
+	_, job, found := strings.Cut(strings.ReplaceAll(string(workflow), "\r\n", "\n"), "\n  dashboard-browser:\n")
 	m := browserJobRun.FindStringSubmatch(job)
 	if !found || m == nil {
 		t.Fatal("the dashboard-browser job selects no test of ./e2e")

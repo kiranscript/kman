@@ -272,6 +272,12 @@ func TestResolvingAsTheCauseAddsKnownSources(t *testing.T) {
 	if err != nil || len(sources.KnownSources) != 3 {
 		t.Errorf("%d known sources, %v", len(sources.KnownSources), err)
 	}
+	// The timeline says in words what was added.
+	page := o.get(path).body
+	checkReads(t, page, "Added a known source")
+	if strings.Contains(page, "known_source.create") {
+		t.Error("the timeline shows an action by its name")
+	}
 }
 
 func TestAChangeTheInstallRefusesSaysWhyAndShowsHowThingsStand(t *testing.T) {

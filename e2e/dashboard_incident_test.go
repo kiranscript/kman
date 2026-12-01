@@ -126,7 +126,9 @@ func TestDashboardBrowserLeakResponse(t *testing.T) {
 	}
 	link := dashboardLink(t, h.with("KMAN_ADMIN_TOKEN="+token.Secret))
 	origin := link.Scheme + "://" + link.Host
-	ctx := dashboardBrowser(t)
+	// Five changes and two reloads, which a busy CI runner has taken over 30 s
+	// to get through.
+	ctx := dashboardBrowserFor(t, 90*time.Second)
 	signInBrowser(t, ctx, link)
 	browserRun(t, ctx,
 		// The list leads to the incident.
