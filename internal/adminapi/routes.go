@@ -99,6 +99,7 @@ var routes = []route{
 	op("DELETE", "/price-overrides", "removePriceOverride", "Remove a price override", http.StatusOK, Service.RemovePriceOverride),
 	op("POST", "/price-overrides/import", "importPriceOverrides", "Set many price overrides, all or none", http.StatusOK, Service.ImportPriceOverrides),
 
+	op0("GET", "/presets", "listPresets", "List the presets an upstream can be added from", Service.ListPresets),
 	op0("GET", "/upstreams", "listUpstreams", "List every upstream with its credentials, never their secrets", Service.ListUpstreams),
 	op("POST", "/upstreams", "addUpstream", "Add an upstream, copying a preset or built from the settings", http.StatusCreated, Service.AddUpstream),
 	op("GET", "/upstreams/{ref}", "getUpstream", "Read one upstream, by name or id", http.StatusOK, Service.GetUpstream),

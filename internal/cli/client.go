@@ -237,6 +237,11 @@ func (c *client) AddUpstream(ctx context.Context, req admin.AddUpstreamRequest) 
 	return out, c.do(ctx, "POST", "/upstreams", nil, req, &out)
 }
 
+func (c *client) ListPresets(ctx context.Context) (admin.PresetList, error) {
+	var out admin.PresetList
+	return out, c.do(ctx, "GET", "/presets", nil, nil, &out)
+}
+
 func (c *client) ListUpstreams(ctx context.Context) (admin.UpstreamList, error) {
 	var out admin.UpstreamList
 	return out, c.do(ctx, "GET", "/upstreams", nil, nil, &out)

@@ -36,6 +36,7 @@ type API interface {
 	Audit(ctx context.Context, req AuditQuery) (AuditPage, error)
 	AuditNames(ctx context.Context) (AuditNames, error)
 
+	ListPresets(ctx context.Context) (PresetList, error)
 	AddUpstream(ctx context.Context, req AddUpstreamRequest) (Upstream, error)
 	ListUpstreams(ctx context.Context) (UpstreamList, error)
 	GetUpstream(ctx context.Context, req UpstreamRef) (Upstream, error)

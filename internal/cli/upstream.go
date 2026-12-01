@@ -12,7 +12,7 @@ import (
 )
 
 func cmdUpstream(ctx context.Context, c *call) error {
-	sub, err := c.sub("<add|list|show|update|rm|sync> ...", "add", "list", "show", "update", "rm", "sync")
+	sub, err := c.sub("<add|list|show|update|rm|sync|presets> ...", "add", "list", "show", "update", "rm", "sync", "presets")
 	if err != nil {
 		return err
 	}
@@ -27,6 +27,8 @@ func cmdUpstream(ctx context.Context, c *call) error {
 		return upstreamUpdate(ctx, c)
 	case "sync":
 		return upstreamSync(ctx, c)
+	case "presets":
+		return upstreamPresets(ctx, c)
 	}
 	return upstreamRm(ctx, c)
 }
@@ -247,6 +249,31 @@ func credentialNames(u admin.Upstream) string {
 		names = append(names, c.Name)
 	}
 	return strings.Join(names, ",")
+}
+
+func upstreamPresets(ctx context.Context, c *call) error {
+	fs := c.flags("upstream presets [--json]\n\n"+
+		"Lists the presets that kman upstream add --preset copies, each with the provider's base URL.", true)
+	if _, err := c.parse(fs, 0, 0); err != nil {
+		return err
+	}
+	cl, l, err := c.connect()
+	if err != nil {
+		return err
+	}
+	list, err := cl.ListPresets(ctx)
+	if err != nil {
+		return c.explain(err, l)
+	}
+	if c.json {
+		return c.printJSON(list)
+	}
+	w := tabwriter.NewWriter(c.env.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "NAME\tPROVIDER\tPROFILE\tBASE URL")
+	for _, p := range list.Presets {
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.Name, p.Title, p.Profile, p.BaseURL)
+	}
+	return w.Flush()
 }
 
 func upstreamShow(ctx context.Context, c *call) error {
