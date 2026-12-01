@@ -141,9 +141,9 @@ func (c scanCounter) Events(ctx context.Context, q admin.EventQuery) (admin.Even
 }
 
 // Finding those refusals reads through the stored events, which a busy install
-// holds many of. Needs attention is on every open page, so they are read again
-// only once there are new events.
-func TestTheRefusalsOfUnpricedModelsAreReadOncePerNewEvent(t *testing.T) {
+// holds many of. Needs attention is on every open page, so they are searched
+// for once, and after that only the events that are new are looked at.
+func TestTheRefusalsOfUnpricedModelsAreSearchedForOnceAndThenOnlyNewEventsAreLookedAt(t *testing.T) {
 	var scans atomic.Int64
 	d := serveDashboard(t, func(s *Server) { s.auth = scanCounter{s.auth, &scans} })
 	d.upstream("openai")
@@ -172,9 +172,43 @@ func TestTheRefusalsOfUnpricedModelsAreReadOncePerNewEvent(t *testing.T) {
 	if got := scans.Load(); got != 1 {
 		t.Errorf("%d readings after changes with no event, want 1", got)
 	}
-	d.record(unpricedRequest(k, "o9-mini", time.Second))
+	d.record(unpricedRequest(k, "o9-mini", time.Second), aRequest(k, 0))
 	checkReads(t, o.get("/ui/prices").body, "o9-mini")
-	if got := scans.Load(); got != 2 {
-		t.Errorf("%d readings after a new event, want 2", got)
+	if got := scans.Load(); got != 1 {
+		t.Errorf("%d searches of all the events after a new event, want 1", got)
+	}
+	// The refusals found before are kept, and one that is priced by now is not
+	// shown.
+	checkReads(t, o.get("/ui/prices").body, "o9-mini")
+}
+
+// A burst of events between two readings is looked through page by page; one
+// too large for that is searched for among all the events, and either way no
+// refusal is missed.
+func TestRefusalsAmongManyNewEventsAreNotMissed(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		events  int
+		scanned int64 // searches among all the events, the first included
+	}{{"a burst of a few pages", 3 * newEventsAtOnce, 1}, {"a flood", newEventsAtOnce*newEventPages + 10, 2}} {
+		t.Run(c.name, func(t *testing.T) {
+			var scans atomic.Int64
+			d := serveDashboard(t, func(s *Server) { s.auth = scanCounter{s.auth, &scans} })
+			d.upstream("openai")
+			k := d.key("web", "openai", safePolicy).Key.ID
+			d.record(unpricedRequest(k, "gpt-9-turbo", time.Hour))
+			o := d.operator()
+			checkReads(t, o.get("/ui/prices").body, "gpt-9-turbo")
+			// The oldest of the new events is the refusal.
+			burst := []store.EventRow{unpricedRequest(k, "o9-mini", time.Minute)}
+			for range c.events - 1 {
+				burst = append(burst, aRequest(k, 0))
+			}
+			d.record(burst...)
+			checkReads(t, o.get("/ui/prices").body, "gpt-9-turbo", "o9-mini")
+			if got := scans.Load(); got != c.scanned {
+				t.Errorf("%d searches among all the events, want %d", got, c.scanned)
+			}
+		})
 	}
 }

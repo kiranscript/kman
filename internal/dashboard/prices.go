@@ -44,6 +44,14 @@ type refusals struct {
 	events []admin.Event
 }
 
+// newEventsAtOnce is how many events are read at a time to find those newer
+// than the last reading, and newEventPages how many such pages are read before
+// the refusals are searched for again among all the events.
+const (
+	newEventsAtOnce = 500
+	newEventPages   = 10
+)
+
 func (s *Server) unpricedRefusals(ctx context.Context) ([]admin.Event, error) {
 	last, err := s.auth.Events(ctx, admin.EventQuery{Limit: 1})
 	if err != nil || len(last.Events) == 0 {
@@ -51,14 +59,55 @@ func (s *Server) unpricedRefusals(ctx context.Context) ([]admin.Event, error) {
 	}
 	s.refusals.mu.Lock()
 	defer s.refusals.mu.Unlock()
-	if s.refusals.newest != last.Events[0].ID {
-		page, err := s.auth.Events(ctx, admin.EventQuery{Code: unpricedCode, Limit: unpricedLookedAt})
+	newest := last.Events[0].ID
+	if s.refusals.newest == newest {
+		return s.refusals.events, nil
+	}
+	if s.refusals.newest != 0 {
+		// Only the events newer than the last reading can have added any, and
+		// reading them is cheap. Finding the refusals among all the events is
+		// not, once there are many.
+		fresh, ok, err := s.refusalsSince(ctx, s.refusals.newest)
 		if err != nil {
 			return nil, err
 		}
-		s.refusals.newest, s.refusals.events = last.Events[0].ID, page.Events
+		if ok {
+			s.refusals.newest, s.refusals.events = newest, slices.Concat(fresh, s.refusals.events)[:min(len(fresh)+len(s.refusals.events), unpricedLookedAt)]
+			return s.refusals.events, nil
+		}
 	}
+	page, err := s.auth.Events(ctx, admin.EventQuery{Code: unpricedCode, Limit: unpricedLookedAt})
+	if err != nil {
+		return nil, err
+	}
+	s.refusals.newest, s.refusals.events = newest, page.Events
 	return s.refusals.events, nil
+}
+
+// refusalsSince are the refusals of unpriced models among the events newer than
+// the one with id since, newest first. It reports false if there are too many
+// such events to look through.
+func (s *Server) refusalsSince(ctx context.Context, since int64) (found []admin.Event, ok bool, err error) {
+	var before int64
+	for range newEventPages {
+		page, err := s.auth.Events(ctx, admin.EventQuery{Before: before, Limit: newEventsAtOnce})
+		if err != nil {
+			return nil, false, err
+		}
+		for _, e := range page.Events {
+			if e.ID <= since {
+				return found, true, nil
+			}
+			if e.RefusalCode == unpricedCode {
+				found = append(found, e)
+			}
+		}
+		if !page.More {
+			return found, true, nil
+		}
+		before = page.NextBefore
+	}
+	return nil, false, nil
 }
 
 // unpriced are the models refused for want of a price that still have none,
