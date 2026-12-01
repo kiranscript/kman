@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -174,9 +175,20 @@ func (s *openedStream) closed() bool {
 // open opens the stream of one page and returns once it has said what it will.
 func (in *bubbleInstall) open(t *testing.T, cookie *http.Cookie, page string) *openedStream {
 	t.Helper()
+	return in.openNth(t, cookie, page, 0)
+}
+
+// openNth opens the nth stream a page has opened, as the page numbers them: 0
+// for one that says nothing of its place in that order.
+func (in *bubbleInstall) openNth(t *testing.T, cookie *http.Cookie, page string, n int) *openedStream {
+	t.Helper()
 	ctx, leave := context.WithCancel(t.Context())
 	s := &openedStream{header: http.Header{}, done: make(chan struct{}), leave: leave}
-	r := httptest.NewRequest("GET", "http://kman.localhost:8081/ui/stream?page="+page+"&path=%2Fui%2F", nil).WithContext(ctx)
+	address := "http://kman.localhost:8081/ui/stream?page=" + page + "&path=%2Fui%2F"
+	if n > 0 {
+		address += "&nth=" + strconv.Itoa(n)
+	}
+	r := httptest.NewRequest("GET", address, nil).WithContext(ctx)
 	r.AddCookie(cookie)
 	go func() {
 		defer close(s.done)
@@ -258,6 +270,34 @@ func TestStreamsCloseWithTheirSession(t *testing.T) {
 				t.Error("still open 15 s after the session timed out")
 			}
 		})
+	})
+}
+
+// A page that opens a stream again closes the one it had, and the browser may
+// send the two requests to kman in either order on a busy machine. The one
+// that was opened first, which reaches kman last, is refused: it must not end the
+// stream the page is on, which the page would then take for a loss of the
+// server and go quiet until it had checked.
+func TestAnOlderStreamOfAPageDoesNotReplaceTheNewerOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in := newBubbleInstall(t)
+		c := in.signIn(t)
+		newer := in.openNth(t, c, pageNumber(1), 2)
+		older := in.openNth(t, c, pageNumber(1), 1)
+		if status, _ := older.sent(); status != http.StatusConflict {
+			t.Errorf("the older stream: %d, want 409", status)
+		}
+		if newer.closed() {
+			t.Error("the older stream ended the newer one")
+		}
+		if status, body := newer.sent(); status != 200 || !strings.Contains(body, "event: ready") {
+			t.Errorf("the newer stream: %d %q", status, body)
+		}
+		// A page's next stream still replaces its last.
+		next := in.openNth(t, c, pageNumber(1), 3)
+		if status, _ := next.sent(); status != 200 || !newer.closed() {
+			t.Errorf("the page's third stream: %d, the second closed: %v", status, newer.closed())
+		}
 	})
 }
 

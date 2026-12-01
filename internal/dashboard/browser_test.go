@@ -344,7 +344,15 @@ func (b *browser) untilWithin(patience time.Duration, what, condition string) {
 		}
 		if sleepErr := chromedp.Do(ctx, chromedp.Sleep(25*time.Millisecond)); sleepErr != nil {
 			html, _ := chromedp.Run(b.ctx, chromedp.Evaluate[string]("location.href + ' ' + document.documentElement.outerHTML.slice(0, 6000)"))
-			b.t.Fatalf("waiting for %s (%s): %v\n%s", what, condition, err, html)
+			// What the page told the operator is at its end.
+			told, _ := chromedp.Run(b.ctx, chromedp.Evaluate[string](`JSON.stringify({
+				link: document.documentElement.dataset.link,
+				notice: document.querySelector('#link-notice')?.textContent.trim().slice(0, 120),
+				toasts: document.querySelector('#toasts')?.textContent.trim(),
+				confirmation: !!document.querySelector('.pane-body [data-confirm]'),
+				focus: document.activeElement?.outerHTML.slice(0, 100),
+			})`))
+			b.t.Fatalf("waiting for %s (%s): %v\n%s\nthe page told the operator: %s", what, condition, err, html, told)
 		}
 	}
 }

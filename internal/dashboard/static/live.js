@@ -32,6 +32,7 @@
   const quiet = ['lost', 'unreachable', 'restarted', 'ended'];
   let state = 'connecting';
   let source = null;
+  let opened = 0; // streams this page has opened
   let timer = 0;
   let failures = 0;
   // epoch counts what has gone wrong. A response to a request sent in an
@@ -116,7 +117,10 @@
   function open(checked) {
     close();
     let ready = false;
-    const stream = new EventSource(STREAM + '?page=' + page + '&path=' + encodeURIComponent(location.pathname));
+    // A stream is closed as the next is opened, and the two requests may reach
+    // kman in either order: it takes the one with the higher number to be the
+    // page's own.
+    const stream = new EventSource(STREAM + '?page=' + page + '&nth=' + ++opened + '&path=' + encodeURIComponent(location.pathname));
     source = stream;
     stream.addEventListener('update', (event) => {
       if (source === stream) kman.apply(JSON.parse(event.data));

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strconv"
 	"sync"
 	"time"
 
@@ -84,16 +85,28 @@ type streamID struct {
 	page    string
 }
 
-type openStream struct{ end context.CancelFunc }
+type openStream struct {
+	end context.CancelFunc
+	nth int
+}
 
-// admit counts a new stream, unless there are too many or they were stopped.
-func (st *streams) admit(id streamID, end context.CancelFunc) (release func(), ok bool) {
+// admit counts a new stream, unless there are too many or they were stopped,
+// or the page has opened another since. A page numbers its streams, the nth
+// being the nth it opened; 0 says nothing of the order. It reports the status
+// to answer with when it refuses.
+func (st *streams) admit(id streamID, nth int, end context.CancelFunc) (release func(), refused int) {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	if st.stopped {
-		return nil, false
+		return nil, http.StatusTooManyRequests
 	}
 	if previous := st.open[id]; previous != nil {
+		// The page closes a stream as it opens the next, and the two requests
+		// may reach kman in either order. The older, arriving late, must not
+		// end the one the page is on.
+		if nth != 0 && nth < previous.nth {
+			return nil, http.StatusConflict
+		}
 		previous.end()
 	} else {
 		ofSession := 0
@@ -103,13 +116,13 @@ func (st *streams) admit(id streamID, end context.CancelFunc) (release func(), o
 			}
 		}
 		if ofSession >= st.perSession || len(st.open) >= st.inAll {
-			return nil, false
+			return nil, http.StatusTooManyRequests
 		}
 	}
 	if st.open == nil {
 		st.open = map[streamID]*openStream{}
 	}
-	mine := &openStream{end: end}
+	mine := &openStream{end: end, nth: nth}
 	st.open[id] = mine
 	return func() {
 		st.mu.Lock()
@@ -117,7 +130,7 @@ func (st *streams) admit(id streamID, end context.CancelFunc) (release func(), o
 		if st.open[id] == mine {
 			delete(st.open, id)
 		}
-	}, true
+	}, 0
 }
 
 // StopStreams ends every live stream and refuses new ones. kman serve calls it
@@ -142,9 +155,20 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, session admin.Da
 	}
 	ctx, end := context.WithCancel(r.Context())
 	defer end()
-	release, ok := s.streams.admit(streamID{session.ID(), page}, end)
-	if !ok {
-		http.Error(w, "Too many live streams", http.StatusTooManyRequests)
+	nth := 0
+	if said := r.URL.Query().Get("nth"); said != "" {
+		var err error
+		if nth, err = strconv.Atoi(said); err != nil || nth < 1 || nth > 1<<30 {
+			http.Error(w, "Bad request", http.StatusBadRequest)
+			return
+		}
+	}
+	release, refused := s.streams.admit(streamID{session.ID(), page}, nth, end)
+	if refused == http.StatusConflict {
+		http.Error(w, "A newer stream of this page is open", refused)
+		return
+	} else if refused != 0 {
+		http.Error(w, "Too many live streams", refused)
 		return
 	}
 	defer release()
