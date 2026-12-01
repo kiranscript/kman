@@ -9,6 +9,8 @@ All notable changes to kman are recorded here. The format follows
 
 ### Added
 
+- Editing a key's policy on the dashboard (**Edit policy** on a key's page): spend caps and soft budgets, the address lock, allowed models and paths, the rate limit and the expiry, each saying what an app is answered when it hits it. A review shows what changes, warns when the key would become a key at risk and shows the command; if the key changed while it was being edited, nothing is saved and both are shown. Settings the form does not show are kept.
+- `kman key update --if-revision <revision>` refuses the update if the key's policy or expiry changed since that revision, which `kman key show` prints (`revision` and `if_revision` in the admin API).
 - The dashboard's **Live feed** and **Audit log** pages. The feed shows requests as `kman events --follow` does, filtered by key and outcome, marks the ones that used a canary key, look like an open incident or were refused, with the reason and a link, can be paused with a count of what arrived, and says how many requests it missed if it fell behind. The audit log shows each change as it is made, with who made it and what it changed, filtered by actor and action and paged to older entries. Needs attention also lists models without a price, with the `kman price set` command for each, and says when the price data is more than 60 days old.
 - `kman audit` takes `--actor`, `--action` and `--before <id>`, and `--follow` prints each new entry as it is made. The admin API's `GET /admin/v1/audit` takes `actor`, `action` and `before`, and `GET /admin/v1/audit/names` lists the actors and actions the log holds.
 - `kman events --forwarded` lists only the requests kman forwarded.

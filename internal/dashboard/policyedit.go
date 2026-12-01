@@ -371,6 +371,8 @@ func (p *editPage) confirmation(next json.RawMessage, rows []changedSetting, exp
 // An editWarning is something a save would bring that the operator may not want.
 type editWarning struct {
 	title string
+	// term is a word of the glossary the warning uses, to explain beside it.
+	term  string
 	lines []string
 }
 
@@ -407,14 +409,14 @@ func (p *editPage) warnings(next json.RawMessage, expires time.Time) (out []edit
 		if len(before) > 0 {
 			title = "Saving puts this key more at risk"
 		}
-		out = append(out, editWarning{title, added})
+		out = append(out, editWarning{title, "Key at risk", added})
 	}
 	policy, err := readPolicy(next)
 	if err != nil {
 		return nil, false, err
 	}
 	if !p.metered() && (policy.DailyCapMicro > 0 || policy.MonthlyCapMicro > 0 || len(policy.AllowedModels) > 0) {
-		out = append(out, editWarning{"Every request will be refused", []string{unmeteredWarning}})
+		out = append(out, editWarning{title: "Every request will be refused", lines: []string{unmeteredWarning}})
 	}
 	return out, len(out) > 0, nil
 }

@@ -496,3 +496,19 @@ func TestChangingYourMindReturnsToTheFormAsItWas(t *testing.T) {
 	}
 	checkPolicy(t, d.read(k), safePolicy)
 }
+
+func TestThePolicyPagesExplainTheirWords(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	e := edit(t, d.operator(), k)
+	form := paneOf(e.o.get(e.path).body)
+	for _, term := range []string{"Spend cap", "Soft budget", "Address lock"} {
+		if !strings.Contains(form, `<strong>`+term+`.</strong>`) {
+			t.Errorf("the form does not explain %q", term)
+		}
+	}
+	if review := e.review("daily_cap", "").body; !strings.Contains(confirmationOn(review), `<strong>Key at risk.</strong>`) {
+		t.Error("the warning does not explain a key at risk")
+	}
+}

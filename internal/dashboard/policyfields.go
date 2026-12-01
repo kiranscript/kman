@@ -37,14 +37,11 @@ type policyField struct {
 // A policyGroup is the fields about one thing a key is held to.
 type policyGroup struct {
 	title  string
-	intro  string
 	fields []policyField
 }
 
 var policyGroups = []policyGroup{
 	{title: "Spend",
-		intro: "A spend cap refuses requests. A soft budget only warns. A key with a cap may send only requests kman can price: " +
-			"any other, such as GET /v1/models, is refused with 403 unmetered_request, and a model kman has no price for with 403 unknown_model_price.",
 		fields: []policyField{
 			moneyField("daily_cap", "daily_cap_micro", "Daily cap", func(p keyPolicy) int64 { return p.DailyCapMicro },
 				"The most the key may spend in a day, in dollars. A request that would pass it is refused: the app gets 403 spend_cap_reached.", "No cap"),
@@ -66,8 +63,6 @@ var policyGroups = []policyGroup{
 				}},
 		}},
 	{title: "Where it may be used from",
-		intro: "An address lock. A request from anywhere else is refused before it is read: the app gets 403 address_not_allowed. " +
-			"With networks and countries both, a request must match both. With neither, whoever has the key can use it from anywhere.",
 		fields: []policyField{
 			listField(listSpec{name: "cidrs", key: "allowed_cidrs", label: "Allowed networks", lines: 3, none: "Any address", split: commasAndSpaces,
 				of: func(p keyPolicy) []string { return p.AllowedCIDRs }, item: readNetwork,

@@ -110,7 +110,12 @@ templ editReview(rows []changedSetting, warnings []editWarning, note string) {
 		<div class="callout tone-warn" role="alert">
 			@icon(iconHigh)
 			<div class="callout-body">
-				<p><strong>{ w.title }</strong></p>
+				<p>
+					<strong>{ w.title }</strong>
+					if w.term != "" {
+						@hint(w.term)
+					}
+				</p>
 				<ul class="risks">
 					for _, line := range w.lines {
 						<li>{ line }</li>
@@ -201,9 +206,7 @@ templ policyForm(p *editPage) {
 		for _, group := range policyGroups {
 			<fieldset>
 				<legend>{ group.title }</legend>
-				if group.intro != "" {
-					<p class="field-help">{ group.intro }</p>
-				}
+				@policyIntro(group.title)
 				for _, f := range group.fields {
 					@policyInput(f, p.typed[f.name], p.problems[f.name])
 				}
@@ -237,6 +240,31 @@ templ policyForm(p *editPage) {
 		</div>
 		<p class="footnote">Nothing changes until you have reviewed it and saved.</p>
 	</form>
+}
+
+// policyIntro says what a group's settings do together.
+templ policyIntro(group string) {
+	switch group {
+		case "Spend":
+			<p class="field-help">
+				A
+				{ " " }
+				@hint("Spend cap")
+				{ " " }
+				refuses requests. A
+				{ " " }
+				@hint("Soft budget")
+				{ " " }
+				only warns. A key with a cap may send only requests kman can price: any other, such as GET /v1/models, is refused with 403 unmetered_request, and a model kman has no price for with 403 unknown_model_price.
+			</p>
+		case "Where it may be used from":
+			<p class="field-help">
+				Together these are the key’s
+				{ " " }
+				@hint("Address lock")
+				. A request from anywhere else is refused before it is read: the app gets 403 address_not_allowed. With networks and countries both, a request must match both. With neither, whoever has the key can use it from anywhere.
+			</p>
+	}
 }
 
 templ policyInput(f policyField, value, problem string) {

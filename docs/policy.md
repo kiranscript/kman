@@ -32,6 +32,10 @@ kman key revoke my-app                            # end it, for good
 
 A key's policy is a JSON value, empty by default, that replaces the old one whenever it is set. Every command below sets the whole policy; run them one after another and the last one wins. kman refuses a field it does not know.
 
+To change a policy without writing over a change somebody else made meanwhile, name the **revision** you read: `kman key show` prints it, and it changes when the key's policy or expiry does, and with nothing else. `kman key update <key> --policy '…' --if-revision <revision>` is refused, changing nothing, if either has changed since (`if_revision` in the admin API).
+
+The dashboard edits the same settings from a key's page (**Edit policy**). Its form covers the caps, soft budgets, address lock, models, paths, rate limit and expiry, keeps the settings it does not show (`learning_period`, `detect`), warns when a change would make the key a key at risk, shows the command it will run, always with `--if-revision`, and, if the key changed while you were editing, saves nothing and shows both.
+
 <!-- policy:begin -->
 
 ```sh
