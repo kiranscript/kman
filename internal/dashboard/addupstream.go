@@ -48,15 +48,19 @@ func usualPort(tls bool) int {
 // parseBaseURL reads a provider's base URL, or says how to correct it.
 func parseBaseURL(typed string) (providerAddress, string) {
 	var a providerAddress
-	if typed == "" {
+	const scheme = "Start it with https://, or with http:// for a server on this machine or your own network."
+	switch {
+	case typed == "":
 		return a, "Type the provider’s base URL, such as https://api.example.com/v1."
+	case !strings.Contains(typed, "://"):
+		return a, scheme
 	}
 	u, err := url.Parse(typed)
 	switch {
 	case err != nil:
 		return a, "That is not a URL. Type one such as https://api.example.com/v1."
 	case (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "":
-		return a, "Start it with https://, or with http:// for a server on this machine or your own network."
+		return a, scheme
 	case u.User != nil:
 		return a, "Leave out the user name and password: the provider’s key goes in step 2. They have been removed here."
 	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
@@ -80,7 +84,8 @@ func parseBaseURL(typed string) (providerAddress, string) {
 // a password, a query or a fragment, any of which may hold one.
 func withoutSecrets(typed string) string {
 	u, err := url.Parse(typed)
-	if err != nil {
+	// What does not read as scheme://host cannot be taken apart.
+	if err != nil || u.Opaque != "" || !strings.Contains(typed, "://") {
 		if strings.ContainsAny(typed, "@?#") {
 			return ""
 		}

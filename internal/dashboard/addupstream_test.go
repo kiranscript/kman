@@ -284,6 +284,7 @@ func TestWhatIsWrongWithAnUpstreamIsSaidNextToItsField(t *testing.T) {
 		{"no base URL", custom("", "GET /x"), "base_url", "Type the provider’s base URL, such as https://api.example.com/v1."},
 		{"no scheme", custom("api.example.com/v1", "GET /v1/x"), "base_url", "Start it with https://"},
 		{"another scheme", custom("ftp://api.example.com", "GET /x"), "base_url", "Start it with https://"},
+		{"an address with a port and no scheme", custom("127.0.0.1:11434/v1", "GET /v1/x"), "base_url", "Start it with https://"},
 		{"a query", custom("https://api.example.com/v1?key=abc", "GET /v1/x"), "base_url", "Leave out what follows ? or #."},
 		{"a password", custom("https://me:hunter2@api.example.com", "GET /x"), "base_url", "Leave out the user name and password"},
 		{"a bad host", custom("https://exa mple.com", "GET /x"), "base_url", "not a URL"},
@@ -328,13 +329,20 @@ func TestWhatIsWrongWithAnUpstreamIsSaidNextToItsField(t *testing.T) {
 	}
 }
 
-// A password typed into the base URL is not sent back.
+// A password typed into the base URL is not sent back, however the rest of it
+// is written.
 func TestAPasswordInABaseURLIsNotShownAgain(t *testing.T) {
 	d := serveDashboard(t)
-	got := d.operator().post("/ui/upstreams/new", url.Values{"step": {"review"}, "preset": {"custom"}, "name": {"mine"},
-		"base_url": {"https://me:hunter2@api.example.com"}, "paths": {"GET /x"}})
-	if strings.Contains(got.body, "hunter2") {
-		t.Error("the password is shown again")
+	o := d.operator()
+	for _, typed := range []string{"https://me:hunter2@api.example.com", "me:hunter2@api.example.com", "https:me:hunter2@api.example.com",
+		"//me:hunter2@api.example.com", "https://me:hunter2@exa mple.com", "https://api.example.com/?key=hunter2", "https://api.example.com/#hunter2",
+		"api.example.com?key=hunter2", "ftp://me:hunter2@api.example.com"} {
+		for _, step := range []string{"review", "create"} {
+			got := o.post("/ui/upstreams/new", url.Values{"step": {step}, "preset": {"custom"}, "name": {"mine"}, "base_url": {typed}, "paths": {"GET /x"}})
+			if got.status != 400 || strings.Contains(got.body, "hunter2") {
+				t.Errorf("%s, %s: %d, shown again: %v", step, typed, got.status, strings.Contains(got.body, "hunter2"))
+			}
+		}
 	}
 }
 
