@@ -5,10 +5,13 @@ package dashboard
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/kiranscript/kman/internal/admin"
 )
@@ -182,6 +185,9 @@ func thisWasMeConfirmation(p *incidentPage, t keyTarget) confirmation {
 			{label: "Add none", path: p.path() + "/this-was-me/only", chosen: !add},
 		})
 	}
+	if add {
+		c.fields = seenField(candidatesSeen(p.detail.Candidates))
+	}
 	c.spares = []string{"The key keeps its secret, policy and state.", "A key you disabled stays disabled."}
 	if add && withheld {
 		c.spares = append(c.spares, "The network is not added: adding it would show a client address while expose_client_addresses is off.")
@@ -190,8 +196,25 @@ func thisWasMeConfirmation(p *incidentPage, t keyTarget) confirmation {
 	return c
 }
 
-func (s *Server) thisWasMe(ctx context.Context, p *incidentPage, _ url.Values, _ int64) (outcome, error) {
+// candidatesSeen stands for the places a confirmation listed. The command adds
+// every place the incident has seen when it runs, and the operator confirmed
+// the ones listed: an incident that has seen another since, which a thief using
+// the key from a new place makes it do, is not confirmed.
+func candidatesSeen(candidates []admin.KnownSourceCandidate) string {
+	lines := make([]string, len(candidates))
+	for i, c := range candidates {
+		lines[i] = c.Kind + "/" + c.Value + "/" + strconv.FormatBool(c.Withheld)
+	}
+	slices.Sort(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\n")))
+	return hex.EncodeToString(sum[:8])
+}
+
+func (s *Server) thisWasMe(ctx context.Context, p *incidentPage, form url.Values, _ int64) (outcome, error) {
 	add := p.option != "only" && len(p.detail.Candidates) > 0
+	if add && form.Get("seen") != candidatesSeen(p.detail.Candidates) {
+		return outcome{}, formError("The incident saw something new after you opened this confirmation, so what it would add has changed. Nothing was changed. Open the confirmation again to see what it would add now.")
+	}
 	got, err := s.auth.ThisWasMe(ctx, admin.ThisWasMeRequest{ID: p.id(), AddKnownSources: add, InstallWide: add && p.option == "every-key"})
 	said := "Resolved as a false positive."
 	if n := len(got.Added); n > 0 {

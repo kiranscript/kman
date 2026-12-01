@@ -9,6 +9,12 @@ templ forIncidentField(incident int64) {
 	}
 }
 
+// seenField carries what a confirmation listed, for the command to hold the
+// operator to it (candidatesSeen).
+templ seenField(seen string) {
+	<input type="hidden" name="seen" value={ seen }/>
+}
+
 // revokeFirst is what to do before a compromise is confirmed.
 templ revokeFirst() {
 	<p class="callout tone-warn">

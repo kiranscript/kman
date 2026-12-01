@@ -154,7 +154,7 @@ _Avoid_: TTL (that is the default expiry, not the limit)
 A virtual key whose settings or state would make a leak more costly: open to any address, without a spend cap, close to its cap, or about to expire. Only a key that can be used is at risk, and one on an upstream kman does not meter is not without a cap, since a cap would refuse its every request.
 
 **Retired secret**:
-A virtual key's old secret after its grace period has ended. It no longer works, but kman still recognises it so that any later use raises an alert.
+A virtual key's old secret after its grace period has ended. It no longer works. kman keeps its hash for 30 days so that a later use can be recognised; the rule that would report one (SPEC §10, "Retired secret used") is not built yet.
 
 ### Detection
 

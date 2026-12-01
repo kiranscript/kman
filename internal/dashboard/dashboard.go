@@ -111,7 +111,7 @@ func New(origin Origin, auth dashboardAdmin, opts Options) *Server {
 		origin: origin, auth: auth, log: opts.Log, now: opts.Now, static: "/ui/static/" + rand.Text() + "/",
 		crossOrigin: http.NewCrossOriginProtection(), clientIP: opts.ClientIP,
 		failures: pasteFailures{log: opts.Log}, demo: opts.Demo,
-		streams:  streams{perSession: streamsPerSession, inAll: streamsInAll},
+		streams: streams{perSession: streamsPerSession, inAll: streamsInAll},
 	}
 	rand.Read(s.runKey[:])
 	s.routes = shellRoutes()
@@ -245,9 +245,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if rt.signIn {
-		clearSite(w)
-	}
 	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "POST" {
 		methodNotAllowed(w, rt.methods)
 		return
@@ -261,6 +258,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	if s.crossOrigin.Check(r) != nil || !s.postMatchesOrigin(r) {
 		http.Error(w, "Cross-origin request refused", http.StatusForbidden)
 		return
+	}
+	// Only a request that passed the checks clears what the browser holds: a
+	// page of another site could otherwise make it do so with an image.
+	if rt.signIn {
+		clearSite(w)
 	}
 	var session admin.DashboardSession
 	if !rt.public {
