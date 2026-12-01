@@ -1,7 +1,9 @@
 package dashboard
 
 import (
+	"context"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -123,4 +125,56 @@ func TestOldPriceDataIsNoted(t *testing.T) {
 	}
 	nothing := paneOf(o.get("/ui/prices").body)
 	checkReads(t, nothing, "Every model your keys have asked for has a price")
+}
+
+// scanCounter counts the readings of the stored refusals of unpriced models.
+type scanCounter struct {
+	dashboardAdmin
+	scans *atomic.Int64
+}
+
+func (c scanCounter) Events(ctx context.Context, q admin.EventQuery) (admin.EventPage, error) {
+	if q.Code == unpricedCode {
+		c.scans.Add(1)
+	}
+	return c.dashboardAdmin.Events(ctx, q)
+}
+
+// Finding those refusals reads through the stored events, which a busy install
+// holds many of. Needs attention is on every open page, so they are read again
+// only once there are new events.
+func TestTheRefusalsOfUnpricedModelsAreReadOncePerNewEvent(t *testing.T) {
+	var scans atomic.Int64
+	d := serveDashboard(t, func(s *Server) { s.auth = scanCounter{s.auth, &scans} })
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	d.record(unpricedRequest(k, "gpt-9-turbo", time.Minute))
+	o := d.operator()
+	for range 3 {
+		checkReads(t, o.get("/ui/").body, "gpt-9-turbo")
+		checkReads(t, o.get("/ui/prices").body, "gpt-9-turbo", "web")
+	}
+	if got := scans.Load(); got != 1 {
+		t.Errorf("%d readings of unchanged events, want 1", got)
+	}
+	// A change that brings no event reads nothing again, and what it changes
+	// still shows: the key's new name, and a price that was set.
+	name := "renamed"
+	if _, err := d.svc.UpdateKey(d.asOwner(t.Context()), admin.KeyUpdate{ID: k, Name: &name}); err != nil {
+		t.Fatal(err)
+	}
+	checkReads(t, o.get("/ui/prices").body, "renamed")
+	price, most := int64(1_000_000), int64(1000)
+	if _, err := d.svc.SetPriceOverride(d.asOwner(t.Context()), admin.PriceOverrideSet{Model: "gpt-9-turbo", InputMicro: &price, OutputMicro: &price, MaxOutput: &most}); err != nil {
+		t.Fatal(err)
+	}
+	checkReads(t, o.get("/ui/prices").body, "Every model your keys have asked for has a price")
+	if got := scans.Load(); got != 1 {
+		t.Errorf("%d readings after changes with no event, want 1", got)
+	}
+	d.record(unpricedRequest(k, "o9-mini", time.Second))
+	checkReads(t, o.get("/ui/prices").body, "o9-mini")
+	if got := scans.Load(); got != 2 {
+		t.Errorf("%d readings after a new event, want 2", got)
+	}
 }

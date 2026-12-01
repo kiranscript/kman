@@ -69,8 +69,10 @@ type Server struct {
 	failures    pasteFailures
 	// runKey is made at each start. Each signed-in page gets a key derived
 	// from it, with which the aliveness route proves it is the same run.
-	runKey   [32]byte
-	streams  streams
+	runKey  [32]byte
+	streams streams
+	// refusals are those of unpriced models, which Needs attention shows.
+	refusals refusals
 	sections []section
 	routes   []route
 }

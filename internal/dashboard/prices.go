@@ -8,6 +8,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/a-h/templ"
@@ -33,11 +34,38 @@ type unpricedModel struct {
 	last     time.Time
 }
 
+// refusals are the stored refusals of unpriced models, as last read. Finding
+// them reads through the stored events, of which a busy install holds many,
+// and every open page shows Needs attention: they are read again only once
+// there is a newer event than there was, once for all pages.
+type refusals struct {
+	mu     sync.Mutex
+	newest int64 // the newest event's id when they were read
+	events []admin.Event
+}
+
+func (s *Server) unpricedRefusals(ctx context.Context) ([]admin.Event, error) {
+	last, err := s.auth.Events(ctx, admin.EventQuery{Limit: 1})
+	if err != nil || len(last.Events) == 0 {
+		return nil, err
+	}
+	s.refusals.mu.Lock()
+	defer s.refusals.mu.Unlock()
+	if s.refusals.newest != last.Events[0].ID {
+		page, err := s.auth.Events(ctx, admin.EventQuery{Code: unpricedCode, Limit: unpricedLookedAt})
+		if err != nil {
+			return nil, err
+		}
+		s.refusals.newest, s.refusals.events = last.Events[0].ID, page.Events
+	}
+	return s.refusals.events, nil
+}
+
 // unpriced are the models refused for want of a price that still have none,
 // the one asked for last first.
 func (s *Server) unpriced(ctx context.Context, keys []admin.Key, upstreams []admin.Upstream) ([]unpricedModel, error) {
-	page, err := s.auth.Events(ctx, admin.EventQuery{Code: unpricedCode, Limit: unpricedLookedAt})
-	if err != nil || len(page.Events) == 0 {
+	events, err := s.unpricedRefusals(ctx)
+	if err != nil || len(events) == 0 {
 		return nil, err
 	}
 	// An event does not say its upstream; its key does.
@@ -46,15 +74,16 @@ func (s *Server) unpriced(ctx context.Context, keys []admin.Key, upstreams []adm
 		byID[u.ID] = u
 	}
 	of := map[string]admin.Upstream{}
+	names := map[string]string{}
 	for _, k := range keys {
 		if u, ok := byID[k.UpstreamID]; ok {
-			of[k.ID] = u
+			of[k.ID], names[k.ID] = u, keyLabel(k.Name, k.ID)
 		}
 	}
 	type asked struct{ upstream, model string }
 	var out []unpricedModel
 	at := map[asked]int{} // into out, -1 for a model that has a price by now
-	for _, e := range page.Events {
+	for _, e := range events {
 		u, ok := of[e.KeyID]
 		if !ok {
 			continue
@@ -79,7 +108,7 @@ func (s *Server) unpriced(ctx context.Context, keys []admin.Key, upstreams []adm
 		m := &out[i]
 		m.refused++
 		if !slices.ContainsFunc(m.keys, func(k keyOption) bool { return k.id == e.KeyID }) {
-			m.keys = append(m.keys, keyOption{e.KeyID, keyLabel(e.KeyName, e.KeyID)})
+			m.keys = append(m.keys, keyOption{e.KeyID, names[e.KeyID]})
 		}
 	}
 	return out, nil
