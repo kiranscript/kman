@@ -811,12 +811,34 @@ usage: kman key places <name or key id> [--kind country|asn|network|client] [--j
     	only places of this kind: country, asn, network or client
 ```
 
+### `kman key callers`
+
+```
+usage: kman key callers <name or key id> [--json]
+
+Lists who called a key in the last 7 days, the most recently seen first: each client, country and AS, and which known sources name it. Client addresses are shown only with the expose_client_addresses setting.
+  -config-dir string
+    	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -json
+    	print the admin API's JSON response
+```
+
 ### `kman key clients`
 
 ```
 usage: kman key clients <name or key id> [--json]
 
 Lists the client addresses a key was used from, the most recently seen first, with what each did. It needs the expose_client_addresses setting: kman settings set expose_client_addresses true.
+  -config-dir string
+    	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -json
+    	print the admin API's JSON response
+```
+
+### `kman key rotations`
+
+```
+usage: kman key rotations <name or key id> [--json]
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -json

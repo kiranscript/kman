@@ -38,6 +38,7 @@ type Upstream struct {
 	SDKBasePath        string       `json:"sdk_base_path,omitempty" doc:"Appended to kman's proxy URL to make an SDK's base URL."`
 	PriceMultiplierPPM int64        `json:"price_multiplier_ppm" doc:"What built-in prices and install-wide overrides are multiplied by on this upstream, in parts per million: 1000000 is x1."`
 	Credentials        []Credential `json:"credentials,omitempty" doc:"Its credentials, by name. Never a secret."`
+	BaseURL            string       `json:"base_url,omitempty" doc:"In a read or a list: the base URL to give an app for this upstream, which is kman's proxy as reached from the server host plus sdk_base_path. Absent when the proxy is not listening."`
 	CreatedAt          time.Time    `json:"created_at"`
 	UpdatedAt          time.Time    `json:"updated_at"`
 }
@@ -260,7 +261,7 @@ func (s *Service) ListUpstreams(ctx context.Context) (UpstreamList, error) {
 			if err != nil {
 				return err
 			}
-			out.Upstreams = append(out.Upstreams, dto)
+			out.Upstreams = append(out.Upstreams, s.withBaseURL(dto))
 		}
 		return nil
 	})
@@ -280,9 +281,21 @@ func (s *Service) GetUpstream(ctx context.Context, req UpstreamRef) (Upstream, e
 			return err
 		}
 		out, err = s.fullUpstream(u, creds)
+		out = s.withBaseURL(out)
 		return err
 	})
 	return out, err
+}
+
+// withBaseURL adds where an app reaches the upstream through kman. Like a key's
+// spend, it is for what the API shows and not for what it records.
+func (s *Service) withBaseURL(u Upstream) Upstream {
+	if s.proxyURL != nil && u.ID != "" {
+		if proxy := s.proxyURL(); proxy != "" {
+			u.BaseURL = proxy + u.SDKBasePath
+		}
+	}
+	return u
 }
 
 // UpdateUpstream changes what req gives. It never touches the preset's record:

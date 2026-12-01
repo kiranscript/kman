@@ -48,12 +48,14 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/keys` | Create a virtual key on an upstream; its secret is returned only this once |
 | `GET /admin/v1/keys/{id}` | Read one virtual key, by key id |
 | `PATCH /admin/v1/keys/{id}` | Change a virtual key's name, note, tags, expiry or policy |
+| `GET /admin/v1/keys/{id}/callers` | List who called a virtual key in the last 7 days, from the events kept: each client, country and AS, with how many requests were forwarded and refused and which known sources name it. A client address is left out unless the expose_client_addresses setting is on |
 | `GET /admin/v1/keys/{id}/clients` | List the client addresses a virtual key was used from, grouped, from the events kept; refused unless the expose_client_addresses setting is on |
 | `POST /admin/v1/keys/{id}/disable` | Stop a virtual key from the next request until it is enabled again |
 | `POST /admin/v1/keys/{id}/enable` | Let a disabled virtual key work again; a revoked key cannot be enabled |
 | `GET /admin/v1/keys/{id}/places` | List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused |
 | `POST /admin/v1/keys/{id}/revoke` | End a virtual key for good, from the next request; it cannot be undone |
 | `POST /admin/v1/keys/{id}/rotate` | Replace a virtual key's secret and keep the key; the new secret is returned only this once |
+| `GET /admin/v1/keys/{id}/rotations` | List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working |
 | `GET /admin/v1/known-sources` | List the known sources: labelled networks, countries, ASNs and clients the operator says are legitimate, for every key or one. They never silence a canary |
 | `POST /admin/v1/known-sources` | Add a known source: a labelled CIDR, country, ASN or client, for every key or one |
 | `DELETE /admin/v1/known-sources/{id}` | Remove a known source |
@@ -389,6 +391,16 @@ Request body: [KeyUpdate](#keyupdate).
 
 Response 200: [Key](#key).
 
+### `GET /admin/v1/keys/{id}/callers`
+
+List who called a virtual key in the last 7 days, from the events kept: each client, country and AS, with how many requests were forwarded and refused and which known sources name it. A client address is left out unless the expose_client_addresses setting is on. Operation id `listKeyCallers`.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string | yes | The key id. |
+
+Response 200: [KeyCallers](#keycallers).
+
 ### `GET /admin/v1/keys/{id}/clients`
 
 List the client addresses a virtual key was used from, grouped, from the events kept; refused unless the expose_client_addresses setting is on. Operation id `getKeyClients`.
@@ -455,6 +467,16 @@ Replace a virtual key's secret and keep the key; the new secret is returned only
 Request body: [RotateKeyRequest](#rotatekeyrequest).
 
 Response 200: [RotatedKey](#rotatedkey).
+
+### `GET /admin/v1/keys/{id}/rotations`
+
+List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working. Operation id `listKeyRotations`.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string | yes | The key id. |
+
+Response 200: [KeyRotations](#keyrotations).
 
 ### `GET /admin/v1/known-sources`
 
@@ -1067,6 +1089,7 @@ Response 200: [Whoami](#whoami).
 | `expires_at` | string | yes | When the key stops working. Every key has one: there is no never. A canary has none, and shows the zero time. |
 | `id` | string | yes | The key id: the non-secret handle inside the key, and how this API addresses it. |
 | `kind` | string | yes | standard, or canary: a key with no credential that forwards nothing and raises an alert when used. A canary is not in the list of keys; GET /canaries lists them. |
+| `last_seen` | [KeyLastSeen](#keylastseen) | no | When the key was last used, forwarded or refused, and from where. Absent for a key never used. Shown when the key is read or listed, and not in the audit log. |
 | `name` | string | no | An optional label, unique among keys not revoked. |
 | `note` | string | no |  |
 | `policy` |  | yes | The key's policy, a JSON object: empty until it is edited. |
@@ -1076,6 +1099,31 @@ Response 200: [Whoami](#whoami).
 | `tags` | list of string | yes |  |
 | `upstream` | string | no | The upstream's name. Absent once a revoked key's upstream is deleted. |
 | `upstream_id` | string | no |  |
+
+### `KeyCaller`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `address` | string | no | The client address, only when expose_client_addresses is on. |
+| `as_org` | string | no | The autonomous system's organisation. |
+| `asn` | string | no | The autonomous system number. |
+| `client` | string | no | The User-Agent reduced to a product and major version, or none. |
+| `country` | string | no |  |
+| `first_seen` | string | yes | The first of these requests in the 7 days. |
+| `known` | list of [SourceMatch](#sourcematch) | no | The known sources that apply to the key and name this caller's country, AS, client or address. Each names only that: a known country says nothing of who is calling from it. None applies to a canary. |
+| `last_seen` | string | yes |  |
+| `refused` | integer | yes | Requests kman refused. |
+| `requests` | integer | yes | Requests kman forwarded, and realtime sessions. |
+
+### `KeyCallers`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `addresses_withheld` | boolean | no | Client addresses were left out, and no CIDR known source was matched, because expose_client_addresses is off. |
+| `callers` | list of [KeyCaller](#keycaller) | yes | The most recently seen first, at most 50. A caller is the events that show the same client, country and AS, and the same client address when expose_client_addresses is on. |
+| `key_id` | string | yes |  |
+| `since` | string | yes | The start of the 7 days. Events older than the retention setting are gone, so a shorter retention shows less. |
+| `total` | integer | yes | How many callers there are. More than the length of callers when the list was cut. |
 
 ### `KeyClient`
 
@@ -1099,6 +1147,16 @@ Response 200: [Whoami](#whoami).
 | `key_id` | string | yes |  |
 | `total` | integer | yes | How many distinct addresses the key was used from. More than the length of clients when the list was cut. |
 
+### `KeyLastSeen`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `as_org` | string | no | The autonomous system's organisation, from the ASN database. |
+| `asn` | string | no | The autonomous system number, when there is an ASN database that knows the address. |
+| `at` | string | yes |  |
+| `client` | string | no | The client: the User-Agent reduced to a product and major version, or none. |
+| `country` | string | no | ISO 3166-1 alpha-2 country code, when there is a country database that knows the address. |
+
 ### `KeyList`
 
 | Field | Type | Required | Description |
@@ -1113,12 +1171,32 @@ Response 200: [Whoami](#whoami).
 | `networks_withheld` | boolean | no | Network places were left out because expose_client_addresses is off. |
 | `places` | list of [Place](#place) | yes | Most recently seen first. |
 
+### `KeyRotation`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `actor` | string | yes | The admin token that rotated the key. |
+| `at` | string | yes |  |
+| `grace_seconds` | integer | yes | The grace period asked for. |
+| `incident_id` | integer | no | The incident it was done for. |
+| `old_secret_kept_until` | string | yes | Until when kman keeps that secret's hash, to recognise it. It never works again. |
+| `old_secret_until` | string | yes | When the secret it replaced stopped working, or will: at the end of the grace period, or sooner if the key was rotated again or revoked. |
+
+### `KeyRotations`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key_id` | string | yes |  |
+| `rotations` | list of [KeyRotation](#keyrotation) | yes | The newest first, at most 50, from the audit log: a rotation pruned from it is not listed. |
+| `total` | integer | yes | How many rotations the audit log holds. More than the length of rotations when the list was cut. |
+
 ### `KeySpend`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `month` | [SpendPeriod](#spendperiod) | yes |  |
 | `today` | [SpendPeriod](#spendperiod) | yes |  |
+| `warn_percents` | list of integer | no | In a read of one key: the percentages of a cap or soft budget that raise a warning when crossed, the key's own or the install's. Absent for none. |
 
 ### `KeyUpdate`
 
@@ -1171,6 +1249,7 @@ Response 200: [Whoami](#whoami).
 |---|---|---|---|
 | `first_seen` | string | yes |  |
 | `kind` | string | yes | country, asn, network or client. |
+| `known` | list of [SourceMatch](#sourcematch) | no | The known sources that apply to the key and name this place: a country, ASN or client source of this value, or a CIDR source that holds all of this network. None applies to a canary. |
 | `label` | string | no | A name for the value, when kman has one: an AS's organisation, from the ASN database. |
 | `last_seen` | string | yes |  |
 | `other` | boolean | no | This row counts every place of its kind past the first 1,000 the key was seen from. |
@@ -1344,6 +1423,15 @@ Response 200: [Whoami](#whoami).
 | `soft_budget_defaults` | list of integer | no |  |
 | `spend_timezone` | string | no |  |
 
+### `SourceMatch`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `id` | integer | yes | The known source's id. |
+| `kind` | string | yes | cidr, country, asn or client. |
+| `label` | string | yes | What the operator calls it. |
+| `value` | string | yes |  |
+
 ### `SpendPeriod`
 
 | Field | Type | Required | Description |
@@ -1352,6 +1440,7 @@ Response 200: [Whoami](#whoami).
 | `cost_micro` | integer | yes | What has been charged, in microdollars, estimated_micro included. |
 | `estimated_micro` | integer | yes | The part of cost_micro charged as an estimate: the whole reservation, for a response that was cut off or reported no usage. |
 | `period` | string | yes | The day, such as 2026-11-11, or the month, such as 2026-11. |
+| `projected_micro` | integer | no | For the month, in a read of one key: what the month is on course to cost, which is cost_micro plus the daily average of the last 7 days for each day left, as the budget_projection alert counts it. Absent when it is nothing. |
 | `requests` | integer | yes | Requests charged. |
 | `reserved_micro` | integer | yes | Held for requests in flight. A cap counts it as it counts cost_micro. |
 | `unmetered_requests` | integer | yes | Requests forwarded that could not be metered, whose cost is unknown and so is not in cost_micro. |
@@ -1391,6 +1480,7 @@ Response 200: [Whoami](#whoami).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `auth` | [Auth](#auth) | yes |  |
+| `base_url` | string | no | In a read or a list: the base URL to give an app for this upstream, which is kman's proxy as reached from the server host plus sdk_base_path. Absent when the proxy is not listening. |
 | `created_at` | string | yes |  |
 | `credentials` | list of [Credential](#credential) | no | Its credentials, by name. Never a secret. |
 | `host` | string | yes |  |

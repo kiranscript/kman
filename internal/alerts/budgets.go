@@ -3,7 +3,6 @@ package alerts
 import (
 	"context"
 	"fmt"
-	"math"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -57,7 +56,10 @@ func (s *Service) Check(ctx context.Context, now time.Time) error {
 		if err != nil {
 			return err
 		}
-		w := newWindow(now, cfg.Location)
+		w, err := newWindow(now, cfg.Location)
+		if err != nil {
+			return err
+		}
 		spend, err := tx.SpendSince(w.from)
 		if err != nil {
 			return err
@@ -131,28 +133,21 @@ func (s *Service) settings(ctx context.Context) Settings {
 	return cfg
 }
 
-// window is the day and month a check is for, in the spend timezone, and the
-// days a projection reads.
+// window is the day and month a check is for, in the spend timezone, and what a
+// projection reads.
 type window struct {
 	day, month string
-	// last7 are the 7 days before today, which a projection averages. A day
-	// that is not over would make the average low.
-	last7    []string
-	daysLeft int    // days in the month after today
-	from     string // the earliest day a check reads
+	projection store.Projection
+	from       string // the earliest day a check reads
 }
 
-func newWindow(now time.Time, loc *time.Location) window {
-	y, m, d := now.In(loc).Date()
+func newWindow(now time.Time, loc *time.Location) (window, error) {
 	day, month := store.SpendLabels(now, loc) // the labels the meter wrote spend under
-	w := window{day: day, month: month, from: month + "-01"}
-	for i := 7; i >= 1; i-- {
-		earlier, _ := store.SpendLabels(time.Date(y, m, d-i, 12, 0, 0, 0, loc), loc)
-		w.last7 = append(w.last7, earlier)
+	p, err := store.ProjectionFrom(day)
+	if err != nil {
+		return window{}, err
 	}
-	w.from = min(w.from, w.last7[0])
-	w.daysLeft = time.Date(y, m+1, 0, 0, 0, 0, 0, loc).Day() - d
-	return w
+	return window{day: day, month: month, projection: p, from: min(month+"-01", p.RecentDays[0])}, nil
 }
 
 // checkSpend raises the thresholds of one key's daily and monthly amounts.
@@ -256,12 +251,7 @@ func (s *Service) projection(tx *store.Tx, k store.VirtualKey, w window, days ma
 	if limit <= 0 || month >= limit {
 		return nil
 	}
-	var recent int64
-	for _, d := range w.last7 {
-		recent += days[d]
-	}
-	avg := recent / int64(len(w.last7))
-	projected := satAdd(month, satMul(avg, int64(w.daysLeft)))
+	projected, avg := w.projection.Month(month, days)
 	if projected <= limit {
 		return nil
 	}
@@ -278,25 +268,10 @@ func (s *Service) projection(tx *store.Tx, k store.VirtualKey, w window, days ma
 			{"Limit", fmt.Sprintf("%s (%s)", dollars(limit), what)},
 			{"Spent so far", dollars(month)},
 			{"Daily average, last 7 days", dollars(avg)},
-			{"Days left", strconv.Itoa(w.daysLeft)},
+			{"Days left", strconv.Itoa(w.projection.DaysLeft)},
 		},
 		Commands: []string{"kman key show " + k.ID},
 	}, marked{k.ID, w.month, projectionThreshold})
-}
-
-// satAdd and satMul keep a projection from wrapping around on an absurd spend.
-func satAdd(a, b int64) int64 {
-	if a > math.MaxInt64-b {
-		return math.MaxInt64
-	}
-	return a + b
-}
-
-func satMul(a, b int64) int64 {
-	if a != 0 && b > math.MaxInt64/a {
-		return math.MaxInt64
-	}
-	return a * b
 }
 
 func label(k store.VirtualKey) string {

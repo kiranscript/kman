@@ -1353,6 +1353,14 @@
             "description": "standard, or canary: a key with no credential that forwards nothing and raises an alert when used. A canary is not in the list of keys; GET /canaries lists them.",
             "type": "string"
           },
+          "last_seen": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/KeyLastSeen"
+              }
+            ],
+            "description": "When the key was last used, forwarded or refused, and from where. Absent for a key never used. Shown when the key is read or listed, and not in the audit log."
+          },
           "name": {
             "description": "An optional label, unique among keys not revoked.",
             "type": "string"
@@ -1403,6 +1411,98 @@
           "policy_version",
           "expires_at",
           "created_at"
+        ],
+        "type": "object"
+      },
+      "KeyCaller": {
+        "additionalProperties": false,
+        "properties": {
+          "address": {
+            "description": "The client address, only when expose_client_addresses is on.",
+            "type": "string"
+          },
+          "as_org": {
+            "description": "The autonomous system's organisation.",
+            "type": "string"
+          },
+          "asn": {
+            "description": "The autonomous system number.",
+            "type": "string"
+          },
+          "client": {
+            "description": "The User-Agent reduced to a product and major version, or none.",
+            "type": "string"
+          },
+          "country": {
+            "type": "string"
+          },
+          "first_seen": {
+            "description": "The first of these requests in the 7 days.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "known": {
+            "description": "The known sources that apply to the key and name this caller's country, AS, client or address. Each names only that: a known country says nothing of who is calling from it. None applies to a canary.",
+            "items": {
+              "$ref": "#/components/schemas/SourceMatch"
+            },
+            "type": "array"
+          },
+          "last_seen": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "refused": {
+            "description": "Requests kman refused.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Requests kman forwarded, and realtime sessions.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "requests",
+          "refused",
+          "first_seen",
+          "last_seen"
+        ],
+        "type": "object"
+      },
+      "KeyCallers": {
+        "additionalProperties": false,
+        "properties": {
+          "addresses_withheld": {
+            "description": "Client addresses were left out, and no CIDR known source was matched, because expose_client_addresses is off.",
+            "type": "boolean"
+          },
+          "callers": {
+            "description": "The most recently seen first, at most 50. A caller is the events that show the same client, country and AS, and the same client address when expose_client_addresses is on.",
+            "items": {
+              "$ref": "#/components/schemas/KeyCaller"
+            },
+            "type": "array"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "since": {
+            "description": "The start of the 7 days. Events older than the retention setting are gone, so a shorter retention shows less.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "total": {
+            "description": "How many callers there are. More than the length of callers when the list was cut.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key_id",
+          "since",
+          "callers",
+          "total"
         ],
         "type": "object"
       },
@@ -1486,6 +1586,35 @@
         ],
         "type": "object"
       },
+      "KeyLastSeen": {
+        "additionalProperties": false,
+        "properties": {
+          "as_org": {
+            "description": "The autonomous system's organisation, from the ASN database.",
+            "type": "string"
+          },
+          "asn": {
+            "description": "The autonomous system number, when there is an ASN database that knows the address.",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "client": {
+            "description": "The client: the User-Agent reduced to a product and major version, or none.",
+            "type": "string"
+          },
+          "country": {
+            "description": "ISO 3166-1 alpha-2 country code, when there is a country database that knows the address.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "type": "object"
+      },
       "KeyList": {
         "additionalProperties": false,
         "properties": {
@@ -1525,6 +1654,72 @@
         ],
         "type": "object"
       },
+      "KeyRotation": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "description": "The admin token that rotated the key.",
+            "type": "string"
+          },
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "grace_seconds": {
+            "description": "The grace period asked for.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "incident_id": {
+            "description": "The incident it was done for.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "old_secret_kept_until": {
+            "description": "Until when kman keeps that secret's hash, to recognise it. It never works again.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "old_secret_until": {
+            "description": "When the secret it replaced stopped working, or will: at the end of the grace period, or sooner if the key was rotated again or revoked.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "actor",
+          "grace_seconds",
+          "old_secret_until",
+          "old_secret_kept_until"
+        ],
+        "type": "object"
+      },
+      "KeyRotations": {
+        "additionalProperties": false,
+        "properties": {
+          "key_id": {
+            "type": "string"
+          },
+          "rotations": {
+            "description": "The newest first, at most 50, from the audit log: a rotation pruned from it is not listed.",
+            "items": {
+              "$ref": "#/components/schemas/KeyRotation"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "How many rotations the audit log holds. More than the length of rotations when the list was cut.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key_id",
+          "rotations",
+          "total"
+        ],
+        "type": "object"
+      },
       "KeySpend": {
         "additionalProperties": false,
         "properties": {
@@ -1533,6 +1728,13 @@
           },
           "today": {
             "$ref": "#/components/schemas/SpendPeriod"
+          },
+          "warn_percents": {
+            "description": "In a read of one key: the percentages of a cap or soft budget that raise a warning when crossed, the key's own or the install's. Absent for none.",
+            "items": {
+              "type": "integer"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1681,6 +1883,13 @@
           "kind": {
             "description": "country, asn, network or client.",
             "type": "string"
+          },
+          "known": {
+            "description": "The known sources that apply to the key and name this place: a country, ASN or client source of this value, or a CIDR source that holds all of this network. None applies to a canary.",
+            "items": {
+              "$ref": "#/components/schemas/SourceMatch"
+            },
+            "type": "array"
           },
           "label": {
             "description": "A name for the value, when kman has one: an AS's organisation, from the ASN database.",
@@ -2295,6 +2504,34 @@
         "required": [],
         "type": "object"
       },
+      "SourceMatch": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "description": "The known source's id.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "kind": {
+            "description": "cidr, country, asn or client.",
+            "type": "string"
+          },
+          "label": {
+            "description": "What the operator calls it.",
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "value",
+          "label"
+        ],
+        "type": "object"
+      },
       "SpendPeriod": {
         "additionalProperties": false,
         "properties": {
@@ -2316,6 +2553,11 @@
           "period": {
             "description": "The day, such as 2026-11-11, or the month, such as 2026-11.",
             "type": "string"
+          },
+          "projected_micro": {
+            "description": "For the month, in a read of one key: what the month is on course to cost, which is cost_micro plus the daily average of the last 7 days for each day left, as the budget_projection alert counts it. Absent when it is nothing.",
+            "format": "int64",
+            "type": "integer"
           },
           "requests": {
             "description": "Requests charged.",
@@ -2441,6 +2683,10 @@
         "properties": {
           "auth": {
             "$ref": "#/components/schemas/Auth"
+          },
+          "base_url": {
+            "description": "In a read or a list: the base URL to give an app for this upstream, which is kman's proxy as reached from the server host plus sdk_base_path. Absent when the proxy is not listening.",
+            "type": "string"
           },
           "created_at": {
             "format": "date-time",
@@ -4086,6 +4332,45 @@
         "summary": "Change a virtual key's name, note, tags, expiry or policy"
       }
     },
+    "/admin/v1/keys/{id}/callers": {
+      "get": {
+        "operationId": "listKeyCallers",
+        "parameters": [
+          {
+            "description": "The key id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyCallers"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "List who called a virtual key in the last 7 days, from the events kept: each client, country and AS, with how many requests were forwarded and refused and which known sources name it. A client address is left out unless the expose_client_addresses setting is on"
+      }
+    },
     "/admin/v1/keys/{id}/clients": {
       "get": {
         "operationId": "getKeyClients",
@@ -4357,6 +4642,45 @@
           }
         },
         "summary": "Replace a virtual key's secret and keep the key; the new secret is returned only this once"
+      }
+    },
+    "/admin/v1/keys/{id}/rotations": {
+      "get": {
+        "operationId": "listKeyRotations",
+        "parameters": [
+          {
+            "description": "The key id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeyRotations"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working"
       }
     },
     "/admin/v1/known-sources": {

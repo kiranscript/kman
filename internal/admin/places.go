@@ -38,6 +38,8 @@ type Place struct {
 	LastSeen  time.Time `json:"last_seen"`
 	Requests  int64     `json:"requests" doc:"Requests kman forwarded from here, and realtime sessions."`
 	Refused   int64     `json:"refused" doc:"Requests kman refused from here."`
+	// Known is empty for most places.
+	Known []SourceMatch `json:"known,omitempty" doc:"The known sources that apply to the key and name this place: a country, ASN or client source of this value, or a CIDR source that holds all of this network. None applies to a canary."`
 }
 
 // Places returns where a key has been used from, most recently seen first. It
@@ -58,8 +60,13 @@ func (s *Service) Places(ctx context.Context, req PlaceQuery) (KeyPlaces, error)
 		if req.Kind == store.PlaceNetwork && !settings.ExposeClientAddresses {
 			return errorf(CodeConflict, "the admin API does not give out networks until you turn client addresses on: kman settings set expose_client_addresses true")
 		}
-		if _, err := tx.Key(req.ID); err != nil {
+		k, err := tx.Key(req.ID)
+		if err != nil {
 			return fromStore(err, "key "+req.ID)
+		}
+		sources, err := sourcesOf(tx, k)
+		if err != nil {
+			return err
 		}
 		rows, err := tx.Places(req.ID, req.Kind)
 		if err != nil {
@@ -73,6 +80,7 @@ func (s *Service) Places(ctx context.Context, req PlaceQuery) (KeyPlaces, error)
 			out.Places = append(out.Places, Place{
 				Kind: p.Kind, Value: p.Value, Other: p.Value == store.PlaceOther, Label: p.Label,
 				FirstSeen: p.FirstSeen, LastSeen: p.LastSeen, Requests: p.Count, Refused: p.Blocked,
+				Known: naming(sources, p.Kind, p.Value),
 			})
 		}
 		return nil

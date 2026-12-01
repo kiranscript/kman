@@ -144,7 +144,7 @@ func newInstallWith(t *testing.T, presets []registry.Preset, opts ...func(*admin
 	var in *install
 	newService := func(presets []registry.Preset) *admin.Service {
 		o := admin.Options{Store: st, Now: func() time.Time { return t0 }, Vault: v, Presets: presets, NormalizePolicy: policy.Normalize,
-			Prices: func() admin.PriceTable { return prices }}
+			Prices: func() admin.PriceTable { return prices }, ProxyURL: func() string { return "http://127.0.0.1:8080" }}
 		if in != nil {
 			o.Spend = in.spend
 			o.Alerts = in.alerts

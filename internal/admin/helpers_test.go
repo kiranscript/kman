@@ -36,6 +36,8 @@ type install struct {
 	// normalize is the policy's rules; a test may swap them for rules that
 	// know more fields than policy does yet.
 	normalize func([]byte) (int, []byte, error)
+	// proxyURL is where the proxy listens, when a test serves one.
+	proxyURL string
 	// spend stands for the meter, when a test shows spend.
 	spend func(keyID, policy string) admin.KeySpend
 	// rand is where new secrets come from; nil is the real source.
@@ -92,6 +94,7 @@ func (in *install) service(presets []registry.Preset) *admin.Service {
 		Presets:         presets,
 		NormalizePolicy: func(raw []byte) (int, []byte, error) { return in.normalize(raw) },
 		Spend:           in.spend,
+		ProxyURL:        func() string { return in.proxyURL },
 		Alerts:          in.alerts,
 		Events:          in.events,
 		StreamBuffer:    in.streamBuffer,

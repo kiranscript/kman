@@ -301,6 +301,16 @@ func (c *client) KeyClients(ctx context.Context, req admin.KeyRef) (admin.KeyCli
 	return out, c.do(ctx, "GET", "/keys/"+url.PathEscape(req.ID)+"/clients", nil, nil, &out)
 }
 
+func (c *client) KeyCallers(ctx context.Context, req admin.KeyRef) (admin.KeyCallers, error) {
+	var out admin.KeyCallers
+	return out, c.do(ctx, "GET", "/keys/"+url.PathEscape(req.ID)+"/callers", nil, nil, &out)
+}
+
+func (c *client) KeyRotations(ctx context.Context, req admin.KeyRef) (admin.KeyRotations, error) {
+	var out admin.KeyRotations
+	return out, c.do(ctx, "GET", "/keys/"+url.PathEscape(req.ID)+"/rotations", nil, nil, &out)
+}
+
 func (c *client) CreateCanary(ctx context.Context, req admin.CreateCanaryRequest) (admin.CreatedCanary, error) {
 	var out admin.CreatedCanary
 	return out, c.do(ctx, "POST", "/canaries", nil, req, &out)

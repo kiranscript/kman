@@ -287,6 +287,7 @@ func printUpstream(c *call, u admin.Upstream) {
 	line("inject usage", fmt.Sprint(u.InjectUsage))
 	line("sdk env", u.SDKEnv)
 	line("sdk base path", u.SDKBasePath)
+	line("base url", u.BaseURL)
 	line("price multiplier", "x"+decimal(u.PriceMultiplierPPM))
 	created := u.CreatedAt
 	updated := u.UpdatedAt

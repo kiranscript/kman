@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -13,7 +14,7 @@ import (
 )
 
 func cmdKey(ctx context.Context, c *call) error {
-	sub, err := c.sub("<create|list|show|places|clients|update|disable|enable|revoke|rotate> ...", "create", "list", "show", "places", "clients", "update", "disable", "enable", "revoke", "rotate")
+	sub, err := c.sub("<create|list|show|places|callers|clients|rotations|update|disable|enable|revoke|rotate> ...", "create", "list", "show", "places", "callers", "clients", "rotations", "update", "disable", "enable", "revoke", "rotate")
 	if err != nil {
 		return err
 	}
@@ -26,8 +27,12 @@ func cmdKey(ctx context.Context, c *call) error {
 		return keyShow(ctx, c)
 	case "places":
 		return keyPlaces(ctx, c)
+	case "callers":
+		return keyCallers(ctx, c)
 	case "clients":
 		return keyClients(ctx, c)
+	case "rotations":
+		return keyRotations(ctx, c)
 	case "disable", "enable", "revoke":
 		return keyLifecycle(ctx, c, sub)
 	case "rotate":
@@ -218,9 +223,13 @@ func keyList(ctx context.Context, c *call) error {
 		return c.printJSON(list)
 	}
 	w := tabwriter.NewWriter(c.env.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tUPSTREAM\tSTATUS\tEXPIRES\tTAGS")
+	fmt.Fprintln(w, "ID\tNAME\tUPSTREAM\tSTATUS\tEXPIRES\tLAST SEEN\tFROM\tTAGS")
 	for _, k := range list.Keys {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, orDash(k.Name), orDash(k.Upstream), keyState(k), when(&k.ExpiresAt), strings.Join(k.Tags, ","))
+		seen, from := "never", ""
+		if k.LastSeen != nil {
+			seen, from = when(&k.LastSeen.At), seenFrom(*k.LastSeen, false)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", k.ID, orDash(k.Name), orDash(k.Upstream), keyState(k), when(&k.ExpiresAt), seen, orDash(from), strings.Join(k.Tags, ","))
 	}
 	return w.Flush()
 }
@@ -230,6 +239,26 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// seenFrom is where a key's latest request came from, with the AS's
+// organisation when long is set.
+func seenFrom(s admin.KeyLastSeen, long bool) string {
+	var parts []string
+	if s.Country != "" {
+		parts = append(parts, cleanDashboard(s.Country))
+	}
+	if s.ASN != "" {
+		asn := "AS" + cleanDashboard(s.ASN)
+		if long && s.ASOrg != "" {
+			asn += " " + cleanDashboard(s.ASOrg)
+		}
+		parts = append(parts, asn)
+	}
+	if s.Client != "" {
+		parts = append(parts, cleanDashboard(s.Client))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // resolveKey turns a name or a key id into the key, since the API uses only
@@ -265,6 +294,10 @@ func keyShow(ctx context.Context, c *call) error {
 	}
 	k, err := resolveKey(ctx, cl, pos[0])
 	if err != nil {
+		return c.explain(err, l)
+	}
+	// A read of the one key says more than the list a name is found in.
+	if k, err = cl.GetKey(ctx, admin.KeyRef{ID: k.ID}); err != nil {
 		return c.explain(err, l)
 	}
 	if c.json {
@@ -309,10 +342,10 @@ func keyPlaces(ctx context.Context, c *call) error {
 		return nil
 	}
 	w := tabwriter.NewWriter(c.env.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "KIND\tVALUE\tLABEL\tFIRST SEEN\tLAST SEEN\tFORWARDED\tREFUSED")
+	fmt.Fprintln(w, "KIND\tVALUE\tLABEL\tFIRST SEEN\tLAST SEEN\tFORWARDED\tREFUSED\tKNOWN AS")
 	for _, p := range got.Places {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%d\n", p.Kind, placeValue(p), orDash(cleanDashboard(p.Label)),
-			when(&p.FirstSeen), when(&p.LastSeen), p.Requests, p.Refused)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n", p.Kind, placeValue(p), orDash(cleanDashboard(p.Label)),
+			when(&p.FirstSeen), when(&p.LastSeen), p.Requests, p.Refused, knownAs(p.Known))
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -333,6 +366,121 @@ func placeValue(p admin.Place) string {
 		return "AS" + p.Value
 	}
 	return cleanDashboard(p.Value)
+}
+
+// knownAs is the labels of the known sources that name something.
+func knownAs(sources []admin.SourceMatch) string {
+	labels := make([]string, len(sources))
+	for i, s := range sources {
+		labels[i] = cleanDashboard(s.Label)
+	}
+	return strings.Join(labels, ", ")
+}
+
+// keyCallers is key callers: who called a key in the last 7 days.
+func keyCallers(ctx context.Context, c *call) error {
+	fs := c.flags("key callers <name or key id> [--json]\n\n"+
+		"Lists who called a key in the last 7 days, the most recently seen first: each client, country and AS, and which known sources name it. "+
+		"Client addresses are shown only with the expose_client_addresses setting.", true)
+	pos, err := c.parse(fs, 1, 1)
+	if err != nil {
+		return err
+	}
+	cl, l, err := c.connect()
+	if err != nil {
+		return err
+	}
+	k, err := resolveKey(ctx, cl, pos[0])
+	if err != nil {
+		return c.explain(err, l)
+	}
+	got, err := cl.KeyCallers(ctx, admin.KeyRef{ID: k.ID})
+	if err != nil {
+		return c.explain(err, l)
+	}
+	if c.json {
+		return c.printJSON(got)
+	}
+	const withheld = "Client addresses are not shown: kman settings set expose_client_addresses true shows them."
+	if len(got.Callers) == 0 {
+		fmt.Fprintf(c.env.Stdout, "No request in the last 7 days used key %s.\n", keyLabel(k))
+		return nil
+	}
+	w := tabwriter.NewWriter(c.env.Stdout, 0, 0, 2, ' ', 0)
+	head, address := "CLIENT\tCOUNTRY\tASN\tREQUESTS\tREFUSED\tLAST SEEN\tFIRST SEEN\tKNOWN AS", !got.AddressesWithheld
+	if address {
+		head = "ADDRESS\t" + head
+	}
+	fmt.Fprintln(w, head)
+	for _, from := range got.Callers {
+		if address {
+			fmt.Fprintf(w, "%s\t", orDash(cleanDashboard(from.Address)))
+		}
+		asn := ""
+		if from.ASN != "" {
+			asn = "AS" + cleanDashboard(from.ASN)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%d\t%d\t%s\t%s\t%s\n", orDash(cleanDashboard(from.Client)), orDash(cleanDashboard(from.Country)), orDash(asn),
+			from.Requests, from.Refused, when(&from.LastSeen), when(&from.FirstSeen), knownAs(from.Known))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if got.Total > len(got.Callers) {
+		fmt.Fprintf(c.env.Stdout, "\nThe %d most recently seen of %d callers.\n", len(got.Callers), got.Total)
+	}
+	if got.AddressesWithheld {
+		fmt.Fprintln(c.env.Stdout, "\n"+withheld)
+	}
+	return nil
+}
+
+// keyRotations is key rotations: who replaced a key's secret, and what became
+// of each old one.
+func keyRotations(ctx context.Context, c *call) error {
+	fs := c.flags("key rotations <name or key id> [--json]", true)
+	pos, err := c.parse(fs, 1, 1)
+	if err != nil {
+		return err
+	}
+	cl, l, err := c.connect()
+	if err != nil {
+		return err
+	}
+	k, err := resolveKey(ctx, cl, pos[0])
+	if err != nil {
+		return c.explain(err, l)
+	}
+	got, err := cl.KeyRotations(ctx, admin.KeyRef{ID: k.ID})
+	if err != nil {
+		return c.explain(err, l)
+	}
+	if c.json {
+		return c.printJSON(got)
+	}
+	if len(got.Rotations) == 0 {
+		fmt.Fprintf(c.env.Stdout, "Key %s has never been rotated.\n", keyLabel(k))
+		return nil
+	}
+	w := tabwriter.NewWriter(c.env.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "ROTATED\tBY\tGRACE\tOLD SECRET WORKS UNTIL\tHASH KEPT UNTIL\tINCIDENT")
+	for _, r := range got.Rotations {
+		grace, incident := "none", ""
+		if r.GraceSeconds > 0 {
+			grace = formatSeconds(r.GraceSeconds)
+		}
+		if r.IncidentID != 0 {
+			incident = strconv.FormatInt(r.IncidentID, 10)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", when(&r.At), cleanDashboard(r.Actor), grace, when(&r.OldSecretUntil), when(&r.OldSecretKeptUntil), orDash(incident))
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if got.Total > len(got.Rotations) {
+		fmt.Fprintf(c.env.Stdout, "\nThe %d newest of %d rotations.\n", len(got.Rotations), got.Total)
+	}
+	return nil
 }
 
 // keyClients is key clients: the addresses a key was used from, grouped, from the
@@ -419,10 +567,26 @@ func printKey(c *call, k admin.Key) {
 	}
 	line("note", k.Note)
 	line("tags", strings.Join(k.Tags, ", "))
+	seen := "never"
+	if s := k.LastSeen; s != nil {
+		seen = when(&s.At)
+		if from := seenFrom(*s, true); from != "" {
+			seen += " from " + from
+		}
+	}
+	line("last seen", seen)
 	line("policy", fmt.Sprintf("%s (version %d)", k.Policy, k.PolicyVersion))
 	if k.Spend != nil {
 		line("spend today", spendLine(k.Spend.Today))
 		line("spend month", spendLine(k.Spend.Month))
+		if p := k.Spend.Month.ProjectedMicro; p > 0 {
+			line("month on course for", dollars(p))
+		}
+		percents := make([]string, len(k.Spend.WarnPercents))
+		for i, p := range k.Spend.WarnPercents {
+			percents[i] = strconv.Itoa(p) + "%"
+		}
+		line("warns at", strings.Join(percents, ", "))
 	}
 	w.Flush()
 }

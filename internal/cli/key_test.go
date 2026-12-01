@@ -152,8 +152,8 @@ func TestKeyListShowsEveryKeyAndItsState(t *testing.T) {
 	in.kmanJSON(t, &b, "key", "create", "--upstream", "openai", "--ttl", "1h")
 	in.kman(t, "key", "disable", a.Key.ID)
 	out := in.kman(t, "key", "list")
-	if !regexp.MustCompile(`ID\s+NAME\s+UPSTREAM\s+STATUS\s+EXPIRES\s+TAGS`).MatchString(out) ||
-		!regexp.MustCompile(a.Key.ID+`\s+app-a\s+openai\s+disabled\s+2027-02-02T12:00Z\s+prod`).MatchString(out) ||
+	if !regexp.MustCompile(`ID\s+NAME\s+UPSTREAM\s+STATUS\s+EXPIRES\s+LAST SEEN\s+FROM\s+TAGS`).MatchString(out) ||
+		!regexp.MustCompile(a.Key.ID+`\s+app-a\s+openai\s+disabled\s+2027-02-02T12:00Z\s+never\s+-\s+prod`).MatchString(out) ||
 		!regexp.MustCompile(b.Key.ID+`\s+-\s+openai\s+active\s+2026-11-04T13:00Z`).MatchString(out) {
 		t.Errorf("key list:\n%s", out)
 	}

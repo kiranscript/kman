@@ -58,6 +58,8 @@ type API interface {
 	RevokeKey(ctx context.Context, req ContainKeyRequest) (Key, error)
 	RotateKey(ctx context.Context, req RotateKeyRequest) (RotatedKey, error)
 	KeyClients(ctx context.Context, req KeyRef) (KeyClients, error)
+	KeyCallers(ctx context.Context, req KeyRef) (KeyCallers, error)
+	KeyRotations(ctx context.Context, req KeyRef) (KeyRotations, error)
 
 	CreateCanary(ctx context.Context, req CreateCanaryRequest) (CreatedCanary, error)
 	ListCanaries(ctx context.Context) (CanaryList, error)

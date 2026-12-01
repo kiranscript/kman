@@ -52,6 +52,13 @@ func (tx *Tx) LatestAuditEntries(limit int) ([]AuditEntry, error) {
 	return tx.auditEntries(`SELECT * FROM (SELECT `+auditColumns+` FROM audit_log ORDER BY id DESC LIMIT ?) ORDER BY id`, limit)
 }
 
+// AuditEntriesOf returns every entry of action about one target, the newest
+// first.
+func (tx *Tx) AuditEntriesOf(targetKind, targetID, action string) ([]AuditEntry, error) {
+	return tx.auditEntries(`SELECT `+auditColumns+` FROM audit_log WHERE target_kind = ? AND target_id = ? AND action = ? ORDER BY ts DESC, id DESC`,
+		targetKind, targetID, action)
+}
+
 func (tx *Tx) auditEntries(query string, args ...any) ([]AuditEntry, error) {
 	rows, err := tx.tx.QueryContext(tx.ctx, query, args...)
 	if err != nil {

@@ -291,6 +291,62 @@ func (tx *Tx) UsualPlaces(keyID, kind string, except []string, by time.Time, lim
 	return out, total, nil
 }
 
+// A Sighting is when a key was last used, forwarded or refused, and from where:
+// what its places say of its latest request. A field is empty when that request
+// showed none.
+type Sighting struct {
+	At                          time.Time
+	Country, ASN, ASOrg, Client string
+}
+
+// LastSightings returns each key's latest sighting, by key id, or only the key's
+// when keyID is not empty. A key never used has none. It reads places, which
+// outlive the events.
+func (tx *Tx) LastSightings(keyID string) (map[string]Sighting, error) {
+	// SQLite takes value and label from the row that holds the MAX.
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT key_id, kind, value, COALESCE(label, ''), MAX(last_seen)
+		FROM baseline_places WHERE ?1 = '' OR key_id = ?1 GROUP BY key_id, kind`, keyID)
+	if err != nil {
+		return nil, typed(err, "read places")
+	}
+	defer rows.Close()
+	latest := map[string][]PlaceRow{}
+	for rows.Next() {
+		var p PlaceRow
+		var last int64
+		if err := rows.Scan(&p.KeyID, &p.Kind, &p.Value, &p.Label, &last); err != nil {
+			return nil, typed(err, "read places")
+		}
+		p.LastSeen = fromMilli(last)
+		latest[p.KeyID] = append(latest[p.KeyID], p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, typed(err, "read places")
+	}
+	out := make(map[string]Sighting, len(latest))
+	for id, places := range latest {
+		var s Sighting
+		for _, p := range places {
+			s.At = maxTime(s.At, p.LastSeen)
+		}
+		for _, p := range places {
+			if !p.LastSeen.Equal(s.At) {
+				continue // an earlier request showed this
+			}
+			switch p.Kind {
+			case PlaceCountry:
+				s.Country = p.Value
+			case PlaceASN:
+				s.ASN, s.ASOrg = p.Value, p.Label
+			case PlaceClient:
+				s.Client = p.Value
+			}
+		}
+		out[id] = s
+	}
+	return out, nil
+}
+
 // LearningStart returns when the key's learning period began, which is its first
 // forwarded request or realtime session, and false for a key that has had none
 // (one that was only refused has not started to be learned).

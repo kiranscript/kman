@@ -125,6 +125,8 @@ var routes = []route{
 	op("POST", "/keys/{id}/revoke", "revokeKey", "End a virtual key for good, from the next request; it cannot be undone", http.StatusOK, Service.RevokeKey),
 	op("GET", "/keys/{id}/places", "listKeyPlaces", "List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused", http.StatusOK, Service.Places),
 	op("GET", "/keys/{id}/clients", "getKeyClients", "List the client addresses a virtual key was used from, grouped, from the events kept; refused unless the expose_client_addresses setting is on", http.StatusOK, Service.KeyClients),
+	op("GET", "/keys/{id}/callers", "listKeyCallers", "List who called a virtual key in the last 7 days, from the events kept: each client, country and AS, with how many requests were forwarded and refused and which known sources name it. A client address is left out unless the expose_client_addresses setting is on", http.StatusOK, Service.KeyCallers),
+	op("GET", "/keys/{id}/rotations", "listKeyRotations", "List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working", http.StatusOK, Service.KeyRotations),
 	op("POST", "/keys/{id}/rotate", "rotateKey", "Replace a virtual key's secret and keep the key; the new secret is returned only this once", http.StatusOK, Service.RotateKey),
 
 	op0("GET", "/canaries", "listCanaries", "List every canary, with where it was planted, whether it has fired and when it last did, and where its last use came from; the address is left out unless the expose_client_addresses setting is on", Service.ListCanaries),

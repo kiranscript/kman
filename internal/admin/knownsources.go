@@ -37,6 +37,35 @@ type KnownSource struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// SourceMatch is a known source that names a place a key was used from, or part
+// of what called it.
+type SourceMatch struct {
+	ID    int64  `json:"id" doc:"The known source's id."`
+	Kind  string `json:"kind" doc:"cidr, country, asn or client."`
+	Value string `json:"value"`
+	Label string `json:"label" doc:"What the operator calls it."`
+}
+
+// naming are those among sources that are about value, a place of this kind.
+func naming(sources []store.KnownSource, kind, value string) []SourceMatch {
+	var out []SourceMatch
+	for _, ks := range sources {
+		if ks.Names(kind, value) {
+			out = append(out, SourceMatch{ID: ks.ID, Kind: ks.Kind, Value: ks.Value, Label: ks.Label})
+		}
+	}
+	return out
+}
+
+// sourcesOf are the known sources that apply to a key: none to a canary, which
+// nothing silences (ADR 0013).
+func sourcesOf(tx *store.Tx, k store.VirtualKey) ([]store.KnownSource, error) {
+	if k.Kind == store.KeyCanary {
+		return nil, nil
+	}
+	return tx.KnownSourcesFor(k.ID)
+}
+
 // KnownSourceQuery picks known sources.
 type KnownSourceQuery struct {
 	Key string `json:"-" query:"key" doc:"Only those that apply to this key, by key id: the install-wide ones and its own."`
