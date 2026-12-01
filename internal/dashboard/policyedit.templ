@@ -12,7 +12,9 @@ templ editButton(id string) {
 
 templ editPane(p *editPage) {
 	@paneHeader(paneHead{title: "Edit the policy of " + p.label(), meta: editMeta(p)})
-	@liveRegion("policy-state", editState(p.key))
+	if !p.policy.unknown { // nothing is saved from here
+		@liveRegion("policy-state", editState(p.key))
+	}
 	if p.refused != nil {
 		@refusal(*p.refused)
 	}
@@ -111,10 +113,13 @@ templ editReview(rows []changedSetting, warnings []editWarning, note string) {
 			@icon(iconHigh)
 			<div class="callout-body">
 				<p>
-					<strong>{ w.title }</strong>
-					if w.term != "" {
-						@hint(w.term)
-					}
+					<strong>
+						{ w.title }
+						if w.term != "" {
+							{ " " }
+							@hint(w.term)
+						}
+					</strong>
 				</p>
 				<ul class="risks">
 					for _, line := range w.lines {
@@ -259,10 +264,11 @@ templ policyIntro(group string) {
 			</p>
 		case "Where it may be used from":
 			<p class="field-help">
-				Together these are the key’s
+				These two make the key’s
 				{ " " }
 				@hint("Address lock")
-				. A request from anywhere else is refused before it is read: the app gets 403 address_not_allowed. With networks and countries both, a request must match both. With neither, whoever has the key can use it from anywhere.
+				{ " " }
+				and a request from anywhere else is refused before it is read: the app gets 403 address_not_allowed. With networks and countries both, a request must match both. With neither, whoever has the key can use it from anywhere.
 			</p>
 	}
 }

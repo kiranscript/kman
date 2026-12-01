@@ -408,9 +408,9 @@ func (p *editPage) warnings(next json.RawMessage, expires time.Time) (out []edit
 		}
 	}
 	if len(added) > 0 {
-		title := "Saving makes this a key at risk"
+		title := "Saving makes this a" // the term completes it
 		if len(before) > 0 {
-			title = "Saving puts this key more at risk"
+			title = "Saving adds to why this is a"
 		}
 		out = append(out, editWarning{title, "Key at risk", added})
 	}

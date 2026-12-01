@@ -230,7 +230,7 @@ func TestTheReviewWarnsWhenAChangeMakesTheKeyAKeyAtRisk(t *testing.T) {
 		{name: "removing the only lock", policy: safePolicy, typed: []string{"cidrs", ""},
 			warns: []string{"Saving makes this a key at risk", "Open to any address: whoever has the key can use it from anywhere"}},
 		{name: "removing the second reason", policy: `{"daily_cap_micro":10000000}`, typed: []string{"daily_cap", ""},
-			warns: []string{"Saving puts this key more at risk", "No spend cap"}},
+			warns: []string{"Saving adds to why this is a key at risk", "No spend cap"}},
 		{name: "a cap below today’s spend", policy: safePolicy, typed: []string{"daily_cap", "1"},
 			warns: []string{"At its daily cap: kman refuses its requests as soon as you save"}},
 		{name: "a cap near today’s spend", policy: safePolicy, typed: []string{"daily_cap", "2.25"},
