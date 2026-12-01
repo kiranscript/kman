@@ -115,6 +115,8 @@ func TestAuditNarrowsByActorAndActionAndPagesBack(t *testing.T) {
 }
 
 func TestAuditFollowPrintsRecentEntriesThenEachNewOne(t *testing.T) {
+	// More new entries than one page holds are all printed.
+	defer cli.SetExportPage(2)()
 	in := newInstall(t).loggedIn(t)
 	in.kman(t, "admin-token", "create", "older")
 	in.kman(t, "admin-token", "create", "recent")
@@ -142,7 +144,6 @@ func TestAuditFollowPrintsRecentEntriesThenEachNewOne(t *testing.T) {
 
 	all, wait, stop := follow("--limit", "1")
 	wait("admin_token/recent")
-	defer cli.SetExportPage(2)() // more new entries than one page holds are all printed
 	for _, name := range []string{"x", "y", "z"} {
 		in.kman(t, "admin-token", "create", name)
 	}
