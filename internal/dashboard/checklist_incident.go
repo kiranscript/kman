@@ -5,6 +5,9 @@ package dashboard
 // canary's is shorter: seen it, find what else leaked, close it.
 
 import (
+	"encoding/json"
+	"time"
+
 	"github.com/a-h/templ"
 
 	"github.com/kiranscript/kman/internal/admin"
@@ -75,22 +78,43 @@ func (p *incidentPage) wasThisYou() response {
 	return r
 }
 
+// oldSecretWorksUntil is when the secret a rotation replaced stops working, if
+// it still does: the rotation was given a grace period that is not over.
+func (p *incidentPage) oldSecretWorksUntil() (time.Time, bool) {
+	rotation, ok := p.action("key.rotate")
+	var after struct {
+		PreviousValidUntil time.Time `json:"previous_valid_until"`
+	}
+	if !ok || json.Unmarshal(rotation.After, &after) != nil || !after.PreviousValidUntil.After(p.now) {
+		return time.Time{}, false
+	}
+	return after.PreviousValidUntil, true
+}
+
 func (p *incidentPage) contain() response {
 	r := response{title: "Contain it"}
+	disable := offer{action: "disable", label: "Disable the key", danger: true}
 	_, rotated := p.action("key.rotate")
+	until, grace := p.oldSecretWorksUntil()
 	switch {
 	case p.key.Status == admin.KeyRevoked:
 		r.done, r.says = true, line("The key is revoked: kman refuses every request with it, for good.")
 	case p.key.Status == admin.KeyDisabled:
 		r.done, r.says = true, line("The key is disabled: kman refuses every request with it.")
 		r.offers = []offer{{action: "enable", label: "Enable the key"}}
+	case grace:
+		r.says = paragraphOf(own("The old secret still works until " + exactTime(until) + ", for whoever holds it. Disable the key to stop it now: that stops the new secret too, until you enable the key."))
+		r.offers = []offer{disable}
 	case rotated:
-		r.done, r.says = true, line("The key’s secret was replaced. With a grace period, the old one works until it ends.")
+		r.done, r.says = true, line("The old secret was replaced, and no longer works.")
 	case p.falsePositive():
 		r.closed, r.says = true, line(nothingToDo)
+	case p.resolved():
+		r.says = line("The key can still be used. Disable it if it should not be: you can enable it again.")
+		r.offers = []offer{disable}
 	default:
 		r.says = line("Stop the key now. You can enable it again, and the incident stays open.")
-		r.offers = []offer{{action: "disable", label: "Disable the key", danger: true}}
+		r.offers = []offer{disable}
 	}
 	return r
 }
@@ -113,7 +137,11 @@ func (p *incidentPage) replace() response {
 		r.closed, r.says = true, line(nothingToDo)
 		return r
 	}
-	r.says = line("Rotate to give your app a new secret and keep the key and its history. Revoke to end the key. Either resolves the incident as confirmed.")
+	if p.resolved() {
+		r.says = line("The key can still be used. Rotate it to give your app a new secret and keep the key and its history, or revoke it to end the key.")
+	} else {
+		r.says = line("Rotate to give your app a new secret and keep the key and its history. Revoke to end the key. Either resolves the incident as confirmed.")
+	}
 	r.offers = []offer{{action: "rotate", label: "Rotate the key"}, {action: "revoke", label: "Revoke the key", danger: true}}
 	return r
 }

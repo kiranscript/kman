@@ -236,3 +236,17 @@ func TestAnIncidentsPageReloadsWhole(t *testing.T) {
 		}
 	}
 }
+
+// A resolved incident's steps no longer speak of the incident staying open.
+func TestAResolvedIncidentSaysWhatCanStillBeDone(t *testing.T) {
+	d, o, _, path := leaked(t)
+	d.resolve(1, "confirmed")
+	page := o.get(path).body
+	checkReads(t, stepNamed(t, page, "Contain it"), "The key can still be used")
+	checkReads(t, stepNamed(t, page, "Replace the secret"), "The key can still be used")
+	for _, step := range []string{"Contain it", "Replace the secret"} {
+		if said := readable(stepNamed(t, page, step)); strings.Contains(said, "stays open") || strings.Contains(said, "resolves the incident") {
+			t.Errorf("%s: %s", step, said)
+		}
+	}
+}

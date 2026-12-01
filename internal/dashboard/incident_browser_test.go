@@ -192,3 +192,29 @@ func TestAnActionIsTakenByKeyboard(t *testing.T) {
 	b.press(kb.Enter)
 	b.stepIs(1, "done")
 }
+
+// Why a change was not made is brought to the operator, who is far down the
+// page at the confirmation.
+func TestARefusedChangeIsBroughtIntoSight(t *testing.T) {
+	b, d, _ := onALeak(t, "/ui/incidents/1")
+	b.do(chromedp.EmulateViewport(1024, 600))
+	c := &clicks{b: b}
+	c.on(offering("disable"))
+	b.confirming()
+	d.resolve(1, "confirmed") // from a terminal, meanwhile
+	c.on(submitButton)
+	b.until("why, with the focus", `document.activeElement === document.querySelector('.pane-body .refusal') && document.activeElement.textContent.includes('already resolved')`)
+	if !eval[bool](b, `(() => { const r = document.activeElement.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })()`) {
+		t.Error("the refusal is out of sight")
+	}
+}
+
+// What there is to do comes into sight with the incident, at the size an
+// operator on a laptop has.
+func TestTheFirstStepIsInSightAsAnIncidentOpens(t *testing.T) {
+	// Incident 1 of the busy install saw two things, and withholds addresses.
+	b, _ := signedInPage(t, "/ui/incidents/1", aBusyInstall)
+	if bottom := eval[float64](b, `document.querySelector(`+quoteJS(offering("acknowledge"))+`).getBoundingClientRect().bottom`); bottom > 768 {
+		t.Errorf("the first step's button ends %.0f px down, below a 768 px window", bottom)
+	}
+}

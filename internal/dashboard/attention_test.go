@@ -198,7 +198,7 @@ func TestNothingToAttendToSaysWhatIsWatched(t *testing.T) {
 	o := d.operator()
 
 	page := o.get("/ui/").body
-	checkRows(t, page, []string{"all-clear", "Nothing needs attention", "Watching 2 keys and 1 canary", "No request recorded yet"})
+	checkRows(t, page, []string{"all-clear", "Nothing needs attention", "Watching 2 keys and 1 canary · No request recorded yet"})
 	d.called(b.Key.ID, "curl/8", 2*time.Minute)
 	page = o.get("/ui/").body
 	checkRows(t, page, []string{"all-clear", "Watching 2 keys and 1 canary", "last request 2 min ago"})
@@ -231,5 +231,17 @@ func TestThePaneOfNeedsAttentionSumsUp(t *testing.T) {
 	}
 	if !strings.Contains(pane, `href="/ui/incidents/`+strconv.FormatInt(incident.ID, 10)+`"`) {
 		t.Error("no way from the summary to the incident")
+	}
+}
+
+func TestAnInstallWithNoKeySaysWhatToDoFirst(t *testing.T) {
+	d := serveDashboard(t)
+	page := d.operator().get("/ui/").body
+	checkRows(t, page, []string{"all-clear", "No key to watch yet", "Add an upstream, then create a key for your app."})
+	said := readable(paneOf(page))
+	for _, want := range []string{"Open incidents 0", "Active keys 0", "Spend today $0.00", "No key to watch yet"} {
+		if !strings.Contains(said, want) {
+			t.Errorf("the pane lacks %q: %s", want, said)
+		}
 	}
 }

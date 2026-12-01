@@ -27,6 +27,7 @@ type incidentPage struct {
 	credential *admin.Credential
 	keys       []admin.Key // every key but the canaries
 	link       string      // the stable link
+	now        time.Time
 	// open is the action whose confirmation is shown, and option the choice made
 	// in it.
 	open, option string
@@ -88,7 +89,7 @@ func (s *Server) readIncident(ctx context.Context, id int64) (*incidentPage, err
 	if err != nil {
 		return nil, err
 	}
-	p := &incidentPage{detail: detail, link: s.origin.String() + incidentPath(id)}
+	p := &incidentPage{detail: detail, link: s.origin.String() + incidentPath(id), now: clock(ctx)}
 	if p.key, err = s.auth.GetKey(ctx, admin.KeyRef{ID: detail.KeyID}); err != nil {
 		return nil, err
 	}

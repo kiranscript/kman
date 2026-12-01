@@ -11,17 +11,22 @@ templ allClear(a attention) {
 		<span class="row-note-icon">
 			@icon(iconCheckRing)
 		</span>
-		<p class="row-note-title">
-			if len(a.atRisk) == 0 {
-				Nothing needs attention
-			} else {
-				No open incident
-			}
-		</p>
-		<p>
-			{ a.watching() } ·
-			@lastRequest(a)
-		</p>
+		if a.watchesNothing() {
+			<p class="row-note-title">No key to watch yet</p>
+			<p>Add an upstream, then create a key for your app.</p>
+		} else {
+			<p class="row-note-title">
+				if len(a.atRisk) == 0 {
+					Nothing needs attention
+				} else {
+					No open incident
+				}
+			</p>
+			<p>
+				{ a.watching() + " · " }
+				@lastRequest(a)
+			</p>
+		}
 	</div>
 }
 
@@ -55,23 +60,31 @@ templ attentionSummary(a attention) {
 					<a class="button button-primary" href={ link(incidentPath(a.open[0].ID)) } hx-get={ link(incidentPath(a.open[0].ID)) } hx-target="#pane" hx-push-url="true">Respond to this incident</a>
 				</div>
 			</div>
+		} else if a.watchesNothing() {
+			<div class="next-step tone-info">
+				@icon(iconKey)
+				<div>
+					<p><strong>No key to watch yet.</strong> Add an upstream, then create a key for your app. kman watches it from its first request.</p>
+					<a class="button button-primary" href="/ui/upstreams" hx-get="/ui/upstreams" hx-target="#workspace" hx-push-url="true">Go to Upstreams</a>
+				</div>
+			</div>
 		} else if len(a.atRisk) == 0 {
 			<div class="next-step tone-good">
 				@icon(iconCheckRing)
 				<div>
 					<p><strong>Nothing needs attention.</strong> No incident is open and no key is at risk.</p>
 					<p>
-						{ a.watching() } ·
+						{ a.watching() + " · " }
 						@lastRequest(a)
 					</p>
 				</div>
 			</div>
 		}
 		if len(a.atRisk) > 0 {
-			<p>{ a.riskSentence() }</p>
 			<p>
-				<span>What is a </span>
+				{ a.riskSentence() + " What makes a " }
 				@hint("Key at risk")
+				?
 			</p>
 		}
 	</div>

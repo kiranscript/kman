@@ -110,6 +110,9 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	return a, nil
 }
 
+// watchesNothing says the install has no key whose use could be watched.
+func (a attention) watchesNothing() bool { return a.keys == 0 && a.canaries == 0 }
+
 // watching says what kman is watching.
 func (a attention) watching() string {
 	words := "Watching " + counted(a.keys, "key")
@@ -198,8 +201,8 @@ func (a attention) summaryGauges() []gauge {
 	if len(a.atRisk) > 0 {
 		keys.status = &look{"warn", iconHigh, strconv.Itoa(len(a.atRisk)) + " at risk"}
 	}
-	spend := gauge{label: "Spend today", value: money(a.spentToday), status: &look{"neutral", iconRing, "All keys"}, note: "What kman can meter: OpenAI and Anthropic upstreams."}
-	if !a.metered {
+	spend := gauge{label: "Spend today", value: money(a.spentToday), status: &look{"neutral", iconRing, "Metered requests"}, note: "Requests to OpenAI and Anthropic upstreams."}
+	if !a.metered && a.keys > 0 {
 		spend = gauge{label: "Spend today", value: "Unknown", status: &look{"neutral", iconRing, "Not metered"}}
 	}
 	return []gauge{incidents, keys, spend}

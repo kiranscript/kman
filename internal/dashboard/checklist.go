@@ -14,7 +14,7 @@ const (
 )
 
 var stepStateWords = map[stepState]string{
-	stepDone: "Done", stepCurrent: "Now", stepBlocked: "Blocked", stepAhead: "Later",
+	stepDone: "Done", stepCurrent: "Now", stepBlocked: "Blocked", stepAhead: "To do",
 	stepPassed: "Not done", stepSkipped: "Not taken",
 }
 

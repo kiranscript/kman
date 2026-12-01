@@ -42,15 +42,13 @@ templ incidentHead(p *incidentPage) {
 				}
 			}
 		</p>
-		<div class="stable-link">
-			<p class="stable-link-label">Link to this incident. Alerts carry it when <code>dashboard.url</code> is set.</p>
-			<div class="cli">
-				<bdi hx-disable class="cli-text"><code data-copy-source>{ p.link }</code></bdi>
-				<button type="button" class="copy" data-copy aria-label="Copy the link to this incident" hidden>
-					@icon(iconCopy)
-					<span data-copy-label>Copy</span>
-				</button>
-			</div>
+		<div class="cli stable-link">
+			<span class="stable-link-label" title="Alerts carry this link when dashboard.url is set.">Link used in alerts</span>
+			<bdi hx-disable class="cli-text"><code data-copy-source>{ p.link }</code></bdi>
+			<button type="button" class="copy" data-copy aria-label="Copy the link to this incident" hidden>
+				@icon(iconCopy)
+				<span data-copy-label>Copy</span>
+			</button>
 		</div>
 	</div>
 }
@@ -85,10 +83,11 @@ templ incidentEvidence(p *incidentPage) {
 			<p class="footnote">kman counted { counted(p.detail.DetectionCount, "detection") }; { strconv.Itoa(len(p.detail.Detections)) } are shown.</p>
 		}
 		if p.detail.AddressesWithheld {
-			<div class="withheld">
-				<p>The client address and network are not shown, because they are personal data. To see them:</p>
+			<details class="withheld">
+				<summary>The client address and network are hidden. Show how to see them</summary>
+				<p>They are personal data, so kman gives them out only if you turn that on:</p>
 				@command(cmdExposeAddresses())
-			</div>
+			</details>
 		}
 	</section>
 }

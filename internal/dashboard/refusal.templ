@@ -2,7 +2,7 @@ package dashboard
 
 // refusal says, above the page as it stands, why a change was not made.
 templ refusal(f failure) {
-	<div class="callout tone-bad refusal" role="alert">
+	<div class="callout tone-bad refusal" role="alert" tabindex="-1">
 		@icon(iconCritical)
 		<div>
 			<p><strong>{ f.title }</strong></p>

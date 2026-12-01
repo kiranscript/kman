@@ -197,7 +197,13 @@ func TestRotatingShowsTheNewSecretOnceWithTheAppsThatNeedIt(t *testing.T) {
 func TestARotationWithAGracePeriodSaysUntilWhenTheOldSecretWorks(t *testing.T) {
 	d, o, _, path := leaked(t)
 	body := changed(t, act(t, o, path+"/rotate/24h"), path, "The old secret keeps working until")
-	checkReads(t, stepNamed(t, body, "Contain it"), "With a grace period, the old one works until it ends")
+	// Whoever holds the old secret can still use it: the key is not contained.
+	checkSteps(t, body, "Seen it: skipped", "Was this you?: done", "Contain it: skipped", "Replace the secret: done",
+		"Did the real credential leak?: current", "Close it: done")
+	checkReads(t, stepNamed(t, body, "Contain it"), "The old secret still works until", "Disable the key to stop it now")
+	if !strings.Contains(stepNamed(t, body, "Contain it"), `href="`+path+`/disable"`) {
+		t.Error("no way to stop the old secret")
+	}
 	if entries := d.actions(); entries[len(entries)-2] != "owner key.rotate" {
 		t.Errorf("audit: %v", entries)
 	}
