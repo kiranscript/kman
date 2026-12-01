@@ -21,6 +21,8 @@ import (
 	"github.com/chromedp/chromedp/kb"
 
 	"github.com/kiranscript/kman/internal/cli"
+	"github.com/kiranscript/kman/internal/store"
+	"github.com/kiranscript/kman/internal/token"
 )
 
 // visit opens a row of the list, as an operator's click does.
@@ -381,36 +383,50 @@ func TestDashboardBackShowsNoSecret(t *testing.T) {
 	for _, cached := range []bool{false, true} {
 		t.Run("kept for Back "+strconv.FormatBool(cached), func(t *testing.T) {
 			b := openBrowser(t)
-			f := newSample()
-			d := serveDashboard(t, f.install)
+			d := serveDashboard(t)
+			// Two keys turned up somewhere new, to be rotated from their incidents.
+			first := aLeak(d)
+			second := d.key("batch", "openai", safePolicy).Key.ID
+			d.fire(second, "new_country", store.SeverityHigh, time.Minute, newCountry("FR"))
 			if cached {
 				d.stop()
 				d.wrap = cacheable
 				d.resume()
 			}
 			b.signIn(d)
-			b.open(d, "/ui/keys/k1")
-			rotate := func() {
+			rotate := func(incident, key string) (secret string) {
 				t.Helper()
 				b.settled()
-				b.click(`.pane-head button`)
-				b.until("the secret", `document.querySelector('#modal dialog:modal')?.textContent.includes(`+quoteJS(sampleSecret)+`)`)
+				b.click(`.checklist a[href="/ui/incidents/` + incident + `/rotate"]`)
+				b.confirming()
+				b.click(submitButton)
+				b.until("the secret", `document.querySelector('#modal dialog:modal [data-copy-source]')`)
+				secret = eval[string](b, `document.querySelector('#modal [data-copy-source]').textContent`)
+				if parsed, err := token.Parse(secret); err != nil || string(parsed.ID) != key {
+					t.Fatalf("the modal shows no new secret of the key: %v", err)
+				}
+				return secret
 			}
+			var shown []string
 			absent := func(when string) {
 				t.Helper()
-				if strings.Contains(eval[string](b, everywhere), sampleSecret) {
-					t.Errorf("%s the secret is still in the page or its storage", when)
+				page := eval[string](b, everywhere)
+				for i, secret := range shown {
+					if strings.Contains(page, secret) {
+						t.Errorf("%s secret %d is still in the page, its address or its storage", when, i+1)
+					}
 				}
 			}
-			rotate()
+			b.open(d, "/ui/incidents/1")
+			shown = append(shown, rotate("1", first))
 			// Esc does not close it, however often.
 			b.press(kb.Escape, kb.Escape, kb.Escape)
-			if !eval[bool](b, `!!document.querySelector('#modal dialog:modal')`) {
+			if !eval[bool](b, secretShown) {
 				t.Fatal("Esc closed the secret")
 			}
 			// Nor does a click outside it.
 			b.do(chromedp.MouseClickXY(5, 5))
-			if !eval[bool](b, `!!document.querySelector('#modal dialog:modal')`) {
+			if !eval[bool](b, secretShown) {
 				t.Fatal("a click outside closed the secret")
 			}
 			b.click(`[data-secret-done]`)
@@ -419,20 +435,31 @@ func TestDashboardBackShowsNoSecret(t *testing.T) {
 
 			// Left open, it goes with the page, and so does what was typed into a
 			// field for a secret.
-			b.run(`const f = document.createElement('input'); f.type = 'password'; document.querySelector('.pane-body').append(f); f.value = ` + quoteJS(sampleSecret))
-			rotate()
-			b.remember(sampleSecret)
+			b.visit("/ui/incidents/2")
+			const typedSecret = "sk-typed-into-a-field-0123456789abcdef"
+			b.run(`const f = document.createElement('input'); f.type = 'password'; document.querySelector('.pane-body').append(f); f.value = ` + quoteJS(typedSecret))
+			shown = append(shown, rotate("2", second), typedSecret)
+			b.remember(shown[1])
 			b.run(`location.assign('/ui/audit')`)
 			b.until("another page", `location.pathname === '/ui/audit' && document.documentElement.dataset.link === 'live'`)
 			absent("on another page")
 			b.do(chromedp.Evaluate[chromedp.Void](`history.back()`))
-			b.until("the page again", `location.pathname === '/ui/keys/k1' && document.documentElement.dataset.link === 'live' && document.querySelector('.pane-head')`)
+			b.until("the page again", `location.pathname === '/ui/incidents/2' && document.documentElement.dataset.link === 'live' && document.querySelector('.pane-head')`)
 			absent("after Back")
 			if got := b.restored(); cached && got != "holding=false" {
 				t.Errorf("the page brought back from the cache: %q, want it brought back without the secret", got)
 			}
-			if f.changes.Load() != 2 {
-				t.Errorf("%d rotations, want 2: Back must not repeat one", f.changes.Load())
+			b.do(chromedp.Evaluate[chromedp.Void](`history.back()`))
+			b.until("the page before", `location.pathname === '/ui/incidents/1' && document.documentElement.dataset.link === 'live'`)
+			absent("after Back again")
+			rotations := 0
+			for _, action := range d.actions() {
+				if strings.HasSuffix(action, " key.rotate") {
+					rotations++
+				}
+			}
+			if rotations != 2 {
+				t.Errorf("%d rotations, want 2: Back must not repeat one", rotations)
 			}
 		})
 	}
