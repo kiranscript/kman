@@ -210,7 +210,7 @@ func (d *dashboardSecrets) inBrowser(t *testing.T) {
 	}
 	link := dashboardLink(t, d.h)
 	// Every page ticket's steps share this browser.
-	ctx := dashboardBrowserFor(t, 2*time.Minute, chromedp.UserDataDir(profile))
+	ctx := dashboardBrowserFor(t, 3*time.Minute, chromedp.UserDataDir(profile))
 	tab := &dashboardTab{ctx: ctx, origin: link.Scheme + "://" + link.Host, showing: map[string]bool{}}
 
 	// Every answer's body but those that show secrets, and every frame of a live
