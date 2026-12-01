@@ -20,6 +20,8 @@ Checked on 2026-11-30 with a harness on the branch [`research/dashboard-browser-
 
 For cookies, `[::1]` behaved as `127.0.0.1` did everywhere. Every browser dropped the control, a `__Host-` cookie sent without `Secure`.
 
+**Rerun on 2026-12-01** for the security review before v0.3.0 ([#165](https://github.com/kiranscript/kman/issues/165)), with the same harness, headless under WebDriver, on Chrome for Testing 159.0.8154.6 and Firefox 161.0, both on Linux (WSL2, not a runner). Every value the harness records, 474 for each browser, matches the run above and the list below, except that Firefox reached `localhost` over IPv4 where the runner reached it over IPv6. Nothing in this ADR changes for them. **Safari was not rerun**: it needs macOS opened normally, which the review had no way to do, so Safari's cache with Safari opened normally is still unchecked, and nothing says whether a Safari newer than 27.2 keeps `Secure` cookies from loopback: the cookie stays as it is, with no `__Host-`. Edge, Windows and macOS were not rerun either.
+
 The same run showed:
 
 - **A cookie goes to every port of its host,** in every browser and for every host name: a server on another port received it, and a page there could POST to kman's port with it (`Sec-Fetch-Site: same-site`; Firefox says `cross-site` on `[::1]`). In Chrome, Edge and Firefox the other port could also overwrite even the `__Host-` cookie.
@@ -166,7 +168,7 @@ kman's own script, besides handling secrets as above:
 While kman is down, whatever listens on its port serves pages for its origin. Over HTTPS it cannot, without the certificate's key. Over plain HTTP, kman undoes what it can:
 
 - Static files are served under a path with a random part made at each start, so nothing cached earlier is loaded as kman's script or stylesheet.
-- Every sign-in response (the sign-in pages and the redirect after them) carries `Clear-Site-Data: "cache", "storage"`, and every operator signs in again after a restart.
+- Every sign-in response (the sign-in pages and the redirect after them) that passed the checks above carries `Clear-Site-Data: "cache", "storage"`, and every operator signs in again after a restart. A request the checks refused carries none. It did, until the review of v0.3.0, which could not make a browser act on it from another site but saw no use for it.
 - Any request, on any path of the dashboard's listener, that carries `Service-Worker: script` is answered with a script that unregisters itself. kman registers no worker, its policy allows none, and its page script unregisters any it finds, which reaches a worker that passes kman's pages through.
 
 This is not complete. A worker registered to hold on keeps answering until the browser next fetches its script (the specification forces that after 24 hours; not checked here), and a page cached at a fixed address, the paste form's included, is shown until something clears it. If anything else held the port, clear the browser's data for the dashboard's origin and sign in with a link.
@@ -197,4 +199,4 @@ This is not complete. A worker registered to hold on keeps answering until the b
 - An operator signs in again after every restart or upgrade, and after closing the browser. Signing in clears what the browser had cached for the origin.
 - An existing install with another process on `[::1]` at the admin port stops starting once the dashboard ships, with a message naming the address. `dashboard: false` avoids it.
 - `dashboard: false` ([#153](https://github.com/kiranscript/kman/issues/153)) and the `dashboard.url` that ships today share a key in `kman.yaml`, so #155 has to read both shapes or rename one, and say which in SPEC.
-- The browser checks are a snapshot. The security review before `v0.3.0` ([#165](https://github.com/kiranscript/kman/issues/165)) runs them again, Safari's cache with Safari opened normally, and if Safari starts to keep `Secure` cookies from loopback, the cookie can gain `__Host-` there.
+- The browser checks are a snapshot. The security review before `v0.3.0` ran them again, in Chrome and Firefox only (above). They are to be run again, with Safari's cache checked with Safari opened normally, when a browser changes how it treats cookies or caches from loopback; and if Safari starts to keep `Secure` cookies from loopback, the cookie can gain `__Host-` there.

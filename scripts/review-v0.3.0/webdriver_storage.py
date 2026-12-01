@@ -2,7 +2,7 @@
 import http.client, json, os, re, subprocess, sys, time
 name, PORT = sys.argv[1], int(sys.argv[2])
 HOME = os.environ["INSTANCE"] + "/home"
-D = {"chrome": (os.environ["CHROMEDRIVER"], 19515), "firefox": (os.environ["GECKODRIVER"], 19516)}[name]
+D = {"chrome": (os.environ.get("CHROMEDRIVER", ""), 19515), "firefox": (os.environ.get("GECKODRIVER", ""), 19516)}[name]
 drv = subprocess.Popen([D[0], "--port=%d" % D[1]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, PATH=os.path.dirname(os.environ.get("FIREFOX_BIN", "firefox")) + ":" + os.environ["PATH"], MOZ_HEADLESS="1"))
 time.sleep(1.5)
 def call(method, path, body=None):
@@ -16,12 +16,14 @@ sess = call("POST", "/session", {"capabilities": {"alwaysMatch": caps}})["sessio
 S = "/session/" + sess
 js = lambda s: call("POST", S + "/execute/sync", {"script": s, "args": []})
 origin = "http://kman.localhost:%d" % PORT
-call("POST", S + "/url", {"url": origin + "/ui/login"}); time.sleep(1)
+# A page of the origin that is public and clears nothing itself: reading the storage must not be what clears it.
+alive = origin + "/ui/alive?page=" + "A" * 26 + "&nonce=" + "n" * 22
+call("POST", S + "/url", {"url": alive}); time.sleep(1)
 js("localStorage.setItem('kman-shortcuts','off'); sessionStorage.setItem('s','1');")
 print(name, "before:", js("return localStorage.getItem('kman-shortcuts')"))
 for how, html in [("img", f'<img src="{origin}/ui/login">'), ("fetch no-cors", f'<script>fetch("{origin}/ui/login",{{mode:"no-cors"}})</script>')]:
     js("localStorage.setItem('kman-shortcuts','off')")
     call("POST", S + "/url", {"url": "data:text/html," + html.replace("<", "%3C").replace(">", "%3E")}); time.sleep(2)
-    call("POST", S + "/url", {"url": origin + "/ui/login"}); time.sleep(1)
+    call("POST", S + "/url", {"url": alive}); time.sleep(1)
     print(name, "after a cross-site", how, ":", js("return localStorage.getItem('kman-shortcuts')"))
 call("DELETE", S); drv.terminate()

@@ -2,10 +2,12 @@ package dashboard_test
 
 import "testing"
 
-// Security review of v0.3.0, finding L-2: a request another site made to a
-// sign-in page was refused, with Clear-Site-Data on the refusal. Any page, with
-// an <img>, could so make the browser clear what it holds for the dashboard's
-// origin, with no session needed. Only a request that passes the checks clears.
+// Security review of v0.3.0, L-2: a request another site made to a sign-in page
+// was refused, with Clear-Site-Data on the refusal. The review tried to use it,
+// with an <img> and a no-cors fetch from another site, and neither Chrome 159
+// nor Firefox 161 cleared the origin's storage for it, so it was no way in; but
+// a refusal has no business telling a browser to clear what it holds. Only a
+// request that passes the checks clears.
 func TestARefusedRequestToASignInPageClearsNothing(t *testing.T) {
 	in := newInstall(t, testOrigin)
 	link := in.mint(t, in.owner, "")

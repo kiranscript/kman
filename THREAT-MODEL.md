@@ -148,7 +148,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ## Dashboard
 
-The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, so are the key list, the key pages and creating a key (#158), the welcome of a fresh install, the upstream pages, connecting a provider and credential compromise from an upstream (#159), the live feed, the audit log and the price notes (#160), which only read, canaries and known sources under Keys (#161), and editing a key’s policy (#162), a form whose save is held to the revision it was reviewed at, and `kman demo` and the dashboard’s docs (#163). The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
+The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, so are the key list, the key pages and creating a key (#158), the welcome of a fresh install, the upstream pages, connecting a provider and credential compromise from an upstream (#159), the live feed, the audit log and the price notes (#160), which only read, canaries and known sources under Keys (#161), and editing a key’s policy (#162), a form whose save is held to the revision it was reviewed at, and `kman demo` and the dashboard’s docs (#163). The dashboard ships with M3 (`v0.3.0`). Its security review, [the one of v0.3.0](docs/security-review-v0.3.0.md) (#165), tried each threat below with probes, two real browsers and a scanner, and found no way for someone who is not the operator to act as one or to read a secret; it changed three things, marked below. This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
 
 The dashboard adds two actors to the table above: **a web page the operator visits**, which can make their browser send requests, and **a server on another port of the operator's machine**, which their browser may talk to. What the attacker is after is the operator's session, because a session can do most of what an operator can.
 
@@ -175,12 +175,13 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestClientOfDropsWhateverAnAppPutInItsUserAgentThatItShouldNotHave`, `FuzzClientOf` | A client holds only a product name and a number | passes today |
 | `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally, the layout holds. So far on Needs attention, the incident pages, the key list and pages (a canary's among them), creating a key, editing a key’s policy (its form, review and conflict), the canary and known-source pages, their confirmations, the show-once secrets, every column of the live feed and the audit log (as loaded and as it arrives), the price notes, and the upstream list and pages (where they forward to, their path rules, header and SDK variable among them), credential compromise there, and connecting a provider and the wait for its first request | #157, extended by #158 to #162 |
 | `TestHostileFieldsAreShownSomewhere` | Every seeded field is shown by a page of that test, or is listed as waiting for its page | #157, extended by #158 to #162 |
+| `webdriver_hostile.py`, `seed_hostile.sh` (`scripts/review-v0.3.0`) | The same through the real binary, with hostile text put where an operator or a stranger can put it (a key’s note, a canary’s place, known-source labels, the method and path of requests, which an incident also keeps): every page opened in Chrome 159 and Firefox 161 ran no script, made no markup and no request to a listener the payloads named, and the text showed as written | v0.3.0 review |
 | `TestDashboardLint` | No `templ.Raw`, non-constant `SafeURL`, inline script or style, `hx-on`, `unsafe-*` or polling; no request or event stream made by script except the stream and the two checks of `static/live.js`, to constant addresses | #155, #156 |
 | `TestTextSomeoneElseChoseIsShownAsItIs`, `FuzzUntrustedText`, `TestACommandIsQuotedForAShell` | Text someone else chose becomes no markup and no unseen character, and a command made of it is quoted, or not offered to copy | #156 |
 | `TestALiveUpdateKeepsFocusScrollAndTyping` | A live update leaves the focus, the scroll position, the row under the pointer and a form being typed in alone, and the page fetches nothing for it | #156 |
 | `TestDashboardSecurityHeaders` | The policy (workers refused) and the other headers are on every response, refusals included, and the htmx settings are on every page | #155 |
 
-**What is left.** An attacker's text is still shown, and text can lie: a path or a key note that reads as an instruction, or a look-alike letter. Treat what a thief could have typed as theirs. The policy is a second layer for script only. Against injected htmx attributes the defence is escaping: `hx-disable` holds only for markup that stays inside its element, and injected markup that closes it gets out. A browser extension can read and change the page.
+**What is left.** An attacker's text is still shown, and text can lie: a path or a key note that reads as an instruction, or a look-alike letter. Treat what a thief could have typed as theirs. The policy is a second layer for script only. Against injected htmx attributes the defence is escaping: `hx-disable` holds only for markup that stays inside its element, and injected markup that closes it gets out. A browser extension can read and change the page. The admin commands check what an operator or a stranger can type, which is why the review could put only short text without controls in a note, a place or a label: the harness writes past those checks, and the templates do not rely on them. OWASP ZAP’s active scan of 97 addresses of a signed-in dashboard found no injection of any kind.
 
 ### A login link leaks
 
@@ -238,8 +239,10 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestSignInReturnsOnlyToADashboardPath` | `next` cannot send a browser off `/ui/`, and neither the page nor `kman dashboard --next` shows or accepts one holding a shell character | #155, #156 |
 | `TestADashboardCookieIsNeverAccepted` | The admin API ignores cookies: today one named `kman_session` holding an admin token. #155 repeats it with a live session's cookie | passes with both an injected admin token and a live dashboard session cookie |
 | `TestMetricsRefusesTheDashboardCookie` | So does `/metrics` | #155 |
+| `TestDashboardBrowserHostilePagesChangeAndReadNothing` | In a signed-in Chromium, pages on another port under `kman.localhost`, `localhost` and `127.0.0.1` post a form that ends the session or makes a known source, try eight kinds of request a script can make with the cookie (`fetch`, `EventSource`, `<script>`, `<link>`, `<img>`, a header that needs a preflight), and frame the dashboard; a name that resolves to loopback asks for it. Every answer is a refusal, nothing changes and nothing is framed. With the cross-origin checks removed the same-site form ends the session: the cookie does go with it, and the checks are what stop it | v0.3.0 review |
+| `TestARefusedRequestToASignInPageClearsNothing` | A request another site made, and the server refused, does not make the browser clear what it holds for the dashboard | v0.3.0 review |
 
-**What is left.** A browser too old to send `Sec-Fetch-Site` is judged by `Origin` against `Host`, port included. `SameSite` is not the defence here: every browser treats the ports of one host as one site, and Safari 27.2 (on macOS 26, under WebDriver) sent the cookie on a navigation from a `localhost` page to `kman.localhost`. A page can still make the browser navigate to a dashboard page, signed in. The attacker cannot read it, but can try to time the operator's clicks onto it: the wait above stops a double-click at ordinary speeds, not one set slower than a second, nor an operator talked into clicking later where a button will be. Revoking and credential compromise also need a name typed.
+**What is left.** A browser too old to send `Sec-Fetch-Site` is judged by `Origin` against `Host`, port included, and a client that sends neither header is let through: that is the CLI’s and a scanner’s, which hold the cookie anyway. The pages carry no token for a form, as ADR 0016 decided, which scanners report as the absence of an anti-CSRF token. Before the review a refused request to a sign-in page still carried `Clear-Site-Data`; the review could not make Chrome 159 or Firefox 161 clear the dashboard’s storage with it from another site (an `<img>`, a `no-cors` `fetch`), but a refusal has no use for it, so only a request that passed the checks sends it now. `SameSite` is not the defence here: every browser treats the ports of one host as one site, and Safari 27.2 (on macOS 26, under WebDriver) sent the cookie on a navigation from a `localhost` page to `kman.localhost`. A page can still make the browser navigate to a dashboard page, signed in. The attacker cannot read it, but can try to time the operator's clicks onto it: the wait above stops a double-click at ordinary speeds, not one set slower than a second, nor an operator talked into clicking later where a button will be. Revoking and credential compromise also need a name typed.
 
 ### Cookies are not isolated by port
 
@@ -257,7 +260,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestSessionCookieAttributes` | Name, attributes, no `Domain` or lifetime, on `http` and on `https` | #155 |
 | `TestACookieAddedBesideTheSessionDoesNothing` | A second cookie of the name signs nobody in or out | #155 |
 | `FuzzSessionCookie` | The parser accepts exactly the canonical 43-character representation. The duplicate-cookie test verifies the eight-cookie limit. | #155 |
-| [Browser checks](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#what-the-browsers-do) | Which names get the cookie, in Chrome, Edge, Firefox and Safari | recorded 2026-11-30; #165 reruns |
+| [Browser checks](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#what-the-browsers-do) | Which names get the cookie, in Chrome, Edge, Firefox and Safari | recorded 2026-11-30; rerun 2026-12-01 (#165) in Chrome 159 and Firefox 161, where nothing changed. Safari was not rerun |
 
 **What is left.** **A server that means to steal it still can.** Someone who can listen on any port of the machine, another user included, and can get the operator's browser to `kman.localhost:<their port>` (a link or a redirect from any page is enough) receives the cookie, and with it the session. No browser kman supports ties a cookie to a port. Over plain HTTP the cookie has no `Secure` or `__Host-` (Safari drops both), so such a server can also overwrite it, which signs the operator out. On a machine shared with people you do not trust, serve the dashboard over HTTPS on a name of its own **that is not a loopback name**: a `Secure` cookie then goes only to a server holding a certificate for that name. HTTPS on `kman.localhost`, `localhost` or a loopback address does not do this, since browsers treat plain HTTP there as secure and send the cookie to it. With `dashboard.url` set to `http://localhost:…`, as Safari before macOS 26 needs, the separation from development servers is gone too.
 
@@ -329,6 +332,8 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 So: if `kman serve` fails because its port is taken, or you opened the dashboard while kman was down on a machine others use, **clear the browser's data for the dashboard's origin**, sign in with a link from `kman dashboard`, and rotate any admin token you pasted. HTTPS on the listener stops another process posing as the dashboard, as long as it cannot read the key. The same listener can catch the CLI's token, which is older than the dashboard. With a published container port, a tunnel you made yourself, WSL2, Docker Desktop or a virtual machine's port forwarding, kman cannot hold the browser's loopback addresses: whoever else listens there is the dashboard even while kman runs. Root, and anyone who can read your files, are not defended against.
 
+The sign-in routes need no session, so any user of the machine can hold connections to the listener: a request that sends its head and a part of its body, and stops, keeps its connection for as long as the sender likes (300 were still open after 95 seconds, each costing 2 to 3 KB), since only the head has a deadline. The admin API has the same property. It costs the proxy nothing until the listener’s connections run out, and a listener on a loopback address is reached by local users alone; if the admin listener is published (a container, TLS on a public address) a stranger can do it ([the review’s L-3](docs/security-review-v0.3.0.md#l-3-low-open-a-request-body-that-stops-arriving-holds-its-connection-for-ever)).
+
 ### A flood of requests, watched from the dashboard
 
 **Wants.** To slow the proxy, or to hide a use of a key, by sending more requests than an open page can take, with or without a key.
@@ -343,7 +348,9 @@ So: if `kman serve` fails because its port is taken, or you opened the dashboard
 | `TestAFeedThatFallsBehindSaysHowManyRequestsItMissed` | A page that does not keep up shows what arrived and the count of what did not, which together are everything sent | #160 |
 | `TestTenThousandRequestsDoNotSlowTheFeed` | The page stays quick and keeps 500 rows | #160 |
 
-**What is left.** A flood pushes what matters off the 500 rows, and the bus itself can drop events when its own queue is full (counted in `/metrics`, not on the page). Incidents and alerts do not depend on the page. A mark says what resembles an incident, not that it is part of it, and an unmarked request is not thereby yours.
+A page that reads nothing holds one of its session’s 6 streams, and no event queue grows for it: the review sent 6,000 requests past one and the process grew by under 3 MB, and revoking the session’s admin token closed it in 0.0 s.
+
+**What is left.** A stream whose client has stopped reading is stuck in a write, where the heartbeat’s check of the session cannot run, so it outlives the session’s timeout (not its sign-out, rotation or revocation) until the client reads or the connection drops, holding one of the 64 ([L-4](docs/security-review-v0.3.0.md#l-4-low-open-a-stream-whose-client-stopped-reading-outlives-its-sessions-timeout)). A flood pushes what matters off the 500 rows, and the bus itself can drop events when its own queue is full (counted in `/metrics`, not on the page). Incidents and alerts do not depend on the page. A mark says what resembles an incident, not that it is part of it, and an unmarked request is not thereby yours.
 
 ### `kman demo` reaching an install that is not its own
 
@@ -369,6 +376,28 @@ So: if `kman serve` fails because its port is taken, or you opened the dashboard
 | `TestDashboardBrowserDemoLeakIsAnswered` | A browser signs in with the demo's link, answers the decoy's incident, and the stopped demo leaves no directory | #163 |
 
 **What is left.** A demo killed with SIGKILL leaves its directory. A command copied from a demo that has stopped reaches nothing: its directory is gone.
+
+### A page that says one thing and does another
+
+**Wants.** To make the operator’s own click do what they did not read, or to make them believe something kman does not do.
+
+**How.** By acting between the moment a confirmation is drawn and the moment it is confirmed: an incident that sees a new place is a place the operator did not read. By a page that promises a protection kman has not built.
+
+**What kman does.**
+
+- Every action is a confirmation that says what it does, what it spares, whether it can be undone, and the command that does the same. A test runs each beside its command and compares what they leave in the audit log ([A stolen session](#a-stolen-session)).
+- A confirmation that adds known sources (**This was me**) carries what it listed, and the change is refused, with nothing done and the incident open, if the incident has seen another place since. Without that the command added every place the incident had seen when it ran: a thief using the key from somewhere new while the operator read it had that place made known, for one key or for every key, by the operator’s click (the review’s S-2).
+- A policy edit is held to the revision it was reviewed at, revoking and credential compromise need the name typed, and the server checks it.
+- A hint says what kman does and not what it will: **Retired secret** said that any use of one raises an alert, which no code does, and no longer does (the review’s L-1).
+
+**Evidence.**
+
+| Test | Proves | Ticket |
+|---|---|---|
+| `TestThisWasMeAddsOnlyWhatItsConfirmationListed` | A place the incident sees after the confirmation is drawn is refused, with no known source added and the incident open; opened again, the confirmation lists it and adds it | v0.3.0 review |
+| `TestNothingPromisesAnAlertForARetiredSecretUntilTheRuleExists` | Neither the hint nor `GLOSSARY.md` promises it. Take the test out when the rule “Retired secret used” (SPEC §10) is built | v0.3.0 review |
+
+**What is left.** The admin command and `kman incident this-was-me` still add every place the incident has seen when they run: a terminal asks about the places it listed, and a thief’s detection in between is added with them. The hold is the dashboard’s, and between its last read and the command’s transaction there are milliseconds, not the minutes a person takes. Other confirmations act on the state at the time of the POST: a credential compromise rotates every key then on the credential, and says which in the modal that shows the new secrets. Five claims the pages make about alerts, repeats, expiry, canaries and known sources were checked against the code (the 10-minute throttle of a canary’s alerts, that acknowledging stops repeats, that an acknowledged incident never expires, that a known source never silences a canary, the retired secret); only the last did not hold. The rest of the pages’ sentences were not.
 
 ### A stolen session
 
@@ -405,6 +434,7 @@ It cannot read a credential or an existing secret, change where an existing upst
 | `TestAnEndedSessionKeepsWhatWasTyped` | A 401 with `Kman-Session: ended` shows the way back over the page, which does not navigate | #156 |
 | `TestStreamsAreCappedAndHiddenTabsHoldNone` | A hidden tab holds no stream; one over a limit is refused and the page says live updates are off | #156 |
 | `TestStreamsCloseWithTheirSession` | Within a second of sign-out or rotation, 15 seconds of a timeout | #156 |
+| `stream_probes.py`, `slow_stream_probe.py` | A real stream, even one whose client reads nothing, closes within 0.12 s of its admin token’s revocation and within 0.02 s of its rotation, and the cookie is refused with `Kman-Session: ended` | v0.3.0 review |
 | `TestTheStreamsAreCapped` | 6 streams a session and 64 in all; a page's new stream replaces its old one; none while kman stops | #156 |
 | `TestAnAnswerOfAnEndedSessionIsShownOverThePage` | An ordinary request's 401 does the same as a stream's | #156 |
 
@@ -429,8 +459,9 @@ Detection, soft budgets and expiry warnings, address locks, the dashboard, leak 
 Kept as tests or scripts so they can be rerun:
 
 - the **planted-secrets session** (`e2e/secrets_test.go`): add any new secret-bearing surface to it;
-- the **network recording** (`scripts/record-network.sh <kman> [--control]`, Linux, user namespaces): run before each release;
+- the **network recording** (`scripts/record-network.sh <kman> [--control]`, Linux, user namespaces): run before each release; it now also drives the dashboard and `kman demo`;
+- the **probes of the v0.3.0 review** (`scripts/review-v0.3.0/`): a throwaway install, probes of the shell, streams and slow connections, hostile text through the real binary into Chrome and Firefox, the OWASP ZAP scans, and the browser checks of ADR 0016 (the harness on `research/dashboard-browser-checks`), run again before a release that changes the dashboard’s sign-in or its pages’ scripts;
 - the **regression tests** for the body and listener limits (`internal/gateway/bodyhold_test.go`, `cmd/kman/listener_test.go`);
 - the test that fails if the docs or the program's output name a command this release does not ship (`cmd/kman/unshipped_test.go`).
 
-The open findings (7 medium, 7 low) are listed in full, with suggested mitigations, in [the review](docs/security-review-v0.1.0.md#findings).
+The open findings of v0.1.0 (7 medium, 7 low) are listed in full, with suggested mitigations, in [its review](docs/security-review-v0.1.0.md#findings). [The review of v0.3.0](docs/security-review-v0.3.0.md#findings) covers the dashboard: no critical or high finding, one medium and two low fixed, five low open.

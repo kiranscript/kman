@@ -4,7 +4,7 @@ usage: INSTANCE=... KMAN=... CHROMEDRIVER=... CHROME_BIN=... GECKODRIVER=... FIR
 import http.client, json, os, re, subprocess, sys, time
 name, PORT = sys.argv[1], int(sys.argv[2])
 HOME = os.environ["INSTANCE"] + "/home"
-D = {"chrome": (os.environ["CHROMEDRIVER"], 19515), "firefox": (os.environ["GECKODRIVER"], 19516)}[name]
+D = {"chrome": (os.environ.get("CHROMEDRIVER", ""), 19515), "firefox": (os.environ.get("GECKODRIVER", ""), 19516)}[name]
 env = dict(os.environ, HOME=HOME)
 drv = subprocess.Popen([D[0], "--port=%d" % D[1]], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=dict(os.environ, PATH=os.path.dirname(os.environ.get("FIREFOX_BIN", "firefox")) + ":" + os.environ["PATH"], MOZ_HEADLESS="1"))
 time.sleep(1.5)
@@ -38,16 +38,15 @@ paths = list(dict.fromkeys(paths))
 results = []
 JSCHECK = """
 const bad = [...document.querySelectorAll('img, iframe, frame, object, embed, base, meta[http-equiv], [onerror], [onload], a[href^="javascript:" i], [href*="127.0.0.1:18999"], [src*="127.0.0.1:18999"], [action*="127.0.0.1:18999"], [hx-get*="18999"], [hx-post*="18999"], .untrusted *:not(.hidden-char), script:not([src^="/ui/static/"])')].map(e => e.outerHTML.slice(0, 120));
-return {pwned: String(window.pwned), bad, violations: window.__v || [], title: document.title.slice(0, 50), len: document.body.textContent.length, payloadShown: document.body.textContent.includes('window.pwned') };
+return {pwned: String(window.pwned), bad, title: document.title.slice(0, 50), len: document.body.textContent.length, payloadShown: document.body.textContent.includes('window.pwned') };
 """
 for p in paths:
     call("POST", S + "/url", {"url": origin + p})
-    js("window.__v = []; document.addEventListener('securitypolicyviolation', e => window.__v.push(e.violatedDirective + ' ' + e.blockedURI));")
     time.sleep(2.5)
     r = js(JSCHECK)
     r["path"] = p
     results.append(r)
     flag = "OK  " if r["pwned"] == "undefined" and not r["bad"] else "FAIL"
-    print(flag, p, "pwned=%s bad=%d violations=%s shown=%s" % (r["pwned"], len(r["bad"]), r["violations"][:3], r["payloadShown"]), r["bad"][:1])
+    print(flag, p, "pwned=%s bad=%d shown=%s" % (r["pwned"], len(r["bad"]), r["payloadShown"]), r["bad"][:1])
 call("DELETE", S)
 drv.terminate()

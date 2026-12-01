@@ -16,7 +16,7 @@ export INSTANCE=$D/i
 | `slow_stream_probe.py ADMINPORT PROXYPORT` | A stream whose client reads nothing, flooded with events, and how fast it ends when its admin token is revoked. |
 | `slow_body_probe.py ADMINPORT N SECONDS [login\|link\|unauth-ui\|admin]` | N connections that send a head and a part of a body and stop: how many are still open after SECONDS, and what they cost. |
 | `seed_hostile.sh PROXYPORT` | Hostile text through the real binary, where an operator or a stranger can put it: a key's note, a canary's place, known-source labels, the method and path of requests. Start `listener.py` first (`LISTENER_LOG=… python3 listener.py`): a request that reaches it was made by a payload. |
-| `webdriver_hostile.py chrome\|firefox ADMINPORT` | Signs a real browser in over WebDriver and opens every page, reporting whether a script ran, whether text became markup, and any CSP violation. Needs `CHROMEDRIVER` and `CHROME_BIN`, or `GECKODRIVER` and `FIREFOX_BIN`. |
+| `webdriver_hostile.py chrome\|firefox ADMINPORT` | Signs a real browser in over WebDriver and opens every page, reporting whether a script ran, whether text became markup, and whether the payload text shows. It cannot see a CSP violation (its listener comes after the load); the hostile-data harness in `internal/dashboard` does. Needs `CHROMEDRIVER` and `CHROME_BIN`, or `GECKODRIVER` and `FIREFOX_BIN`. |
 | `webdriver_storage.py chrome\|firefox ADMINPORT` | Whether another site's `<img>` or `fetch` makes the browser clear the dashboard's storage. |
 | `zap_scan.py ADMINPORT baseline\|active` | OWASP ZAP (`ghcr.io/zaproxy/zaproxy:stable`) signed in, with `/ui/logout` left out. See its docstring for the container's route to loopback. |
 
