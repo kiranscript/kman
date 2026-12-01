@@ -1,10 +1,6 @@
 package dashboard
 
-import (
-	"strconv"
-
-	"github.com/kiranscript/kman/internal/admin"
-)
+import "strconv"
 
 templ incidentPane(p *incidentPage) {
 	if p.refused != nil {
@@ -142,7 +138,7 @@ templ stepBody(p *incidentPage, r response, current bool) {
 		</div>
 	}
 	if p.canary != nil && p.resolved() && r.title == "Close it" {
-		@canaryAfter(p.canary)
+		@canaryAfter(p.canary.ID, state(p.canary.State))
 	}
 }
 
@@ -159,11 +155,11 @@ templ plantedAt(planted string) {
 	<p>Nothing legitimate uses a canary. Find out who could read that place, and replace every other secret kept there.</p>
 }
 
-templ canaryAfter(c *admin.Canary) {
-	if c.State == admin.CanaryFired {
+templ canaryAfter(id string, now state) {
+	if now == stateFired {
 		<p>The canary stays fired until you arm it again, once nobody else can read the place it is planted:</p>
-		@command(cmdResetCanary(c.ID))
-	} else if c.State == admin.CanaryArmed {
+		@command(cmdResetCanary(id))
+	} else if now == stateArmed {
 		<p>The canary is armed: its next use raises an alert.</p>
 	} else {
 		<p>The canary is revoked.</p>
