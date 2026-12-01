@@ -86,7 +86,13 @@ func (d *demo) output() string {
 // interrupt stops the demo as Ctrl+C does and waits for it to end.
 func (d *demo) interrupt(t *testing.T) error {
 	t.Helper()
-	if err := d.cmd.Process.Signal(syscall.SIGINT); err != nil {
+	sig := os.Signal(syscall.SIGINT)
+	if runtime.GOOS == "windows" {
+		// Windows sends no interrupt to a process; the stop is killing it, and
+		// its directory stays. The tests that show the directory go run on Linux.
+		sig = os.Kill
+	}
+	if err := d.cmd.Process.Signal(sig); err != nil {
 		t.Fatal(err)
 	}
 	select {
