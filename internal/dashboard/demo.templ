@@ -19,6 +19,7 @@ templ demoGuideStep(g guide) {
 			<p>
 				@prose(own("A decoy key was just used from "), theirs(g.from), own(". Open it."))
 			</p>
+			<p class="demo-guide-why">A decoy key, or canary, is a fake key kman keeps where a thief would look for real ones. Nothing legitimate ever uses it, so a use means someone read the place it was planted.</p>
 			<a class="button button-primary" href={ link(incidentPath(g.incident)) } hx-get={ link(incidentPath(g.incident)) } hx-target="#pane" hx-push-url="true">Open the incident</a>
 		</div>
 	</div>

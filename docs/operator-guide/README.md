@@ -3,6 +3,7 @@
 For the person who runs kman. New here? Start with the [quickstart](../quickstart.md).
 
 - [Install](install.md): every channel and platform, macOS quarantine, the Windows SmartScreen warning, where kman keeps its files.
+- [The dashboard](dashboard.md): opening it, signing in over SSH, turning it off, what it can and cannot do and the command for each action, and `kman demo`, which shows it on fake data.
 - [Key sources](key-sources.md): where the master key lives, and how to choose.
 - [systemd](systemd.md): the `.deb` and `.rpm` packages and the service.
 - [Docker and Compose](docker.md): the image and the Compose example.

@@ -417,3 +417,4 @@ body:has(#link-notice [data-notice="ended"], #link-notice [data-notice="restarte
 .demo-more { margin-left: auto; color: var(--text-muted); }
 body:has(> .demo-banner) .app { height: calc(100vh - 2.25rem); height: calc(100dvh - 2.25rem); }
 @media (max-width: 1023px) { body:has(> .demo-banner) .app { height: auto; } .demo-more { display: none; } }
+.demo-guide-why { color: var(--muted); }

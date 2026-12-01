@@ -77,7 +77,9 @@ templ attentionSummary(a attention) {
 			@demoGuideStep(*a.guide)
 		}
 		@gaugeRow(a.summaryGauges()...)
-		if len(a.open) > 0 {
+		if a.guide != nil {
+			// The demo's first step, above, leads to the incident.
+		} else if len(a.open) > 0 {
 			<div class="next-step tone-high">
 				@icon(iconHigh)
 				<div>

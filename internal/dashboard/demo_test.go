@@ -140,6 +140,9 @@ func TestTheDemoLeadsToTheDecoyKeysIncidentUntilAnIncidentIsOpened(t *testing.T)
 	if !strings.Contains(home, "A decoy key was just used from") || !strings.Contains(home, "NL") {
 		t.Fatalf("the demo's first screen does not lead to the decoy key's use:\n%s", home)
 	}
+	if strings.Contains(home, "Nothing needs attention") {
+		t.Errorf("the first screen of a demo with three open incidents says nothing needs attention:\n%s", home)
+	}
 	if !strings.Contains(paneOf(o.get("/ui/").body), `href="`+incidentPath(used.ID)+`"`) {
 		t.Error("the guide does not link to the canary's incident")
 	}
