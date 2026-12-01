@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -285,8 +286,14 @@ func TestStreamsAreCappedAndHiddenTabsHoldNone(t *testing.T) {
 	asked := first.requests()
 	first.show(false)
 	streams(0)
-	if len(asked()) != 0 {
-		t.Errorf("a hidden tab asked for %v", asked())
+	// The tab icon is the browser's own fetch of the <link rel="icon">, which it
+	// may make late, under load, after the page is up. No script of the page
+	// fetches it; the page's own requests are what is held to none.
+	pageRequests := func() []string {
+		return slices.DeleteFunc(asked(), func(r string) bool { return strings.HasSuffix(r, "/icon.svg") })
+	}
+	if len(pageRequests()) != 0 {
+		t.Errorf("a hidden tab asked for %v", pageRequests())
 	}
 	first.show(true)
 	first.liveUpdates()
@@ -508,6 +515,24 @@ func backShowsNoSecret(t *testing.T, cached bool) (kept bool) {
 }
 
 func TestBackAfterSignOutShowsNoData(t *testing.T) {
+	// Whether the browser keeps a page for Back is its own choice, which it
+	// makes otherwise under load (see TestDashboardBackShowsNoSecret). The page
+	// must be shown to be loaded again when it does keep it, so the test is tried
+	// again when it does not.
+	for attempt := 1; ; attempt++ {
+		if backAfterSignOutShowsNoData(t) {
+			return
+		}
+		if attempt == 3 {
+			t.Fatal("the browser kept no page for Back in 3 tries, so a page brought back with data is not ruled out")
+		}
+		t.Log("the browser did not keep the page for Back; trying again")
+	}
+}
+
+// backAfterSignOutShowsNoData is one try at it. It reports whether the browser
+// brought the page back from its cache.
+func backAfterSignOutShowsNoData(t *testing.T) (kept bool) {
 	b := openBrowser(t)
 	d := serveDashboard(t, newSample().install)
 	d.stop()
@@ -526,10 +551,8 @@ func TestBackAfterSignOutShowsNoData(t *testing.T) {
 	if strings.Contains(eval[string](b, everywhere), data) {
 		t.Error("Back after signing out shows data")
 	}
-	// The page was brought back, with what it held, and loaded again.
-	if b.restored() == "" {
-		t.Error("the browser did not bring the page back from its cache, so the reload is not proved")
-	}
+	// A page brought back, with what it held, loads again.
+	return b.restored() != ""
 }
 
 func TestAChangeWaitsForThePageToSettle(t *testing.T) {
