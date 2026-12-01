@@ -281,7 +281,7 @@ func editState(k admin.Key) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<strong>Changed elsewhere since you opened this. Nothing you typed is lost: reviewing shows both.</strong>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "<strong>Changed elsewhere since you opened this. Nothing will be written over: the next step shows what changed.</strong>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

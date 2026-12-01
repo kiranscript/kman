@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 )
@@ -510,5 +511,18 @@ func TestThePolicyPagesExplainTheirWords(t *testing.T) {
 	}
 	if review := e.review("daily_cap", "").body; !strings.Contains(confirmationOn(review), `<strong>Key at risk.</strong>`) {
 		t.Error("the warning does not explain a key at risk")
+	}
+}
+
+func TestTheReviewOfAKeyThatCannotBeUsedSaysSo(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	past := d.key("demo", "openai", safePolicy).Key.ID
+	d.expire(past, time.Now().Add(-time.Hour))
+	o := d.operator()
+	checkReads(t, confirmationOn(edit(t, o, past).review("rpm", "5").body), "The key has expired: it stays refused until it has a new expiry")
+	again := confirmationOn(edit(t, o, past).review("rpm", "5", "ttl", "7d").body)
+	if strings.Contains(readable(again), "stays refused") {
+		t.Error("with a new expiry it still says the key stays refused")
 	}
 }

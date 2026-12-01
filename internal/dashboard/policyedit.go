@@ -350,8 +350,11 @@ func (p *editPage) confirmation(next json.RawMessage, rows []changedSetting, exp
 		return confirmation{}, err
 	}
 	does := []string{"Holds the key to its new settings from its next request. A request already running finishes."}
-	if p.key.Status == admin.KeyDisabled {
+	switch {
+	case p.key.Status == admin.KeyDisabled:
 		does = []string{"Saves the new settings. The key stays disabled: they hold from when you enable it."}
+	case p.key.Expired && expiry.seconds == 0:
+		does = []string{"Saves the new settings. The key has expired: it stays refused until it has a new expiry."}
 	}
 	if expiry.seconds != 0 {
 		does = append(does, "Moves the expiry. After it, every request is refused with 401 key_expired.")

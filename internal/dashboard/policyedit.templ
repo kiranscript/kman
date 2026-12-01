@@ -58,7 +58,7 @@ templ editState(k admin.Key) {
 			if k.Status == admin.KeyRevoked {
 				<strong>This key was revoked elsewhere: it cannot be changed.</strong>
 			} else {
-				<strong>Changed elsewhere since you opened this. Nothing you typed is lost: reviewing shows both.</strong>
+				<strong>Changed elsewhere since you opened this. Nothing will be written over: the next step shows what changed.</strong>
 			}
 		</p>
 	</div>
