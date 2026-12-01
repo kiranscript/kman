@@ -62,7 +62,7 @@ var stateLooks = map[state]look{
 	stateActive:        {"good", iconCheckRing, "Active"},
 	stateDisabled:      {"warn", iconPause, "Disabled"},
 	stateRevoked:       {"neutral", iconBlocked, "Revoked"},
-	stateArmed:         {"info", iconBird, "Armed"},
+	stateArmed:         {"info", iconShield, "Armed"},
 	stateFired:         {"bad", iconBolt, "Fired"},
 	stateAtRisk:        {"warn", iconHigh, "At risk"},
 }

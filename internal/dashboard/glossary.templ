@@ -5,9 +5,8 @@ package dashboard
 templ hint(term string) {
 	{{ id := newHintID() }}
 	<span class="hint">
-		<span>{ lower(term) }</span>
-		<button type="button" class="hint-button" popovertarget={ id } aria-label={ "What does “" + lower(term) + "” mean?" }>
-			<span aria-hidden="true">?</span>
+		<button type="button" class="hint-term" popovertarget={ id } aria-label={ lower(term) + ": what does this mean?" }>
+			<span>{ lower(term) }</span><span class="hint-mark" aria-hidden="true">?</span>
 		</button>
 		<span id={ id } class="hint-body" popover>
 			<strong>{ term }.</strong>

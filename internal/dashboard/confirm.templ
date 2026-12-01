@@ -3,9 +3,9 @@ package dashboard
 // inlineConfirm is a confirmation in the place the action was asked for.
 templ inlineConfirm(c confirmation) {
 	<section class={ "confirm", templ.KV("is-danger", c.danger) } aria-labelledby={ c.id + "-title" }>
-		<h3 id={ c.id + "-title" }>
+		<h2 id={ c.id + "-title" }>
 			@untrusted(c.title)
-		</h3>
+		</h2>
 		<dl class="effects">
 			<div>
 				<dt>
@@ -50,6 +50,7 @@ templ inlineConfirm(c confirmation) {
 							No.
 						}
 					</strong>
+					{ " " }
 					@untrusted(c.undo)
 				</dd>
 			</div>

@@ -212,7 +212,7 @@
     const target = event.detail.target;
     init(document.body);
     showSecrets();
-    if (!swapped(target) || event.target !== target) return;
+    if (!swapped(target)) return;
     kman.forget(target.id);
     select();
     const row = target.id === 'workspace' && ($('a.row[aria-current]') || $('#workspace a.row'));
@@ -418,7 +418,7 @@
   kman.select = select;
   document.addEventListener('DOMContentLoaded', () => {
     init(document.body);
-    const box = $('[data-shortcuts-on]');
+    const box = $('#shortcuts [data-shortcuts-on]');
     if (box) box.checked = single;
     new MutationObserver((records) => {
       for (const record of records) {

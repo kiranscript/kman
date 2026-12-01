@@ -16,16 +16,16 @@ type listView struct {
 	content templ.Component
 }
 
-// A listRow opens one pane. A row is two lines high, whatever it says, so that
-// a live change to it moves nothing.
+// A listRow opens one pane. A row is three lines high, whatever it says, so
+// that a live change to it moves nothing.
 type listRow struct {
 	ID   string // kman's own id: it becomes part of the element's
 	Href string // a dashboard path
 	// Title and Sub are text someone else may have chosen.
 	Title, Sub string
-	Badge      templ.Component
 	Meta       templ.Component // at the end of the first line
-	Tag        templ.Component // at the end of the second line
+	// Badge and Tag are the third line: a severity, then a state.
+	Badge, Tag templ.Component
 	Unread     bool
 	// Inserted marks a row a live update brought.
 	Inserted bool

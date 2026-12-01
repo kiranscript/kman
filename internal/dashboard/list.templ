@@ -3,10 +3,10 @@ package dashboard
 // listPanel is the list beside the pane. current is the path the pane shows,
 // whose row is marked as selected.
 templ listPanel(l listView, current string) {
-	<section class="list" aria-labelledby="list-title">
+	<section class="list" aria-labelledby={ "list-title-" + l.id }>
 		<header class="list-head">
 			<div>
-				<h2 id="list-title">{ l.title }</h2>
+				<h2 id={ "list-title-" + l.id }>{ l.title }</h2>
 				if l.note != "" {
 					<p class="list-note">{ l.note }</p>
 				}
@@ -17,11 +17,18 @@ templ listPanel(l listView, current string) {
 		</header>
 		<div class="list-frame">
 			@newRowsPill(l.id)
-			<div class="list-scroll" data-list-scroll>
+			// A list with nothing in it has nothing to focus, and may still scroll.
+			<div
+				class="list-scroll"
+				data-list-scroll
+				if len(l.rows) == 0 {
+					tabindex="0"
+				}
+			>
 				if l.content != nil {
 					@l.content
 				} else {
-					<ul class="rows" data-live-list={ l.id } aria-labelledby="list-title">
+					<ul class="rows" data-live-list={ l.id } aria-labelledby={ "list-title-" + l.id }>
 						for _, row := range l.rows {
 							@listItemAt(l.id, row, current)
 						}
@@ -66,9 +73,6 @@ templ listItemAt(list string, row listRow, current string) {
 				if row.Unread {
 					<span class="unread-dot"><span class="sr-only">Unread: </span></span>
 				}
-				if row.Badge != nil {
-					@row.Badge
-				}
 				<span class="row-title">
 					@untrusted(row.Title)
 				</span>
@@ -78,14 +82,18 @@ templ listItemAt(list string, row listRow, current string) {
 					</span>
 				}
 			</span>
-			<span class="row-line row-second">
+			<span class="row-line">
 				<span class="row-sub">
 					@untrusted(row.Sub)
 				</span>
+			</span>
+			// Kept when empty, so that a live change never changes the height.
+			<span class="row-line row-badges">
+				if row.Badge != nil {
+					@row.Badge
+				}
 				if row.Tag != nil {
-					<span class="row-tag">
-						@row.Tag
-					</span>
+					@row.Tag
 				}
 			</span>
 		</a>

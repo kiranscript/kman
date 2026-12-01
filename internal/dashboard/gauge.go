@@ -16,6 +16,9 @@ type gauge struct {
 	ticks  []float64
 	note   string
 	locked bool // the value cannot be changed
+	// status, when set, says how the gauge stands instead of its fractions, for
+	// one that is not about a limit being used up, such as an expiry.
+	status *look
 }
 
 // nearLimit is the fraction from which a gauge says it is near its limit, the
@@ -26,6 +29,8 @@ const nearLimit = 0.8
 // the bar's colour is never the only sign.
 func (g gauge) level() look {
 	switch {
+	case g.status != nil:
+		return *g.status
 	case g.limit == "":
 		return look{"neutral", iconRing, "No limit set"}
 	case g.used >= 1:

@@ -36,7 +36,8 @@ templ gaugeCard(g gauge) {
 					for _, tick := range g.ticks {
 						<line class="gauge-tick" x1={ percentWidth(tick) } x2={ percentWidth(tick) } y1="0" y2="10"></line>
 					}
-					if g.projected > 0 {
+					// A projection past the limit is said in words, not drawn.
+					if g.projected > 0 && g.projected < 1 {
 						<line class="gauge-projected" x1={ percentWidth(g.projected) } x2={ percentWidth(g.projected) } y1="0" y2="10"></line>
 					}
 				</svg>

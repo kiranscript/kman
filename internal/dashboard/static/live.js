@@ -46,7 +46,7 @@
     state = next;
     document.documentElement.dataset.link = next;
     const word = { connecting: 'Connecting', live: 'Live', off: 'Live updates off', hidden: 'Paused', checking: 'Checking', lost: 'Reconnecting', unreachable: 'Reconnecting', restarted: 'Stopped', ended: 'Signed out' }[next];
-    for (const sign of document.querySelectorAll('[data-link-state]')) {
+    for (const sign of document.querySelectorAll('.app [data-link-state]')) {
       sign.dataset.linkState = next;
       sign.querySelector('[data-link-label]').textContent = word;
     }

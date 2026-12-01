@@ -127,13 +127,13 @@ templ overlays(sections []section, signIn []string) {
 
 templ shortcutSheet(sections []section) {
 	<div id="shortcuts" class="sheet" popover role="dialog" aria-labelledby="shortcuts-title">
-		@shortcutContent(sections)
+		@shortcutContent("shortcuts-title", sections)
 	</div>
 }
 
-templ shortcutContent(sections []section) {
+templ shortcutContent(titleID string, sections []section) {
 	<div class="sheet-head">
-		<h2 id="shortcuts-title">Keyboard shortcuts</h2>
+		<h2 id={ titleID }>Keyboard shortcuts</h2>
 		<button type="button" class="button" popovertarget="shortcuts" popovertargetaction="hide" autofocus>Close</button>
 	</div>
 	<dl class="keys">

@@ -8,9 +8,9 @@ import (
 // Every action shows the kman command that does the same (ADR 0004), with a
 // copy button.
 
-// plainWord is a word a shell takes as it stands. The terminal client quotes
-// by the same rule (tui/src/commands.ts).
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.:/@-]*$`)
+// plainWord is a word a shell takes as it stands, a dashboard path among them.
+// Anything else is quoted, as the terminal client does (tui/src/commands.ts).
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./-][A-Za-z0-9_.:/@-]*$`)
 
 func shellWord(s string) string {
 	if plainWord.MatchString(s) {
