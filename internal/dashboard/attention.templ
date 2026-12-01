@@ -1,7 +1,5 @@
 package dashboard
 
-import "github.com/kiranscript/kman/internal/admin"
-
 // groupHeading starts a group of the list's rows.
 templ groupHeading(title string) {
 	<h3 class="row-heading">{ title }</h3>
@@ -110,12 +108,12 @@ templ attentionSummary(a attention) {
 }
 
 // stalePrices notes in the list that the price table has grown old.
-templ stalePrices(p admin.PriceDataStatus) {
+templ stalePrices(title string) {
 	<div class="row-note">
 		<span class="row-note-icon">
 			@icon(iconClock)
 		</span>
-		<p class="row-note-title">{ staleTitle(p) }</p>
+		<p class="row-note-title">{ title }</p>
 		<p>Upgrade kman to get current prices.</p>
 	</div>
 }

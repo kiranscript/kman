@@ -176,7 +176,7 @@ func (a attention) rows(ctx context.Context) []listRow {
 		rows = append(rows, unpricedRow(a.unpriced))
 	}
 	if a.prices.Stale {
-		rows = append(rows, listRow{ID: "stale-prices", block: stalePrices(a.prices)})
+		rows = append(rows, listRow{ID: "stale-prices", block: stalePrices(staleTitle(a.prices))})
 	}
 	if len(a.resolved) > 0 {
 		group("resolved", "Recently resolved")

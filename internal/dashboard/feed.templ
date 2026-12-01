@@ -3,8 +3,6 @@ package dashboard
 import (
 	"strconv"
 	"time"
-
-	"github.com/kiranscript/kman/internal/admin"
 )
 
 templ feedPane(p feedPage) {
@@ -47,8 +45,8 @@ templ feedFilters(p feedPage) {
 			<label for="feed-outcome">Outcome</label>
 			<select id="feed-outcome" name="outcome">
 				<option value="">Every outcome</option>
-				<option value={ admin.EventForwarded } selected?={ p.filter.outcome == admin.EventForwarded }>Forwarded</option>
-				<option value={ admin.EventRefused } selected?={ p.filter.outcome == admin.EventRefused }>Refused</option>
+				<option value={ outcomeForwarded } selected?={ p.filter.outcome == outcomeForwarded }>Forwarded</option>
+				<option value={ outcomeRefused } selected?={ p.filter.outcome == outcomeRefused }>Refused</option>
 			</select>
 		</div>
 		<button type="submit" class="button">Show</button>

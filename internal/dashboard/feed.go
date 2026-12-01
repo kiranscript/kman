@@ -36,6 +36,12 @@ const (
 	feedLooksEvery = time.Second
 )
 
+// The outcomes the feed is narrowed to, as the admin API names them.
+const (
+	outcomeForwarded = admin.EventForwarded
+	outcomeRefused   = admin.EventRefused
+)
+
 // A feedFilter is what a page of the feed shows, as its address says.
 type feedFilter struct {
 	key     string // a key id

@@ -223,7 +223,7 @@ func init() {
 			{upstream: "openai", refused: 1, keys: []keyOption{{"k7Qm2xPa", "ci-deploy"}}, last: now.Add(-time.Hour)},
 		})),
 		part("none", pricesBody(nil)),
-		part("price data grown old", stalePrices(admin.PriceDataStatus{AgeDays: 73, Stale: true})),
+		part("price data grown old", stalePrices(staleTitle(admin.PriceDataStatus{AgeDays: 73, Stale: true}))),
 	)
 }
 
