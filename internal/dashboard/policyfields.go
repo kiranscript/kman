@@ -7,7 +7,6 @@ package dashboard
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"math"
 	"net/netip"
 	"slices"
@@ -95,7 +94,7 @@ var policyGroups = []policyGroup{
 					}
 					n, err := strconv.Atoi(typed)
 					if err != nil || n < 1 || n > maxRPM {
-						return nil, errors.New("Write a whole number from 1 to 1000000, or leave it empty for no limit.")
+						return nil, formError("Write a whole number from 1 to 1000000, or leave it empty for no limit.")
 					}
 					return n, nil
 				},
@@ -163,7 +162,7 @@ func exactDollars(micro int64) string {
 // readDollars reads an amount such as 25 or $2.50 as microdollars, exactly: no
 // part of it passes through a floating point number.
 func readDollars(typed string) (int64, error) {
-	bad := errors.New("Write dollars such as 25 or 2.50, with no more than six decimal places.")
+	bad := formError("Write dollars such as 25 or 2.50, with no more than six decimal places.")
 	whole, frac, dotted := strings.Cut(strings.TrimPrefix(typed, "$"), ".")
 	digits := func(s string) bool { return s != "" && strings.Trim(s, "0123456789") == "" }
 	if !digits(whole) || (dotted && !digits(frac)) || len(frac) > 6 {
@@ -171,7 +170,7 @@ func readDollars(typed string) (int64, error) {
 	}
 	w, err := strconv.ParseInt(whole, 10, 64)
 	if err != nil || w >= math.MaxInt64/1_000_000 {
-		return 0, errors.New("That amount is too large.")
+		return 0, formError("That amount is too large.")
 	}
 	f, err := strconv.ParseInt((frac + "000000")[:6], 10, 64)
 	if err != nil {
@@ -179,7 +178,7 @@ func readDollars(typed string) (int64, error) {
 	}
 	micro := w*1_000_000 + f
 	if micro == 0 {
-		return 0, errors.New("An amount of 0 is refused, and never means “none”: leave the field empty for that.")
+		return 0, formError("An amount of 0 is refused, and never means “none”: leave the field empty for that.")
 	}
 	return micro, nil
 }
@@ -197,7 +196,7 @@ func readPercents(typed string, _ keyPolicy) (any, error) {
 	for _, word := range commasAndSpaces(typed) {
 		n, err := strconv.Atoi(strings.TrimSuffix(word, "%"))
 		if err != nil || n < 1 || n > 1000 || (len(out) > 0 && n <= out[len(out)-1]) {
-			return nil, errors.New("Write rising percentages from 1 to 1000, such as 50, 80, 100.")
+			return nil, formError("Write rising percentages from 1 to 1000, such as 50, 80, 100.")
 		}
 		out = append(out, n)
 	}
@@ -205,7 +204,7 @@ func readPercents(typed string, _ keyPolicy) (any, error) {
 		return nil, nil
 	}
 	if len(out) > 10 {
-		return nil, errors.New("At most 10 percentages.")
+		return nil, formError("At most 10 percentages.")
 	}
 	return out, nil
 }
@@ -248,12 +247,12 @@ func listField(l listSpec) policyField {
 				} else {
 					read, err := l.item(word)
 					if err != nil {
-						return nil, errors.New(visible(word) + ": " + err.Error())
+						return nil, formError(visible(word) + ": " + err.Error())
 					}
 					item = read
 				}
 				if slices.Contains(out, item) {
-					return nil, errors.New(visible(item) + " is listed twice.")
+					return nil, formError(visible(item) + " is listed twice.")
 				}
 				out = append(out, item)
 			}
@@ -288,7 +287,7 @@ func onlyLines(s string) []string {
 // checks the whole policy again as it saves, and is the authority.
 
 func readNetwork(s string) (string, error) {
-	bad := errors.New("Use an address or a network, such as 203.0.113.0/24.")
+	bad := formError("Use an address or a network, such as 203.0.113.0/24.")
 	var p netip.Prefix
 	if strings.Contains(s, "/") {
 		var err error
@@ -304,11 +303,11 @@ func readNetwork(s string) (string, error) {
 	}
 	switch {
 	case p.Addr().Is4In6():
-		return "", errors.New("Write an IPv4 network as IPv4, such as 203.0.113.0/24.")
+		return "", formError("Write an IPv4 network as IPv4, such as 203.0.113.0/24.")
 	case p.Bits() == 0:
-		return "", errors.New("That is every address. To allow every address, leave the field empty.")
+		return "", formError("That is every address. To allow every address, leave the field empty.")
 	case p.Masked() != p:
-		return "", errors.New("It has bits set past its prefix. Did you mean " + p.Masked().String() + "?")
+		return "", formError("It has bits set past its prefix. Did you mean " + p.Masked().String() + "?")
 	}
 	return p.String(), nil
 }
@@ -316,7 +315,7 @@ func readNetwork(s string) (string, error) {
 func readCountry(s string) (string, error) {
 	up := strings.ToUpper(s)
 	if len(up) != 2 || strings.Trim(up, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") != "" {
-		return "", errors.New("Use a two-letter country code, such as US or DE.")
+		return "", formError("Use a two-letter country code, such as US or DE.")
 	}
 	return up, nil
 }
@@ -324,13 +323,13 @@ func readCountry(s string) (string, error) {
 func readModel(s string) (string, error) {
 	switch {
 	case s == "*":
-		return "", errors.New("To allow every model, leave the field empty.")
+		return "", formError("To allow every model, leave the field empty.")
 	case len(s) > 128:
-		return "", errors.New("A model id is at most 128 bytes.")
+		return "", formError("A model id is at most 128 bytes.")
 	case strings.Contains(strings.TrimSuffix(s, "*"), "*"):
-		return "", errors.New("A * may only end an id.")
+		return "", formError("A * may only end an id.")
 	case strings.ContainsFunc(s, unicode.IsControl):
-		return "", errors.New("A model id holds no control character.")
+		return "", formError("A model id holds no control character.")
 	}
 	return s, nil
 }
@@ -339,7 +338,7 @@ func readPath(s string) (string, error) {
 	method, path, ok := strings.Cut(s, " ")
 	capitals := method == "*" || (method != "" && strings.Trim(method, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") == "")
 	if !ok || !capitals || !strings.HasPrefix(path, "/") || strings.Contains(path, " ") {
-		return "", errors.New("Write a method in capitals or *, a space and a path, such as POST /v1/chat/completions.")
+		return "", formError("Write a method in capitals or *, a space and a path, such as POST /v1/chat/completions.")
 	}
 	return s, nil
 }

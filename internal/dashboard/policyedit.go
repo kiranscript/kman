@@ -53,6 +53,9 @@ type keyAsRead struct {
 
 func asRead(k admin.Key) keyAsRead { return keyAsRead{k.Revision, k.Policy, k.ExpiresAt} }
 
+// expiresText is the expiry as the form carries it, to the instant.
+func (k keyAsRead) expiresText() string { return k.expires.UTC().Format(time.RFC3339Nano) }
+
 // An editPage is the page of the form as it stands.
 type editPage struct {
 	key      admin.Key
@@ -143,16 +146,17 @@ func (s *Server) editUpdates(ctx context.Context, id string) ([]update, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	u, err := regionUpdate(ctx, "policy-state", editState(k))
+	u, err := regionUpdate(ctx, "policy-state", editStateOf(k))
 	return []update{u}, err
 }
 
-// editStanding stands for what of a key an open form depends on.
-func editStanding(k admin.Key) string {
+// editStateOf says how the key stands now, beside its form, which depends on its
+// revision, and on its not being revoked.
+func editStateOf(k admin.Key) templ.Component {
 	if k.Status == admin.KeyRevoked {
-		return admin.KeyRevoked
+		return editState(admin.KeyRevoked, true)
 	}
-	return k.Revision
+	return editState(k.Revision, false)
 }
 
 // postedForm reads the form as it was sent, into the page.

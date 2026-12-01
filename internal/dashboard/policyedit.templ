@@ -1,11 +1,5 @@
 package dashboard
 
-import (
-	"time"
-
-	"github.com/kiranscript/kman/internal/admin"
-)
-
 templ editButton(id string) {
 	<a class="button" href={ link(editKeyPath(id)) } hx-get={ link(editKeyPath(id)) } hx-target="#pane" hx-push-url="true">Edit policy…</a>
 }
@@ -13,7 +7,7 @@ templ editButton(id string) {
 templ editPane(p *editPage) {
 	@paneHeader(paneHead{title: "Edit the policy of " + p.label(), meta: editMeta(p)})
 	if !p.policy.unknown {
-		@liveRegion("policy-state", editState(p.key))
+		@liveRegion("policy-state", editStateOf(p.key))
 	}
 	if p.refused != nil {
 		@refusal(*p.refused)
@@ -52,12 +46,12 @@ templ editMeta(p *editPage) {
 
 // editState says whether the key changed since the form beside it was filled.
 // The page's script compares the two (static/pages/policy.js).
-templ editState(k admin.Key) {
-	<div class="edit-state" data-edit-now={ editStanding(k) }>
+templ editState(standing string, revoked bool) {
+	<div class="edit-state" data-edit-now={ standing }>
 		<p class="footnote" data-edit-same>Saving checks that nobody changed the key meanwhile.</p>
 		<p class="edit-changed" role="status" data-edit-differs hidden>
 			@icon(iconHigh)
-			if k.Status == admin.KeyRevoked {
+			if revoked {
 				<strong>This key was revoked elsewhere: it cannot be changed.</strong>
 			} else {
 				<strong>Changed elsewhere since you opened this. Nothing will be written over: the next step shows what changed.</strong>
@@ -176,7 +170,7 @@ templ editFields(p *editPage, step string) {
 templ editBase(p *editPage) {
 	<input type="hidden" name="revision" value={ p.base.revision }/>
 	<input type="hidden" name="was_policy" value={ string(p.base.policy) }/>
-	<input type="hidden" name="was_expires" value={ p.base.expires.UTC().Format(time.RFC3339Nano) }/>
+	<input type="hidden" name="was_expires" value={ p.base.expiresText() }/>
 }
 
 templ policyForm(p *editPage) {
