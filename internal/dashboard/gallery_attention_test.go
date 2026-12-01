@@ -5,6 +5,8 @@ package dashboard
 
 import (
 	"net/url"
+	"strings"
+	"testing"
 	"time"
 
 	"github.com/chromedp/chromedp"
@@ -117,7 +119,72 @@ func init() {
 			{ID: "g-clear", block: allClear(attention{keys: 6, canaries: 1, lastRequest: &admin.Event{Time: time.Now().Add(-2 * time.Minute)}})},
 		}}, "")),
 	)
+	// A made-up incident, as its page draws it.
+	made := func(state string, open string) *incidentPage {
+		now := time.Now()
+		p := &incidentPage{now: now, link: "http://kman.localhost:8081/ui/incidents/12", open: open,
+			key:        admin.Key{ID: "k7Qm2xPa", Name: "ci-deploy", Status: admin.KeyActive, Upstream: "openai", Credential: "openai-prod"},
+			credential: &admin.Credential{ID: "c1", Name: "openai-gallery", Upstream: "openai"}}
+		p.detail = admin.IncidentDetail{AddressesWithheld: true, Incident: admin.Incident{ID: 12, KeyID: "k7Qm2xPa", KeyName: "ci-deploy", State: state, Severity: "high",
+			Rules: []string{"new_country", "new_network"}, DetectionCount: 140, OpenedAt: now.Add(-22 * time.Minute), LastFiredAt: now.Add(-time.Minute), Quiet: state != "open"},
+			Candidates: []admin.KnownSourceCandidate{{Kind: "country", Value: "SG"}, {Kind: "cidr", Withheld: true}}}
+		for i, rule := range []string{"new_country", "new_network", "new_asn", "new_client", "rate_spike"} {
+			p.detail.Detections = append(p.detail.Detections, admin.IncidentDetection{Rule: rule, Severity: "medium", Time: now.Add(-time.Duration(20-i) * time.Minute),
+				Evidence: admin.IncidentEvidence{Country: "SG", ASN: 14061, ASOrg: "DigitalOcean", Client: "none", AddressWithheld: true}})
+		}
+		at := now.Add(-2 * time.Minute)
+		switch state {
+		case "acknowledged":
+			p.detail.AcknowledgedAt, p.detail.AcknowledgedBy, p.key.Status = &at, "owner", admin.KeyDisabled
+		case "resolved":
+			p.detail.Resolution, p.detail.ResolvedAt, p.detail.ResolvedBy = "false_positive", &at, "owner"
+		}
+		p.detail.Actions = []admin.AuditEntry{{Actor: "system:detect", Action: "incident.open", Time: p.detail.OpenedAt}}
+		return p
+	}
+	aCanary := made("open", "")
+	aCanary.detail.ID, aCanary.canary = 13, &admin.Canary{ID: "k7Qm2xPa", Planted: "the wiki page “Deploying”", State: admin.CanaryFired}
+	fired := made("resolved", "")
+	fired.detail.Resolution, fired.canary = "confirmed", aCanary.canary
+	exhibitOf("Incident",
+		part("head", incidentHead(made("open", ""))),
+		part("a canary’s head", incidentHead(aCanary)),
+		part("what happened, with more folded away and addresses hidden", incidentEvidence(made("open", ""))),
+		part("checklist: contained, with a step passed over", incidentSteps(made("acknowledged", ""))),
+		part("checklist: nothing was wrong", incidentSteps(made("resolved", ""))),
+		part("a canary’s checklist", incidentSteps(aCanary)),
+		part("a canary’s checklist, resolved", incidentSteps(fired)),
+		part("timeline", incidentTimeline(made("open", ""))),
+	)
+	target := keyTarget{key: admin.Key{ID: "k7Qm2xPa", Name: "gallery-key", Status: admin.KeyDisabled}, incident: 12, path: galleryOrigin, back: galleryOrigin}
+	exhibitOf("Confirmation of a change",
+		part("with choices", inlineConfirm(rotateConfirmation(target, "24h"))),
+		part("a credential, with a note on the command", inlineConfirm(compromiseConfirmation(compromiseTarget{credential: admin.Credential{Name: "anthropic-gallery", Upstream: "anthropic"},
+			keys: []admin.Key{target.key}, incident: 12, path: galleryOrigin, back: galleryOrigin}))),
+	)
+	exhibitOf("Apps that need a new secret",
+		part("known", appFacts([][2]string{{"Note", "the deploy pipeline"}, {"Tags", "team:ci"}, {"Programs seen using it", "curl/8 (seen in this incident)"}}, false)),
+		part("unknown", appFacts(nil, true)),
+	)
+	exhibitOf("Summary",
+		part("incidents open and keys at risk", attentionSummary(attention{keys: 6, spentToday: 18_220_000, metered: true, atRisk: make([]keyAtRisk, 2),
+			open: []admin.Incident{{ID: 12, KeyName: "ci-deploy", Rules: []string{"canary"}, Severity: "critical"}}})),
+		part("all clear", attentionSummary(attention{keys: 6, canaries: 2, metered: true})),
+	)
 	exhibitOf("Refused change",
 		part("why, and what to do", refusal(failure{title: "That was not done", happened: "incident 12 is already resolved (confirmed)", next: "This page shows how things stand now. Check it before you try again."})),
 	)
+}
+
+func TestTheGalleryShowsTheIncidentPagesParts(t *testing.T) {
+	page, err := galleryText(shellForGate(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mark := range []string{"row-heading", "row-note", "sighting-words", "more-sightings", "withheld", "step step-passed", "step step-skipped",
+		`class="planted"`, `class="stable-link-label"`, `class="timeline"`, `class="choices"`, `class="command-note"`, "app-facts", "next-step", `class="callout tone-bad refusal"`} {
+		if !strings.Contains(page, mark) {
+			t.Errorf("no %q in the gallery", mark)
+		}
+	}
 }
