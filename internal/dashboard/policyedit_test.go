@@ -201,3 +201,298 @@ func TestAnEditIsReviewedThenSavedAsOneCommandThatKeepsWhatTheFormDoesNotEdit(t 
 		t.Errorf("recorded: %v", after[len(before):])
 	}
 }
+
+// warningsOn are the warnings of a review, as they read.
+func warningsOn(review string) string {
+	var out []string
+	for _, part := range strings.Split(confirmationOn(review), `<div class="callout tone-warn" role="alert">`)[1:] {
+		part, _, _ = strings.Cut(part, "</ul>")
+		out = append(out, readable(part))
+	}
+	return strings.Join(out, " | ")
+}
+
+func TestTheReviewWarnsWhenAChangeMakesTheKeyAKeyAtRisk(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	d.upstream("github")
+	o := d.operator()
+	const both = `{"allowed_cidrs":["203.0.113.0/24"],"allowed_countries":["DE"],"daily_cap_micro":10000000,"monthly_cap_micro":90000000}`
+	for _, tc := range []struct {
+		name, policy string
+		typed        []string
+		warns        []string
+		quiet        bool
+	}{
+		{name: "removing the only cap", policy: safePolicy, typed: []string{"daily_cap", ""},
+			warns: []string{"Saving makes this a key at risk", "No spend cap: nothing stops what it spends"}},
+		{name: "removing the only lock", policy: safePolicy, typed: []string{"cidrs", ""},
+			warns: []string{"Saving makes this a key at risk", "Open to any address: whoever has the key can use it from anywhere"}},
+		{name: "removing the second reason", policy: `{"daily_cap_micro":10000000}`, typed: []string{"daily_cap", ""},
+			warns: []string{"Saving puts this key more at risk", "No spend cap"}},
+		{name: "a cap below today’s spend", policy: safePolicy, typed: []string{"daily_cap", "1"},
+			warns: []string{"At its daily cap: kman refuses its requests as soon as you save"}},
+		{name: "a cap near today’s spend", policy: safePolicy, typed: []string{"daily_cap", "2.25"},
+			warns: []string{"88% of its daily cap"}},
+		{name: "an expiry that is nearly here", policy: safePolicy, typed: []string{"ttl", "1d"},
+			warns: []string{"Expires in 24 h"}},
+		{name: "removing one of two caps and one of two locks", policy: both, typed: []string{"daily_cap", "", "countries", ""}, quiet: true},
+		{name: "a change that guards nothing less", policy: `{}`, typed: []string{"rpm", "10"}, quiet: true},
+	} {
+		k := d.key(strings.Map(func(r rune) rune {
+			if r < 'a' || r > 'z' {
+				return '-'
+			}
+			return r
+		}, tc.name), "openai", tc.policy).Key.ID
+		d.spends(k, 2_000_000, 2_000_000)
+		review := edit(t, o, k).review(tc.typed...)
+		if review.status != 200 {
+			t.Errorf("%s: %d %s", tc.name, review.status, readable(review.body))
+			continue
+		}
+		warns := warningsOn(review.body)
+		if tc.quiet && warns != "" {
+			t.Errorf("%s warns: %s", tc.name, warns)
+		}
+		for _, want := range tc.warns {
+			if !strings.Contains(warns, want) {
+				t.Errorf("%s: no %q in %q", tc.name, want, warns)
+			}
+		}
+		// A save that adds a reason is marked as the dangerous kind.
+		if danger := strings.Contains(review.body, `<section class="confirm is-danger"`); danger != !tc.quiet {
+			t.Errorf("%s: danger %t", tc.name, danger)
+		}
+	}
+
+	repo := d.key("repo-bot", "github", `{"allowed_cidrs":["203.0.113.0/24"]}`).Key.ID
+	e := edit(t, o, repo)
+	checkReads(t, paneOf(o.get(e.path).body), "Leave the caps and the model list empty on this key")
+	for _, typed := range [][]string{{"daily_cap", "5"}, {"models", "gpt-4o"}} {
+		if warns := warningsOn(e.review(typed...).body); !strings.Contains(warns, "Every request will be refused") || !strings.Contains(warns, "unmetered_request") {
+			t.Errorf("%s on an unmetered upstream: %q", typed[0], warns)
+		}
+	}
+	// Without a cap, a key on it is not at risk for the want of one.
+	if warns := warningsOn(e.review("rpm", "5").body); warns != "" {
+		t.Errorf("a rate limit on an unmetered upstream warns: %s", warns)
+	}
+}
+
+func (d *live) update(id string, u admin.KeyUpdate) {
+	d.t.Helper()
+	u.ID = id
+	if _, err := d.svc.UpdateKey(d.asOwner(d.t.Context()), u); err != nil {
+		d.t.Fatal(err)
+	}
+}
+
+func TestSavingAfterTheKeyChangedElsewhereSaysSoAndShowsBoth(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	o := d.operator()
+	e := edit(t, o, k)
+
+	// From a terminal, while the form is open.
+	d.update(k, admin.KeyUpdate{Policy: json.RawMessage(`{"allowed_cidrs":["203.0.113.0/24"],"daily_cap_micro":3000000,"rpm_limit":5}`)})
+	stored := d.read(k)
+	entries := len(d.actions())
+
+	got := e.review("daily_cap", "20", "countries", "DE")
+	if got.status != 409 || confirmationOn(got.body) != "" {
+		t.Fatalf("review: %d %s", got.status, readable(got.body))
+	}
+	page := readable(got.body)
+	checkReads(t, got.body, "This key changed while you were editing. Nothing was saved.",
+		"Setting When you opened the form Stored now In your form",
+		// Both changed it: what was typed stays, beside what is stored.
+		"Daily cap $10.00 $3.00 changed elsewhere 20",
+		// Changed elsewhere alone: the form takes it.
+		"Requests a minute No limit 5 changed elsewhere Not changed by you: the form now has the stored value",
+		// Changed here alone.
+		"Allowed countries Any country Any country DE")
+	if strings.Contains(page, "Allowed networks $") || strings.Contains(page, "Allowed networks 203") {
+		t.Error("a setting nobody changed is listed")
+	}
+	again := editing{t: t, o: o, path: e.path, form: filledIn(t, got.body, "policy-form")}
+	for name, want := range map[string]string{"daily_cap": "20", "countries": "DE", "rpm": "5", "cidrs": "203.0.113.0/24"} {
+		if v := again.form.Get(name); v != want {
+			t.Errorf("after the conflict %s holds %q, want %q", name, v, want)
+		}
+	}
+	if after := d.read(k); string(after.Policy) != string(stored.Policy) || len(d.actions()) != entries {
+		t.Errorf("a conflicting review saved something: %s", after.Policy)
+	}
+
+	// Seen both, the operator saves.
+	if saved := again.save(); saved.status != 200 {
+		t.Fatalf("save: %d %s", saved.status, readable(saved.body))
+	}
+	checkPolicy(t, d.read(k), `{"allowed_cidrs":["203.0.113.0/24"],"allowed_countries":["DE"],"daily_cap_micro":20000000,"rpm_limit":5}`)
+}
+
+func TestAChangeBetweenTheReviewAndTheSaveIsNotWrittenOver(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	o := d.operator()
+	review := edit(t, o, k).review("daily_cap", "20")
+	action, form := confirmedOn(t, review.body)
+
+	d.update(k, admin.KeyUpdate{Policy: json.RawMessage(`{"daily_cap_micro":1000000}`)})
+	entries := len(d.actions())
+	got := o.post(action, form)
+	if got.status != 409 {
+		t.Fatalf("save: %d %s", got.status, readable(got.body))
+	}
+	checkReads(t, got.body, "This key changed while you were editing. Nothing was saved.", "Daily cap $10.00 $1.00 changed elsewhere 20",
+		"Allowed networks 203.0.113.0/24 Any address changed elsewhere")
+	checkPolicy(t, d.read(k), `{"daily_cap_micro":1000000}`)
+	if len(d.actions()) != entries {
+		t.Error("a refused save was recorded")
+	}
+}
+
+func TestASaveHeldToAnExpiryThatMovedShowsBoth(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	o := d.operator()
+	e := edit(t, o, k)
+	week := int64(7 * 24 * 3600)
+	d.update(k, admin.KeyUpdate{TTLSeconds: &week})
+	moved := d.read(k).ExpiresAt
+
+	got := e.review("ttl", "30d")
+	if got.status != 409 {
+		t.Fatalf("review: %d %s", got.status, readable(got.body))
+	}
+	checkReads(t, got.body, "Nothing was saved", "Expiry", "changed elsewhere 30 days from now")
+	if !d.read(k).ExpiresAt.Equal(moved) {
+		t.Error("the expiry moved")
+	}
+	if form := filledIn(t, got.body, "policy-form"); form.Get("ttl") != "30d" {
+		t.Errorf("the expiry chosen is lost: %v", form)
+	}
+}
+
+func TestChangesTheFormDoesNotTouchAreNoConflict(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	o := d.operator()
+
+	// Its note and state change while the form is open, and again after the review.
+	e := edit(t, o, k)
+	note := "billing"
+	d.update(k, admin.KeyUpdate{Note: &note})
+	review := e.review("daily_cap", "20")
+	if review.status != 200 || confirmationOn(review.body) == "" {
+		t.Fatalf("review: %d %s", review.status, readable(review.body))
+	}
+	if _, err := d.svc.DisableKey(d.asOwner(t.Context()), containRequest(k)); err != nil {
+		t.Fatal(err)
+	}
+	action, form := confirmedOn(t, review.body)
+	if saved := o.post(action, form); saved.status != 200 {
+		t.Fatalf("save: %d %s", saved.status, readable(saved.body))
+	}
+	if got := d.read(k); got.Note != "billing" || got.Status != "disabled" {
+		t.Errorf("the key: %+v", got)
+	}
+
+	// A setting without a field changes: saving keeps its new value.
+	e = edit(t, o, k)
+	d.update(k, admin.KeyUpdate{Policy: json.RawMessage(`{"allowed_cidrs":["203.0.113.0/24"],"daily_cap_micro":20000000,"learning_period":"1d"}`)})
+	review = e.review("rpm", "9")
+	if review.status != 200 {
+		t.Fatalf("review: %d %s", review.status, readable(review.body))
+	}
+	checkReads(t, confirmationOn(review.body), "detection rules of this key changed elsewhere", "Saving keeps them")
+	action, form = confirmedOn(t, review.body)
+	// And once more after the review: nothing is saved, and the new review is shown.
+	d.update(k, admin.KeyUpdate{Policy: json.RawMessage(`{"allowed_cidrs":["203.0.113.0/24"],"daily_cap_micro":20000000,"learning_period":"2d"}`)})
+	refused := o.post(action, form)
+	if refused.status != 409 {
+		t.Fatalf("save: %d %s", refused.status, readable(refused.body))
+	}
+	checkReads(t, refused.body, "Nothing was saved yet", "Check the review again")
+	action, form = confirmedOn(t, refused.body)
+	if saved := o.post(action, form); saved.status != 200 {
+		t.Fatalf("save: %d %s", saved.status, readable(saved.body))
+	}
+	checkPolicy(t, d.read(k), `{"allowed_cidrs":["203.0.113.0/24"],"daily_cap_micro":20000000,"learning_period":"2d","rpm_limit":9}`)
+}
+
+func TestWhatIsWrongWithAFieldIsSaidBesideItAndNothingIsLost(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	o := d.operator()
+	e := edit(t, o, k)
+	before := d.read(k)
+	for _, tc := range []struct{ field, typed, says string }{
+		{"daily_cap", "ten", "Write dollars such as 25 or 2.50"},
+		{"daily_cap", "0", "An amount of 0 is refused"},
+		{"daily_cap", "-1", "Write dollars"},
+		{"daily_cap", "1,000", "Write dollars"},
+		{"daily_cap", "0.0000001", "six decimal places"},
+		{"daily_cap", "99999999999999999999", "too large"},
+		{"monthly_cap", "5", "below the daily cap"},
+		{"daily_budget", "11", "above the daily cap"},
+		{"percents", "80, 50", "rising percentages"},
+		{"cidrs", "203.0.113.5/24", "Did you mean 203.0.113.0/24?"},
+		{"cidrs", "office", "office: Use an address or a network"},
+		{"cidrs", "0.0.0.0/0", "every address"},
+		{"cidrs", "192.0.2.1\n192.0.2.1/32", "listed twice"},
+		{"countries", "Germany", "two-letter country code"},
+		{"models", "*", "leave the field empty"},
+		{"models", "a*b", "may only end an id"},
+		{"paths", "/v1/embeddings", "a method in capitals or *"},
+		{"rpm", "1.5", "whole number"},
+		{"ttl", "5y", "Choose one of the expiries"},
+	} {
+		got := e.review(tc.field, tc.typed)
+		if got.status != 400 || confirmationOn(got.body) != "" {
+			t.Errorf("%s %q: %d", tc.field, tc.typed, got.status)
+			continue
+		}
+		_, said, _ := strings.Cut(got.body, `id="policy-`+tc.field+`-error"`)
+		said, _, _ = strings.Cut(said, "</p>")
+		if !strings.Contains(readable("<p "+said), tc.says) {
+			t.Errorf("%s %q: beside the field %q, want %q", tc.field, tc.typed, readable("<p "+said), tc.says)
+		}
+		if form := filledIn(t, got.body, "policy-form"); tc.field != "ttl" && form.Get(tc.field) != tc.typed {
+			t.Errorf("%s: what was typed is lost: %q", tc.field, form.Get(tc.field))
+		}
+		if !strings.Contains(got.body, `aria-invalid="true"`) {
+			t.Errorf("%s %q: not marked invalid", tc.field, tc.typed)
+		}
+	}
+	if after := d.read(k); string(after.Policy) != string(before.Policy) {
+		t.Errorf("saved: %s", after.Policy)
+	}
+	// Nothing changed is said, and offers no save.
+	got := e.review("daily_cap", "10.00")
+	if got.status != 200 || confirmationOn(got.body) != "" {
+		t.Errorf("nothing changed: %d", got.status)
+	}
+	checkReads(t, got.body, "Nothing is changed yet")
+}
+
+func TestChangingYourMindReturnsToTheFormAsItWas(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	k := d.key("web", "openai", safePolicy).Key.ID
+	o := d.operator()
+	review := edit(t, o, k).review("daily_cap", "20", "models", "gpt-a\ngpt-b")
+	action, form := confirmedOn(t, review.body)
+	form.Set("change", "1")
+	back := o.post(action, form)
+	if got := filledIn(t, back.body, "policy-form"); back.status != 200 || got.Get("daily_cap") != "20" || got.Get("models") != "gpt-a\ngpt-b" {
+		t.Errorf("%d %v", back.status, got)
+	}
+	checkPolicy(t, d.read(k), safePolicy)
+}
