@@ -10,6 +10,7 @@ import (
 type keysAdmin interface {
 	newKeyAdmin
 	keyPageAdmin
+	canaryAdmin
 }
 
 // keysSection is the virtual keys: the list, a key's page and creating a key.
@@ -30,7 +31,9 @@ func (s *Server) keysSection() section {
 			}
 			return f.list(ctx), nil
 		},
-		pages: []pageRoute{{path: "/ui/keys", render: home}, {path: newKeyPath, render: s.newKeyView}, {path: "/ui/keys/", prefix: true, render: s.keyView}},
+		pages: []pageRoute{{path: "/ui/keys", render: home}, {path: newKeyPath, render: s.newKeyView},
+			{path: canariesPath, render: s.canariesView},
+			{path: "/ui/keys/", prefix: true, render: s.keyView}},
 		routes: []route{
 			{path: newKeyPath, methods: []string{"POST"}, handle: (*Server).newKeyChange},
 			{path: "/ui/keys/", prefix: true, methods: []string{"POST"}, handle: (*Server).keyChange},
@@ -55,13 +58,24 @@ func (s *Server) keysUpdates(ctx context.Context, path string) ([]update, error)
 		return nil, err
 	}
 	updates := []update{list}
-	if path == "/ui/keys" {
+	switch {
+	case path == "/ui/keys":
 		summary, err := regionUpdate(ctx, "keys-summary", keysSummary(f))
 		if err != nil {
 			return nil, err
 		}
 		updates = append(updates, summary)
-	} else if mine {
+	case path == canariesPath:
+		canaries, err := s.readCanaries(ctx)
+		if err != nil {
+			return nil, err
+		}
+		region, err := regionUpdate(ctx, "canaries", canaryList(canaries))
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, region)
+	case mine:
 		pane, err := s.keyUpdates(ctx, path)
 		if err != nil {
 			return nil, err

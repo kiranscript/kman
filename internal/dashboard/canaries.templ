@@ -1,0 +1,122 @@
+package dashboard
+
+import "strconv"
+
+// keysMore leads from the key list to what else lies under Keys.
+templ keysMore() {
+	<nav class="keys-more" aria-label="Also under Keys">
+		<a href={ link(canariesPath) } hx-get={ link(canariesPath) } hx-target="#pane" hx-push-url="true">
+			@icon(iconShield)
+			<span>Canaries</span>
+		</a>
+		<a href={ link(sourcesPath) } hx-get={ link(sourcesPath) } hx-target="#pane" hx-push-url="true">
+			@icon(iconCheck)
+			<span>Known sources</span>
+		</a>
+	</nav>
+}
+
+// keysTraps is what the pane with no key selected says of canaries and known
+// sources.
+templ keysTraps(f fleet) {
+	{{ watching, fired := canaryCounts(f.canaries) }}
+	<section class="section">
+		<h2>Traps and trusted places</h2>
+		<ul class="traps">
+			<li>
+				<p class="trap-title">
+					<a href={ link(canariesPath) } hx-get={ link(canariesPath) } hx-target="#pane" hx-push-url="true">Canaries</a>
+					if fired > 0 {
+						@badge("state", look{"bad", iconBolt, strconv.Itoa(fired) + " fired"})
+					}
+				</p>
+				<p>
+					if watching == 0 {
+						No canary yet. A
+						{ " " }
+						@hint("Canary key")
+						planted where a leak would find it tells you when somebody reads that place.
+					} else {
+						{ canaryNumber(watching) } planted. Any use of one raises a critical alert.
+					}
+				</p>
+			</li>
+			<li>
+				<p class="trap-title">
+					<a href={ link(sourcesPath) } hx-get={ link(sourcesPath) } hx-target="#pane" hx-push-url="true">Known sources</a>
+				</p>
+				<p>
+					if f.known == 0 {
+						No known source yet. A
+						{ " " }
+						@hint("Known source")
+						is a place you say is yours, so that kman does not warn about it.
+					} else {
+						{ counted(f.known, "known source") }: places you said are yours, which never count as new.
+					}
+				</p>
+			</li>
+		</ul>
+	</section>
+}
+
+templ canariesPane(list canaryRows) {
+	@paneHeader(paneHead{title: "Canaries", meta: words("Keys nobody should ever use. Any use of one raises a critical alert."), actions: newCanaryButton()})
+	@liveRegion("canaries", canaryList(list))
+}
+
+templ newCanaryButton() {
+	<a class="button button-primary" href={ link(newCanaryPath) } hx-get={ link(newCanaryPath) } hx-target="#pane" hx-push-url="true">New canary</a>
+}
+
+templ canaryList(list canaryRows) {
+	<div class="canaries">
+		if len(list.Canaries) == 0 {
+			<div class="next-step tone-info">
+				@icon(iconShield)
+				<div>
+					<p><strong>No canary yet.</strong> Plant one where a leak would find it: a repository’s .env file, a wiki page, a CI secret. If anyone sends it to kman, you get a critical alert that names that place.</p>
+					<p>
+						It is a
+						{ " " }
+						@hint("Virtual key")
+						like any other to whoever reads it, and it forwards nothing.
+					</p>
+					<a class="button button-primary" href={ link(newCanaryPath) } hx-get={ link(newCanaryPath) } hx-target="#pane" hx-push-url="true">Plant a canary</a>
+					<p>Or, in a terminal:</p>
+					@command(cmdCreateCanary(newCanary{planted: "the deploy repo’s .env"}))
+				</div>
+			</div>
+		} else {
+			<p>
+				A
+				{ " " }
+				@hint("Canary key")
+				is armed until it is used, and fired from then until you arm it again.
+			</p>
+			<ul class="canary-list">
+				for _, c := range list.Canaries {
+					<li>
+						<p class="canary-head">
+							<a href={ link(keyPath(c.ID)) } hx-get={ link(keyPath(c.ID)) } hx-target="#pane" hx-push-url="true">
+								@untrusted(keyLabel(c.Name, c.ID))
+							</a>
+							@stateBadge(state(c.State))
+						</p>
+						<p>
+							Planted at
+							{ " " }
+							<strong>
+								@untrusted(c.Planted)
+							</strong>
+						</p>
+						<p class="canary-use">
+							@prose(canaryUse(c)...)
+						</p>
+					</li>
+				}
+			</ul>
+			@command(cmdListCanaries())
+		}
+	</div>
+}
