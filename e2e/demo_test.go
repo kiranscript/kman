@@ -251,3 +251,29 @@ func screenshot(t *testing.T, ctx context.Context, name string) {
 		t.Fatal(err)
 	}
 }
+
+// A closed terminal ends the demo as Ctrl+C does, and the directory goes with it.
+func TestDemoIsDeletedWhenTheTerminalCloses(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no hangup")
+	}
+	notInContainer(t)
+	h := newHome(t)
+	for _, sig := range []syscall.Signal{syscall.SIGHUP, syscall.SIGTERM} {
+		d := startDemo(t, h)
+		if err := d.cmd.Process.Signal(sig); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-d.exited:
+			if err != nil {
+				t.Errorf("kman demo ended with %v after %v", err, sig)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatalf("kman demo did not end after %v", sig)
+		}
+		if _, err := os.Stat(d.dir); !os.IsNotExist(err) {
+			t.Errorf("the demo's install is still at %s after %v", d.dir, sig)
+		}
+	}
+}
