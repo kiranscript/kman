@@ -1,11 +1,72 @@
 package dashboard
 
-// keysAdmin names the commands the pages of this section use.
-type keysAdmin interface{}
+import (
+	"context"
+	"net/http"
+	"strings"
+)
 
-// keysSection is the virtual keys, canaries among them. Its pages are not built
-// yet: it shows how to see them from a terminal.
+// keysAdmin names the commands the pages of this section use.
+type keysAdmin interface {
+	newKeyAdmin
+	keyPageAdmin
+}
+
+// keysSection is the virtual keys: the list, a key's page and creating a key.
 func (s *Server) keysSection() section {
-	return stubSection(section{id: "keys", title: "Keys", path: "/ui/keys", shortcut: "k", icon: iconKey},
-		[]string{"kman", "key", "list"}, "/ui/keys/")
+	home := func(r *http.Request) (view, error) {
+		f, err := s.readFleet(r.Context())
+		if err != nil {
+			return view{}, err
+		}
+		return view{title: "Keys", pane: keysPane(f)}, nil
+	}
+	return section{
+		id: "keys", title: "Keys", path: "/ui/keys", shortcut: "k", icon: iconKey,
+		list: func(ctx context.Context) (listView, error) {
+			f, err := s.readFleet(ctx)
+			if err != nil {
+				return listView{}, err
+			}
+			return f.list(ctx), nil
+		},
+		pages: []pageRoute{{path: "/ui/keys", render: home}, {path: newKeyPath, render: s.newKeyView}, {path: "/ui/keys/", prefix: true, render: s.keyView}},
+		routes: []route{
+			{path: newKeyPath, methods: []string{"POST"}, handle: (*Server).newKeyChange},
+			{path: "/ui/keys/", prefix: true, methods: []string{"POST"}, handle: (*Server).keyChange},
+		},
+		live: s.onChange(s.keysUpdates),
+	}
+}
+
+// keysUpdates keeps the key list current wherever a row of it may be open, and
+// the pane when it is one of this section's.
+func (s *Server) keysUpdates(ctx context.Context, path string) ([]update, error) {
+	mine := path == "/ui/keys" || strings.HasPrefix(path, "/ui/keys/")
+	if !mine && !isIncidentPath(path) {
+		return nil, nil
+	}
+	f, err := s.readFleet(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := listUpdate(ctx, "keys", f.rows(ctx))
+	if err != nil {
+		return nil, err
+	}
+	updates := []update{list}
+	if path == "/ui/keys" {
+		summary, err := regionUpdate(ctx, "keys-summary", keysSummary(f))
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, summary)
+	} else if mine {
+		pane, err := s.keyUpdates(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, pane...)
+	}
+	return updates, nil
 }

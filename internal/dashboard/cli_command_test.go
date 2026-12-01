@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -31,6 +32,9 @@ type commandCase struct {
 	// seed prepares an install, the same way on every one, and returns the
 	// dashboard path that opens the action's confirmation.
 	seed func(d *live) string
+	// review, in place of seed, is for a confirmation that follows a form: it
+	// returns the form's address and what is filled into it.
+	review func(d *live) (string, url.Values)
 	// typed is what the operator fills into the confirmation, name by name, and
 	// input what is typed at the command's prompt.
 	typed []string
@@ -143,10 +147,20 @@ func TestEveryActionShowsTheCommandThatDoesIt(t *testing.T) {
 	for _, c := range commandCases {
 		t.Run(c.name, func(t *testing.T) {
 			byPage, byCommand := serveDashboard(t), serveDashboard(t)
-			pagePath, commandPath := c.seed(byPage), c.seed(byCommand)
+			// opens seeds an install and returns what shows it the confirmation.
+			opens := func(d *live) (string, func(*signedIn) answer) {
+				if c.review != nil {
+					path, form := c.review(d)
+					return path, func(o *signedIn) answer { return o.post(path, form) }
+				}
+				path := c.seed(d)
+				return path, func(o *signedIn) answer { return o.get(path) }
+			}
+			_, onPage := opens(byPage)
+			commandPath, onCommand := opens(byCommand)
 			seededPage, seededCommand := len(byPage.actions()), len(byCommand.actions())
 
-			shown := confirmationOn(byCommand.operator().get(commandPath).body)
+			shown := confirmationOn(onCommand(byCommand.operator()).body)
 			m := shownCommandCode.FindStringSubmatch(shown)
 			if m == nil {
 				t.Fatalf("%s shows no command", commandPath)
@@ -154,7 +168,7 @@ func TestEveryActionShowsTheCommandThatDoesIt(t *testing.T) {
 			byCommand.runShown(t, html.UnescapeString(m[1]), c.input)
 
 			o := byPage.operator()
-			action, form := confirmed(t, o, pagePath, c.typed...)
+			action, form := confirmedOn(t, onPage(o).body, c.typed...)
 			if got := o.post(action, form); got.status != 200 {
 				t.Fatalf("POST %s: %d %s", action, got.status, readable(got.body))
 			}

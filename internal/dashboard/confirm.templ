@@ -73,6 +73,7 @@ templ inlineConfirm(c confirmation) {
 		// method is dialog, and it is not in one.
 		<form
 			hx-post={ link(c.action) }
+			id={ c.id + "-form" }
 			hx-target="#pane"
 			if c.needScript {
 				method="dialog"
@@ -98,6 +99,9 @@ templ inlineConfirm(c confirmation) {
 			}
 			<div class="actions">
 				<button type="submit" class={ "button", templ.KV("button-danger", c.danger), templ.KV("button-primary", !c.danger) }>{ c.submit }</button>
+				if c.also != nil {
+					@c.also
+				}
 				<a class="button" href={ link(c.cancel) } hx-get={ link(c.cancel) } hx-target="#pane" hx-replace-url="true">Cancel</a>
 			</div>
 		</form>

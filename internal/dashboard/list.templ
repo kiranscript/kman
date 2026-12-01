@@ -15,6 +15,9 @@ templ listPanel(l listView, current string) {
 				@l.actions
 			}
 		</header>
+		if l.tools != nil {
+			@l.tools
+		}
 		<div class="list-frame">
 			@newRowsPill(l.id)
 			// A list with nothing in it has nothing to focus, and may still scroll.

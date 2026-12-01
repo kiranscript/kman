@@ -23,6 +23,8 @@ type confirmation struct {
 	needScript bool            // it takes or returns a secret: no plain-form fallback
 	// choices, when set, picks among the ways the action can be done.
 	choices templ.Component
+	// also is a further button beside the action's.
+	also templ.Component
 	// commandNote is what to know on running the command.
 	commandNote string
 	// asked says the operator asked for it: it takes the focus as it appears

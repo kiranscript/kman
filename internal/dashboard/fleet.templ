@@ -1,0 +1,86 @@
+package dashboard
+
+templ newKeyButton() {
+	<a class="button button-primary" href={ link(newKeyPath) } hx-get={ link(newKeyPath) } hx-target="#pane" hx-push-url="true">New key</a>
+}
+
+// keyRowTags is how a listed key stands. The marks are what the list's filters
+// read, and travel with the row's words through a live update.
+templ keyRowTags(k listedKey) {
+	{{ l := keyState(k.key).look() }}
+	<span class="key-tags" data-key-state={ string(keyState(k.key)) } data-key-risk?={ len(k.risks) > 0 }>
+		@badge("state", l)
+		if len(k.risks) > 0 {
+			<span class="badge badge-risk tone-warn">
+				@icon(iconHigh)
+				<span><span class="sr-only">At risk: </span>{ k.riskWords(ctx) }</span>
+			</span>
+		}
+	</span>
+}
+
+// keyFilters narrow the list in the page alone (static/pages/keys.js).
+templ keyFilters() {
+	<div class="list-tools" role="search" aria-label="Filter keys" data-key-filters>
+		<div class="filter-search">
+			<label class="sr-only" for="key-search">Search keys by name</label>
+			<input id="key-search" type="search" placeholder="Search by name or id" autocomplete="off" spellcheck="false" data-filter-search/>
+		</div>
+		<div class="filter-row">
+			<label class="sr-only" for="key-state">Show keys that are</label>
+			<select id="key-state" data-filter-state>
+				<option value="">Every state</option>
+				<option value="active">Active</option>
+				<option value="disabled">Disabled</option>
+				<option value="key_expired">Expired</option>
+				<option value="revoked">Revoked</option>
+			</select>
+			<label class="switch">
+				<input type="checkbox" data-filter-risk/>
+				<span>At risk only</span>
+			</label>
+		</div>
+		<p class="filter-count" role="status" data-filter-count></p>
+	</div>
+}
+
+// keysPane is the pane with no key selected.
+templ keysPane(f fleet) {
+	@paneHeader(paneHead{title: "Keys", meta: words("Nothing is selected. Open a key from the list.")})
+	@liveRegion("keys-summary", keysSummary(f))
+}
+
+templ keysSummary(f fleet) {
+	<div class="summary">
+		if len(f.keys) > 0 {
+			@gaugeRow(f.summaryGauges()...)
+			<p>
+				What makes a
+				@hint("Key at risk")
+				? An
+				@hint("Virtual key")
+				is what each app uses in place of the provider’s own key.
+			</p>
+		} else if !f.canTakeKeys() {
+			<div class="next-step tone-info">
+				@icon(iconUpstream)
+				<div>
+					<p><strong>Connect a provider first.</strong> A key forwards requests to an upstream with its credential, and there is none yet.</p>
+					<a class="button button-primary" href="/ui/upstreams" hx-get="/ui/upstreams" hx-target="#workspace" hx-push-url="true">Go to Upstreams</a>
+					<p>Or, in a terminal, which asks for the provider’s key:</p>
+					@command(cmdAddUpstream())
+				</div>
+			</div>
+		} else {
+			<div class="next-step tone-info">
+				@icon(iconKey)
+				<div>
+					<p><strong>Create your first key.</strong> Give it to an app in place of the provider’s key: kman then watches where it is used.</p>
+					<a class="button button-primary" href={ link(newKeyPath) } hx-get={ link(newKeyPath) } hx-target="#pane" hx-push-url="true">Create a key</a>
+					<p>Or, in a terminal:</p>
+					@command(cmdCreateKey(newKey{name: "my-app", upstream: f.firstUpstream()}))
+				</div>
+			</div>
+		}
+	</div>
+}

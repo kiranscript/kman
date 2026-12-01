@@ -1,0 +1,40 @@
+package dashboard
+
+// appLinesBlock shows what to paste into an app.
+templ appLinesBlock(a appSetup) {
+	<div class="app-lines">
+		if a.lines != "" {
+			<p>
+				if a.copyable {
+					Paste into the app’s environment:
+				} else {
+					The app’s environment needs:
+				}
+			</p>
+			<div class="cli">
+				<bdi hx-disable class="cli-text"><code data-copy-source>{ a.lines }</code></bdi>
+				if a.copyable {
+					<button type="button" class="copy" data-copy aria-label="Copy the lines for the app" hidden>
+						@icon(iconCopy)
+						<span data-copy-label>Copy</span>
+					</button>
+				}
+			</div>
+		}
+		if a.baseURL != "" {
+			<p>
+				if a.lines != "" {
+					Point the app’s base URL at kman:
+				} else {
+					Give the app the key in place of the provider’s, and this base URL:
+				}
+				<code>
+					@untrusted(a.baseURL)
+				</code>
+			</p>
+		}
+		if a.local {
+			<p class="footnote">That address reaches kman from the machine it runs on. An app elsewhere needs the address it reaches kman at.</p>
+		}
+	</div>
+}

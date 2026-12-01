@@ -9,7 +9,9 @@ type listView struct {
 	note  string // under the title, such as the order of the rows
 	// actions sit beside the title.
 	actions templ.Component
-	rows    []listRow
+	// tools sit under it, such as the list's filters.
+	tools templ.Component
+	rows  []listRow
 	// empty is shown while there are no rows.
 	empty *empty
 	// content replaces the rows, for a list that has none to give.

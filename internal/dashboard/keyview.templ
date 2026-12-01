@@ -1,0 +1,475 @@
+package dashboard
+
+import (
+	"strconv"
+
+	"github.com/kiranscript/kman/internal/admin"
+)
+
+templ keyPane(p *keyPage) {
+	if p.refused != nil {
+		@refusal(*p.refused)
+	}
+	{{ regions := p.regions() }}
+	<div class="key-page">
+		@liveRegion(regions[0].id, regions[0].content)
+		// Not a live region: an open confirmation is never drawn again.
+		if c := p.confirmation(); c != nil {
+			@inlineConfirm(*c)
+		}
+		for _, r := range regions[1:] {
+			@liveRegion(r.id, r.content)
+		}
+	</div>
+}
+
+templ keyHead(p *keyPage) {
+	<div class="key-head">
+		@paneHeader(paneHead{title: p.label(), badges: keyBadges(p), meta: keyMeta(p), actions: keyButtons(p)})
+		if p.canary == nil {
+			if p.key.Note != "" || len(p.key.Tags) > 0 {
+				<div class="key-about">
+					if p.key.Note != "" {
+						<p>
+							@untrusted(p.key.Note)
+						</p>
+					}
+					if len(p.key.Tags) > 0 {
+						<ul class="tags" aria-label="Tags">
+							for _, tag := range p.key.Tags {
+								<li>
+									@untrusted(tag)
+								</li>
+							}
+						</ul>
+					}
+				</div>
+			}
+			@keyStanding(p)
+		}
+	</div>
+}
+
+templ keyButtons(p *keyPage) {
+	for _, name := range p.offers() {
+		@offerButton(p.path()+"/"+name, offer{action: name, label: keyActions[name].label, danger: keyActions[name].danger}, name == "enable")
+	}
+}
+
+// keyStanding says why a key cannot be used, or why a leak of it would cost
+// more than it should.
+templ keyStanding(p *keyPage) {
+	switch p.state() {
+		case stateRevoked:
+			<div class="callout tone-neutral">
+				@icon(iconBlocked)
+				<div class="callout-body">
+					<p><strong>Revoked: every request with it is refused for good.</strong> Its history stays. Apps that used it need a new key.</p>
+				</div>
+			</div>
+		case stateDisabled:
+			<div class="callout tone-warn">
+				@icon(iconPause)
+				<div class="callout-body">
+					<p><strong>Disabled.</strong> Every request with this key is refused until you enable it.</p>
+				</div>
+			</div>
+		case stateExpiredKey:
+			<div class="callout tone-warn">
+				@icon(iconClock)
+				<div class="callout-body">
+					<p>
+						<strong>Expired.</strong>
+						@prose(own("It ran out "), when(p.key.ExpiresAt), own(". Every request with it is refused. Create a new key, or give it more time:"))
+					</p>
+					@command(cmdExtendKey(p.key.ID))
+				</div>
+			</div>
+	}
+	if risks := p.risks(); len(risks) > 0 {
+		<div class="callout tone-warn">
+			@icon(iconHigh)
+			<div class="callout-body">
+				<p>
+					<strong>
+						This is a
+						@hint("Key at risk")
+						. A leak of it would cost more than it should:
+					</strong>
+				</p>
+				<ul class="risks">
+					for _, r := range risks {
+						<li><strong>{ riskText(r, p.now) }</strong>: { riskAdvice[r.Reason] }.</li>
+					}
+				</ul>
+			</div>
+		</div>
+	}
+}
+
+templ keyIncidentCallout(p *keyPage) {
+	if i := p.openIncident(); i != nil {
+		<div class={ "next-step", "tone-" + severity(i.Severity).look().tone }>
+			@icon(severity(i.Severity).look().icon)
+			<div>
+				<p class="next-step-title">
+					<strong>Open incident { strconv.FormatInt(i.ID, 10) }</strong>
+					@severityBadge(severity(i.Severity))
+					@stateBadge(stateOf(*i))
+				</p>
+				<p>
+					@prose(theirs(rulesText(i.Rules)), own(" · "+counted(i.DetectionCount, "detection")+" · last "), when(i.LastFiredAt))
+				</p>
+				<a class="button button-primary" href={ link(incidentPath(i.ID)) } hx-get={ link(incidentPath(i.ID)) } hx-target="#pane" hx-push-url="true">Respond to this incident</a>
+			</div>
+		</div>
+	}
+}
+
+templ keyPlaces(p *keyPage) {
+	<section class="section">
+		<h2>Where it is used</h2>
+		if len(p.places.Places) == 0 {
+			@neverUsed(p)
+		} else {
+			<p class="footnote">
+				Every
+				@hint("Place")
+				the key has turned up at, with requests kman forwarded and refused, kept for good. A program is what a
+				@hint("Client")
+				calls itself.
+			</p>
+			for _, group := range placeKinds {
+				if shown, more := p.placesOf(group.kind); len(shown) > 0 {
+					@placeTable(p, group.title, group.column, shown, more)
+				}
+			}
+			if p.places.NetworksWithheld {
+				<div class="withheld">
+					<p>Networks are hidden: a network identifies a person or an office. To see them, and client addresses, turn that on:</p>
+					@command(cmdExposeAddresses())
+				</div>
+			}
+		}
+	</section>
+}
+
+templ neverUsed(p *keyPage) {
+	if p.key.Status == admin.KeyRevoked {
+		<p>It was never used.</p>
+	} else if p.state() != stateActive {
+		<p>It has never been used. Its places appear here from the first request.</p>
+	} else {
+		<div class="first-use">
+			<p class="first-use-title">
+				@icon(iconClock)
+				<strong>Waiting for its first request</strong>
+			</p>
+			<p>Give the app these, and run it. Where it calls from appears here by itself, a few seconds after the request.</p>
+			@appLinesBlock(appLines(p.upstream.SDKEnv, p.upstream.BaseURL, ""))
+			<p>The key itself was shown once, when it was made: kman cannot show it again. If you have lost it, rotate the key to get a new one.</p>
+		</div>
+	}
+}
+
+templ placeTable(p *keyPage, title, column string, shown []admin.Place, more int) {
+	<div class="table-block">
+		<h3>{ title }</h3>
+		<table class="table places">
+			<thead>
+				<tr>
+					<th scope="col">{ column }</th>
+					<th scope="col">First seen</th>
+					<th scope="col">Last seen</th>
+					<th scope="col" class="number">Forwarded</th>
+					<th scope="col" class="number">Refused</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, place := range shown {
+					<tr>
+						<td>
+							@prose(placeName(place))
+							@knownMarks(place.Known)
+						</td>
+						<td>
+							@relTime(place.FirstSeen)
+						</td>
+						<td>
+							@relTime(place.LastSeen)
+						</td>
+						<td class="number">{ strconv.FormatInt(place.Requests, 10) }</td>
+						<td class={ "number", templ.KV("is-refused", place.Refused > 0) }>{ strconv.FormatInt(place.Refused, 10) }</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+		if more > 0 {
+			<p class="footnote">{ strconv.Itoa(more) } more, seen longer ago:</p>
+			@command(cmdKeyPlaces(p.key.ID))
+		}
+	</div>
+}
+
+// knownMarks flags what a known source names.
+templ knownMarks(sources []admin.SourceMatch) {
+	for _, source := range sources {
+		<span class="known">
+			@icon(iconCheck)
+			<span>
+				Known:
+				{ " " }
+				@untrusted(source.Label)
+			</span>
+		</span>
+	}
+}
+
+templ keyCallers(p *keyPage) {
+	<section class="section">
+		<h2>Callers, last 7 days</h2>
+		if len(p.callers.Callers) == 0 {
+			<p>No request in the last 7 days.</p>
+		} else {
+			<table class="table callers">
+				<thead>
+					<tr>
+						<th scope="col">Program</th>
+						<th scope="col">From</th>
+						<th scope="col" class="number">Forwarded</th>
+						<th scope="col" class="number">Refused</th>
+						<th scope="col">Last seen</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, c := range callers(p) {
+						<tr>
+							<td>
+								if c.Client == "" {
+									Unknown
+								} else {
+									@untrusted(c.Client)
+								}
+							</td>
+							<td>
+								if callerFrom(c) == "" && c.Address == "" {
+									Unknown
+								}
+								if from := callerFrom(c); from != "" {
+									<span class="from">
+										@untrusted(from)
+									</span>
+								}
+								if c.Address != "" {
+									<code class="from">
+										@untrusted(c.Address)
+									</code>
+								}
+								@knownMarks(c.Known)
+							</td>
+							<td class="number">{ strconv.FormatInt(c.Requests, 10) }</td>
+							<td class={ "number", templ.KV("is-refused", c.Refused > 0) }>{ strconv.FormatInt(c.Refused, 10) }</td>
+							<td>
+								@relTime(c.LastSeen)
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			if p.callers.Total > shownCallers {
+				<p class="footnote">The { strconv.Itoa(shownCallers) } most recently seen of { counted(p.callers.Total, "caller") }:</p>
+				@command(cmdKeyCallers(p.key.ID))
+			}
+			if p.callers.AddressesWithheld {
+				<p class="footnote">Client addresses are hidden here too.</p>
+			}
+		}
+	</section>
+}
+
+templ keyIncidents(p *keyPage) {
+	<section class="section">
+		<h2>Incidents</h2>
+		if len(p.incidents.Incidents) == 0 {
+			<p>
+				No
+				@hint("Incident")
+				on this key.
+			</p>
+		} else {
+			<ul class="incident-list">
+				for _, i := range p.incidents.Incidents {
+					<li>
+						<a href={ link(incidentPath(i.ID)) } hx-get={ link(incidentPath(i.ID)) } hx-target="#pane" hx-push-url="true">{ incidentWord(i.ID) }</a>
+						@severityBadge(severity(i.Severity))
+						<span class="incident-rules">
+							@untrusted(rulesText(i.Rules))
+						</span>
+						@stateBadge(stateOf(i))
+						<span class="incident-when">
+							@relTime(i.LastFiredAt)
+						</span>
+					</li>
+				}
+			</ul>
+			if p.incidents.More {
+				<p class="footnote">There are older ones:</p>
+				@command(cmdIncidentsOf(p.key.ID))
+			}
+		}
+	</section>
+}
+
+templ keySpend(p *keyPage) {
+	<section class="section">
+		<h2>Spend and expiry</h2>
+		@gaugeRow(spendGauge("Today", p.key.Spend, false, p.metered(), p.policy), spendGauge("This month", p.key.Spend, true, p.metered(), p.policy), expiryGauge(p.key, p.policy, p.now))
+		if p.metered() {
+			<p class="footnote">
+				A
+				@hint("Spend cap")
+				refuses requests past it. A
+				@hint("Soft budget")
+				only warns.
+			</p>
+		}
+	</section>
+}
+
+templ keyPolicySection(p *keyPage) {
+	<section class="section">
+		<h2>Policy</h2>
+		<dl class="settings">
+			if p.key.Upstream != "" {
+				<div>
+					<dt>Forwards to</dt>
+					<dd>
+						@untrusted(p.key.Upstream + " · credential " + p.key.Credential)
+					</dd>
+				</div>
+			}
+			for _, line := range p.policy.settings(p.metered()) {
+				<div class={ templ.KV("is-risk", line.warn && p.state() == stateActive) }>
+					<dt>{ line.name }</dt>
+					<dd>
+						@untrusted(line.value)
+					</dd>
+				</div>
+			}
+		</dl>
+		if p.policy.unknown {
+			<p class="footnote">This key’s policy holds settings this page does not show. See it whole:</p>
+			@command(cmdShowKey(p.key.ID))
+		}
+		<p class="footnote">Policy is read-only here. docs/policy.md says how to change it from a terminal.</p>
+	</section>
+}
+
+templ keyKnown(p *keyPage) {
+	<section class="section">
+		<h2>Known sources</h2>
+		if len(p.known) == 0 {
+			<p>
+				No
+				@hint("Known source")
+				applies to this key.
+			</p>
+		} else {
+			<table class="table">
+				<thead>
+					<tr>
+						<th scope="col">Label</th>
+						<th scope="col">What</th>
+						<th scope="col">Applies to</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, k := range p.known {
+						<tr>
+							<td>
+								@untrusted(k.Label)
+							</td>
+							<td>
+								@untrusted(sourceWhat(k))
+							</td>
+							<td>{ sourceScope(k) }</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			<p class="footnote">A known source never counts as a new location. It never silences a canary.</p>
+		}
+		<p class="footnote">Manage them from a terminal:</p>
+		@command(cmdKnownSources(p.key.ID))
+	</section>
+}
+
+templ keyRotations(p *keyPage) {
+	<section class="section">
+		<h2>Rotation history</h2>
+		<p class="footnote">
+			The key id never changes. Each
+			@hint("Rotation")
+			gives the key a new secret.
+		</p>
+		if len(p.rotations.Rotations) == 0 {
+			<p>
+				@prose(own("Never rotated. Its secret is the one made when the key was created, "), when(p.key.CreatedAt), own("."))
+			</p>
+		} else {
+			<table class="table rotations">
+				<thead>
+					<tr>
+						<th scope="col">Rotated</th>
+						<th scope="col">By</th>
+						<th scope="col">Old secret</th>
+					</tr>
+				</thead>
+				<tbody>
+					for _, r := range p.rotations.Rotations {
+						<tr>
+							<td>
+								@relTime(r.At)
+							</td>
+							<td>
+								@untrusted(r.Actor)
+							</td>
+							<td>
+								@prose(oldSecret(p, r)...)
+								if r.IncidentID != 0 {
+									<a href={ link(incidentPath(r.IncidentID)) } hx-get={ link(incidentPath(r.IncidentID)) } hx-target="#pane" hx-push-url="true">{ incidentWord(r.IncidentID) }</a>
+								}
+							</td>
+						</tr>
+					}
+				</tbody>
+			</table>
+			if p.rotations.Total > len(p.rotations.Rotations) {
+				@command(cmdKeyRotations(p.key.ID))
+			}
+		}
+	</section>
+}
+
+templ canaryFacts(p *keyPage) {
+	<section class="section">
+		<h2>Planted at</h2>
+		<p>
+			This is a
+			@hint("Canary key")
+			. It forwards nothing, and any use of it raises an alert.
+		</p>
+		<blockquote class="planted">
+			@untrusted(p.canary.Planted)
+		</blockquote>
+		if p.canary.LastFiredAt != nil {
+			<p>
+				@prose(own("Used "+counted(p.canary.Fires, "time")+", last "), when(*p.canary.LastFiredAt), own("."))
+			</p>
+		} else {
+			<p>Nothing has used it.</p>
+		}
+		<p>Change it and arm it again from a terminal:</p>
+		@command(cmdShowCanary(p.canary.ID))
+	</section>
+}

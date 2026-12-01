@@ -113,6 +113,9 @@ func rotateConfirmation(t keyTarget, grace string) confirmation {
 	if t.key.Status == admin.KeyDisabled {
 		c.spares = append(c.spares, "The key stays disabled until you enable it.")
 	}
+	if t.key.Expired {
+		c.spares = append(c.spares, "The key has expired: the new secret is refused too, until you give it more time.")
+	}
 	if t.incident != 0 {
 		c.does = append(c.does, resolves(t.incident))
 	}

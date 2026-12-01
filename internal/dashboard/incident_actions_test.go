@@ -33,10 +33,16 @@ var hiddenInput = regexp.MustCompile(`<input type="hidden" name="([^"]*)" value=
 // hidden fields, with what the operator types added.
 func confirmed(t *testing.T, o *signedIn, path string, typed ...string) (string, url.Values) {
 	t.Helper()
-	c := confirmationOn(o.get(path).body)
+	return confirmedOn(t, o.get(path).body, typed...)
+}
+
+// confirmedOn is confirmed for a confirmation already on the page.
+func confirmedOn(t *testing.T, page string, typed ...string) (string, url.Values) {
+	t.Helper()
+	c := confirmationOn(page)
 	m := formAction.FindStringSubmatch(c)
 	if m == nil {
-		t.Fatalf("%s opens no confirmation", path)
+		t.Fatalf("no confirmation is open: %s", readable(paneOf(page)))
 	}
 	form := url.Values{}
 	for _, f := range hiddenInput.FindAllStringSubmatch(c, -1) {

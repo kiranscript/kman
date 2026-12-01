@@ -40,6 +40,18 @@ func keyLabel(name, id string) string {
 	return id
 }
 
+// describedBy names what explains a field: its help, and what is wrong with it.
+func describedBy(field, problem string, help bool) string {
+	var ids []string
+	if problem != "" {
+		ids = append(ids, field+"-error")
+	}
+	if help {
+		ids = append(ids, field+"-help")
+	}
+	return strings.Join(ids, " ")
+}
+
 // sentence is s with its first letter in upper case.
 func sentence(s string) string {
 	if s == "" {

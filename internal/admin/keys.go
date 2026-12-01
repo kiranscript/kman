@@ -196,22 +196,37 @@ func checkTTL(ttl, max int64) error {
 // seconds is n seconds as a duration. Callers keep n within maxLifetime.
 func seconds(n int64) time.Duration { return time.Duration(n) * time.Second }
 
+// A FieldProblem is what is wrong with one field of a request.
+type FieldProblem struct {
+	Field, Message string
+}
+
+// CheckKeyRequest says what is wrong with a new key's name, note and tags, in
+// that order: the rules CreateKey keeps for them, for a form to show beside
+// each field. It reads nothing, so a name already taken is not found here.
+func CheckKeyRequest(req CreateKeyRequest) []FieldProblem {
+	var out []FieldProblem
+	check := func(field string, err error) {
+		if err != nil {
+			out = append(out, FieldProblem{Field: field, Message: err.Error()})
+		}
+	}
+	if req.Name != "" {
+		check("name", checkName("key", req.Name))
+	}
+	check("note", checkNote(req.Note))
+	check("tags", checkTags(req.Tags))
+	return out
+}
+
 // CreateKey mints a new virtual key on an upstream. The secret is returned
 // once, here: only its hash is stored.
 func (s *Service) CreateKey(ctx context.Context, req CreateKeyRequest) (CreatedKey, error) {
-	if req.Name != "" {
-		if err := checkName("key", req.Name); err != nil {
-			return CreatedKey{}, err
-		}
-	}
 	if req.Upstream == "" {
 		return CreatedKey{}, errorf(CodeInvalid, "a key needs an upstream")
 	}
-	if err := checkNote(req.Note); err != nil {
-		return CreatedKey{}, err
-	}
-	if err := checkTags(req.Tags); err != nil {
-		return CreatedKey{}, err
+	if problems := CheckKeyRequest(req); len(problems) > 0 {
+		return CreatedKey{}, errorf(CodeInvalid, "%s", problems[0].Message)
 	}
 	tags, err := marshalTags(req.Tags)
 	if err != nil {
