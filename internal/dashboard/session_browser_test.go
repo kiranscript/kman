@@ -360,7 +360,7 @@ func (k *keeping) Write(b []byte) (int, error) {
 // page's own script does.
 func (b *browser) remember(what string) {
 	b.t.Helper()
-	b.run(`addEventListener('pageshow', (e) => { if (e.persisted) console.log('restored holding=' + document.documentElement.outerHTML.includes(` + quoteJS(what) + `)) })`)
+	b.run(`addEventListener('pageshow', (e) => { if (e.persisted) console.log('restored holding=' + (` + everywhere + `).includes(` + quoteJS(what) + `)) })`)
 }
 
 // restored is what such a page said, and "" if none was brought back.
@@ -417,7 +417,9 @@ func TestDashboardBackShowsNoSecret(t *testing.T) {
 			b.until("the secret to go", `!document.querySelector('#modal dialog')`)
 			absent("after closing")
 
-			// Left open, it goes with the page.
+			// Left open, it goes with the page, and so does what was typed into a
+			// field for a secret.
+			b.run(`const f = document.createElement('input'); f.type = 'password'; document.querySelector('.pane-body').append(f); f.value = ` + quoteJS(sampleSecret))
 			rotate()
 			b.remember(sampleSecret)
 			b.run(`location.assign('/ui/audit')`)

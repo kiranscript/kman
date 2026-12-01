@@ -83,7 +83,7 @@ func signInBrowser(t *testing.T, ctx context.Context, link *url.URL) {
 		chromedp.Navigate(link.String()),
 		chromedp.WaitVisible(chromedp.CSS(`button[type=submit]`)),
 		chromedp.Click(chromedp.CSS(`button[type=submit]`)),
-		chromedp.WaitVisible(chromedp.CSS("main.workspace")))
+		chromedp.WaitVisible(chromedp.CSS("main#pane")))
 }
 
 func browserCookie(t *testing.T, ctx context.Context, origin string) *network.Cookie {
@@ -111,6 +111,8 @@ func TestDashboardBrowserSignIn(t *testing.T) {
 	signInBrowser(t, ctx, link)
 	cookie := browserCookie(t, ctx, origin)
 	browserRun(t, ctx,
+		// A change waits a second after the page appears.
+		chromedp.WaitReady(chromedp.CSS(`html[data-settled]`)),
 		chromedp.Click(chromedp.CSS(`form[action="/ui/logout"] button`)),
 		chromedp.WaitVisible(chromedp.CSS("details")))
 	status, _, ended := dashboardRequest(t, s.admin, link.Host, "GET", "/ui/", cookie.Name+"="+cookie.Value)

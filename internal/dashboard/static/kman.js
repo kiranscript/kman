@@ -100,7 +100,13 @@
   function followed(event) {
     const anchor = event.target.closest?.('a[href]');
     if (!anchor || anchor.origin !== location.origin) return;
-    if (anchor.getAttribute('href').startsWith('#')) return;
+    const here = anchor.getAttribute('href');
+    if (here.startsWith('#')) {
+      // Within the page: nothing is sent, and no address is added to Back.
+      event.preventDefault();
+      document.getElementById(here.slice(1))?.focus();
+      return;
+    }
     const modified = event.ctrlKey || event.metaKey || event.shiftKey || event.button === 1;
     if (anchor.hasAttribute('hx-get') && !modified) return; // htmx asks, below
     whenAllowed(event, () => location.assign(anchor.href));
@@ -171,9 +177,9 @@
       arrivedOrFailed();
       kman.link.ended();
     } else if (xhr.kmanEpoch !== kman.link.epoch() || kman.link.quiet()) {
-      event.preventDefault();
+      event.preventDefault(); // whoever answered may no longer be trusted
       arrivedOrFailed();
-      toast('blocked');
+      toast(event.detail.requestConfig.verb === 'get' ? 'blocked-answer' : 'unshown');
     }
   });
   document.addEventListener('htmx:beforeSwap', (event) => {

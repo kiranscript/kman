@@ -155,6 +155,12 @@ func TestDashboardWorksByKeyboard(t *testing.T) {
 	}
 	b.press(kb.Tab)
 	expect("A #pane") // the way past the rail
+	b.press(kb.Enter)
+	expect("MAIN pane")
+	if got := eval[string](b, `location.href.slice(location.origin.length)`); got != "/ui/" {
+		t.Errorf("skipping to the content changed the address to %s", got)
+	}
+	b.run(`document.querySelector('.skip').focus()`)
 	b.press(kb.Tab)
 	expect("A /ui/")
 	b.press(kb.Tab)

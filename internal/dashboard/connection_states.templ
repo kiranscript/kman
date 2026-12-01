@@ -112,6 +112,12 @@ templ overlays(sections []section, signIn []string) {
 	<template id="toast-copy-failed">
 		@toast(look{"warn", iconHigh, "Could not copy. Select the text and copy it yourself."})
 	</template>
+	<template id="toast-blocked-answer">
+		@toast(look{"warn", iconOffline, "kman’s answer was not shown: the connection was lost while it was on the way."})
+	</template>
+	<template id="toast-unshown">
+		@toast(look{"warn", iconHigh, "kman’s answer was not shown, so check what changed before you try again."})
+	</template>
 	<template id="toast-error">
 		@toast(look{"warn", iconHigh, "kman could not answer that. Check what changed before you try again."})
 	</template>

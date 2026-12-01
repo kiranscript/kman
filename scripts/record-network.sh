@@ -61,7 +61,7 @@ run dashboard --print-link
 # Dial loopback directly so resolving the browser's reserved .localhost name is
 # outside this recorder. The HTTP authority is still the dashboard's origin.
 python3 -I - "$work/out" <<'PYD'
-import http.client, sys, urllib.parse
+import http.client, re, sys, urllib.parse
 
 with open(sys.argv[1]) as output:
     link = next(line.strip() for line in output if line.startswith("http://"))
@@ -80,7 +80,29 @@ headers.update({"Origin": origin.scheme + "://" + origin.netloc,
 resp = request("POST", origin.path, headers, body="")
 assert resp.status == 303
 headers["Cookie"] = resp.getheader("Set-Cookie").split(";", 1)[0]
-assert request("GET", "/ui/", headers).status == 200
+def page(path):
+    conn.request("GET", path, headers=headers)
+    resp = conn.getresponse()
+    assert resp.status == 200, path
+    return resp.read().decode()
+
+# What a signed-in page loads and asks for by itself: its files, the two checks
+# it makes after losing the server, and its live stream.
+html = page("/ui/")
+for asset in re.findall(r'(?:src|href)="(/ui/static/[^"]+)"', html):
+    page(asset)
+for path in ("/ui/keys", "/ui/upstreams", "/ui/feed", "/ui/audit"):
+    page(path)
+page_id = re.search(r'name="kman-page" content="([A-Z2-7]+)"', html).group(1)
+assert request("GET", "/ui/alive?page=" + page_id + "&nonce=" + "n" * 32, {"Host": origin.netloc}).status == 200
+assert request("GET", "/ui/session", headers).status == 204
+stream = http.client.HTTPConnection("127.0.0.1", origin.port, timeout=5)
+stream.request("GET", "/ui/stream?page=" + page_id + "&path=%2Fui%2F", headers=headers)
+live = stream.getresponse()
+assert live.status == 200
+while live.readline() != b"event: ready\n":
+    pass
+stream.close()
 assert request("POST", "/ui/logout", headers, body="").status == 303
 conn.close()
 PYD
