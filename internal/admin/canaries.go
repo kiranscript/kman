@@ -101,6 +101,7 @@ type CreatedCanary struct {
 // CanaryList is every canary, oldest first.
 type CanaryList struct {
 	Canaries []Canary `json:"canaries"`
+	ProxyURL string   `json:"proxy_url,omitempty" doc:"The running proxy origin as reached from the server host, including its bound port: where a new canary's base_url starts, if the address is one a thief could reach. Absent when the proxy is not listening."`
 }
 
 // CanaryRef names a canary by its key id.
@@ -373,6 +374,9 @@ func (s *Service) CreateCanary(ctx context.Context, req CreateCanaryRequest) (Cr
 // ListCanaries returns every canary, oldest first, revoked ones too.
 func (s *Service) ListCanaries(ctx context.Context) (CanaryList, error) {
 	out := CanaryList{Canaries: []Canary{}}
+	if s.proxyURL != nil {
+		out.ProxyURL = s.proxyURL()
+	}
 	err := s.read(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {
