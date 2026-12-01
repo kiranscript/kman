@@ -81,9 +81,9 @@ func init() {
 			everywhere("after the canary's modal closed")
 			until(t, p.ctx, `location.pathname !== '`+create+`'`)
 			canary := browserResult(t, p.ctx, chromedp.Evaluate[string](`location.pathname`))
-			browserRun(t, p.ctx, chromedp.Evaluate[chromedp.Void](`location.assign('/ui/keys/known-sources')`))
+			browserRun(t, p.ctx, chromedp.Evaluate[chromedp.Void](`setTimeout(() => location.assign('/ui/keys/known-sources'))`))
 			until(t, p.ctx, `location.pathname === '/ui/keys/known-sources' && document.documentElement.dataset.link === 'live'`)
-			browserRun(t, p.ctx, chromedp.Evaluate[chromedp.Void](`history.back()`))
+			browserRun(t, p.ctx, chromedp.Evaluate[chromedp.Void](`setTimeout(() => history.back())`))
 			until(t, p.ctx, `location.pathname === '`+canary+`' && document.documentElement.dataset.link === 'live'`)
 			everywhere("after Back to the canary")
 		},
