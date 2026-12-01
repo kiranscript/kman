@@ -38,6 +38,9 @@ templ document(assets, title string, signedIn *shell, scripts ...string) {
 				data-signed-in
 			}
 		>
+			if demoOf(ctx) != nil {
+				@demoBanner()
+			}
 			{ children... }
 		</body>
 	</html>
@@ -66,7 +69,7 @@ templ workspace(f frame) {
 }
 
 templ paneBody(f frame) {
-	<div class="pane-body" data-section={ f.section } data-command={ f.commandLine() }>
+	<div class="pane-body" data-section={ f.section } data-command={ f.commandLine(ctx) }>
 		@f.view.pane
 		@paneChanged()
 	</div>

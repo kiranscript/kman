@@ -29,6 +29,7 @@ type attention struct {
 	metered     bool         // some spend is known
 	lastRequest *admin.Event // nil when none is recorded
 	upstreams   int
+	guide       *guide // the demo's first step, or nil
 }
 
 // firstRun says nothing is connected yet, and nothing waits for an answer.
@@ -117,6 +118,7 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if a.prices, err = s.auth.PriceDataStatus(ctx); err != nil {
 		return a, err
 	}
+	a.guide = s.demoGuide(ctx, a)
 	events, err := s.auth.Events(ctx, admin.EventQuery{Limit: 1})
 	if err != nil {
 		return a, err

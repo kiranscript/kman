@@ -1,0 +1,25 @@
+package dashboard
+
+// demoBanner is on every page of the demo, the sign-in pages included, so that
+// nobody takes what they see for an install.
+templ demoBanner() {
+	<div class="demo-banner tone-warn" role="note">
+		<strong class="demo-tag">DEMO</strong>
+		<span>Mock upstream, fake data. Nothing here is real, and nothing leaves this machine.</span>
+		<span class="demo-more">Stopping kman demo deletes it all.</span>
+	</div>
+}
+
+// demoGuideStep is the first thing the demo says: where to look.
+templ demoGuideStep(g guide) {
+	<div class="next-step tone-critical demo-guide">
+		@icon(iconCritical)
+		<div>
+			<p><strong>Start here.</strong></p>
+			<p>
+				@prose(own("A decoy key was just used from "), theirs(g.from), own(". Open it."))
+			</p>
+			<a class="button button-primary" href={ link(incidentPath(g.incident)) } hx-get={ link(incidentPath(g.incident)) } hx-target="#pane" hx-push-url="true">Open the incident</a>
+		</div>
+	</div>
+}

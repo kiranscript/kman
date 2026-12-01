@@ -62,6 +62,29 @@ func cmdServe(ctx context.Context, args []string, s *sys) int {
 }
 
 func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts vault.Options) error {
+	return serveWith(ctx, s, log, configDir, opts, serveExtras{})
+}
+
+// serveExtras is what kman demo adds to a run of serve. A real run has none.
+type serveExtras struct {
+	// geo places client addresses when kman.yaml names no GeoIP database.
+	geo gateway.Geo
+	// demo makes the dashboard say it is a demo.
+	demo *dashboard.Demo
+	// ready is called, in a goroutine of its own, once the listeners serve. It
+	// must return soon after ctx ends: serve waits for it before it shuts down.
+	ready func(ctx context.Context, running running)
+}
+
+// running is what a run of serve tells whoever started it, once it serves.
+type running struct {
+	svc *admin.Service
+	// The addresses a client on this machine reaches each listener at. The
+	// dashboard's is its origin.
+	proxyURL, adminURL, dashboardURL string
+}
+
+func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts vault.Options, extras serveExtras) error {
 	if configDir == "" {
 		dir, _, err := defaultDirs(s.goos, s.getenv)
 		if err != nil {
@@ -220,8 +243,11 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	metrics := pipe.handler(s.now, priceDataGenerated(), more...)
 	trustedProxies := cfg.trustedProxies()
 	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus, TrustedProxies: trustedProxies}
-	if geo != nil { // a nil *geoip.DB in the interface would be a database that knows nothing
+	switch {
+	case geo != nil: // a nil *geoip.DB in the interface would be a database that knows nothing
 		gwOpts.Geo = geo
+	case extras.geo != nil:
+		gwOpts.Geo = extras.geo
 	}
 	proxy := gateway.New(gwOpts)
 	ls, err := listen(cfg, dash, log, proxy, adminHandler(svc, log, metrics))
@@ -250,8 +276,9 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 			break
 		}
 		ui = dashboard.New(origin, svc, dashboard.Options{
-			Log: log,
-			Now: s.now,
+			Log:  log,
+			Now:  s.now,
+			Demo: extras.demo,
 			ClientIP: func(r *http.Request) string {
 				if ip := gateway.ClientIP(r, trustedProxies); ip.IsValid() {
 					return ip.String()
@@ -285,6 +312,24 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	}
 	dashboardReady.Store(true)
 	log.Info("kman is running")
+	readyCtx, stopReady := context.WithCancel(ctx)
+	defer stopReady()
+	readyDone := make(chan struct{})
+	if extras.ready != nil {
+		adminURL := ""
+		for _, l := range ls {
+			if l.name == "admin" {
+				adminURL = l.localURL(cfg.AdminListen)
+				break
+			}
+		}
+		go func() {
+			defer close(readyDone)
+			extras.ready(readyCtx, running{svc: svc, proxyURL: proxyURL, adminURL: adminURL, dashboardURL: dashboardURL})
+		}()
+	} else {
+		close(readyDone)
+	}
 
 	select {
 	case <-ctx.Done():
@@ -293,6 +338,8 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 		log.Error("a listener failed; shutting down", "err", err)
 	}
 	dashboardReady.Store(false)
+	stopReady()
+	<-readyDone
 	if s.stopSignals != nil {
 		s.stopSignals() // a second signal ends the process at once
 	}

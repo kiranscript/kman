@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"context"
 	"strconv"
 	"time"
 )
@@ -23,8 +24,8 @@ type frame struct {
 	sections []section
 }
 
-func (f frame) commandLine() string {
-	line, _ := commandText(f.command)
+func (f frame) commandLine(ctx context.Context) string {
+	line, _ := commandText(demoWords(ctx, f.command))
 	return line
 }
 

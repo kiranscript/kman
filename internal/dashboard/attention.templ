@@ -73,6 +73,9 @@ templ welcome() {
 
 templ attentionSummary(a attention) {
 	<div class="summary">
+		if a.guide != nil {
+			@demoGuideStep(*a.guide)
+		}
 		@gaugeRow(a.summaryGauges()...)
 		if len(a.open) > 0 {
 			<div class="next-step tone-high">
