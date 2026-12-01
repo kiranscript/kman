@@ -64,6 +64,22 @@ func (c connected) credential(id string) (admin.Credential, bool) {
 	return c.upstream.Credentials[i], true
 }
 
+// credentialChanged is when a credential was last added or replaced, zero for
+// an upstream with none.
+func (c connected) credentialChanged() time.Time {
+	var latest time.Time
+	for _, credential := range c.upstream.Credentials {
+		at := credential.CreatedAt
+		if credential.RotatedAt != nil {
+			at = *credential.RotatedAt
+		}
+		if at.After(latest) {
+			latest = at
+		}
+	}
+	return latest
+}
+
 // providers are every upstream, by name, with its keys.
 type providers struct{ all []connected }
 
@@ -108,6 +124,15 @@ func (p providers) rows() []listRow {
 	rows := make([]listRow, 0, len(p.all))
 	for _, c := range p.all {
 		row := listRow{ID: c.upstream.ID, Href: c.path(), Title: c.upstream.Name, Sub: address(c.upstream)}
+		switch creds := c.upstream.Credentials; {
+		case len(creds) == 1 && creds[0].Last4 != "":
+			row.Sub += " · " + credentialHint(creds[0])
+		case len(creds) > 1:
+			row.Sub += " · " + counted(len(creds), "credential")
+		}
+		if changed := c.credentialChanged(); !changed.IsZero() {
+			row.Meta = relTime(changed)
+		}
 		switch {
 		case len(c.upstream.Credentials) == 0:
 			row.Badge = badge("upstream", look{"warn", iconHigh, "No credential"})
@@ -131,7 +156,6 @@ func (p providers) list() listView {
 
 type upstreamPage struct {
 	connected
-	now time.Time
 	// preset is the title of the preset the upstream was copied from, "" for a
 	// custom one.
 	preset string
@@ -147,7 +171,7 @@ func (s *Server) readUpstreamPage(ctx context.Context, ref string) (*upstreamPag
 	if err != nil {
 		return nil, err
 	}
-	p := &upstreamPage{connected: connected{upstream: u}, now: clock(ctx)}
+	p := &upstreamPage{connected: connected{upstream: u}}
 	all, err := s.readProviders(ctx)
 	if err != nil {
 		return nil, err

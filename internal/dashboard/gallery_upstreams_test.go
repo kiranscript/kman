@@ -192,7 +192,7 @@ func init() {
 	now := time.Now()
 	replaced := now.Add(-time.Hour)
 	sample := func(change func(p *upstreamPage)) *upstreamPage {
-		p := &upstreamPage{now: now, preset: "OpenAI", connected: connected{
+		p := &upstreamPage{preset: "OpenAI", connected: connected{
 			upstream: admin.Upstream{ID: "up_gallery", Name: "gallery-openai", Preset: "openai", Profile: "openai", Host: "api.openai.com", Port: 443, TLS: true, SDKBasePath: "/v1",
 				BaseURL: "http://127.0.0.1:8080/v1", Paths: someRules, Auth: admin.Auth{Style: "header", Header: "Authorization: Bearer {key}"}, UpdateAvailable: true,
 				Credentials: []admin.Credential{{ID: "cr_g1", Name: "gallery-credential", Last4: "wxyz", CreatedAt: now.Add(-48 * time.Hour), RotatedAt: &replaced},

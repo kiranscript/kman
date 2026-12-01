@@ -65,6 +65,7 @@ func TestTheUpstreamListSaysWhatEachOneStillNeeds(t *testing.T) {
 	d.upstream("openai")
 	d.key("web", "openai", safePolicy)
 	d.key("worker", "openai", safePolicy)
+	d.credential("openai-eu", "openai")
 	d.upstream("anthropic")
 	if _, err := d.svc.AddUpstream(d.asOwner(t.Context()), admin.AddUpstreamRequest{Preset: "groq"}); err != nil {
 		t.Fatal(err)
@@ -79,9 +80,9 @@ func TestTheUpstreamListSaysWhatEachOneStillNeeds(t *testing.T) {
 		said = append(said, read[id])
 	}
 	for i, want := range [][]string{
-		{"anthropic", "api.anthropic.com", "No key yet"},
+		{"anthropic", "api.anthropic.com · ends in 6789", "just now", "No key yet"},
 		{"groq", "api.groq.com", "No credential"},
-		{"openai", "api.openai.com", "2 keys"},
+		{"openai", "api.openai.com · 2 credentials", "just now", "2 keys"},
 	} {
 		for _, w := range want {
 			if !strings.Contains(said[i], w) {
