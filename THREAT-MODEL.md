@@ -148,7 +148,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ## Dashboard
 
-The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, so are the key list, the key pages and creating a key (#158), and the live feed, the audit log and the price notes (#160), which only read; the other data pages follow in #159 through #162, each in place of a stub that names the command to use. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
+The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, so are the key list, the key pages and creating a key (#158), the welcome of a fresh install, the upstream pages, connecting a provider and credential compromise from an upstream (#159), and the live feed, the audit log and the price notes (#160), which only read; the other pages and actions follow in #161 and #162. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
 
 The dashboard adds two actors to the table above: **a web page the operator visits**, which can make their browser send requests, and **a server on another port of the operator's machine**, which their browser may talk to. What the attacker is after is the operator's session, because a session can do most of what an operator can.
 
@@ -165,6 +165,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 - A live update carries HTML the same templates made, inside the stream, and the page asks for nothing because one arrived.
 - The audit log's filters are part of its address, and only a value made of letters, digits, `.`, `_` and `-` goes into one. The command shown for a model without a price is not offered for a name that is not a plain id, or that a shell command would read as a flag.
 - The policy allows scripts and styles only from kman's own files, with no inline and no `eval`, and htmx is set to run nothing from swapped content.
+- An upstream is linked by its name only where the name can be part of an address, and otherwise by its id.
 - Earlier layers narrow two fields: an event keeps only a reduced **client** ([ADR 0012](docs/adr/0012-an-event-records-the-calling-client-reduced.md)) and only a model name that is a plain id. The templates do not rely on it.
 
 **Evidence.**
@@ -172,7 +173,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | Test | Proves | Ticket |
 |---|---|---|
 | `TestClientOfDropsWhateverAnAppPutInItsUserAgentThatItShouldNotHave`, `FuzzClientOf` | A client holds only a product name and a number | passes today |
-| `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally, the layout holds. So far on Needs attention, the incident pages, the key list and pages (a canary's among them), creating a key, their confirmations, the show-once secrets, every column of the live feed and the audit log (as loaded and as it arrives) and the price notes | #157, extended by #158 to #162 |
+| `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally, the layout holds. So far on Needs attention, the incident pages, the key list and pages (a canary's among them), creating a key, their confirmations, the show-once secrets, every column of the live feed and the audit log (as loaded and as it arrives), the price notes, and the upstream list and pages (where they forward to, their path rules, header and SDK variable among them), credential compromise there, and connecting a provider and the wait for its first request | #157, extended by #158 to #162 |
 | `TestHostileFieldsAreShownSomewhere` | Every seeded field is shown by a page of that test, or is listed as waiting for its page | #157, extended by #158 to #162 |
 | `TestDashboardLint` | No `templ.Raw`, non-constant `SafeURL`, inline script or style, `hx-on`, `unsafe-*` or polling; no request or event stream made by script except the stream and the two checks of `static/live.js`, to constant addresses | #155, #156 |
 | `TestTextSomeoneElseChoseIsShownAsItIs`, `FuzzUntrustedText`, `TestACommandIsQuotedForAShell` | Text someone else chose becomes no markup and no unseen character, and a command made of it is quoted, or not offered to copy | #156 |
@@ -269,6 +270,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 **What kman does.**
 
 - A show-once secret is only in the response to an htmx POST: never in a GET, a URL, a redirect, a cookie or a live event. A credential or an admin token goes one way and is never rendered back, not even after a validation error.
+- A user name, a password, a query or a fragment typed into a provider’s base URL is not rendered back either.
 - `Cache-Control: no-store` on every response. htmx keeps no history (`historyCacheSize` 0).
 - `no-store` does not stop the back/forward cache in Chrome, Edge or Safari, so kman's script removes the secret when its dialog closes and on `pagehide`, clears secret fields, and reloads a restored page, which shows the sign-in page after a sign-out.
 
@@ -280,7 +282,9 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestRotatingShowsTheNewSecretOnceWithTheAppsThatNeedIt`, `TestACompromiseShowsEveryNewSecretOnce` | A new secret is only in the modal of the answer to the POST, a plain form without the page's script changes nothing, and a credential given is neither shown back nor logged | #157 |
 | `TestBackAfterSignOutShowsNoData` | A restored page reloads to sign-in | #156 |
 | `TestCreatingAKeyIsReviewedThenShownOnceWithTheLinesForTheApp`, `TestDashboardBrowserCreatesAKeyAndWatchesItsFirstRequest` | A key made on the dashboard is only in the modal of the answer to the confirmed form, never in its review, a later page, the address or storage, and a plain form without the page's script makes none | #158 |
-| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages, and the live feed and audit log while keys are used and admin tokens made, so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #160, #161 |
+| `TestAPresetProviderIsConnectedInThreeStepsEachSavedOnItsOwn`, `TestWhatIsWrongWithACredentialIsSaidNextToItsFieldAndItIsNeverShown`, `TestAPasswordInABaseURLIsNotShownAgain`, `TestACredentialLeakIsAnsweredFromItsUpstream` | A credential typed into a step or a compromise is in no answer, refused or not, and not in the log; a plain form without the page’s script saves none; a first key and rotated ones are only in the modal | #159 |
+| `TestDashboardBrowserConnectsAProviderAndSeesItsFirstRequest`, `TestDashboardBrowserAnswersALeakedCredentialFromItsUpstream` | Through the real binary, the credential and each new secret are gone from the page once saved or closed, after Back and a reload too | #159 |
+| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages, connecting a provider and credential compromise from the upstream pages, and the live feed and audit log while keys are used and admin tokens made, so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #160, #161 |
 
 **What is left.** The clipboard and its history, browser extensions, a password manager's offer to save what you pasted, the screen, and the browser's memory. A page restored from the back/forward cache is visible for the moment before it reloads (without secrets). `TestDashboardBackShowsNoSecret` runs this on the finished dialog in Chrome; the checks of Edge, Firefox and Safari were run on one script-inserted node.
 
@@ -349,6 +353,7 @@ So: if `kman serve` fails because its port is taken, or you opened the dashboard
 **What it can do.** What the dashboard can, and no more:
 
 - **Read** keys, spend, upstreams, incidents, events and the audit log, with client addresses only if `expose_client_addresses` is on.
+- **Add** upstreams and credentials, which carry no traffic until a key is made on them.
 - **Spend your money:** create a key on an existing upstream, with no cap, and use it through the proxy; loosen any key's policy.
 - **Take over traffic:** rotate keys and see the new secrets; disable or revoke keys; run credential compromise with a credential of their own, so your apps' requests go to their account at the provider.
 - **Hide:** add known sources, answer "this was me", resolve incidents, reset a canary or widen its ignore list.
