@@ -258,20 +258,17 @@ func (s *Server) incidentChange(w http.ResponseWriter, r *http.Request, _ admin.
 	if action.secret && !onlyFromThePage(w, r) {
 		return
 	}
-	read := func() (*incidentPage, bool) {
-		p, err := s.readIncident(r.Context(), id)
-		switch {
-		case isNotFound(err):
+	// unreadable answers for an incident that cannot be shown.
+	unreadable := func(err error) {
+		if isNotFound(err) {
 			s.respond(w, r, "attention", missingIncident())
-		case err != nil:
+		} else {
 			s.respond(w, r, "attention", s.errorView(r, err))
-		default:
-			return p, true
 		}
-		return nil, false
 	}
-	p, ok := read()
-	if !ok {
+	p, err := s.readIncident(r.Context(), id)
+	if err != nil {
+		unreadable(err)
 		return
 	}
 	p.open, p.option = name, option
@@ -280,13 +277,16 @@ func (s *Server) incidentChange(w http.ResponseWriter, r *http.Request, _ admin.
 	if err == nil {
 		made, err = action.do(s, r.Context(), p, form, incident)
 	}
-	after, ok := read()
-	if !ok {
-		// The change is made or refused, and a secret it made is not to be lost.
+	after, readErr := s.readIncident(r.Context(), id)
+	if readErr != nil {
+		// A secret that was made is shown whatever else fails: it is not to be
+		// had again. It goes over the page as it stood.
 		if made.secrets == nil {
+			unreadable(readErr)
 			return
 		}
-		after = p
+		s.log.Error("dashboard request failed", "route", "/ui/incidents/")
+		after, p.open = p, ""
 	}
 	var pane templ.Component
 	status := 0

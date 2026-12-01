@@ -1,11 +1,14 @@
 package dashboard
 
 import (
+	"context"
+	"errors"
 	"html"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kiranscript/kman/internal/admin"
@@ -320,4 +323,37 @@ func TestRotatingADisabledKeySaysItStaysDisabled(t *testing.T) {
 	changed(t, act(t, o, path+"/disable"), path, "Key disabled.")
 	body := changed(t, act(t, o, path+"/rotate"), path, "The key is still disabled: enable it, or the new secret is refused too.")
 	checkReads(t, stepNamed(t, body, "Contain it"), "The key is disabled", "Enable the key")
+}
+
+// A secret kman made is shown even if the page cannot be read afterwards: it is
+// not to be had again.
+func TestANewSecretIsShownEvenIfThePageCannotBeReadAfterwards(t *testing.T) {
+	var broken atomic.Bool
+	d := serveDashboard(t, func(s *Server) { s.auth = breaking{s.auth, &broken} })
+	aLeak(d)
+	o := d.operator()
+	action, form := confirmed(t, o, "/ui/incidents/1/rotate")
+	// The page is read once to take the form, and fails from then on.
+	broken.Store(true)
+	got := o.post(action, form)
+	broken.Store(false)
+	if got.status != 200 || len(secretValue.FindAllString(got.body, -1)) != 1 || strings.Count(got.body, `<div id="modal"`) != 1 ||
+		strings.Count(got.body, "<title>") != 1 || strings.Contains(got.body, "could not be loaded") {
+		t.Errorf("%d: %d secrets in the answer:\n%.600s", got.status, len(secretValue.FindAllString(got.body, -1)), readable(got.body))
+	}
+}
+
+// breaking fails every reading of an incident after the first, while broken.
+type breaking struct {
+	dashboardAdmin
+	broken *atomic.Bool
+}
+
+var readsOfABrokenPage atomic.Int32
+
+func (a breaking) GetIncident(ctx context.Context, req admin.IncidentRef) (admin.IncidentDetail, error) {
+	if a.broken.Load() && readsOfABrokenPage.Add(1) > 1 {
+		return admin.IncidentDetail{}, errors.New("the disk is gone")
+	}
+	return a.dashboardAdmin.GetIncident(ctx, req)
 }
