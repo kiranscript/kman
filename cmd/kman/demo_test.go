@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -125,5 +127,52 @@ func TestDemoRunsOnItsOwnAndLeavesNothingBehind(t *testing.T) {
 	}
 	if entries := entries(t, home); len(entries) != 0 {
 		t.Errorf("the demo wrote to the home directory: %v", entries)
+	}
+}
+
+// The demo shows what kman does, so it holds the incidents kman raises, by the
+// rules it has, and nothing it only imagines.
+func TestDemoHoldsTheIncidentsKmanRaisesAndNoOtherAndAnswersCommandsForIt(t *testing.T) {
+	tmp := demoTemp(t)
+	// A shell that holds a real install's settings: a command for the demo must not feel them.
+	env := map[string]string{"HOME": t.TempDir(), "KMAN_ADMIN_URL": "http://127.0.0.1:1", "KMAN_ADMIN_TOKEN": "kma_real"}
+	_, stop, _, _ := startDemo(t, nil)
+	defer stop()
+	dir := filepath.Join(tmp, entries(t, tmp)[0])
+
+	s, stdout, stderr := testSys(t, env)
+	if code := run(t.Context(), []string{"incidents", "--json", "--config-dir", dir}, s); code != 0 {
+		t.Fatalf("kman incidents for the demo exited %d:\n%s%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr.String(), "DEMO") {
+		t.Errorf("a command for the demo does not say so:\n%s", stderr)
+	}
+	var list struct {
+		Incidents []struct {
+			KeyName  string    `json:"key_name"`
+			Severity string    `json:"severity"`
+			Rules    []string  `json:"rules"`
+			Opened   time.Time `json:"opened_at"`
+		} `json:"incidents"`
+	}
+	if err := json.Unmarshal([]byte(stdout.String()), &list); err != nil {
+		t.Fatalf("%v:\n%s", err, stdout)
+	}
+	got := map[string][]string{}
+	for _, i := range list.Incidents {
+		got[i.KeyName] = i.Rules
+	}
+	if len(list.Incidents) != 3 || !slices.Equal(got["decoy-env"], []string{"canary"}) || !slices.Contains(got["support-bot"], "new_country") || !slices.Equal(got["report-job"], []string{"new_client"}) {
+		t.Errorf("the demo's incidents are %v, want the decoy's canary, the bot's new country and the job's new client", got)
+	}
+	for _, i := range list.Incidents {
+		for _, rule := range i.Rules {
+			if !slices.Contains([]string{"canary", "new_country", "new_asn", "new_network", "new_client"}, rule) {
+				t.Errorf("the demo shows the rule %q, which kman does not have", rule)
+			}
+		}
+		if i.KeyName == "support-bot" && time.Since(i.Opened) < 12*time.Hour {
+			t.Errorf("the bot's incident opened %v ago: the week of traffic is not in the past", time.Since(i.Opened))
+		}
 	}
 }

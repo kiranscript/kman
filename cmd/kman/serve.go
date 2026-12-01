@@ -69,6 +69,8 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 type serveExtras struct {
 	// geo places client addresses when kman.yaml names no GeoIP database.
 	geo gateway.Geo
+	// flushEvery is how long events wait to be stored; zero is the default.
+	flushEvery time.Duration
 	// demo makes the dashboard say it is a demo.
 	demo *dashboard.Demo
 	// ready is called, in a goroutine of its own, once the listeners serve. It
@@ -171,7 +173,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		}})
 	incidents = detect.New(detect.Options{Store: st, Now: s.now, Alerts: alert, Log: log})
 	// The event bus is made before the admin service, which streams from it.
-	pipe := startEvents(ctx, st, log, alert, incidents)
+	pipe := startEvents(ctx, st, log, alert, incidents, extras.flushEvery)
 	defer pipe.stop() // a second time is harmless: the first stop is below
 	// The update check is the one thing kman asks the network by itself, and only
 	// when the operator turned it on (ADR 0008).
