@@ -45,9 +45,10 @@ type live struct {
 	// wrap, when set, stands between the browser and the dashboard.
 	wrap func(http.Handler) http.Handler
 
-	mu     sync.Mutex
-	ui     *Server
-	server *http.Server
+	mu       sync.Mutex
+	ui       *Server
+	server   *http.Server
+	listener net.Listener
 }
 
 func serveDashboard(t *testing.T, setup ...func(*Server)) *live {
@@ -112,7 +113,7 @@ func (d *live) serve(listener net.Listener) {
 func (d *live) serveAs(listener net.Listener, h http.Handler) {
 	server := &http.Server{Handler: h}
 	d.mu.Lock()
-	d.server = server
+	d.server, d.listener = server, listener
 	d.mu.Unlock()
 	go server.Serve(listener)
 }
@@ -120,9 +121,12 @@ func (d *live) serveAs(listener net.Listener, h http.Handler) {
 // stop ends whatever serves the port, and its connections with it.
 func (d *live) stop() {
 	d.mu.Lock()
-	server := d.server
+	server, listener := d.server, d.listener
 	d.mu.Unlock()
 	server.Close()
+	// Close frees only a listener Serve has taken up, and Serve may not have
+	// run yet. The port must be free for what listens on it next.
+	listener.Close()
 }
 
 func (d *live) listen() net.Listener {
