@@ -3,15 +3,36 @@ package dashboard
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/chromedp/chromedp"
 )
 
+// atTabletWidth are the states axe also reads at 1024 px, where the layout
+// stacks: the main state of every page, and of each page's failed read. The
+// other states differ from these by what they show, not by how they are laid
+// out, and are read wide and narrow.
+var atTabletWidth = []string{"gallery", "attention", "incident", "keys", "key", "key-canary", "key-edit", "new-key", "canaries", "canary-armed", "canary-new",
+	"known-sources", "known-source-new", "prices", "upstreams", "upstream", "new-upstream", "setup-key", "feed", "audit", "first-run", "demo-first-screen",
+	"failed-attention", "failed-incident", "failed-prices", "failed-keys", "failed-key", "failed-edit-form", "failed-canary", "failed-new-key", "failed-canaries",
+	"failed-known-sources", "failed-upstreams", "failed-upstream", "failed-connect-a-provider", "failed-feed", "failed-audit"}
+
+// TestAccessibilityIsReadAtTabletWidthOfEveryPage holds the list above to the
+// states there are.
+func TestAccessibilityIsReadAtTabletWidthOfEveryPage(t *testing.T) {
+	for _, name := range atTabletWidth {
+		if !slices.ContainsFunc(pageStates, func(s pageState) bool { return s.name == name }) {
+			t.Errorf("no page state %q", name)
+		}
+	}
+}
+
 // TestDashboardAccessibility runs axe-core, which is vendored as test data, on
-// the gallery and on every page state, wide and narrow, and fails on any
-// violation of WCAG 2.2 AA, or of the rules for landmarks and headings.
+// the gallery and on every page state, wide and narrow, and at 1024 px on the
+// main state of every page, and fails on any violation of WCAG 2.2 AA, or of
+// the rules for landmarks and headings.
 func TestDashboardAccessibility(t *testing.T) {
 	axe, err := os.ReadFile("testdata/axe/axe.min.js")
 	if err != nil {
@@ -21,7 +42,11 @@ func TestDashboardAccessibility(t *testing.T) {
 		t.Run(state.name, func(t *testing.T) {
 			b := openBrowser(t)
 			state.reach(b)
-			for _, width := range []int64{1440, 768} {
+			widths := []int64{1440, 768}
+			if slices.Contains(atTabletWidth, state.name) {
+				widths = append(widths, 1024)
+			}
+			for _, width := range widths {
 				b.do(chromedp.EmulateViewport(width, 900))
 				b.run(string(axe))
 				// A pass needs at least some rules to have run.
