@@ -105,7 +105,8 @@ def page(path):
 html = page("/ui/")
 for asset in re.findall(r'(?:src|href)="(/ui/static/[^"]+)"', html):
     page(asset)
-for path in ("/ui/keys", "/ui/upstreams", "/ui/feed", "/ui/audit"):
+for path in ("/ui/keys", "/ui/upstreams", "/ui/feed", "/ui/audit", "/ui/prices",
+             "/ui/feed/outcome/refused", "/ui/audit/action/canary.create", "/ui/audit/before/2"):
     page(path)
 # Needs attention leads to the incident: its page, a confirmation and the action.
 assert "/ui/incidents/1" in html
@@ -123,6 +124,16 @@ assert live.status == 200
 while live.readline() != b"event: ready\n":
     pass
 stream.close()
+# The live feed and the audit log follow the server over the same kind of
+# stream.
+for path in ("%2Fui%2Ffeed", "%2Fui%2Faudit"):
+    stream = http.client.HTTPConnection("127.0.0.1", origin.port, timeout=5)
+    stream.request("GET", "/ui/stream?page=" + page_id + "&path=" + path, headers=headers)
+    live = stream.getresponse()
+    assert live.status == 200, path
+    while live.readline() != b"event: ready\n":
+        pass
+    stream.close()
 assert request("POST", "/ui/logout", headers, body="").status == 303
 conn.close()
 PYD
@@ -131,7 +142,8 @@ run price list
 run key list
 run upstream list
 run admin-token list
-run audit
+run audit --actor owner --action canary.create
+run events --forwarded
 run price set some-model --input 1 --output 2 --max-output 100
 run price list
 if [ "${1:-}" = "--control" ]; then
