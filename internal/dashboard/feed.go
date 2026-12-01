@@ -210,6 +210,9 @@ type follower struct {
 	sent, streamed map[string]int
 	made           int   // rows given an id since catching up
 	missed         int64 // as the page was last told
+	// shown says the rows may hold client addresses: the install exposes them.
+	// Once it stops, the rows are drawn again without.
+	shown bool
 }
 
 // feedLive keeps an open page of the feed current. Its stream is the page's
@@ -232,7 +235,7 @@ func (s *Server) feedLive(ctx context.Context, path string) ([]update, <-chan []
 	if err != nil {
 		return nil, nil, err
 	}
-	f := &follower{s: s, path: path, filter: filter, stream: stream, started: s.now(), sent: map[string]int{}, streamed: map[string]int{}}
+	f := &follower{s: s, path: path, filter: filter, stream: stream, started: s.now(), sent: map[string]int{}, streamed: map[string]int{}, shown: true}
 	stored, err := s.auth.Events(ctx, filter.history())
 	if err != nil {
 		return nil, nil, err
@@ -240,6 +243,7 @@ func (s *Server) feedLive(ctx context.Context, path string) ([]update, <-chan []
 	if f.marks, err = s.readMarkSources(ctx, markSources{}); err != nil {
 		return nil, nil, err
 	}
+	f.shown = !stored.ClientAddressesWithheld
 	f.recent = eventLines(stored.Events, f.marks)
 	for _, e := range stored.Events {
 		f.sent[identity(e)]++
@@ -338,6 +342,16 @@ func (f *follower) line(e admin.Event) eventLine {
 // arrived are the updates for events the stream brought, in the order they
 // came.
 func (f *follower) arrived(ctx context.Context, events []admin.Event) ([]update, error) {
+	var hidden []update
+	for _, e := range events {
+		if e.ClientAddressWithheld {
+			var err error
+			if hidden, err = f.hideAddresses(ctx); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	var fresh []eventLine
 	for _, e := range events {
 		if f.sent != nil {
@@ -349,12 +363,36 @@ func (f *follower) arrived(ctx context.Context, events []admin.Event) ([]update,
 		fresh = append(fresh, f.line(e))
 	}
 	if len(fresh) == 0 {
-		return nil, nil
+		return hidden, nil
 	}
 	slices.Reverse(fresh)
 	f.keep(append(fresh, f.recent...))
 	u, err := f.rows(ctx, fresh, false, false)
-	return []update{u}, err
+	return append(hidden, u), err
+}
+
+// hideAddresses draws the rows again without the addresses of their clients,
+// once the install has stopped exposing them (ADR 0010). It returns nothing if
+// they were hidden already.
+func (f *follower) hideAddresses(ctx context.Context) ([]update, error) {
+	if !f.shown {
+		return nil, nil
+	}
+	f.shown = false
+	var again []tableRow
+	for i := range f.recent {
+		e := &f.recent[i].event
+		if e.ClientAddress == "" {
+			continue
+		}
+		e.ClientAddress, e.ClientAddressWithheld = "", true
+		again = append(again, eventRow(f.recent[i]))
+	}
+	if len(again) == 0 {
+		return nil, nil
+	}
+	drawn, err := drawRows(ctx, again)
+	return []update{{Op: "marked", Target: f.path, Rows: drawn}}, err
 }
 
 // changes are the updates after the install changed: the events the store has
@@ -367,6 +405,21 @@ func (f *follower) changes(ctx context.Context) ([]update, error) {
 	}
 	f.marks = marks
 	var updates []update
+	if f.shown {
+		// The setting is read from the newest event, which says whether the
+		// install withholds addresses as it stands.
+		probe := f.filter.history()
+		probe.Limit = 1
+		newest, err := f.s.auth.Events(ctx, probe)
+		if err != nil {
+			return nil, err
+		}
+		if newest.ClientAddressesWithheld {
+			if updates, err = f.hideAddresses(ctx); err != nil {
+				return nil, err
+			}
+		}
+	}
 	var again []tableRow
 	for i, l := range f.recent {
 		now := marks.of(l.event)

@@ -1,13 +1,18 @@
 package dashboard
 
 import (
+	"context"
+	"maps"
+	"net/netip"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
+	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/store"
 )
 
@@ -263,5 +268,100 @@ func TestEveryRefusalCodeIsSaidInWords(t *testing.T) {
 		if refusalWords[c[1]] == "" {
 			t.Errorf("no words for %s", c[1])
 		}
+	}
+}
+
+// An open feed holds the rows it showed, with the addresses of their clients.
+// Once the install stops exposing addresses, the next update takes them out.
+func TestAnOpenFeedDropsClientAddressesOnceTheyAreTurnedOff(t *testing.T) {
+	d := serveDashboard(t)
+	k := aFeed(d)
+	set := func(on bool) {
+		if _, err := d.svc.UpdateSettings(d.asOwner(t.Context()), admin.SettingsUpdate{ExposeClientAddresses: &on}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(true)
+	ctx, stop := context.WithCancel(d.asOwner(t.Context()))
+	defer stop()
+	first, updates, err := d.dashboard().feedLive(ctx, "/ui/feed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shown := map[string]string{} // the rows the page holds, by id
+	apply := func(us []update) {
+		for _, u := range us {
+			if u.Reset {
+				clear(shown)
+			}
+			for _, r := range u.Rows {
+				shown[r.ID] = r.HTML
+			}
+		}
+	}
+	apply(first)
+	if len(shown) == 0 || !strings.Contains(strings.Join(slices.Collect(maps.Values(shown)), ""), "198.51.100.9") {
+		t.Fatalf("addresses are exposed, and the page shows none: %d rows", len(shown))
+	}
+	set(false)
+	d.bus.Emit(events.Event{Time: time.Now(), Kind: events.KindRequest, KeyID: k.key, ClientIP: netip.MustParseAddr("198.51.100.50"), Client: "curl/8",
+		Method: "POST", Path: "/v1/chat/completions", Model: "after-off", Status: 200})
+	wait, giveUp := context.WithTimeout(t.Context(), 30*time.Second)
+	defer giveUp()
+	for !strings.Contains(strings.Join(slices.Collect(maps.Values(shown)), ""), "after-off") {
+		select {
+		case u := <-updates:
+			apply(u)
+		case <-wait.Done():
+			t.Fatal("the request that came after the setting went off was not shown")
+		}
+	}
+	for id, html := range shown {
+		if strings.Contains(html, "198.51.100.") {
+			t.Errorf("row %s still shows an address once they are off: %s", id, readable(html))
+		}
+	}
+}
+
+// With no request to bring the news, a change of the setting reaches the rows
+// that are shown.
+func TestAnOpenFeedDropsClientAddressesWithNoRequestToBringTheNews(t *testing.T) {
+	d := serveDashboard(t)
+	aFeed(d)
+	set := func(on bool) {
+		if _, err := d.svc.UpdateSettings(d.asOwner(t.Context()), admin.SettingsUpdate{ExposeClientAddresses: &on}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(true)
+	ctx, stop := context.WithCancel(d.asOwner(t.Context()))
+	defer stop()
+	_, updates, err := d.dashboard().feedLive(ctx, "/ui/feed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set(false)
+	wait, giveUp := context.WithTimeout(t.Context(), 30*time.Second)
+	defer giveUp()
+	for {
+		var u []update
+		select {
+		case u = <-updates:
+		case <-wait.Done():
+			t.Fatal("no row was drawn again once the setting went off")
+		}
+		var again []string
+		for _, one := range u {
+			for _, r := range one.Rows {
+				again = append(again, r.HTML)
+			}
+		}
+		if len(again) == 0 {
+			continue
+		}
+		if all := strings.Join(again, ""); strings.Contains(all, "198.51.100.") || !strings.Contains(all, "address hidden") {
+			t.Errorf("the rows drawn again after the setting went off: %s", readable(all))
+		}
+		return
 	}
 }
