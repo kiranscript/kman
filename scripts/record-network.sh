@@ -57,6 +57,20 @@ serve=$!
 sleep 1.5
 run
 run version
+# A canary, used once through the proxy, opens an incident for the dashboard to
+# show and answer. Everything it touches is on loopback.
+canary=$("$kman" canary create decoy --planted "the network recorder" --json | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["secret"])')
+python3 -I - "$canary" <<'PYC'
+import sys, urllib.error, urllib.request
+request = urllib.request.Request("http://127.0.0.1:8080/v1/models", headers={"Authorization": "Bearer " + sys.argv[1]})
+try:
+    urllib.request.urlopen(request, timeout=5)
+    raise SystemExit("a canary was let through")
+except urllib.error.HTTPError as refused:
+    assert refused.code == 401, refused.code
+PYC
+sleep 1
+run incident show 1
 run dashboard --print-link
 # Dial loopback directly so resolving the browser's reserved .localhost name is
 # outside this recorder. The HTTP authority is still the dashboard's origin.
@@ -93,6 +107,12 @@ for asset in re.findall(r'(?:src|href)="(/ui/static/[^"]+)"', html):
     page(asset)
 for path in ("/ui/keys", "/ui/upstreams", "/ui/feed", "/ui/audit"):
     page(path)
+# Needs attention leads to the incident: its page, a confirmation and the action.
+assert "/ui/incidents/1" in html
+assert "the network recorder" in page("/ui/incidents/1")
+assert "kman incident ack 1" in page("/ui/incidents/1/acknowledge")
+change = {**headers, "HX-Request": "true", "HX-Target": "pane", "Sec-Fetch-Site": "same-origin"}
+assert request("POST", "/ui/incidents/1/acknowledge", change, body="for_incident=").status == 200
 page_id = re.search(r'name="kman-page" content="([A-Z2-7]+)"', html).group(1)
 assert request("GET", "/ui/alive?page=" + page_id + "&nonce=" + "n" * 32, {"Host": origin.netloc}).status == 200
 assert request("GET", "/ui/session", headers).status == 204
