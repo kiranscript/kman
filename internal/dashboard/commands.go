@@ -1,0 +1,71 @@
+package dashboard
+
+// The kman commands the pages show, each the one that does what its action does
+// (ADR 0004): a test runs each beside the action and compares what they leave in
+// the audit log (cli_command_test.go). Keys are named by id, which never
+// changes and, unlike a name, still finds a revoked key. A section's own
+// commands may live beside it.
+
+import "strconv"
+
+// forIncident adds --incident, when the command is done for one.
+func forIncident(words []string, incident int64) []string {
+	if incident != 0 {
+		words = append(words, "--incident", strconv.FormatInt(incident, 10))
+	}
+	return words
+}
+
+func cmdAckIncident(id int64) []string {
+	return []string{"kman", "incident", "ack", strconv.FormatInt(id, 10)}
+}
+
+// cmdThisWasMe says the operator caused the incident; addSources and
+// installWide say what is added as known sources.
+func cmdThisWasMe(id int64, addSources, installWide bool) []string {
+	words := []string{"kman", "incident", "this-was-me", strconv.FormatInt(id, 10)}
+	if addSources {
+		words = append(words, "--add-known-sources")
+		if installWide {
+			words = append(words, "--install-wide")
+		}
+	}
+	return words
+}
+
+// cmdResolve ends an incident; as is confirmed or false-positive.
+func cmdResolve(id int64, as string) []string {
+	return []string{"kman", "incident", "resolve", strconv.FormatInt(id, 10), "--as", as}
+}
+
+func cmdDisableKey(key string, incident int64) []string {
+	return forIncident([]string{"kman", "key", "disable", key}, incident)
+}
+
+func cmdEnableKey(key string) []string { return []string{"kman", "key", "enable", key} }
+
+// cmdRotateKey rotates a key; grace is how long the old secret keeps working,
+// such as 24h, and "" for not at all.
+func cmdRotateKey(key, grace string, incident int64) []string {
+	words := []string{"kman", "key", "rotate", key}
+	if grace != "" {
+		words = append(words, "--grace", grace)
+	}
+	return forIncident(words, incident)
+}
+
+func cmdRevokeKey(key string, incident int64) []string {
+	return forIncident([]string{"kman", "key", "revoke", key}, incident)
+}
+
+// cmdCompromise replaces a leaked credential. The new secret is never part of
+// it: the command asks for it.
+func cmdCompromise(credential string, incident int64) []string {
+	return forIncident([]string{"kman", "credential", "compromise", credential}, incident)
+}
+
+func cmdResetCanary(id string) []string { return []string{"kman", "canary", "reset", id} }
+
+func cmdExposeAddresses() []string {
+	return []string{"kman", "settings", "set", "expose_client_addresses", "true"}
+}

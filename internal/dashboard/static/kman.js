@@ -206,8 +206,10 @@
 
   // select marks the row of the pane shown, and the rail's section.
   function select() {
+    // A row is selected on its pane's address and on those under it, such as a
+    // confirmation's.
     for (const row of all('a.row')) {
-      if (row.pathname === location.pathname) row.setAttribute('aria-current', 'page');
+      if (location.pathname === row.pathname || location.pathname.startsWith(row.pathname + '/')) row.setAttribute('aria-current', 'page');
       else row.removeAttribute('aria-current');
     }
     const section = $('#pane [data-section]')?.dataset.section;

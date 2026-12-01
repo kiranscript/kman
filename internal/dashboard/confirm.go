@@ -21,4 +21,15 @@ type confirmation struct {
 	cancel     string          // the pane to go back to
 	typedName  string          // when set, the operator types it before the action is offered
 	needScript bool            // it takes or returns a secret: no plain-form fallback
+	// choices, when set, picks among the ways the action can be done.
+	choices templ.Component
+	// commandNote is what to know on running the command.
+	commandNote string
+}
+
+// A choice is a way an action can be done, with the path that opens its
+// confirmation.
+type choice struct {
+	label, path string
+	chosen      bool
 }

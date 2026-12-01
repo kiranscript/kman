@@ -1,0 +1,196 @@
+package dashboard
+
+import (
+	"strconv"
+
+	"github.com/kiranscript/kman/internal/admin"
+)
+
+templ incidentPane(p *incidentPage) {
+	if p.refused != nil {
+		@refusal(*p.refused)
+	}
+	@liveRegion("incident-head", incidentHead(p))
+	@liveRegion("incident-evidence", incidentEvidence(p))
+	@liveRegion("incident-steps", incidentSteps(p))
+	@liveRegion("incident-timeline", incidentTimeline(p))
+}
+
+templ incidentHead(p *incidentPage) {
+	<div class="incident-head">
+		@paneHeader(paneHead{title: p.keyName(), badges: incidentBadges(p), meta: incidentMeta(p)})
+		<p class="incident-key">
+			if p.canary != nil {
+				@hint("Canary key")
+				<code>
+					@untrusted(p.detail.KeyID)
+				</code>
+				@stateBadge(state(p.canary.State))
+			} else {
+				<span>Key</span>
+				<a href={ link("/ui/keys/" + p.detail.KeyID) } hx-get={ link("/ui/keys/" + p.detail.KeyID) } hx-target="#pane" hx-push-url="true">
+					@untrusted(p.keyName())
+				</a>
+				@stateBadge(keyState(p.key))
+				<code>
+					@untrusted(p.detail.KeyID)
+				</code>
+				if p.key.Upstream != "" {
+					<span>
+						@prose(onUpstream(p.key)...)
+					</span>
+				}
+			}
+		</p>
+		<div class="stable-link">
+			<p class="stable-link-label">Link to this incident. Alerts carry it when <code>dashboard.url</code> is set.</p>
+			<div class="cli">
+				<bdi hx-disable class="cli-text"><code data-copy-source>{ p.link }</code></bdi>
+				<button type="button" class="copy" data-copy aria-label="Copy the link to this incident" hidden>
+					@icon(iconCopy)
+					<span data-copy-label>Copy</span>
+				</button>
+			</div>
+		</div>
+	</div>
+}
+
+templ line(text string) {
+	<p>{ text }</p>
+}
+
+templ incidentEvidence(p *incidentPage) {
+	<section class="section">
+		<h2>What happened</h2>
+		{{ seen := p.sightings() }}
+		<ul class="sightings">
+			for _, g := range seen[:min(len(seen), shownSightings)] {
+				@sightingItem(g)
+			}
+		</ul>
+		if len(seen) > shownSightings {
+			<details class="more-sightings">
+				<summary>{ counted(len(seen)-shownSightings, "more thing") } kman saw</summary>
+				<ul class="sightings">
+					for _, g := range seen[shownSightings:] {
+						@sightingItem(g)
+					}
+				</ul>
+			</details>
+		}
+		if len(seen) == 0 {
+			<p>The detections of this incident are no longer recorded.</p>
+		}
+		if p.detail.DetectionCount > int64(len(p.detail.Detections)) {
+			<p class="footnote">kman counted { counted(p.detail.DetectionCount, "detection") }; { strconv.Itoa(len(p.detail.Detections)) } are shown.</p>
+		}
+		if p.detail.AddressesWithheld {
+			<div class="withheld">
+				<p>The client address and network are not shown, because they are personal data. To see them:</p>
+				@command(cmdExposeAddresses())
+			</div>
+		}
+	</section>
+}
+
+templ sightingItem(g sighting) {
+	<li class="sighting">
+		<div class="sighting-head">
+			@severityBadge(severity(g.severity))
+			<span class="sighting-when">
+				@prose(g.whenSeen()...)
+			</span>
+		</div>
+		<p class="sighting-words">
+			for _, parts := range g.sentences() {
+				<span>
+					@prose(parts...)
+				</span>
+				{ " " }
+			}
+		</p>
+		<dl class="facts">
+			for _, v := range g.raw() {
+				<div>
+					<dt>{ v[0] }</dt>
+					<dd>
+						@untrusted(v[1])
+					</dd>
+				</div>
+			}
+		</dl>
+	</li>
+}
+
+templ incidentSteps(p *incidentPage) {
+	<section class="section">
+		<h2 class="sr-only">Response checklist</h2>
+		@checklist(p.checklistSteps()...)
+	</section>
+}
+
+templ stepBody(p *incidentPage, r response, current bool) {
+	if r.says != nil {
+		@r.says
+	}
+	if open := p.openConfirmation(r); open != nil {
+		@inlineConfirm(*open)
+	} else if len(r.offers) > 0 {
+		<div class="actions">
+			for i, o := range r.offers {
+				@offerButton(p.path()+"/"+o.action, o, current && i == 0)
+			}
+		</div>
+	}
+	if p.canary != nil && p.resolved() && r.title == "Close it" {
+		@canaryAfter(p.canary)
+	}
+}
+
+// offerButton opens an action's confirmation in place.
+templ offerButton(path string, o offer, primary bool) {
+	<a class={ "button", templ.KV("button-primary", primary && !o.danger), templ.KV("button-danger", primary && o.danger), templ.KV("button-warning", !primary && o.danger) } href={ link(path) } hx-get={ link(path) } hx-target="#pane" hx-push-url="true">{ o.label }…</a>
+}
+
+templ plantedAt(planted string) {
+	<p>Whoever used this canary read</p>
+	<blockquote class="planted">
+		@untrusted(planted)
+	</blockquote>
+	<p>Nothing legitimate uses a canary. Find out who could read that place, and replace every other secret kept there.</p>
+}
+
+templ canaryAfter(c *admin.Canary) {
+	if c.State == admin.CanaryFired {
+		<p>The canary stays fired until you arm it again, once nobody else can read the place it is planted:</p>
+		@command(cmdResetCanary(c.ID))
+	} else if c.State == admin.CanaryArmed {
+		<p>The canary is armed: its next use raises an alert.</p>
+	} else {
+		<p>The canary is revoked.</p>
+	}
+}
+
+templ incidentTimeline(p *incidentPage) {
+	<section class="section">
+		<h2>Timeline</h2>
+		<ol class="timeline">
+			for _, e := range p.detail.Actions {
+				<li>
+					<span class="timeline-when">
+						@relTime(e.Time)
+					</span>
+					<span class="timeline-who">
+						@untrusted(e.Actor)
+					</span>
+					<span>
+						@untrusted(actionText(e.Action))
+						if e.Action == "incident.resolve" && p.detail.Resolution != "" {
+							{ " as " + resolutionWords(p.detail.Resolution) }
+						}
+					</span>
+				</li>
+			}
+		</ol>
+	</section>
+}

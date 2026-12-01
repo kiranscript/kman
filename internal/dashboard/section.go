@@ -106,6 +106,9 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, sectionID strin
 		w.WriteHeader(http.StatusSeeOther)
 		return
 	}
+	if r.Method == http.MethodPost && v.path != "" {
+		addressChanged(w, v.path)
+	}
 	if v.status == 0 {
 		v.status = http.StatusOK
 	}
@@ -187,6 +190,12 @@ func notFoundView() view {
 // missing is every signed-in path no section serves.
 func (s *Server) missing(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
 	s.respond(w, r, "", notFoundView())
+}
+
+// addressChanged has the page that made a change show the address of the pane
+// it is answered with, not that of the confirmation it sent.
+func addressChanged(w http.ResponseWriter, path string) {
+	w.Header().Set("HX-Replace-Url", returnPath(path))
 }
 
 // signInCommand is the command a page prints to sign in again and return to

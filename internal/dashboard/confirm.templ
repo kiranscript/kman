@@ -2,10 +2,13 @@ package dashboard
 
 // inlineConfirm is a confirmation in the place the action was asked for.
 templ inlineConfirm(c confirmation) {
-	<section class={ "confirm", templ.KV("is-danger", c.danger) } aria-labelledby={ c.id + "-title" }>
+	<section class={ "confirm", templ.KV("is-danger", c.danger) } aria-labelledby={ c.id + "-title" } tabindex="-1" data-confirm>
 		<h2 id={ c.id + "-title" }>
 			@untrusted(c.title)
 		</h2>
+		if c.choices != nil {
+			@c.choices
+		}
 		<dl class="effects">
 			<div>
 				<dt>
@@ -56,6 +59,9 @@ templ inlineConfirm(c confirmation) {
 			</div>
 		</dl>
 		@command(c.command)
+		if c.commandNote != "" {
+			<p class="command-note">{ c.commandNote }</p>
+		}
 		// Without the script a form that handles a secret does nothing: its
 		// method is dialog, and it is not in one.
 		<form

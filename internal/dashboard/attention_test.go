@@ -80,11 +80,14 @@ func paneOf(page string) string {
 	return pane
 }
 
+// inline elements sit within a line of text and add no space to it.
+var inlineTags = regexp.MustCompile(`</?(?:bdi|time)(?:\s[^>]*)?>`)
 var markupTags = regexp.MustCompile(`(?s)<[^>]*>`)
 
 // words is what a piece of a page reads as.
 func readable(fragment string) string {
-	return strings.Join(strings.Fields(html.UnescapeString(markupTags.ReplaceAllString(fragment, " "))), " ")
+	fragment = markupTags.ReplaceAllString(inlineTags.ReplaceAllString(fragment, ""), " ")
+	return strings.Join(strings.Fields(html.UnescapeString(fragment)), " ")
 }
 
 var rowStart = regexp.MustCompile(`<li class="row-item[^"]*" id="row-attention-([^"]+)"`)

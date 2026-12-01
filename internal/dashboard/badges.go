@@ -50,6 +50,7 @@ const (
 	stateArmed         state = "armed"
 	stateFired         state = "fired"
 	stateAtRisk        state = "at_risk"
+	stateExpiredKey    state = "key_expired" // a key past its expiry, whatever its status
 )
 
 var stateLooks = map[state]look{
@@ -65,6 +66,7 @@ var stateLooks = map[state]look{
 	stateArmed:         {"info", iconShield, "Armed"},
 	stateFired:         {"bad", iconBolt, "Fired"},
 	stateAtRisk:        {"warn", iconHigh, "At risk"},
+	stateExpiredKey:    {"neutral", iconClock, "Expired"},
 }
 
 func (s state) look() look {

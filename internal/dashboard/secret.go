@@ -1,12 +1,20 @@
 package dashboard
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/a-h/templ"
+)
 
 // A new secret is shown once, in the only modal. It is only ever in the
 // response to a POST that htmx made; the page's script takes it away when the
 // modal closes and when the page is left.
 
-type shownSecret struct{ name, value string }
+type shownSecret struct {
+	name, value string
+	// about, when set, says what uses the secret.
+	about templ.Component
+}
 
 type secretView struct {
 	title, note string
@@ -21,5 +29,6 @@ func (s *Server) respondSecret(w http.ResponseWriter, r *http.Request, sectionID
 		return
 	}
 	f := frame{section: sectionID, view: v, path: returnPath(v.path), command: signInCommand(v.path)}
+	addressChanged(w, f.path)
 	s.render(w, r, http.StatusOK, secretResponse(f, secrets))
 }

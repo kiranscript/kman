@@ -180,6 +180,13 @@ func keyRiskRow(id, title string, reasons []string) listRow {
 	return listRow{ID: "key-" + id, Href: "/ui/keys/" + id, Title: title, Sub: line, Tag: stateBadge(stateAtRisk)}
 }
 
+func (a attention) riskSentence() string {
+	if len(a.atRisk) == 1 {
+		return "1 key, listed under Keys at risk, would cost more than it should if it leaked."
+	}
+	return strconv.Itoa(len(a.atRisk)) + " keys, listed under Keys at risk, would cost more than they should if they leaked."
+}
+
 // summaryGauges are the figures shown with nothing selected.
 func (a attention) summaryGauges() []gauge {
 	incidents := gauge{label: "Open incidents", value: strconv.Itoa(len(a.open)), status: &look{"good", iconCheckRing, "None open"}}

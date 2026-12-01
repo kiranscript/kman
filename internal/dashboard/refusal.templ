@@ -1,0 +1,15 @@
+package dashboard
+
+// refusal says, above the page as it stands, why a change was not made.
+templ refusal(f failure) {
+	<div class="callout tone-bad refusal" role="alert">
+		@icon(iconCritical)
+		<div>
+			<p><strong>{ f.title }</strong></p>
+			<p>
+				@untrusted(f.happened)
+			</p>
+			<p>{ f.next }</p>
+		</div>
+	</div>
+}

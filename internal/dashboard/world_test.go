@@ -117,6 +117,23 @@ func (d *live) fire(keyID, rule string, severity store.Severity, ago time.Durati
 	return out.Incident
 }
 
+// useCanary records a use of a canary and the incident it opens, as the
+// priority lane does.
+func (d *live) useCanary(keyID string, evidence store.Evidence) store.Incident {
+	d.t.Helper()
+	var out detect.Outcome
+	if err := d.db.Do(d.t.Context(), func(tx *store.Tx) (err error) {
+		if _, _, err = tx.RecordCanaryUse(keyID, time.Now(), store.CanaryUse{Country: evidence.Country, Client: evidence.Client}); err != nil {
+			return err
+		}
+		out, err = d.engine.Raise(tx, detect.Detection{KeyID: keyID, Rule: "canary", Severity: store.SeverityCritical, At: time.Now(), Evidence: evidence, Silent: true})
+		return err
+	}); err != nil {
+		d.t.Fatal(err)
+	}
+	return out.Incident
+}
+
 // newCountry is what the new-country rule sees.
 func newCountry(country string) store.Evidence {
 	return store.Evidence{Address: "198.51.100.9", Network: "198.51.100.0/24", Country: country, ASN: 64500, ASOrg: "Example Net",

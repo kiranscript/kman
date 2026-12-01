@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/a-h/templ"
+
 	"github.com/kiranscript/kman/internal/admin"
 )
 
@@ -15,6 +17,12 @@ type attentionAdmin interface {
 	ListCanaries(context.Context) (admin.CanaryList, error)
 	ListUpstreams(context.Context) (admin.UpstreamList, error)
 	Events(context.Context, admin.EventQuery) (admin.EventPage, error)
+	GetIncident(context.Context, admin.IncidentRef) (admin.IncidentDetail, error)
+	GetKey(context.Context, admin.KeyRef) (admin.Key, error)
+	GetCanary(context.Context, admin.CanaryRef) (admin.Canary, error)
+	incidentActionsAdmin
+	keyActionsAdmin
+	compromiseAdmin
 }
 
 // attentionSection is Needs attention, the home page, and the incidents under
@@ -36,8 +44,9 @@ func (s *Server) attentionSection() section {
 			}
 			return listView{id: "attention", title: "Needs attention", note: "Most severe first", rows: a.rows(ctx)}, nil
 		},
-		pages: []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}},
-		live:  s.onChange(s.attentionUpdates),
+		pages: []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}, {path: "/ui/incidents/", prefix: true, render: s.incidentView}},
+		routes: []route{{path: "/ui/incidents/", prefix: true, methods: []string{"POST"}, handle: (*Server).incidentChange}},
+		live:   s.onChange(s.attentionUpdates),
 	}
 }
 
@@ -54,6 +63,13 @@ func (s *Server) attentionUpdates(ctx context.Context, path string) ([]update, e
 		return nil, err
 	}
 	updates := []update{countUpdate("attention", len(a.open)), list}
+	if isIncidentPath(path) {
+		pane, err := s.incidentUpdates(ctx, path)
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, pane...)
+	}
 	if path == "/ui" || path == "/ui/" {
 		summary, err := regionUpdate(ctx, "attention-summary", attentionSummary(a))
 		if err != nil {
@@ -66,3 +82,49 @@ func (s *Server) attentionUpdates(ctx context.Context, path string) ([]update, e
 
 // isIncidentPath says whether path is under an incident's page.
 func isIncidentPath(path string) bool { return strings.HasPrefix(path, "/ui/incidents/") }
+
+func (s *Server) incidentView(r *http.Request) (view, error) {
+	id, action, option, ok := parseIncidentPath(r.URL.Path)
+	if !ok {
+		return missingIncident(), nil
+	}
+	p, err := s.readIncident(r.Context(), id)
+	if isNotFound(err) {
+		return missingIncident(), nil
+	} else if err != nil {
+		return view{}, err
+	}
+	p.open, p.option = action, option
+	return p.view(incidentPane(p)), nil
+}
+
+// incidentUpdates are the parts of an incident's pane, kept current. The
+// confirmation the page's path opens stays open in them.
+func (s *Server) incidentUpdates(ctx context.Context, path string) ([]update, error) {
+	id, action, option, ok := parseIncidentPath(path)
+	if !ok {
+		return nil, nil
+	}
+	p, err := s.readIncident(ctx, id)
+	if isNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	p.open, p.option = action, option
+	var updates []update
+	for _, region := range []struct {
+		id      string
+		content templ.Component
+	}{
+		{"incident-head", incidentHead(p)}, {"incident-evidence", incidentEvidence(p)},
+		{"incident-steps", incidentSteps(p)}, {"incident-timeline", incidentTimeline(p)},
+	} {
+		u, err := regionUpdate(ctx, region.id, region.content)
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, u)
+	}
+	return updates, nil
+}

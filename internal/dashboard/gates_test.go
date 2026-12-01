@@ -244,14 +244,18 @@ func checkSecurityHeaders(t *testing.T, h http.Header) {
 	}
 }
 
-// allowedCommands is every admin method the dashboard may call. A page's ticket
-// appends what its section names from its own gates_<section>_test.go, in an
-// init function.
+// allowedCommands is every admin method the dashboard may call, and
+// changingCommands those among them that change something, besides signing in
+// and out. A page's ticket appends what its section names to both from its own
+// gates_<section>_test.go, in an init function; two sections may name one
+// command.
 var allowedCommands = []string{
 	"CheckDashboardLoginLink", "CheckDashboardSession", "PeekDashboardSession",
 	"SignInWithAdminToken", "SignInWithDashboardLink", "SignOutDashboard",
 	"WatchChanges",
 }
+
+var changingCommands []string
 
 func TestDashboardCallsOnlyTheCommandsItIsAllowed(t *testing.T) {
 	admin := reflect.TypeFor[dashboardAdmin]()
@@ -259,7 +263,7 @@ func TestDashboardCallsOnlyTheCommandsItIsAllowed(t *testing.T) {
 	for i := range admin.NumMethod() {
 		got = append(got, admin.Method(i).Name)
 	}
-	want := slices.Sorted(slices.Values(allowedCommands))
+	want := slices.Compact(slices.Sorted(slices.Values(allowedCommands)))
 	if !slices.Equal(got, want) {
 		t.Errorf("dashboard can call %v, want %v", got, want)
 	}

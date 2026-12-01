@@ -30,8 +30,7 @@ templ lastRequest(a attention) {
 		<span>No request recorded yet</span>
 	} else {
 		<span>
-			last request
-			@relTime(a.lastRequest.Time)
+			@prose(own("last request "), when(a.lastRequest.Time))
 		</span>
 	}
 }
@@ -49,11 +48,9 @@ templ attentionSummary(a attention) {
 			<div class="next-step tone-high">
 				@icon(iconHigh)
 				<div>
+					<p><strong>Start with the most severe incident.</strong></p>
 					<p>
-						<strong>Start with the most severe incident.</strong>
-						{ " " }
-						@untrusted(keyLabel(a.open[0].KeyName, a.open[0].KeyID))
-						: { lower(rulesText(a.open[0].Rules)) }.
+						@prose(theirs(keyLabel(a.open[0].KeyName, a.open[0].KeyID)), own(": "+lower(rulesText(a.open[0].Rules))+"."))
 					</p>
 					<a class="button button-primary" href={ link(incidentPath(a.open[0].ID)) } hx-get={ link(incidentPath(a.open[0].ID)) } hx-target="#pane" hx-push-url="true">Respond to this incident</a>
 				</div>
@@ -71,16 +68,10 @@ templ attentionSummary(a attention) {
 			</div>
 		}
 		if len(a.atRisk) > 0 {
+			<p>{ a.riskSentence() }</p>
 			<p>
-				{ counted(len(a.atRisk), "key") } under Keys at risk would cost more than
-				if len(a.atRisk) == 1 {
-					it
-				} else {
-					they
-				}
-				should in a leak. See what makes a
+				<span>What is a </span>
 				@hint("Key at risk")
-				.
 			</p>
 		}
 	</div>

@@ -21,7 +21,8 @@ var rail = []struct{ title, path string }{
 func TestEveryPaneHasAURLThatReloads(t *testing.T) {
 	in := newInstall(t, testOrigin)
 	c := in.signIn(t, in.owner)
-	paths := []string{"/ui", "/ui/incidents/1", "/ui/keys/key_1", "/ui/upstreams/openai", "/ui/upstreams/new"}
+	// An incident's page needs an incident: TestAnIncidentsPageReloadsWhole.
+	paths := []string{"/ui", "/ui/keys/key_1", "/ui/upstreams/openai", "/ui/upstreams/new"}
 	for _, item := range rail {
 		paths = append(paths, item.path)
 	}

@@ -1,0 +1,63 @@
+package dashboard
+
+import "strconv"
+
+// forIncidentField carries the incident a confirmed command is done for.
+templ forIncidentField(incident int64) {
+	if incident != 0 {
+		<input type="hidden" name="for_incident" value={ strconv.FormatInt(incident, 10) }/>
+	}
+}
+
+templ compromiseFields(incident int64, upstream string) {
+	@forIncidentField(incident)
+	<div class="field">
+		<label for="compromise-secret">
+			New key from
+			@untrusted(upstream)
+			, made after you revoked the leaked one there
+		</label>
+		<input id="compromise-secret" name="secret" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" data-secret-field/>
+	</div>
+}
+
+// A choice is one of the options of a confirmation, which has an address of its
+// own.
+templ choices(label string, items []choice) {
+	<div class="choices" role="group" aria-label={ label }>
+		<span class="choices-label" aria-hidden="true">{ label }:</span>
+		for _, item := range items {
+			<a
+				class="choice"
+				href={ link(item.path) }
+				hx-get={ link(item.path) }
+				hx-target="#pane"
+				hx-push-url="true"
+				if item.chosen {
+					aria-current="true"
+				}
+			>{ item.label }</a>
+		}
+	</div>
+}
+
+// appFacts says what is known of the apps that need a new secret.
+templ appFacts(facts [][2]string, unknown bool) {
+	<div class="app-facts">
+		if unknown {
+			<p>kman knows of no app using it: it has no note, no tag and no program seen.</p>
+		}
+		if len(facts) > 0 {
+			<dl class="facts">
+				for _, f := range facts {
+					<div>
+						<dt>{ f[0] }</dt>
+						<dd>
+							@untrusted(f[1])
+						</dd>
+					</div>
+				}
+			</dl>
+		}
+	</div>
+}
