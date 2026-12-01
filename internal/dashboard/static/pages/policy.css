@@ -1,0 +1,37 @@
+/* A key's policy form, its review, and what changed elsewhere. */
+
+/* The word that the key changed has its room before it is said, so nothing moves. */
+.edit-state { display: flex; align-items: center; min-height: 3.5rem; }
+.edit-state p { margin: 0; }
+.edit-changed { display: flex; align-items: flex-start; gap: var(--space-2); padding: var(--space-2) var(--space-3); background: var(--warn-soft); border: 1px solid var(--warn-line); border-radius: var(--radius-m); font-size: var(--text-s); }
+.edit-changed .icon { margin-top: 0.15rem; color: var(--warn); }
+
+.policy-form fieldset { min-width: 0; margin: 0 0 var(--space-5); padding: 0; border: 0; border-top: 1px solid var(--line); }
+.policy-form legend { padding: 0 var(--space-2) 0 0; font-size: var(--text-l); font-weight: 650; }
+.policy-form fieldset > .field-help { margin: var(--space-2) 0 var(--space-4); }
+.policy-form legend + .field { margin-top: var(--space-3); }
+.policy-form textarea { max-width: 26rem; font-family: var(--mono); font-size: var(--text-s); resize: vertical; }
+.policy-form .form-problem { margin-bottom: var(--space-4); }
+
+.edit-conflict { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: 1px solid var(--warn-line); border-top: 3px solid var(--warn); border-radius: var(--radius-m); }
+.edit-conflict h2 { display: flex; align-items: flex-start; gap: var(--space-2); }
+.edit-conflict h2 .icon { margin-top: 0.3rem; color: var(--warn); }
+.edit-conflict .is-elsewhere { font-weight: 650; }
+.edit-mark { display: block; font-size: var(--text-xs); font-weight: 650; color: var(--warn); }
+
+.edit-both, .edit-changes { table-layout: fixed; overflow-wrap: anywhere; }
+.edit-both tbody th, .edit-changes tbody th { padding: var(--space-2) var(--space-3) var(--space-2) 0; font-size: var(--text-s); text-transform: none; letter-spacing: normal; color: var(--text); vertical-align: top; border-bottom: 1px solid var(--line); }
+.edit-changes caption { padding-bottom: var(--space-1); font-weight: 650; text-align: left; }
+
+@media (max-width: 64rem) {
+  .edit-state { min-height: 4rem; }
+}
+
+/* Narrow, each setting is a block of its own, with each value named. */
+@media (max-width: 48rem) {
+  .edit-both, .edit-changes, .edit-both tbody, .edit-changes tbody, .edit-both tr, .edit-changes tr, .edit-both th, .edit-changes th, .edit-both td, .edit-changes td { display: block; }
+  .edit-both thead, .edit-changes thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .edit-both tbody tr, .edit-changes tbody tr { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+  .edit-both tbody th, .edit-changes tbody th, .edit-both td, .edit-changes td { padding: 0; border: 0; }
+  .edit-both td::before, .edit-changes td::before { content: attr(data-label) ": "; color: var(--muted); }
+}
