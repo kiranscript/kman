@@ -19,7 +19,21 @@ func init() {
 			return newSourcePath, form
 		}
 	}
+	// planting fills the form of a new canary.
+	planting := func(typed url.Values) func(d *live) (string, url.Values) {
+		return func(*live) (string, url.Values) {
+			form := url.Values{"step": {"review"}}
+			for name, v := range typed {
+				form[name] = v
+			}
+			return newCanaryPath, form
+		}
+	}
 	commandCases = append(commandCases,
+		commandCase{name: "create a canary", calls: "CreateCanary", review: planting(url.Values{"planted": {"a wiki page"}, "format": {"env"}})},
+		commandCase{name: "create a canary with everything", calls: "CreateCanary", review: planting(url.Values{"name": {"deploy-env"},
+			"planted": {"Sam's repo; rm -rf $HOME"}, "format": {"mcp"}, "var": {"ANTHROPIC_API_KEY"}, "base_url": {"https://kman.example.com"},
+			"tags": {"team:ci, prod"}, "ignore": {"192.0.2.0/24, 198.51.100.7"}})},
 		commandCase{name: "add a known source for every key", calls: "AddKnownSource", review: adding("asn", "AS3320", "Sam's provider; rm -rf $HOME", "")},
 		commandCase{name: "add a known source for one key", calls: "AddKnownSource", review: adding("cidr", "203.0.113.7", "--the office", "web")},
 		commandCase{name: "remove a known source", calls: "RemoveKnownSource", seed: func(d *live) string {

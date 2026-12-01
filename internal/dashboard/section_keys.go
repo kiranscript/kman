@@ -33,12 +33,13 @@ func (s *Server) keysSection() section {
 			return f.list(ctx), nil
 		},
 		pages: []pageRoute{{path: "/ui/keys", render: home}, {path: newKeyPath, render: s.newKeyView},
-			{path: canariesPath, render: s.canariesView},
+			{path: canariesPath, render: s.canariesView}, {path: newCanaryPath, render: s.newCanaryView},
 			{path: sourcesPath, render: s.knownView}, {path: newSourcePath, render: s.newSourceView},
 			{path: sourcesPath + "/", prefix: true, render: s.knownView},
 			{path: "/ui/keys/", prefix: true, render: s.keyView}},
 		routes: []route{
 			{path: newKeyPath, methods: []string{"POST"}, handle: (*Server).newKeyChange},
+			{path: newCanaryPath, methods: []string{"POST"}, handle: (*Server).createCanary},
 			{path: newSourcePath, methods: []string{"POST"}, handle: (*Server).addSource},
 			{path: sourcesPath + "/", prefix: true, methods: []string{"POST"}, handle: (*Server).removeSource},
 			{path: "/ui/keys/", prefix: true, methods: []string{"POST"}, handle: (*Server).keyChange},
@@ -82,7 +83,7 @@ func (s *Server) keysUpdates(ctx context.Context, path string) ([]update, error)
 		updates = append(updates, region)
 	case path == sourcesPath || strings.HasPrefix(path, sourcesPath+"/"):
 		if path == newSourcePath {
-			break
+			break // a form is never drawn again
 		}
 		p, err := s.readKnown(ctx)
 		if err != nil {
@@ -93,6 +94,7 @@ func (s *Server) keysUpdates(ctx context.Context, path string) ([]update, error)
 			return nil, err
 		}
 		updates = append(updates, region)
+	case path == newCanaryPath: // a form is never drawn again
 	case mine:
 		pane, err := s.keyUpdates(ctx, path)
 		if err != nil {

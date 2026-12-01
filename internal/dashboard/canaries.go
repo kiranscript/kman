@@ -20,6 +20,7 @@ const canariesPath = "/ui/keys/canaries"
 // key's page.
 type canaryAdmin interface {
 	ListCanaries(context.Context) (admin.CanaryList, error)
+	CreateCanary(context.Context, admin.CreateCanaryRequest) (admin.CreatedCanary, error)
 }
 
 // canaryRows are the canaries as the page lists them. The templates name the
@@ -104,5 +105,3 @@ func (s *Server) canariesView(r *http.Request) (view, error) {
 	}
 	return view{title: "Canaries", pane: canariesPane(list)}, nil
 }
-
-const newCanaryPath = canariesPath + "/new"
