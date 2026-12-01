@@ -4,7 +4,8 @@
 'use strict';
 (() => {
   function show() {
-    const asked = document.querySelector('.pane-body .refusal') || document.querySelector('.pane-body [data-confirm]');
+    const asked = document.querySelector('.pane-body .refusal') ||
+      document.querySelector('.pane-body [data-confirm], .pane-body [data-read-first]');
     if (!asked) return;
     asked.focus({ preventScroll: true });
     asked.scrollIntoView({ block: asked.offsetHeight < innerHeight ? 'nearest' : 'start' });

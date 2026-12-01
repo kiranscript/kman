@@ -872,9 +872,13 @@ usage: kman key rotations <name or key id> [--json]
 ### `kman key update`
 
 ```
-usage: kman key update <name or key id> [--name <name>] [--note <text>] [--tag <tag>]... [--no-tags] [--ttl <duration>] [--policy <json>] [--json]
+usage: kman key update <name or key id> [--name <name>] [--note <text>] [--tag <tag>]... [--no-tags] [--ttl <duration>] [--policy <json>] [--if-revision <revision>] [--json]
+
+--if-revision makes the update only if the key's policy and expiry are as they were at that revision, which kman key show prints.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -if-revision string
+    	update only if the key's policy and expiry have not changed since it had this revision
   -json
     	print the admin API's JSON response
   -name string

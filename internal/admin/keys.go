@@ -3,6 +3,8 @@ package admin
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +47,7 @@ type Key struct {
 	CreatedAt     time.Time       `json:"created_at"`
 	Spend         *KeySpend       `json:"spend,omitempty" doc:"What the key has spent today and this month, beside its caps. Shown when the key is read, and not in the audit log."`
 	LastSeen      *KeyLastSeen    `json:"last_seen,omitempty" doc:"When the key was last used, forwarded or refused, and from where. Absent for a key never used. Shown when the key is read or listed, and not in the audit log."`
+	Revision      string          `json:"revision,omitempty" doc:"Stands for the key's policy and expiry: it changes when either does, and with nothing else. Give it to an update as if_revision to have the update refused if either has changed since. Shown when the key is read, listed or updated, and not in the audit log."`
 }
 
 // KeyLastSeen is a key's latest request, as its places keep it: it outlives the
@@ -122,6 +125,7 @@ type KeyUpdate struct {
 	Tags       *[]string       `json:"tags,omitempty" doc:"The new tags, which replace the old ones."`
 	TTLSeconds *int64          `json:"ttl_seconds,omitempty" doc:"A new expiry, this long from now. It may not be later than the key's creation plus the maximum key lifetime, unless that shortens the key's life."`
 	Policy     json.RawMessage `json:"policy,omitempty" doc:"The new policy, a JSON object, which replaces the old one."`
+	IfRevision string          `json:"if_revision,omitempty" doc:"Make the update only if the key still has this revision, so that its policy and expiry are as they were when it was read: otherwise it is refused as a conflict and changes nothing."`
 }
 
 // Limits on a key's note and tags.
@@ -367,7 +371,7 @@ func (s *Service) ListKeys(ctx context.Context, req KeyQuery) (KeyList, error) {
 			if err != nil {
 				return err
 			}
-			out.Keys = append(out.Keys, withLastSeen(s.withSpend(dto), seen))
+			out.Keys = append(out.Keys, withRevision(withLastSeen(s.withSpend(dto), seen), k))
 		}
 		return nil
 	})
@@ -395,7 +399,7 @@ func (s *Service) GetKey(ctx context.Context, req KeyRef) (Key, error) {
 		if err != nil {
 			return err
 		}
-		out = withLastSeen(s.withSpend(dto), seen)
+		out = withRevision(withLastSeen(s.withSpend(dto), seen), k)
 		return forecast(tx, &out)
 	})
 	return out, err
@@ -460,8 +464,23 @@ func withLastSeen(k Key, seen map[string]store.Sighting) Key {
 	return k
 }
 
+// withRevision adds what stands for the row's policy and expiry. Like spend, it
+// is for what the API shows and not for what it records.
+func withRevision(k Key, row store.VirtualKey) Key {
+	k.Revision = revision(row)
+	return k
+}
+
+// revision stands for what an update's policy and ttl_seconds replace: the
+// policy, in the version it is stored in, and the expiry.
+func revision(k store.VirtualKey) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d %d %s", k.PolicyVersion, k.ExpiresAt.UnixNano(), k.PolicyJSON))
+	return hex.EncodeToString(sum[:8])
+}
+
 // UpdateKey changes what req gives. An update that changes nothing records
-// nothing. A revoked key is over, so it cannot be updated.
+// nothing. A revoked key is over, so it cannot be updated. With IfRevision, the
+// update is made only to the policy and expiry that revision stands for.
 func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 	if req.Name == nil && req.Note == nil && req.Tags == nil && req.TTLSeconds == nil && req.Policy == nil {
 		return Key{}, errorf(CodeInvalid, "the update changes nothing")
@@ -494,6 +513,10 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 		if err := refuseCanary(before); err != nil {
 			return nil, err
 		}
+		if req.IfRevision != "" && req.IfRevision != revision(before) {
+			return nil, errorf(CodeConflict, "nothing was changed: the policy or expiry of key %s changed since the revision given. "+
+				"Read the key again with kman key show %s, and make the update from what it holds now", req.ID, req.ID)
+		}
 		row := before
 		set(&row.Name, req.Name)
 		set(&row.Note, req.Note)
@@ -521,7 +544,7 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 			return nil, err
 		}
 		if row == before {
-			out = prior
+			out = withRevision(prior, before)
 			return nil, nil
 		}
 		k, err := tx.UpdateKey(row)
@@ -536,7 +559,9 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 		if out, err = keyDTO(k, now, names); err != nil {
 			return nil, err
 		}
-		return []audit{{action: "key.update", kind: "key", id: k.ID, before: prior, after: out}}, nil
+		recorded := []audit{{action: "key.update", kind: "key", id: k.ID, before: prior, after: out}}
+		out = withRevision(out, k)
+		return recorded, nil
 	})
 	if err != nil {
 		return Key{}, err

@@ -576,6 +576,9 @@ func printKey(c *call, k admin.Key) {
 	}
 	line("last seen", seen)
 	line("policy", fmt.Sprintf("%s (version %d)", k.Policy, k.PolicyVersion))
+	if k.Kind != "canary" { // which kman key update does not change
+		line("revision", k.Revision)
+	}
 	if k.Spend != nil {
 		line("spend today", spendLine(k.Spend.Today))
 		line("spend month", spendLine(k.Spend.Month))
@@ -624,13 +627,15 @@ func plural(n int64, one, many string) string {
 }
 
 func keyUpdate(ctx context.Context, c *call) error {
-	const usage = "key update <name or key id> [--name <name>] [--note <text>] [--tag <tag>]... [--no-tags] [--ttl <duration>] [--policy <json>] [--json]"
+	const usage = "key update <name or key id> [--name <name>] [--note <text>] [--tag <tag>]... [--no-tags] [--ttl <duration>] [--policy <json>] [--if-revision <revision>] [--json]\n\n" +
+		"--if-revision makes the update only if the key's policy and expiry are as they were at that revision, which kman key show prints."
 	fs := c.flags(usage, true)
 	name := fs.String("name", "", "a new name, or empty for none")
 	note := fs.String("note", "", "a new note, or empty for none")
 	ttl := fs.String("ttl", "", "a new expiry, this long from now, such as 90d or 36h")
 	policy := fs.String("policy", "", "the new policy as JSON, which replaces the old one")
 	noTags := fs.Bool("no-tags", false, "remove every tag")
+	ifRevision := fs.String("if-revision", "", "update only if the key's policy and expiry have not changed since it had this revision")
 	tags := tagFlag(fs)
 	pos, err := c.parse(fs, 1, 1)
 	if err != nil {
@@ -661,6 +666,11 @@ func keyUpdate(ctx context.Context, c *call) error {
 			raw, err := policyValue(*policy)
 			problem = errors.Join(problem, err)
 			req.Policy = raw
+		case "if-revision":
+			if *ifRevision == "" { // as from a script whose variable is empty: it would check nothing
+				problem = errors.Join(problem, errors.New("--if-revision needs a revision, which kman key show prints"))
+			}
+			req.IfRevision = *ifRevision
 		}
 	})
 	if problem != nil {

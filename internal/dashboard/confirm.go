@@ -8,8 +8,6 @@ import "github.com/a-h/templ"
 type confirmation struct {
 	id    string // distinguishes it on its page
 	title string
-	// first is what to do before confirming, set apart from the rest.
-	first string
 	does  []string
 	// spares is what the action does not touch.
 	spares     []string
@@ -25,6 +23,8 @@ type confirmation struct {
 	needScript bool            // it takes or returns a secret: no plain-form fallback
 	// choices, when set, picks among the ways the action can be done.
 	choices templ.Component
+	// detail, when set, is what to read first: what exactly would change.
+	detail templ.Component
 	// also is a further button beside the action's.
 	also templ.Component
 	// commandNote is what to know on running the command.

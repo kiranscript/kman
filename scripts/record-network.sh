@@ -77,7 +77,7 @@ run dashboard --print-link
 # Dial loopback directly so resolving the browser's reserved .localhost name is
 # outside this recorder. The HTTP authority is still the dashboard's origin.
 python3 -I - "$work/out" "$canary" <<'PYD'
-import http.client, re, sys, urllib.parse
+import html as markup, http.client, re, sys, urllib.parse
 
 canary = sys.argv[2]
 with open(sys.argv[1]) as output:
@@ -122,6 +122,18 @@ assert made.status == 200
 key = made.getheader("HX-Replace-Url")
 made.read()
 assert "Waiting for its first request" in page(key)
+# Its policy is edited: the form, a review and the save.
+def hidden(text):
+    return {name: markup.unescape(value) for name, value in re.findall(r'<input type="hidden" name="([^"]*)" value="([^"]*)"', text)}
+def send(path, fields):
+    conn.request("POST", path, headers=make, body=urllib.parse.urlencode(fields))
+    resp = conn.getresponse()
+    assert resp.status == 200, path
+    return resp.read().decode()
+make = {**headers, "HX-Request": "true", "HX-Target": "pane", "Sec-Fetch-Site": "same-origin"}
+review = send(key + "/edit", {**hidden(page(key + "/edit")), "rpm": "60"})
+assert "kman key update" in review
+assert "Saved." in send(key + "/edit", hidden(review))
 assert "kman key disable" in page(key + "/disable")
 assert request("POST", key + "/disable", make, body="for_incident=").status == 200
 canary_key = canary.split("_")[1]

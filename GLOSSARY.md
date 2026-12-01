@@ -26,6 +26,10 @@ _Avoid_: Allowlist, known source (a known source is for the baseline rules and n
 A virtual key's list of the networks (`allowed_cidrs`) and countries (`allowed_countries`) it may be used from. A request from anywhere else is refused before its body is read, and each lock that is set must hold. A key with neither is open to every address.
 _Avoid_: Allowlist (that word is for models and routes), IP restriction
 
+**Revision**:
+What stands for a virtual key's policy and expiry as they were read: it changes when either does, and with nothing else. An update given a revision is refused if either has changed since.
+_Avoid_: Version (a policy's version is the format it is written in), generation
+
 **Child key**:
 A short-lived virtual key minted from another virtual key, so a less-trusted client such as a browser can open a realtime session without holding the parent. It can only narrow its parent's policy, and its spend counts against the parent. Unlike other virtual keys, a child key is recognisable as one.
 _Avoid_: Ephemeral token (that is the provider's own concept)

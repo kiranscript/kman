@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 	"testing"
@@ -419,5 +420,34 @@ func TestKeyClientsIsRefusedUntilClientAddressesAreOnAndThenListsThemByAddress(t
 	}
 	if r := in.run(t, nil, "", "key", "clients", "nobody"); r.code != 1 || !strings.Contains(r.stderr, "nobody") {
 		t.Errorf("an unknown key: exit %d, %s", r.code, r.stderr)
+	}
+}
+
+func TestKeyUpdateAtARevisionIsRefusedOnceThePolicyChanged(t *testing.T) {
+	in := withOpenAI(t)
+	in.kman(t, "key", "create", "my-app", "--upstream", "openai")
+	var opened admin.Key
+	in.kmanJSON(t, &opened, "key", "show", "my-app")
+	if out := in.kman(t, "key", "show", "my-app"); opened.Revision == "" || !strings.Contains(out, opened.Revision) {
+		t.Fatalf("key show gives no revision to hold an update to (%q):\n%s", opened.Revision, out)
+	}
+	// A change of something else leaves the revision good.
+	in.kman(t, "key", "update", "my-app", "--note", "billing")
+	in.kman(t, "key", "update", "my-app", "--policy", `{"rpm_limit":5}`, "--if-revision", opened.Revision)
+
+	r := in.run(t, nil, "", "key", "update", "my-app", "--policy", `{"rpm_limit":9}`, "--if-revision", opened.Revision)
+	if r.code != 1 || !strings.Contains(r.stderr, "changed since") {
+		t.Errorf("exit %d: %s", r.code, r.stderr)
+	}
+	var got admin.Key
+	in.kmanJSON(t, &got, "key", "show", "my-app")
+	var policy struct {
+		RPMLimit int `json:"rpm_limit"`
+	}
+	if err := json.Unmarshal(got.Policy, &policy); err != nil || policy.RPMLimit != 5 {
+		t.Errorf("a refused update left the policy %s, %v", got.Policy, err)
+	}
+	if r := in.run(t, nil, "", "key", "update", "my-app", "--if-revision", got.Revision); r.code == 0 {
+		t.Error("a revision alone was taken for a change")
 	}
 }

@@ -46,7 +46,7 @@ func compromiseConfirmation(t compromiseTarget) confirmation {
 		typedName: name, needScript: true, command: cmdCompromise(name, t.incident), asked: true,
 		commandNote: "The command asks for the new key: a secret is never part of a command.",
 		fields:      compromiseFields(t.incident, t.credential.Upstream, t.secretProblem),
-		first:       "Revoke the leaked key at the provider first. That is what stops whoever has it: until you do, it still works there."}
+		detail:      revokeFirst()}
 	c.does = []string{"Replaces the key kman holds for " + name + " with the new one you give here."}
 	switch len(rotated) {
 	case 0:

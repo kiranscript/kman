@@ -16,11 +16,8 @@ templ inlineConfirm(c confirmation) {
 		if c.choices != nil {
 			@c.choices
 		}
-		if c.first != "" {
-			<p class="callout tone-warn">
-				@icon(iconHigh)
-				<strong>{ c.first }</strong>
-			</p>
+		if c.detail != nil {
+			@c.detail
 		}
 		<dl class="effects">
 			<div>

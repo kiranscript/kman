@@ -9,6 +9,14 @@ templ forIncidentField(incident int64) {
 	}
 }
 
+// revokeFirst is what to do before a compromise is confirmed.
+templ revokeFirst() {
+	<p class="callout tone-warn">
+		@icon(iconHigh)
+		<strong>Revoke the leaked key at the provider first. That is what stops whoever has it: until you do, it still works there.</strong>
+	</p>
+}
+
 templ compromiseFields(incident int64, upstream, problem string) {
 	@forIncidentField(incident)
 	<div class="field">

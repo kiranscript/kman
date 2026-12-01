@@ -42,10 +42,12 @@
     apply();
     control('search').focus();
   });
-  // A form that was not accepted gives the focus to the first field to correct.
-  // This hears of the swap after the dashboard's own script has focused the pane.
+  // A form that was not accepted gives the focus to the first field to correct,
+  // unless the page says why above it, which is read first. This hears of the
+  // swap after the dashboard's own script has focused the pane.
   document.addEventListener('htmx:afterSettle', (event) => {
-    if (event.detail.target.id === 'pane') document.querySelector('.pane-body .key-form [aria-invalid="true"]')?.focus();
+    if (event.detail.target.id !== 'pane' || document.querySelector('.pane-body .refusal')) return;
+    document.querySelector('.pane-body .key-form [aria-invalid="true"]')?.focus();
   });
   document.addEventListener('DOMContentLoaded', () => {
     apply();
