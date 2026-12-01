@@ -242,13 +242,13 @@ func (t targets) of(e admin.AuditEntry) auditTarget {
 		name, here := t.upstreams[e.TargetID]
 		called(name)
 		if here {
-			out.path = upstreamPath(name)
+			out.path = upstreamPath(name, e.TargetID)
 		}
 	case "credential":
 		c, here := t.credentials[e.TargetID]
 		called(c.Name)
 		if here {
-			out.path = upstreamPath(c.Upstream)
+			out.path = upstreamPath(c.Upstream, c.UpstreamID)
 		}
 	case "incident":
 		// "incident 3" is what it is called, and what its link says.
@@ -289,11 +289,17 @@ func keyPath(id string) string {
 	return "/ui/keys/" + id
 }
 
-func upstreamPath(name string) string {
-	if !isPathWord(name) {
+// upstreamPath is an upstream's page: by its name, or by its id where the name
+// cannot be part of an address, as one that is the form's own.
+func upstreamPath(name, id string) string {
+	ref := name
+	if ref == "new" || !isPathWord(ref) {
+		ref = id
+	}
+	if !isPathWord(ref) {
 		return ""
 	}
-	return "/ui/upstreams/" + name
+	return "/ui/upstreams/" + ref
 }
 
 // auditWords are every action of the audit log in plain words, on its own page,

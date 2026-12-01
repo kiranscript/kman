@@ -138,6 +138,25 @@ assert "kman key disable" in page(key + "/disable")
 assert request("POST", key + "/disable", make, body="for_incident=").status == 200
 canary_key = canary.split("_")[1]
 assert "the network recorder" in page("/ui/keys/" + canary_key)
+# A provider is connected in its three steps, waited for, and its credential
+# answered as leaked, all from the upstream pages.
+page("/ui/upstreams/new")
+typed = "step=review&preset=custom&name=connected&base_url=http%3A%2F%2F127.0.0.1%3A9&paths=GET+%2Fv1%2Fmodels"
+assert request("POST", "/ui/upstreams/new", make, body=typed).status == 200
+assert request("POST", "/ui/upstreams/new", make, body=typed.replace("step=review", "step=create")).status == 200
+setup = re.search(r'/ui/upstreams/new/up_[0-9A-Za-z]+', page("/ui/upstreams/connected")).group(0)
+assert "kman credential add connected" in page(setup)
+assert request("POST", setup + "/credential", make, body="name=connected&secret=sk-recorder-typed").status == 200
+credential = re.search(r'<option value="(cr_[^"]+)"', page(setup)).group(1)
+conn.request("POST", setup, headers=make, body="step=create&name=first&credential=" + credential)
+made = conn.getresponse()
+assert made.status == 200
+waiting = made.getheader("HX-Replace-Url")
+made.read()
+assert "Waiting for your app" in page(waiting)
+leak = "/ui/upstreams/connected/compromise/" + credential
+assert "kman credential compromise connected" in page(leak)
+assert request("POST", leak, make, body="confirm_name=connected&secret=sk-recorder-next").status == 200
 # Canaries and known sources: the canary that was used is armed again, one is
 # made and revoked, and a known source is added and removed.
 assert "the network recorder" in page("/ui/keys/canaries")
@@ -176,9 +195,9 @@ assert live.status == 200
 while live.readline() != b"event: ready\n":
     pass
 stream.close()
-# The live feed and the audit log follow the server over the same kind of
-# stream.
-for path in ("%2Fui%2Ffeed", "%2Fui%2Faudit"):
+# The live feed, the audit log and the wait for a first request follow the
+# server over the same kind of stream.
+for path in ("%2Fui%2Ffeed", "%2Fui%2Faudit", urllib.parse.quote(waiting, safe="")):
     stream = http.client.HTTPConnection("127.0.0.1", origin.port, timeout=5)
     stream.request("GET", "/ui/stream?page=" + page_id + "&path=" + path, headers=headers)
     live = stream.getresponse()

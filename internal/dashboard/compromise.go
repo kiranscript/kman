@@ -29,6 +29,8 @@ type compromiseTarget struct {
 	// path opens the confirmation and takes it by POST; back is the pane it is
 	// opened over.
 	path, back string
+	// secretProblem is what is wrong with the new key just typed.
+	secretProblem string
 }
 
 func compromiseConfirmation(t compromiseTarget) confirmation {
@@ -43,7 +45,8 @@ func compromiseConfirmation(t compromiseTarget) confirmation {
 	c := confirmation{id: "compromise", title: "Replace the leaked credential " + name + "?", action: t.path, cancel: t.back, danger: true,
 		typedName: name, needScript: true, command: cmdCompromise(name, t.incident), asked: true,
 		commandNote: "The command asks for the new key: a secret is never part of a command.",
-		fields:      compromiseFields(t.incident, t.credential.Upstream)}
+		fields:      compromiseFields(t.incident, t.credential.Upstream, t.secretProblem),
+		detail:      revokeFirst()}
 	c.does = []string{"Replaces the key kman holds for " + name + " with the new one you give here."}
 	switch len(rotated) {
 	case 0:

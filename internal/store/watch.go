@@ -8,8 +8,9 @@ import (
 
 // watchers are told that a transaction changed rows.
 type watchers struct {
-	mu  sync.Mutex
-	set map[chan struct{}]struct{}
+	mu sync.Mutex
+	// set holds each watcher's channel and the context its watching ends with.
+	set map[chan struct{}]context.Context
 }
 
 // Watch returns a channel that receives a value after a transaction of this
@@ -22,9 +23,9 @@ func (s *Store) Watch(ctx context.Context) <-chan struct{} {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.set == nil {
-		w.set = map[chan struct{}]struct{}{}
+		w.set = map[chan struct{}]context.Context{}
 	}
-	w.set[changed] = struct{}{}
+	w.set[changed] = ctx
 	context.AfterFunc(ctx, func() {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -42,7 +43,11 @@ func (w *watchers) watching() bool {
 func (w *watchers) tell() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	for changed := range w.set {
+	for changed, ctx := range w.set {
+		// The removal AfterFunc makes may not have run yet.
+		if ctx.Err() != nil {
+			continue
+		}
 		select {
 		case changed <- struct{}{}:
 		default:

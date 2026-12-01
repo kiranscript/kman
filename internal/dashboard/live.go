@@ -76,6 +76,19 @@ func liveRegion(id string, content templ.Component) templ.Component {
 	})
 }
 
+// statusRegion is a live region that says how something stands. It changes even
+// with the pointer on it, as long as it holds nothing to click.
+func statusRegion(id string, content templ.Component) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		html, err := renderString(ctx, content)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, `<div data-live-region="`+templ.EscapeString(id)+`" data-follows data-revision="`+revision(html)+`">`+html+`</div>`)
+		return err
+	})
+}
+
 // A time is shown in words that change by themselves.
 var drawnTime = regexp.MustCompile(`(<time datetime="[^"]*")[^>]*>[^<]*</time>`)
 

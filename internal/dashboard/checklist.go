@@ -11,11 +11,12 @@ const (
 	stepAhead   stepState = "ahead"   // can be done, after the current one
 	stepPassed  stepState = "passed"  // not done, with a later one taken
 	stepSkipped stepState = "skipped" // not taken, and no longer to be
+	stepLater   stepState = "later"   // comes after one still to be done
 )
 
 var stepStateWords = map[stepState]string{
 	stepDone: "Done", stepCurrent: "Now", stepBlocked: "Blocked", stepAhead: "To do",
-	stepPassed: "Not done", stepSkipped: "Not taken",
+	stepPassed: "Not done", stepSkipped: "Not taken", stepLater: "Later",
 }
 
 // A step is one line of a checklist, which ticks itself from state.

@@ -27,7 +27,7 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 | [`kman known-source`](#kman-known-source) | add, list or remove known sources: networks, countries, ASNs and clients you say are legitimate |
 | [`kman events`](#kman-events) | list recent requests through kman, or follow them live: which key, from where, what operation, the status and any refusal |
 | [`kman price`](#kman-price) | list the price table, and set, remove or import price overrides |
-| [`kman upstream`](#kman-upstream) | add, list, show, update, remove or sync upstreams |
+| [`kman upstream`](#kman-upstream) | add, list, show, update, remove or sync upstreams, and list presets |
 | [`kman credential`](#kman-credential) | add, update or remove credentials |
 | [`kman key`](#kman-key) | create, list, show, update, disable, enable or revoke virtual keys |
 | [`kman canary`](#kman-canary) | create, list, show, update or reset canary keys, which raise a critical alert when anyone uses them |
@@ -551,7 +551,7 @@ microdollars per million tokens, as kman price list --json prints them. It is al
 
 ## `kman upstream`
 
-Add, list, show, update, remove or sync upstreams.
+Add, list, show, update, remove or sync upstreams, and list presets.
 
 ### `kman upstream add`
 
@@ -695,6 +695,18 @@ This replaces any edit made since the last copy. --json prints the plan and appl
     	print the admin API's JSON response
   -yes
     	apply without asking
+```
+
+### `kman upstream presets`
+
+```
+usage: kman upstream presets [--json]
+
+Lists the presets that kman upstream add --preset copies, each with the provider's base URL.
+  -config-dir string
+    	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -json
+    	print the admin API's JSON response
 ```
 
 ## `kman credential`

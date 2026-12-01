@@ -174,7 +174,11 @@
     return field.value !== field.defaultValue;
   });
   // engaged says that the operator is on element.
-  const engaged = (element) => element.contains(document.activeElement) || element.matches(':hover') ||
+  // A region that only says how something stands changes under the pointer, while
+  // it holds nothing that a click could miss.
+  const pointedAt = (element) => element.matches(':hover') &&
+    !(element.hasAttribute('data-follows') && !element.querySelector('a, button, input, select, textarea, summary'));
+  const engaged = (element) => element.contains(document.activeElement) || pointedAt(element) ||
     element.querySelector('dialog[open], :popover-open') !== null;
 
   function replace(element, { html, revision }) {

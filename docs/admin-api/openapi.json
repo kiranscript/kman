@@ -1964,6 +1964,85 @@
         ],
         "type": "object"
       },
+      "Preset": {
+        "additionalProperties": false,
+        "properties": {
+          "auth": {
+            "$ref": "#/components/schemas/Auth"
+          },
+          "base_url": {
+            "description": "The provider's own base URL: the scheme, host, port and sdk_base_path an upstream copied from it starts with.",
+            "type": "string"
+          },
+          "host": {
+            "type": "string"
+          },
+          "name": {
+            "description": "What AddUpstream's preset names.",
+            "type": "string"
+          },
+          "path_allowlist": {
+            "description": "The rules a request must match, as METHOD /path.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "port": {
+            "type": "integer"
+          },
+          "profile": {
+            "description": "openai, anthropic or generic.",
+            "type": "string"
+          },
+          "sdk_base_path": {
+            "description": "Appended to kman's proxy URL to make an SDK's base URL.",
+            "type": "string"
+          },
+          "sdk_env": {
+            "description": "The variable an SDK for this provider reads its key from.",
+            "type": "string"
+          },
+          "title": {
+            "description": "The provider's name, for people.",
+            "type": "string"
+          },
+          "tls": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "version",
+          "profile",
+          "base_url",
+          "host",
+          "port",
+          "tls",
+          "path_allowlist",
+          "auth"
+        ],
+        "type": "object"
+      },
+      "PresetList": {
+        "additionalProperties": false,
+        "properties": {
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/Preset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "presets"
+        ],
+        "type": "object"
+      },
       "PriceBand": {
         "additionalProperties": false,
         "properties": {
@@ -4907,6 +4986,34 @@
         },
         "security": [],
         "summary": "This document. It needs no admin token."
+      }
+    },
+    "/admin/v1/presets": {
+      "get": {
+        "operationId": "listPresets",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresetList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "List the presets an upstream can be added from"
       }
     },
     "/admin/v1/price-overrides": {

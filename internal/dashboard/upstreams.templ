@@ -1,0 +1,209 @@
+package dashboard
+
+templ connectButton(primary bool) {
+	<a class={ "button", templ.KV("button-primary", primary) } href={ link(newUpstreamPath) } hx-get={ link(newUpstreamPath) } hx-target="#pane" hx-push-url="true">Connect a provider</a>
+}
+
+// connectAnother sits beside the list's title.
+templ connectAnother() {
+	<a class="button" href={ link(newUpstreamPath) } hx-get={ link(newUpstreamPath) } hx-target="#pane" hx-push-url="true">New upstream</a>
+}
+
+// upstreamsPane is the pane with no upstream chosen.
+templ upstreamsPane(p providers) {
+	@paneHeader(paneHead{title: "Upstreams", meta: words("An upstream is a provider kman forwards to, with the key it gave you.")})
+	@liveRegion("upstreams-summary", upstreamsSummary(p))
+}
+
+templ upstreamsSummary(p providers) {
+	<div class="next-step tone-info">
+		@icon(iconUpstream)
+		<div>
+			if len(p.all) == 0 {
+				<p><strong>No provider is connected.</strong> Connect one, then create a key for your app.</p>
+				@connectButton(true)
+			} else {
+				<p><strong>{ counted(len(p.all), "upstream") } connected.</strong> Choose one from the list to see its credentials and keys.</p>
+				@connectButton(false)
+			}
+		</div>
+	</div>
+}
+
+templ upstreamPane(p *upstreamPage) {
+	if p.refused != nil {
+		@refusal(*p.refused)
+	}
+	{{ regions := p.regions() }}
+	<div class="upstream-page">
+		@liveRegion(regions[0].id, regions[0].content)
+		// Not a live region: an open confirmation is never drawn again.
+		if c := p.confirmation(); c != nil {
+			@inlineConfirm(*c)
+		}
+		for _, r := range regions[1:] {
+			@liveRegion(r.id, r.content)
+		}
+	</div>
+}
+
+templ upstreamHead(p *upstreamPage) {
+	<div class="upstream-head">
+		@paneHeader(paneHead{title: p.upstream.Name, meta: upstreamMeta(p)})
+		switch {
+			case len(p.upstream.Credentials) == 0:
+				<div class="next-step tone-warn">
+					@icon(iconHigh)
+					<div>
+						<p><strong>No credential yet.</strong> kman needs the provider’s key before it can forward anything.</p>
+						<a class="button button-primary" href={ link(p.setupPath()) } hx-get={ link(p.setupPath()) } hx-target="#pane" hx-push-url="true">Add its credential</a>
+					</div>
+				</div>
+			case len(p.keys) == 0:
+				<div class="next-step tone-info">
+					@icon(iconKey)
+					<div>
+						<p><strong>No key uses it yet.</strong> Create a key for the app that will call this upstream.</p>
+						<a class="button button-primary" href={ link(p.setupPath()) } hx-get={ link(p.setupPath()) } hx-target="#pane" hx-push-url="true">Create its first key</a>
+					</div>
+				</div>
+		}
+	</div>
+}
+
+templ upstreamMeta(p *upstreamPage) {
+	if p.preset != "" {
+		@prose(theirs(p.preset), own(" preset · forwards to "), theirs(p.upstream.ProviderURL()))
+	} else {
+		@prose(own("Custom provider · forwards to "), theirs(p.upstream.ProviderURL()))
+	}
+}
+
+templ upstreamCredentials(p *upstreamPage) {
+	if len(p.upstream.Credentials) > 0 {
+		<section class="section">
+			<h2>Credentials</h2>
+			<p class="footnote">The provider’s own keys, sealed. kman never shows one again, and no app sees it.</p>
+			for _, c := range p.upstream.Credentials {
+				<div class="credential">
+					<div class="credential-head">
+						<div>
+							<h3>
+								@untrusted(c.Name)
+							</h3>
+							<p class="credential-facts">
+								<code>
+									@untrusted(credentialHint(c))
+								</code>
+								<span>
+									if c.RotatedAt != nil {
+										@prose(own("Replaced "), when(*c.RotatedAt))
+									} else {
+										@prose(own("Added "), when(c.CreatedAt))
+									}
+								</span>
+							</p>
+						</div>
+						{{ leak := p.path() + "/compromise/" + c.ID }}
+						<a class="button button-danger" href={ link(leak) } hx-get={ link(leak) } hx-target="#pane" hx-replace-url="true">This credential leaked…</a>
+					</div>
+					@credentialKeys(p.connected, c.ID)
+				</div>
+			}
+		</section>
+	}
+}
+
+templ credentialKeys(c connected, credential string) {
+	if keys := c.on(credential); len(keys) == 0 {
+		<p class="footnote">No key uses this credential.</p>
+	} else {
+		<table class="table credential-keys">
+			<thead>
+				<tr>
+					<th scope="col">Key</th>
+					<th scope="col">Status</th>
+					<th scope="col">Last used</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, k := range keys {
+					<tr>
+						<td>
+							<a href={ link(keyPath(k.ID)) } hx-get={ link(keyPath(k.ID)) } hx-target="#pane" hx-push-url="true">
+								@untrusted(keyLabel(k.Name, k.ID))
+							</a>
+						</td>
+						<td>
+							@stateBadge(keyState(k))
+						</td>
+						<td>
+							if k.LastSeen == nil {
+								Never
+							} else {
+								@relTime(k.LastSeen.At)
+							}
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	}
+}
+
+templ upstreamSettings(p *upstreamPage) {
+	<section class="section">
+		<h2>How requests reach it</h2>
+		<dl class="settings">
+			if p.upstream.BaseURL != "" {
+				<div>
+					<dt>Base URL for your apps</dt>
+					<dd>
+						<code>
+							@untrusted(p.upstream.BaseURL)
+						</code>
+					</dd>
+				</div>
+			}
+			<div>
+				<dt>Provider’s base URL</dt>
+				<dd>
+					<code>
+						@untrusted(p.upstream.ProviderURL())
+					</code>
+					if !p.upstream.TLS {
+						<span class="unencrypted">Not encrypted: the credential crosses the network as it is.</span>
+					}
+				</dd>
+			</div>
+			<div>
+				<dt>Credential sent as</dt>
+				<dd>
+					<code>
+						@untrusted(keySentAs(p.upstream.Auth))
+					</code>
+				</dd>
+			</div>
+			<div>
+				<dt>Allowed requests</dt>
+				<dd>
+					<ul class="rules">
+						for _, rule := range p.upstream.Paths {
+							<li>
+								<code>
+									@untrusted(rule)
+								</code>
+							</li>
+						}
+					</ul>
+				</dd>
+			</div>
+		</dl>
+		if p.upstream.UpdateAvailable {
+			<p>This kman holds a newer version of the preset. Nothing changes until you apply it, in a terminal, which shows the differences first:</p>
+			@command(cmdSyncUpstream(p.upstream.Name))
+		}
+		<p class="footnote">These are changed from a terminal. See the upstream whole:</p>
+		@command(cmdShowUpstream(p.upstream.Name))
+	</section>
+}

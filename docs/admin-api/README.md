@@ -61,6 +61,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/known-sources` | Add a known source: a labelled CIDR, country, ASN or client, for every key or one |
 | `DELETE /admin/v1/known-sources/{id}` | Remove a known source |
 | `GET /admin/v1/openapi.json` | This document. It needs no admin token. |
+| `GET /admin/v1/presets` | List the presets an upstream can be added from |
 | `DELETE /admin/v1/price-overrides` | Remove a price override |
 | `PUT /admin/v1/price-overrides` | Set a price override, install-wide or on one upstream; it wins over the built-in entries until removed |
 | `POST /admin/v1/price-overrides/import` | Set many price overrides, all or none |
@@ -523,6 +524,12 @@ This document. It needs no admin token. Operation id `openapi`.
 Needs no admin token.
 
 Response 200: object.
+
+### `GET /admin/v1/presets`
+
+List the presets an upstream can be added from. Operation id `listPresets`.
+
+Response 200: [PresetList](#presetlist).
 
 ### `DELETE /admin/v1/price-overrides`
 
@@ -1276,6 +1283,29 @@ Response 200: [Whoami](#whoami).
 | `refused` | integer | yes | Requests kman refused from here. |
 | `requests` | integer | yes | Requests kman forwarded from here, and realtime sessions. |
 | `value` | string | yes | An ISO 3166-1 alpha-2 country code, an AS number, an IPv4 /24 or IPv6 /64 network, or a client: the User-Agent reduced to a product and major version, such as openai-python/3, or none. Empty for the other row. |
+
+### `Preset`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `auth` | [Auth](#auth) | yes |  |
+| `base_url` | string | yes | The provider's own base URL: the scheme, host, port and sdk_base_path an upstream copied from it starts with. |
+| `host` | string | yes |  |
+| `name` | string | yes | What AddUpstream's preset names. |
+| `path_allowlist` | list of string | yes | The rules a request must match, as METHOD /path. |
+| `port` | integer | yes |  |
+| `profile` | string | yes | openai, anthropic or generic. |
+| `sdk_base_path` | string | no | Appended to kman's proxy URL to make an SDK's base URL. |
+| `sdk_env` | string | no | The variable an SDK for this provider reads its key from. |
+| `title` | string | yes | The provider's name, for people. |
+| `tls` | boolean | yes |  |
+| `version` | integer | yes |  |
+
+### `PresetList`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `presets` | list of [Preset](#preset) | yes |  |
 
 ### `PriceBand`
 
