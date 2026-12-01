@@ -54,6 +54,8 @@ type Store struct {
 	path string
 	rand io.Reader
 	log  *slog.Logger
+
+	watchers watchers
 }
 
 // Open opens or creates the database in opts.Dir, tightens the permissions of

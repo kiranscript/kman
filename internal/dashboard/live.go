@@ -2,7 +2,10 @@ package dashboard
 
 import (
 	"context"
+	"encoding/json"
+	"regexp"
 	"strings"
+	"time"
 
 	"github.com/a-h/templ"
 )
@@ -62,6 +65,93 @@ func renderString(ctx context.Context, c templ.Component) (string, error) {
 // every connection begins with, and the changes from then on (nil when there
 // are none). It sends no more once ctx ends.
 type liveFeed func(ctx context.Context, path string) (now []update, changes <-chan []update, err error)
+
+// watchAdmin names what keeping pages current uses.
+type watchAdmin interface {
+	WatchChanges(context.Context) (<-chan struct{}, error)
+}
+
+const (
+	// rereadAfter is the least time between two readings of a feed, however
+	// busy the install is.
+	rereadAfter = time.Second
+	// rereadAnyway is how often a feed is read when nothing says it changed,
+	// for what only time changes, such as an incident going quiet.
+	rereadAnyway = time.Minute
+)
+
+// onChange is the liveFeed of a page that shows what the install holds. read
+// returns the whole of what the page keeps current, as its first state and
+// again whenever the install changes; only what differs is sent. The server
+// reads, and the page asks for nothing.
+func (s *Server) onChange(read func(ctx context.Context, path string) ([]update, error)) liveFeed {
+	return func(ctx context.Context, path string) ([]update, <-chan []update, error) {
+		// Watching starts before the first reading, so that nothing is missed
+		// between them.
+		changed, err := s.auth.WatchChanges(ctx)
+		if err != nil {
+			return nil, nil, err
+		}
+		now, err := read(ctx, path)
+		if err != nil {
+			return nil, nil, err
+		}
+		shown := map[string]string{}
+		differing(shown, now)
+		changes := make(chan []update)
+		go func() {
+			anyway := time.NewTicker(rereadAnyway)
+			defer anyway.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-changed:
+				case <-anyway.C:
+				}
+				updates, err := read(ctx, path)
+				if err != nil {
+					if ctx.Err() == nil {
+						s.log.Error("dashboard live update failed", "route", streamPath)
+					}
+				} else if updates = differing(shown, updates); len(updates) > 0 {
+					select {
+					case changes <- updates:
+					case <-ctx.Done():
+						return
+					}
+				}
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(rereadAfter):
+				}
+			}
+		}()
+		return now, changes, nil
+	}
+}
+
+// drawnID is an id that differs each time a part is drawn.
+var drawnID = regexp.MustCompile(`hint-[0-9]+`)
+
+// differing returns the updates that differ from what was last sent, and
+// remembers them.
+func differing(shown map[string]string, updates []update) []update {
+	var out []update
+	for _, u := range updates {
+		data, err := json.Marshal(u)
+		if err != nil {
+			continue
+		}
+		as := drawnID.ReplaceAllString(string(data), "hint")
+		if of := u.Op + " " + u.Target; shown[of] != as {
+			shown[of] = as
+			out = append(out, u)
+		}
+	}
+	return out
+}
 
 // openFeeds opens every section's feed and joins their changes.
 func (s *Server) openFeeds(ctx context.Context, path string) ([]update, <-chan []update, error) {

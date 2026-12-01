@@ -94,7 +94,7 @@ func init() {
 	)
 	exhibitOf("Text someone else chose",
 		part("controls and bidirectional characters", paragraph(untrusted(hostile))),
-		part("zero-width, separators and broken bytes", paragraph(untrusted("pay​ments line par\x00nul\x1b[31mred \xff\xfe end"))),
+		part("zero-width, separators and broken bytes", paragraph(untrusted("pay\u200bments\u2028line\u2029par\x00nul\x1b[31mred \xff\xfe end"))),
 		part("long and unbroken", paragraph(untrusted(strings.Repeat("A", 240)))),
 	)
 	exhibitOf("Command",

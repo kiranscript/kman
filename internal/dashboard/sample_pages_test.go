@@ -101,9 +101,9 @@ func sampleKey() templ.Component {
 		),
 		inlineConfirm(confirmation{
 			id: "revoke", title: "Revoke ci-deploy?",
-			does:   []string{"Ends the key for good."},
-			spares: []string{"Its history stays.", "Other keys on the credential keep working."},
-			undo:   "The key can never be used again.",
+			does:    []string{"Ends the key for good."},
+			spares:  []string{"Its history stays.", "Other keys on the credential keep working."},
+			undo:    "The key can never be used again.",
 			command: []string{"kman", "key", "revoke", "k7Qm2xPa"}, action: "/ui/sample/change",
 			submit: "Revoke permanently", danger: true, cancel: "/ui/keys/k1", typedName: "ci-deploy",
 		}),

@@ -244,6 +244,7 @@ func checkSecurityHeaders(t *testing.T, h http.Header) {
 var allowedCommands = []string{
 	"CheckDashboardLoginLink", "CheckDashboardSession", "PeekDashboardSession",
 	"SignInWithAdminToken", "SignInWithDashboardLink", "SignOutDashboard",
+	"WatchChanges",
 }
 
 func TestDashboardCallsOnlyTheCommandsItIsAllowed(t *testing.T) {

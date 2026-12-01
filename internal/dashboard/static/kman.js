@@ -28,6 +28,10 @@
     expire(added);
   }
 
+  document.addEventListener('click', (event) => {
+    event.target.closest('[data-toast-close]')?.closest('.toast').remove();
+  });
+
   // Good and passing news leaves by itself, unless the operator is on it.
   // A warning stays until it is dismissed.
   function expire(added) {

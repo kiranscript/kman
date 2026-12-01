@@ -49,6 +49,7 @@ type dashboardAuth interface {
 // its pages need in an interface of its own, in its own file.
 type dashboardAdmin interface {
 	dashboardAuth
+	watchAdmin
 	attentionAdmin
 	keysAdmin
 	upstreamsAdmin

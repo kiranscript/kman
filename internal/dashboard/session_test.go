@@ -3,6 +3,7 @@ package dashboard_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -235,9 +236,16 @@ func TestDashboardLogsNoLoginLinkOrToken(t *testing.T) {
 	u := in.mint(t, in.owner, "")
 	c := signedCookie(t, in.request("POST", u.String(), "", nil))
 	in.request("POST", testOrigin+"/ui/login", url.Values{"token": {in.owner}}.Encode(), map[string]string{"Cookie": c.String()})
+	// A page's key, and the proof made with it, stay out of the log too.
 	in.frame(c)
+	fresh := in.signIn(t, in.owner)
+	id, key := pageKey(t, in.frame(fresh).Body.String())
+	answer := in.browse(nil, "/ui/alive?page="+id+"&nonce="+nonce).Body.String()
+	in.browse(fresh, "/ui/session")
+	in.stream(t, fresh, id)
 	log := in.log.String()
-	for _, secret := range []string{strings.TrimPrefix(u.Path, "/ui/login/"), in.owner, c.Value} {
+	for _, secret := range []string{strings.TrimPrefix(u.Path, "/ui/login/"), in.owner, c.Value, fresh.Value,
+		base64.RawURLEncoding.EncodeToString(key), id, nonce, answer} {
 		if strings.Contains(log, secret) {
 			t.Error("dashboard log contains a credential")
 		}
@@ -378,6 +386,13 @@ func TestSignInReturnsOnlyToADashboardPath(t *testing.T) {
 			if w.Code != 303 || w.Header().Get("Location") != tc.want {
 				t.Errorf("next %q, status %d, location %q", tc.next, w.Code, w.Header().Get("Location"))
 			}
+		}
+	}
+	// A signed-in page prints the same command, by the same check.
+	c := in.signIn(t, in.owner)
+	for path, want := range map[string]string{"/ui/keys/key_1": "kman dashboard --next /ui/keys/key_1", "/ui/keys/a;whoami": "kman dashboard"} {
+		if body := in.browse(c, path).Body.String(); !strings.Contains(body, `data-command="`+want+`"`) {
+			t.Errorf("%s: the page does not name %q", path, want)
 		}
 	}
 	ws := in.request("GET", testOrigin+"/ui/login?next=%2Fui%2Ffoo%3Bwhoami", "", nil)

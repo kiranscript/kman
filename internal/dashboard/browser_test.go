@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	cdpbrowser "github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
@@ -156,6 +157,7 @@ type browser struct {
 
 	mu       sync.Mutex
 	problems []string
+	logged   []string // what the page's console was told
 }
 
 // openBrowser starts a browser, or skips the test where the browser gate does
@@ -184,6 +186,37 @@ func openBrowser(t *testing.T) *browser {
 	return watch(t, ctx)
 }
 
+// focusEmulation has the tab be shown and focused whatever the browser would
+// say, or leaves it to the browser.
+func (b *browser) focusEmulation(enabled bool) {
+	b.t.Helper()
+	if _, err := chromedp.Call(b.ctx, emulation.SetFocusEmulationEnabled, emulation.SetFocusEmulationEnabledParams{Enabled: enabled}); err != nil {
+		b.t.Fatal(err)
+	}
+}
+
+// show restores or minimizes the tab's window, which a headless browser takes
+// as showing and hiding its pages. The tab must have a window of its own.
+func (b *browser) show(shown bool) {
+	b.t.Helper()
+	window, err := chromedp.Call(b.ctx, cdpbrowser.GetWindowForTarget, cdpbrowser.GetWindowForTargetParams{TargetID: chromedp.FromContext(b.ctx).Target.TargetID})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	state := cdpbrowser.WindowStateMinimized
+	if shown {
+		state = cdpbrowser.WindowStateNormal
+	}
+	if _, err := chromedp.Call(b.ctx, cdpbrowser.SetWindowBounds, cdpbrowser.SetWindowBoundsParams{WindowID: window.WindowID, Bounds: &cdpbrowser.Bounds{WindowState: state}}); err != nil {
+		b.t.Fatal(err)
+	}
+	want := "hidden"
+	if shown {
+		want = "visible"
+	}
+	b.until("the tab to be "+want, `document.visibilityState === `+quoteJS(want))
+}
+
 // tab opens another tab of the same browser.
 func (b *browser) tab() *browser {
 	b.t.Helper()
@@ -207,9 +240,13 @@ func watch(t *testing.T, ctx context.Context) *browser {
 			}
 		case *cdpruntime.EventConsoleAPICalled:
 			for _, arg := range e.Args {
-				if strings.Contains(string(arg.Value), "CSPVIOLATION") {
-					problem = string(arg.Value)
+				line := string(arg.Value)
+				if strings.Contains(line, "CSPVIOLATION") {
+					problem = line
 				}
+				b.mu.Lock()
+				b.logged = append(b.logged, line)
+				b.mu.Unlock()
 			}
 		}
 		if problem != "" {

@@ -22,7 +22,7 @@ import (
 const sampleSecret = "kmn_k7Qm2xPa_SAMPLEnotarealsecret000000000000000000"
 
 // hostile is text of the kind someone with a leaked key may send.
-const hostile = "<img src=x onerror=alert(1)> ‮evil‬\r\nnext"
+const hostile = "<img src=x onerror=alert(1)> \u202eevil\u202c\r\nnext"
 
 type sample struct {
 	changes atomic.Int64 // POSTs the sample's controls made
