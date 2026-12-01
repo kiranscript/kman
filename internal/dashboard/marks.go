@@ -71,7 +71,7 @@ func (m markSources) of(e admin.Event) *mark {
 	incident, open := m.incidents[e.KeyID]
 	open = open && e.KeyID != ""
 	// A canary's incident says so too.
-	if e.KeyID != "" && (m.canaries[e.KeyID] || (open && slices.Contains(incident.Rules, "canary"))) {
+	if e.KeyID != "" && (m.canaries[e.KeyID] || (open && slices.Contains(incident.Rules, admin.RuleCanary))) {
 		if open {
 			return &mark{"critical", "Used a canary key: incident " + strconv.FormatInt(incident.ID, 10), incidentPath(incident.ID)}
 		}
@@ -123,14 +123,14 @@ func looksLike(e admin.Event, d admin.IncidentDetection) bool {
 	case seen.Country != "" && seen.Country != e.Country,
 		seen.ASN != 0 && seen.ASN != e.ASN,
 		seen.Client != "" && seen.Client != e.Client,
-		d.Rule == "new_country" && seen.Country == "",
-		d.Rule == "new_asn" && seen.ASN == 0,
-		d.Rule == "new_client" && seen.Client == "":
+		d.Rule == admin.RuleNewCountry && seen.Country == "",
+		d.Rule == admin.RuleNewASN && seen.ASN == 0,
+		d.Rule == admin.RuleNewClient && seen.Client == "":
 		return false
-	case d.Rule == "new_network":
+	case d.Rule == admin.RuleNewNetwork:
 		return inNetwork(e.ClientAddress, seen.Network)
 	case seen.Country == "" && seen.ASN == 0:
-		return d.Rule == "new_client"
+		return d.Rule == admin.RuleNewClient
 	}
 	return true
 }

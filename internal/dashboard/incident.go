@@ -206,19 +206,19 @@ func (g sighting) sentences() [][]said {
 	}
 	location := true
 	switch g.rule {
-	case "new_country":
+	case admin.RuleNewCountry:
 		was("This key was used from a country it had never been used from", e.Country)
-	case "new_asn":
+	case admin.RuleNewASN:
 		was("This key was used from a network operator it had never been used from", asText(e.ASN, e.ASOrg))
-	case "new_network":
+	case admin.RuleNewNetwork:
 		if e.Network == "" && e.AddressWithheld {
 			out = append(out, []said{own("This key was used from a network it had never been used from. The network is not shown.")})
 		} else {
 			was("This key was used from a network it had never been used from", e.Network)
 		}
-	case "new_client":
+	case admin.RuleNewClient:
 		was("This key was used by a program it had never been used by", e.Client)
-	case "canary":
+	case admin.RuleCanary:
 		location = false
 		out = append(out, []said{own("Someone used this canary. Nothing legitimate does.")})
 	default:
@@ -251,7 +251,7 @@ func (g sighting) sentences() [][]said {
 		out = append(out, append(append([]said{own("The request came from ")}, from...), own(".")))
 	}
 	switch {
-	case g.rule == "canary":
+	case g.rule == admin.RuleCanary:
 		out = append(out, []said{own("kman refused it, as it refuses every use of a canary.")})
 	case location && e.Detail == "":
 		out = append(out, []said{own("kman forwarded it.")})
