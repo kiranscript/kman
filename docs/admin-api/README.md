@@ -1111,6 +1111,7 @@ Response 200: [Whoami](#whoami).
 | `note` | string | no |  |
 | `policy` |  | yes | The key's policy, a JSON object: empty until it is edited. |
 | `policy_version` | integer | yes | The version of the policy format the policy is in. |
+| `revision` | string | no | Stands for the key's policy and expiry: it changes when either does, and with nothing else. Give it to an update as if_revision to have the update refused if either has changed since. Shown when the key is read, listed or updated, and not in the audit log. |
 | `spend` | [KeySpend](#keyspend) | no | What the key has spent today and this month, beside its caps. Shown when the key is read, and not in the audit log. |
 | `status` | string | yes | active, disabled or revoked. |
 | `tags` | list of string | yes |  |
@@ -1219,6 +1220,7 @@ Response 200: [Whoami](#whoami).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `if_revision` | string | no | Make the update only if the key still has this revision, so that its policy and expiry are as they were when it was read: otherwise it is refused as a conflict and changes nothing. |
 | `name` | string | no | A new name, or empty for none. |
 | `note` | string | no | A new note, or empty for none. |
 | `policy` |  | no | The new policy, a JSON object, which replaces the old one. |

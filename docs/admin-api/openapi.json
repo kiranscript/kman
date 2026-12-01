@@ -1399,6 +1399,10 @@
             "description": "The version of the policy format the policy is in.",
             "type": "integer"
           },
+          "revision": {
+            "description": "Stands for the key's policy and expiry: it changes when either does, and with nothing else. Give it to an update as if_revision to have the update refused if either has changed since. Shown when the key is read, listed or updated, and not in the audit log.",
+            "type": "string"
+          },
           "spend": {
             "allOf": [
               {
@@ -1770,6 +1774,10 @@
       "KeyUpdate": {
         "additionalProperties": false,
         "properties": {
+          "if_revision": {
+            "description": "Make the update only if the key still has this revision, so that its policy and expiry are as they were when it was read: otherwise it is refused as a conflict and changes nothing.",
+            "type": "string"
+          },
           "name": {
             "description": "A new name, or empty for none.",
             "type": "string"
