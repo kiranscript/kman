@@ -40,6 +40,13 @@ func browserOrSkip(t *testing.T) {
 
 func dashboardBrowser(t *testing.T, extra ...chromedp.ExecAllocatorOption) context.Context {
 	t.Helper()
+	return dashboardBrowserFor(t, 30*time.Second, extra...)
+}
+
+// dashboardBrowserFor is dashboardBrowser for a test whose steps take limit in
+// all: each change waits a second for its page to settle.
+func dashboardBrowserFor(t *testing.T, limit time.Duration, extra ...chromedp.ExecAllocatorOption) context.Context {
+	t.Helper()
 	browserOrSkip(t)
 	binary, err := exec.LookPath(os.Getenv("KMAN_E2E_BROWSER"))
 	if err != nil {
@@ -50,7 +57,7 @@ func dashboardBrowser(t *testing.T, extra ...chromedp.ExecAllocatorOption) conte
 	opts = append(opts, extra...)
 	a, release := chromedp.NewExecAllocator(t.Context(), opts...)
 	c, closeBrowser := chromedp.NewContext(a)
-	ctx, cancel := context.WithTimeout(c, 30*time.Second)
+	ctx, cancel := context.WithTimeout(c, limit)
 	t.Cleanup(func() { cancel(); closeBrowser(); release() })
 	return ctx
 }
