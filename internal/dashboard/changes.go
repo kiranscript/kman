@@ -44,9 +44,10 @@ type formError string
 
 func (e formError) Error() string { return string(e) }
 
-// typedName checks that the operator typed name to confirm.
+// typedName checks that the operator typed name to confirm, as the page shows
+// it: a character that cannot be typed is typed as the number it is shown as.
 func typedName(form url.Values, name string) error {
-	if form.Get("confirm_name") != name {
+	if form.Get("confirm_name") != visible(name) {
 		return formError("Type " + visible(name) + " exactly, to confirm. Nothing was changed.")
 	}
 	return nil

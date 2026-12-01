@@ -93,7 +93,7 @@ templ inlineConfirm(c confirmation) {
 						</code>
 						to confirm
 					</label>
-					<input id={ c.id + "-name" } name="confirm_name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-confirm-name={ c.typedName }/>
+					<input id={ c.id + "-name" } name="confirm_name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-confirm-name={ visible(c.typedName) }/>
 				</div>
 			}
 			<div class="actions">
