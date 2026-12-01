@@ -30,8 +30,9 @@ type newKeyAdmin interface {
 // A keyFlow is the creation of a key as one page offers it.
 type keyFlow struct {
 	section string
-	// path takes the form by POST; back is where leaving it goes.
-	path, back string
+	// path takes the form by POST. at is the address of the page that offers it,
+	// which a reload loads again, and back is where leaving it goes.
+	path, at, back string
 	// upstream, when set, is the id of the only upstream the key can be made on.
 	upstream string
 	// page draws the page around the flow's current part.
@@ -228,10 +229,7 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, flow keyFlow
 			s.respond(w, r, flow.section, s.errorView(r, err))
 			return
 		}
-		v.status, v.path = status, flow.back
-		if status == http.StatusOK {
-			v.path = flow.path
-		}
+		v.status, v.path = status, flow.at
 		s.respond(w, r, flow.section, v)
 	}
 	if form.Get("change") != "" || form.Get("step") != "create" {
@@ -284,7 +282,7 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, flow keyFlow
 			if err != nil {
 				return s.errorView(r, err)
 			}
-			v.path = flow.back
+			v.path = flow.at
 			return v
 		},
 	})
@@ -305,9 +303,9 @@ func newKeySecret(k admin.CreatedKey) *secretView {
 // --- /ui/keys/new -------------------------------------------------------------
 
 func (s *Server) newKeyFlow() keyFlow {
-	return keyFlow{section: "keys", path: newKeyPath, back: "/ui/keys",
+	return keyFlow{section: "keys", path: newKeyPath, at: newKeyPath, back: "/ui/keys",
 		page: func(_ context.Context, body templ.Component) (view, error) {
-			return view{title: "Create a key", path: newKeyPath, pane: newKeyPane(body)}, nil
+			return view{title: "Create a key", pane: newKeyPane(body)}, nil
 		},
 		made: func(ctx context.Context, k admin.CreatedKey) (view, error) {
 			p, err := s.readKeyPage(ctx, k.Key.ID)

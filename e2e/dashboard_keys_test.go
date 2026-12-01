@@ -32,7 +32,8 @@ func TestDashboardBrowserCreatesAKeyAndWatchesItsFirstRequest(t *testing.T) {
 	browserRun(t, ctx, chromedp.Navigate(origin+"/ui/keys"))
 	until(t, ctx, `document.documentElement.dataset.link === 'live'`)
 	browserRun(t, ctx, chromedp.Click(chromedp.CSS(`.list-head a[href="/ui/keys/new"]`)))
-	until(t, ctx, `!!document.querySelector('.key-form')`)
+	// The pane takes the focus once it has arrived, so typing waits for that.
+	until(t, ctx, `!!document.querySelector('.key-form') && document.activeElement.id === 'pane'`)
 	// The one upstream is chosen already.
 	browserRun(t, ctx, chromedp.SendKeys(chromedp.CSS(`#new-key-name`), "my-app"))
 	until(t, ctx, settled)

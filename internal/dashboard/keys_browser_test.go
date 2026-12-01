@@ -167,7 +167,8 @@ func TestAKeysActionsFromItsHead(t *testing.T) {
 func TestAKeyIsCreatedFromTheList(t *testing.T) {
 	b, d := signedInPage(t, "/ui/keys", func(d *live) { d.upstream("openai") })
 	b.click(`.list-head a[href="/ui/keys/new"]`)
-	b.until("the form", `location.pathname === '/ui/keys/new' && !!document.querySelector('.key-form')`)
+	// The pane takes the focus once it has arrived, so typing waits for that.
+	b.until("the form", `location.pathname === '/ui/keys/new' && !!document.querySelector('.key-form') && document.activeElement.id === 'pane'`)
 	b.liveUpdates()
 	b.do(chromedp.SendKeys(chromedp.CSS(`#new-key-name`), "My App"))
 	d.key("other", "openai", safePolicy) // a live change, meanwhile
@@ -188,6 +189,15 @@ func TestAKeyIsCreatedFromTheList(t *testing.T) {
 	b.press(kb.Enter)
 	b.confirming()
 	b.until("the command", `document.querySelector('.pane-body [data-confirm] code[data-copy-source]').textContent === 'kman key create my-app --upstream openai'`)
+	// Changing something goes back to the form as it was filled.
+	b.settled()
+	b.click(`.pane-body [data-confirm] button[name="change"]`)
+	b.until("the form again, arrived", `document.querySelector('#new-key-name')?.value === 'my-app' && !document.querySelector('.pane-body [data-confirm]') &&
+		document.activeElement.id === 'pane' && !document.querySelector('.htmx-request, .htmx-swapping, .htmx-settling')`)
+	b.until("at the form's address", `location.pathname === '/ui/keys/new'`)
+	b.settled()
+	b.click(`.key-form button[type="submit"]`)
+	b.confirming()
 	b.settled()
 	b.click(submitButton)
 	b.until("the secret", secretShown)

@@ -88,6 +88,10 @@ func TestCreatingAKeyIsReviewedThenShownOnceWithTheLinesForTheApp(t *testing.T) 
 		t.Fatalf("reviewing made %v", names)
 	}
 
+	// The review, and what is wrong with a form, are at the form's address.
+	if got := review.header.Get("HX-Replace-Url"); got != "/ui/keys/new" {
+		t.Errorf("the review is at %q", got)
+	}
 	form := formOf(review.body, "create-key-form")
 	// Changing something goes back to the form as it was filled.
 	change := url.Values{"change": {"1"}}
@@ -210,6 +214,9 @@ func TestWhatIsWrongWithAKeyIsSaidNextToItsField(t *testing.T) {
 		}
 		got := o.post("/ui/keys/new", typed)
 		form := got.body
+		if at := got.header.Get("HX-Replace-Url"); at != "/ui/keys/new" {
+			t.Errorf("%s: the form is at %q", tc.name, at)
+		}
 		if got.status != 400 || confirmationOn(form) != "" {
 			t.Errorf("%s: %d", tc.name, got.status)
 		}
