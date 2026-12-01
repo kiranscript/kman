@@ -32,7 +32,12 @@ func documentTitle(title string) string { return title + " · kman" }
 
 // htmxConfig is what keeps htmx within the content security policy and keeps it
 // from saving pages (ADR 0016).
-const htmxConfig = `{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}`
+//
+// It also has htmx wire up what it swaps in as it swaps it in. htmx would
+// otherwise show it first and wire it 20 ms later: a click in between did
+// nothing, or loaded a new page which then held back the confirming click, and a
+// live update in between could take away the confirmation just asked for.
+const htmxConfig = `{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true,"defaultSettleDelay":0}`
 
 // countText keeps a count within the place kept for it.
 func countText(n int) string {
