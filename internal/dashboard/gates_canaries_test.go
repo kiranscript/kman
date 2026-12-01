@@ -10,9 +10,9 @@ import (
 // the key pages already do.
 func init() {
 	allowedCommands = append(allowedCommands,
-		"AddKnownSource", "CreateCanary", "ListCanaries", "ListKeys", "ListKnownSources", "RemoveKnownSource",
+		"AddKnownSource", "CreateCanary", "ListCanaries", "ListKeys", "ListKnownSources", "RemoveKnownSource", "ResetCanary",
 	)
-	changingCommands = append(changingCommands, "AddKnownSource", "CreateCanary", "RemoveKnownSource")
+	changingCommands = append(changingCommands, "AddKnownSource", "CreateCanary", "RemoveKnownSource", "ResetCanary")
 }
 
 func (a readsOnly) AddKnownSource(context.Context, admin.AddKnownSourceRequest) (admin.KnownSource, error) {
@@ -26,4 +26,8 @@ func (a readsOnly) RemoveKnownSource(context.Context, admin.KnownSourceRef) (adm
 func (a readsOnly) CreateCanary(context.Context, admin.CreateCanaryRequest) (admin.CreatedCanary, error) {
 	a.t.Error("read request tried to create a canary")
 	return admin.CreatedCanary{}, nil
+}
+func (a readsOnly) ResetCanary(context.Context, admin.CanaryRef) (admin.Canary, error) {
+	a.t.Error("read request tried to arm a canary again")
+	return admin.Canary{}, nil
 }

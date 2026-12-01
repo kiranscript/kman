@@ -228,7 +228,7 @@ func resolveConfirmation(p *incidentPage, t keyTarget) confirmation {
 	}
 	c.spares = []string{"The key keeps its state: resolving does not block or unblock anything."}
 	if p.canary != nil {
-		c.spares = []string{"The canary stays fired: resolving does not arm it again."}
+		c.spares = []string{"The canary stays fired: resolving does not arm it again. Its page does that."}
 	}
 	c.undo = "A resolved incident cannot be reopened. A new detection opens a new one."
 	return c

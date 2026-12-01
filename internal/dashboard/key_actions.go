@@ -126,6 +126,9 @@ func rotateConfirmation(t keyTarget, grace string) confirmation {
 }
 
 func revokeConfirmation(t keyTarget) confirmation {
+	if t.key.Kind == canaryKind {
+		return revokeCanaryConfirmation(t)
+	}
 	c := t.confirmation("revoke")
 	c.title, c.submit, c.danger = "Revoke "+t.label()+"?", "Revoke permanently", true
 	c.does = []string{"Ends the key for good: every request with it is refused.", "Apps that use it need a new key."}

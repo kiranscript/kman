@@ -21,6 +21,7 @@ const canariesPath = "/ui/keys/canaries"
 type canaryAdmin interface {
 	ListCanaries(context.Context) (admin.CanaryList, error)
 	CreateCanary(context.Context, admin.CreateCanaryRequest) (admin.CreatedCanary, error)
+	ResetCanary(context.Context, admin.CanaryRef) (admin.Canary, error)
 }
 
 // canaryRows are the canaries as the page lists them. The templates name the
@@ -90,6 +91,9 @@ func canaryCounts(canaries []admin.Canary) (watching, fired int) {
 	}
 	return watching, fired
 }
+
+// joined is a list in a line.
+func joined(list []string) string { return strings.Join(list, ", ") }
 
 func canaryNumber(n int) string {
 	if n == 1 {

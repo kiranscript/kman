@@ -190,7 +190,8 @@ func TestAKeysPageSaysWhyItCannotBeUsedAndWhatCanBeDone(t *testing.T) {
 		{name: "expired", id: past, reads: []string{"Expired", "Every request with it is refused", "kman key update " + past + " --ttl 30d"}, actions: []string{"disable", "rotate", "revoke"}},
 		{name: "at risk", id: open, reads: []string{"At risk", "Open to any address", "No spend cap", "Open to any address"}, actions: []string{"disable", "rotate", "revoke"}},
 		{name: "unmetered", id: bot, reads: []string{"Not metered", "kman does not know what requests to this upstream cost"}, not: []string{"$0.00"}, actions: []string{"disable", "rotate", "revoke"}},
-		{name: "a canary", id: canary, reads: []string{"decoy", "canary key", "Armed", "the deploy repo's .env", "kman canary show " + canary}, not: []string{"Rotation history", "Spend and expiry"}},
+		{name: "a canary", id: canary, reads: []string{"decoy", "canary key", "Armed", "the deploy repo's .env", "kman canary show " + canary}, not: []string{"Rotation history", "Spend and expiry"},
+			actions: []string{"revoke"}},
 	} {
 		got := o.get("/ui/keys/" + tc.id)
 		pane := paneOf(got.body)

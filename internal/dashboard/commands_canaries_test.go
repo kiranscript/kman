@@ -3,6 +3,8 @@ package dashboard
 import (
 	"net/url"
 	"strconv"
+
+	"github.com/kiranscript/kman/internal/store"
 )
 
 func init() {
@@ -29,7 +31,22 @@ func init() {
 			return newCanaryPath, form
 		}
 	}
+	// onCanary makes a canary, uses it, and opens a confirmation on its page.
+	onCanary := func(action string, also ...func(d *live, id string)) func(*live) string {
+		return func(d *live) string {
+			id := d.canary("decoy", "a wiki page").Canary.ID
+			d.useCanary(id, store.Evidence{Country: "NL"})
+			for _, f := range also {
+				f(d, id)
+			}
+			return keyPath(id) + "/" + action
+		}
+	}
 	commandCases = append(commandCases,
+		commandCase{name: "canary: arm again", calls: "ResetCanary", seed: onCanary("reset")},
+		commandCase{name: "canary: revoke", calls: "RevokeKey", seed: onCanary("revoke"), typed: []string{"confirm_name", "decoy"}},
+		commandCase{name: "canary: revoke with no open incident", calls: "RevokeKey", typed: []string{"confirm_name", "decoy"},
+			seed: onCanary("revoke", func(d *live, _ string) { d.resolve(1, "confirmed") })},
 		commandCase{name: "create a canary", calls: "CreateCanary", review: planting(url.Values{"planted": {"a wiki page"}, "format": {"env"}})},
 		commandCase{name: "create a canary with everything", calls: "CreateCanary", review: planting(url.Values{"name": {"deploy-env"},
 			"planted": {"Sam's repo; rm -rf $HOME"}, "format": {"mcp"}, "var": {"ANTHROPIC_API_KEY"}, "base_url": {"https://kman.example.com"},
