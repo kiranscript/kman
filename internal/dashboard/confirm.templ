@@ -2,7 +2,14 @@ package dashboard
 
 // inlineConfirm is a confirmation in the place the action was asked for.
 templ inlineConfirm(c confirmation) {
-	<section class={ "confirm", templ.KV("is-danger", c.danger) } aria-labelledby={ c.id + "-title" } tabindex="-1" data-confirm>
+	<section
+		class={ "confirm", templ.KV("is-danger", c.danger) }
+		aria-labelledby={ c.id + "-title" }
+		if c.asked {
+			tabindex="-1"
+			data-confirm
+		}
+	>
 		<h2 id={ c.id + "-title" }>
 			@untrusted(c.title)
 		</h2>
@@ -91,7 +98,7 @@ templ inlineConfirm(c confirmation) {
 			}
 			<div class="actions">
 				<button type="submit" class={ "button", templ.KV("button-danger", c.danger), templ.KV("button-primary", !c.danger) }>{ c.submit }</button>
-				<a class="button" href={ link(c.cancel) } hx-get={ link(c.cancel) } hx-target="#pane">Cancel</a>
+				<a class="button" href={ link(c.cancel) } hx-get={ link(c.cancel) } hx-target="#pane" hx-replace-url="true">Cancel</a>
 			</div>
 		</form>
 	</section>

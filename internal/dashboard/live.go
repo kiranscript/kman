@@ -2,7 +2,10 @@ package dashboard
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"regexp"
 	"strings"
 	"time"
@@ -21,6 +24,8 @@ type update struct {
 	Count  int         `json:"count"`
 	Rows   []rowUpdate `json:"rows,omitempty"`
 	HTML   string      `json:"html,omitempty"`
+	// Revision stands for what a region shows.
+	Revision string `json:"revision,omitempty"`
 }
 
 type rowUpdate struct {
@@ -51,7 +56,32 @@ func listUpdate(ctx context.Context, list string, rows []listRow) (update, error
 // operator is on it or typing in it.
 func regionUpdate(ctx context.Context, region string, content templ.Component) (update, error) {
 	html, err := renderString(ctx, content)
-	return update{Op: "region", Target: region, HTML: html}, err
+	return update{Op: "region", Target: region, HTML: html, Revision: revision(html)}, err
+}
+
+// liveRegion is a part of a pane that live updates replace, unless the operator
+// is on it or typing in it.
+func liveRegion(id string, content templ.Component) templ.Component {
+	return templ.ComponentFunc(func(ctx context.Context, w io.Writer) error {
+		html, err := renderString(ctx, content)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, `<div data-live-region="`+templ.EscapeString(id)+`" data-revision="`+revision(html)+`">`+html+`</div>`)
+		return err
+	})
+}
+
+// A time is shown in words that change by themselves.
+var drawnTime = regexp.MustCompile(`(<time datetime="[^"]*")[^>]*>[^<]*</time>`)
+
+// revision stands for what a part of a page shows: it is the same for two
+// drawings that differ only in what changes without anything happening. A page
+// that shows a region's revision already has nothing to be told.
+func revision(html string) string {
+	stable := drawnTime.ReplaceAllString(drawnID.ReplaceAllString(html, "hint"), "$1>")
+	sum := sha256.Sum256([]byte(stable))
+	return hex.EncodeToString(sum[:8])
 }
 
 func renderString(ctx context.Context, c templ.Component) (string, error) {

@@ -127,6 +127,7 @@ func (p *incidentPage) openConfirmation(r response) *confirmation {
 		path += "/" + p.option
 	}
 	c := incidentActions[p.open].confirm(p, keyTarget{key: p.key, incident: p.forThis(), path: path, back: p.path()})
+	c.asked = true
 	return &c
 }
 

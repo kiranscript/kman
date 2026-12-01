@@ -155,19 +155,22 @@
   const engaged = (element) => element.contains(document.activeElement) || element.matches(':hover') ||
     element.querySelector('dialog[open], :popover-open') !== null;
 
-  function replace(element, html) {
+  function replace(element, { html, revision }) {
     element.replaceChildren(parse(html));
+    element.dataset.revision = revision ?? '';
     arrived(element);
   }
 
-  function region({ target, html = '' }) {
+  function region({ target, html = '', revision }) {
     const element = named('data-live-region', target);
     if (!element) return;
-    if (dirty(element) || engaged(element)) {
-      held.set(target, html);
+    if (revision && element.dataset.revision === revision) {
+      held.delete(target); // it is shown already
+    } else if (dirty(element) || engaged(element)) {
+      held.set(target, { html, revision });
     } else {
       held.delete(target);
-      replace(element, html);
+      replace(element, { html, revision });
     }
     changed();
   }
@@ -179,11 +182,11 @@
 
   // showHeld applies what was held back, except to a form that holds typing.
   function showHeld() {
-    for (const [target, html] of held) {
+    for (const [target, content] of held) {
       const element = named('data-live-region', target);
       if (element && dirty(element)) continue;
       held.delete(target);
-      if (element) replace(element, html);
+      if (element) replace(element, content);
     }
     changed();
     document.getElementById('pane')?.focus({ preventScroll: true });

@@ -25,6 +25,9 @@ type confirmation struct {
 	choices templ.Component
 	// commandNote is what to know on running the command.
 	commandNote string
+	// asked says the operator asked for it: it takes the focus as it appears
+	// (static/pages/confirm.js).
+	asked bool
 }
 
 // A choice is a way an action can be done, with the path that opens its

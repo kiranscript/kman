@@ -27,14 +27,6 @@ templ paneHeader(h paneHead) {
 	</header>
 }
 
-// liveRegion is a part of a pane that live updates replace, unless the operator
-// is on it or typing in it.
-templ liveRegion(id string, content templ.Component) {
-	<div data-live-region={ id }>
-		@content
-	</div>
-}
-
 // paneChanged is shown in a pane when an update was held back from it.
 templ paneChanged() {
 	<div role="status">

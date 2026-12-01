@@ -149,7 +149,7 @@ templ stepBody(p *incidentPage, r response, current bool) {
 
 // offerButton opens an action's confirmation in place.
 templ offerButton(path string, o offer, primary bool) {
-	<a class={ "button", templ.KV("button-primary", primary && !o.danger), templ.KV("button-danger", primary && o.danger), templ.KV("button-warning", !primary && o.danger) } href={ link(path) } hx-get={ link(path) } hx-target="#pane" hx-push-url="true">{ o.label }…</a>
+	<a class={ "button", templ.KV("button-primary", primary && !o.danger), templ.KV("button-danger", primary && o.danger), templ.KV("button-warning", !primary && o.danger) } href={ link(path) } hx-get={ link(path) } hx-target="#pane" hx-replace-url="true">{ o.label }…</a>
 }
 
 templ plantedAt(planted string) {
