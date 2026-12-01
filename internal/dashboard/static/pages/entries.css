@@ -1,0 +1,47 @@
+/* Pages of the full width, and the tables on them that run on: the feed and
+   the audit log */
+.pane-body:has(> .wide) { max-width: none; }
+.wide { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+.wide .cli { align-self: flex-start; }
+
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin: 0; }
+.filter { display: grid; gap: var(--space-1); min-width: 0; }
+.filter label { font-size: var(--text-s); font-weight: 600; }
+.filter select { width: 15rem; max-width: 100%; }
+.filter-clear { align-self: center; }
+
+.entries-frame { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+/* Above the rows, and in sight while they are read. Its parts keep their places
+   whatever they say, so that nothing moves the rows. */
+.entries-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 3.5rem; padding: var(--space-2) 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+.entries-bar .button { min-width: 7.5rem; }
+.entries-bar .button.is-paused { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.entries-bar .button.is-paused .when-running { display: none; }
+.entries-state { font-size: var(--text-s); color: var(--muted); }
+.entries-held { font-size: var(--text-s); font-weight: 650; font-variant-numeric: tabular-nums; }
+.entries-bar > div[role="status"] { margin-left: auto; }
+.entries-pill { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2.25rem; padding: 0 var(--space-4); font: 650 var(--text-s) var(--font); white-space: nowrap; color: var(--on-accent); background: var(--accent); border: 0; border-radius: var(--radius-pill); box-shadow: var(--shadow-2); cursor: pointer; }
+.entries-pill:hover { background: var(--accent-deep); }
+.entries-missed:empty { display: none; }
+
+.entries { table-layout: fixed; }
+.entries th, .entries td { padding-right: var(--space-3); overflow-wrap: anywhere; }
+.entries td { font-size: var(--text-s); }
+.entries th:first-child, .entries td:first-child { padding-left: var(--space-2); border-left: 3px solid transparent; }
+.entries tbody tr.is-new { animation: arrive var(--slow) ease-out; }
+.cell-main, .cell-sub { display: block; min-width: 0; }
+.cell-main { font-size: var(--text-m); }
+.cell-sub { font-size: var(--text-xs); color: var(--muted); }
+code.cell-sub { font-family: var(--mono); }
+.entries-end { font-size: var(--text-s); color: var(--muted); }
+
+.entries-audit th:nth-child(1) { width: 15%; }
+.entries-audit th:nth-child(2) { width: 17%; }
+.entries-audit th:nth-child(3) { width: 22%; }
+.entries-audit th:nth-child(4) { width: 22%; }
+.changes summary { min-height: 1.5rem; color: var(--accent); cursor: pointer; }
+.changes dl { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.changes dt { font: 600 var(--text-xs) var(--mono); color: var(--muted); }
+.changes dd { padding: 0; }
+.changes .was { color: var(--muted); }
+.changes .none { color: var(--muted); font-style: italic; }

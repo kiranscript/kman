@@ -1,0 +1,154 @@
+package dashboard
+
+import (
+	"strconv"
+)
+
+templ auditPane(p auditPage) {
+	<div class="wide">
+		@paneHeader(paneHead{title: "Audit log", meta: auditAbout(p)})
+		@auditFilters(p)
+		@command(p.filter.command())
+		@entryTable(p.table())
+	</div>
+}
+
+templ auditAbout(p auditPage) {
+	if p.filter.before > 0 {
+		<span>{ "Entries older than entry " + strconv.FormatInt(p.filter.before, 10) + ", newest first. " }</span>
+		<a href={ link(p.newestPath()) } hx-get={ link(p.newestPath()) } hx-target="#pane" hx-push-url="true">Back to the newest</a>
+	} else {
+		<span>Every change made to this kman, newest first, and who made it. Reading changes nothing, so it is not listed.</span>
+	}
+}
+
+// auditFilters picks what the log shows. Choosing changes nothing until Show is
+// pressed.
+templ auditFilters(p auditPage) {
+	<form class="filters" action="/ui/audit" method="get" hx-get="/ui/audit" hx-target="#pane" aria-label="Narrow the log">
+		<div class="filter">
+			<label for="audit-actor">Who</label>
+			<select id="audit-actor" name="actor">
+				<option value="">Anyone</option>
+				for _, actor := range offered(p.names.Actors, p.filter.actor, actorPath) {
+					<option value={ actor } selected?={ actor == p.filter.actor }>{ visible(actor) }</option>
+				}
+			</select>
+		</div>
+		<div class="filter">
+			<label for="audit-action">What</label>
+			<select id="audit-action" name="action">
+				<option value="">Anything</option>
+				for _, action := range offered(p.names.Actions, p.filter.action, actionOption) {
+					<option value={ action } selected?={ action == p.filter.action }>{ actionLabel(action) }</option>
+				}
+			</select>
+		</div>
+		<button type="submit" class="button">Show</button>
+		if p.filter.actor != "" || p.filter.action != "" {
+			<a class="filter-clear" href="/ui/audit" hx-get="/ui/audit" hx-target="#pane" hx-push-url="true">Show everything</a>
+		}
+	</form>
+}
+
+templ auditEntryRow(l auditLine) {
+	<tr class="entry" data-row={ strconv.FormatInt(l.ID, 10) }>
+		<td>
+			<span class="cell-main">
+				@relTime(l.Time)
+			</span>
+			<span class="cell-sub">{ "entry " + strconv.FormatInt(l.ID, 10) }</span>
+		</td>
+		<td>
+			<span class="cell-main">
+				@untrusted(l.Actor)
+			</span>
+			if l.ClientIP != "" {
+				<span class="cell-sub">
+					@prose(own("from "), theirs(l.ClientIP))
+				</span>
+			}
+		</td>
+		<td>
+			<span class="cell-main">
+				if words, ok := auditWords[l.Action]; ok {
+					{ words }
+				} else {
+					@untrusted(l.Action)
+				}
+			</span>
+			<code class="cell-sub">
+				@untrusted(l.Action)
+			</code>
+		</td>
+		<td>
+			<span class="cell-main">
+				{ l.target.kind + " " }
+				if l.target.path != "" {
+					<a href={ link(l.target.path) } hx-get={ link(l.target.path) } hx-target="#workspace" hx-push-url="true">
+						@untrusted(l.target.name)
+					</a>
+				} else if l.target.name != "" {
+					@untrusted(l.target.name)
+				}
+			</span>
+			if l.target.id != "" {
+				<span class="cell-sub">
+					@untrusted(l.target.id)
+				</span>
+			}
+			if l.IncidentID != 0 && l.TargetKind != "incident" {
+				<span class="cell-sub">
+					<a href={ link(incidentPath(l.IncidentID)) } hx-get={ link(incidentPath(l.IncidentID)) } hx-target="#workspace" hx-push-url="true">{ "for incident " + strconv.FormatInt(l.IncidentID, 10) }</a>
+				</span>
+			}
+		</td>
+		<td>
+			if fields := changes(l.AuditEntry); len(fields) > 0 {
+				<details class="changes">
+					<summary>What changed</summary>
+					<dl>
+						for _, f := range fields {
+							<div>
+								<dt>
+									@untrusted(f.field)
+								</dt>
+								<dd>
+									if f.before != "" && len(l.Before) > 0 && len(l.After) > 0 {
+										<span class="was">
+											<span class="sr-only">was </span>
+											@untrusted(f.before)
+										</span>
+										<span aria-hidden="true"> → </span>
+										<span class="sr-only">, now </span>
+									}
+									if len(l.After) == 0 {
+										@untrusted(f.before)
+									} else if f.after != "" {
+										@untrusted(f.after)
+									} else {
+										<span class="none">none</span>
+									}
+								</dd>
+							</div>
+						}
+					</dl>
+				</details>
+			}
+		</td>
+	</tr>
+}
+
+// auditEnd is under the table: the way to older entries. A page that takes new
+// entries lets its oldest go, so it holds the link even before there are any
+// older.
+templ auditEnd(p auditPage) {
+	if p.more || p.filter.before == 0 {
+		<p class="entries-end" data-stream-end hidden?={ !p.more }>
+			<a href={ link(p.olderPath()) } data-stream-older={ p.olderBase() }>Show older entries</a>
+			if p.filter.before == 0 {
+				<span>{ " · This page keeps up to " + strconv.Itoa(keptEntries) + " entries." }</span>
+			}
+		</p>
+	}
+}

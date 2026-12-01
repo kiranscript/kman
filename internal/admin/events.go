@@ -97,6 +97,9 @@ const (
 	// maxEventStreams bounds the streams open at once: each holds a subscription
 	// and a connection.
 	maxEventStreams = 16
+	// maxWatchedStreams bounds those of WatchEvents, whose caller has a lower
+	// limit of its own: the dashboard holds at most this many live streams.
+	maxWatchedStreams = 64
 	// streamBatch is how many waiting events a stream reads the settings and key
 	// names for in one go.
 	streamBatch = 64
@@ -196,18 +199,19 @@ func (s *Service) Events(ctx context.Context, q EventQuery) (EventPage, error) {
 	return out, err
 }
 
-// streams is the live streams a Service has open.
+// streams is the live streams a Service has open, of one kind.
 type streams struct {
 	mu      sync.Mutex
 	open    int
+	most    int
 	stopped bool
 	ctx     context.Context // ends when the streams are stopped
 	stop    context.CancelFunc
 }
 
-func newStreams() *streams {
+func newStreams(most int) *streams {
 	ctx, stop := context.WithCancel(context.Background())
-	return &streams{ctx: ctx, stop: stop}
+	return &streams{most: most, ctx: ctx, stop: stop}
 }
 
 // admit counts a new stream, unless there are too many or they were stopped.
@@ -217,8 +221,8 @@ func (st *streams) admit() error {
 	switch {
 	case st.stopped:
 		return errorf(CodeConflict, "kman is shutting down")
-	case st.open >= maxEventStreams:
-		return errorf(CodeConflict, "%d event streams are open already, which is the most; close one first", maxEventStreams)
+	case st.open >= st.most:
+		return errorf(CodeConflict, "%d event streams are open already, which is the most; close one first", st.most)
 	}
 	st.open++
 	return nil
@@ -234,10 +238,12 @@ func (st *streams) release() {
 // calls it when it starts to shut down, so that a client that follows the feed
 // does not keep the listener from closing.
 func (s *Service) StopEventStreams() {
-	s.streams.mu.Lock()
-	s.streams.stopped = true
-	s.streams.mu.Unlock()
-	s.streams.stop()
+	for _, st := range []*streams{s.streams, s.watched} {
+		st.mu.Lock()
+		st.stopped = true
+		st.mu.Unlock()
+		st.stop()
+	}
 }
 
 // streamFilter says which events a stream carries.
@@ -259,6 +265,19 @@ func (f streamFilter) matches(e events.Event) bool {
 // never held up. Its events carry client addresses only while the setting is on,
 // read again for each batch.
 func (s *Service) StreamEvents(ctx context.Context, q EventStreamQuery) (EventStream, error) {
+	return s.openStream(ctx, q, s.streams)
+}
+
+// WatchEvents is StreamEvents for a follower in this process that limits its
+// own followers, as the dashboard does: what it holds open is counted apart, so
+// that open pages leave the admin API's streams to the CLI and the terminal
+// client (ADR 0016). The admin API serves the same events through StreamEvents.
+func (s *Service) WatchEvents(ctx context.Context, q EventStreamQuery) (EventStream, error) {
+	return s.openStream(ctx, q, s.watched)
+}
+
+// openStream opens a stream counted among open.
+func (s *Service) openStream(ctx context.Context, q EventStreamQuery, open *streams) (EventStream, error) {
 	if _, err := caller(ctx); err != nil {
 		return nil, err
 	}
@@ -282,7 +301,7 @@ func (s *Service) StreamEvents(ctx context.Context, q EventStreamQuery) (EventSt
 		refused := q.Kind == EventRefused
 		f.refused = &refused
 	}
-	if err := s.streams.admit(); err != nil {
+	if err := open.admit(); err != nil {
 		return nil, err
 	}
 	buffer := s.streamBuffer
@@ -296,9 +315,9 @@ func (s *Service) StreamEvents(ctx context.Context, q EventStreamQuery) (EventSt
 	go func() {
 		// Closing out comes last: a reader that sees it close can open a new stream.
 		defer close(st.out)
-		defer s.streams.release()
+		defer open.release()
 		defer s.bus.Unsubscribe(st.sub)
-		s.pump(ctx, st)
+		s.pump(ctx, open.ctx, st)
 	}()
 	return st, nil
 }
@@ -318,7 +337,7 @@ func (st *serviceStream) Close()               { st.cancel() }
 // pump turns what the subscription delivers into the stream's events, until the
 // stream is closed or the bus stops. Only it ever waits for the reader, and
 // what the bus has for a reader that waits too long it drops.
-func (s *Service) pump(ctx context.Context, st *serviceStream) {
+func (s *Service) pump(ctx, stopped context.Context, st *serviceStream) {
 	for {
 		var batch []events.Event
 		select {
@@ -329,7 +348,7 @@ func (s *Service) pump(ctx context.Context, st *serviceStream) {
 			batch = append(batch, e)
 		case <-ctx.Done():
 			return
-		case <-s.streams.ctx.Done():
+		case <-stopped.Done():
 			return
 		}
 		// Whatever else is waiting is turned into events with one read of the
@@ -351,7 +370,7 @@ func (s *Service) pump(ctx context.Context, st *serviceStream) {
 			case st.out <- e:
 			case <-ctx.Done():
 				return
-			case <-s.streams.ctx.Done():
+			case <-stopped.Done():
 				return
 			}
 		}

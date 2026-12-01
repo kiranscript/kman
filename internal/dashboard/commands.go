@@ -69,3 +69,23 @@ func cmdResetCanary(id string) []string { return []string{"kman", "canary", "res
 func cmdExposeAddresses() []string {
 	return []string{"kman", "settings", "set", "expose_client_addresses", "true"}
 }
+
+// auditNarrowed adds the audit log's filters.
+func auditNarrowed(words []string, actor, action string) []string {
+	if actor != "" {
+		words = append(words, "--actor", actor)
+	}
+	if action != "" {
+		words = append(words, "--action", action)
+	}
+	return words
+}
+
+func cmdFollowAudit(actor, action string) []string {
+	return auditNarrowed([]string{"kman", "audit", "--follow"}, actor, action)
+}
+
+// cmdAuditBefore lists the entries older than the one with id before.
+func cmdAuditBefore(before int64, limit int, actor, action string) []string {
+	return auditNarrowed([]string{"kman", "audit", "--limit", strconv.Itoa(limit), "--before", strconv.FormatInt(before, 10)}, actor, action)
+}

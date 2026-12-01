@@ -19,13 +19,17 @@ import (
 // anything because an update arrived, so an update carries what it shows.
 
 type update struct {
-	Op     string      `json:"op"`     // "count", "list" or "region"
-	Target string      `json:"target"` // a section's id, a list's or a region's
+	Op     string      `json:"op"`     // "count", "list", "region" or one of a table's
+	Target string      `json:"target"` // a section's id, a list's, a region's or a table's page
 	Count  int         `json:"count"`
 	Rows   []rowUpdate `json:"rows,omitempty"`
 	HTML   string      `json:"html,omitempty"`
 	// Revision stands for what a region shows.
 	Revision string `json:"revision,omitempty"`
+	// Reset has a table show these rows and no others, and ByTime has it put
+	// each among its rows by the time of what the row shows.
+	Reset  bool `json:"reset,omitempty"`
+	ByTime bool `json:"byTime,omitempty"`
 }
 
 type rowUpdate struct {
