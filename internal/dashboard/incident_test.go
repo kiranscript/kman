@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -213,11 +212,6 @@ func TestAnIncidentThatIsNotThereSaysSo(t *testing.T) {
 			t.Errorf("POST %s: %d", missing, got.status)
 		}
 	}
-}
-
-func idOf(path string) int64 {
-	id, _ := strconv.ParseInt(strings.TrimPrefix(path, "/ui/incidents/"), 10, 64)
-	return id
 }
 
 func TestAnIncidentsPageReloadsWhole(t *testing.T) {

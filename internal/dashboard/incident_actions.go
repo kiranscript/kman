@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/a-h/templ"
-
 	"github.com/kiranscript/kman/internal/admin"
 )
 
@@ -20,13 +18,6 @@ type incidentActionsAdmin interface {
 	AckIncident(context.Context, admin.IncidentRef) (admin.Incident, error)
 	ResolveIncident(context.Context, admin.ResolveIncidentRequest) (admin.Incident, error)
 	ThisWasMe(context.Context, admin.ThisWasMeRequest) (admin.ThisWasMeResult, error)
-}
-
-// An outcome is what to show after a change: the secrets it made, once, or a
-// word that it was done.
-type outcome struct {
-	secrets *secretView
-	toast   string
 }
 
 // An incidentAction is one action: its confirmation, and the change its form
@@ -245,65 +236,26 @@ func resolveConfirmation(p *incidentPage, t keyTarget) confirmation {
 
 // incidentChange takes the form of a confirmation.
 func (s *Server) incidentChange(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
-	form, ok := changeForm(w, r)
-	if !ok {
-		return
-	}
 	id, name, option, ok := parseIncidentPath(r.URL.Path)
 	if !ok || name == "" {
 		s.respond(w, r, "attention", missingIncident())
 		return
 	}
 	action := incidentActions[name]
-	if action.secret && !onlyFromThePage(w, r) {
-		return
-	}
-	// unreadable answers for an incident that cannot be shown.
-	unreadable := func(err error) {
-		if isNotFound(err) {
-			s.respond(w, r, "attention", missingIncident())
-		} else {
-			s.respond(w, r, "attention", s.errorView(r, err))
-		}
-	}
-	p, err := s.readIncident(r.Context(), id)
-	if err != nil {
-		unreadable(err)
-		return
-	}
-	p.open, p.option = name, option
-	var made outcome
-	incident, err := incidentField(form, id)
-	if err == nil {
-		made, err = action.do(s, r.Context(), p, form, incident)
-	}
-	after, readErr := s.readIncident(r.Context(), id)
-	if readErr != nil {
-		// A secret that was made is shown whatever else fails: it is not to be
-		// had again. It goes over the page as it stood.
-		if made.secrets == nil {
-			unreadable(readErr)
-			return
-		}
-		s.log.Error("dashboard request failed", "route", "/ui/incidents/")
-		after, p.open = p, ""
-	}
-	var pane templ.Component
-	status := 0
-	switch {
-	case err != nil:
-		var refused failure
-		refused, status = s.notDone("/ui/incidents/", err)
-		after.refused = &refused
-		pane = incidentPane(after)
-	case made.secrets != nil:
-		v := after.view(incidentPane(after))
-		s.respondSecret(w, r, "attention", v, *made.secrets)
-		return
-	default:
-		pane = templ.Join(incidentPane(after), done(made.toast))
-	}
-	v := after.view(pane)
-	v.status = status
-	s.respond(w, r, "attention", v)
+	takeChange(s, w, r, change[*incidentPage]{
+		section: "attention", secret: action.secret, missing: missingIncident,
+		read: func(ctx context.Context) (*incidentPage, error) { return s.readIncident(ctx, id) },
+		do: func(ctx context.Context, p *incidentPage, form url.Values) (outcome, error) {
+			p.open, p.option = name, option
+			incident, err := incidentField(form, id)
+			if err != nil {
+				return outcome{}, err
+			}
+			return action.do(s, ctx, p, form, incident)
+		},
+		show: func(p *incidentPage, refused *failure) view {
+			p.refused = refused
+			return p.view(incidentPane(p))
+		},
+	})
 }

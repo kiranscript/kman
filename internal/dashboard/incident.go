@@ -8,7 +8,6 @@ package dashboard
 import (
 	"cmp"
 	"context"
-	"errors"
 	"slices"
 	"strconv"
 	"strings"
@@ -131,11 +130,6 @@ func missingIncident() view {
 		command:  []string{"kman", "incidents"},
 		home:     true,
 	})}
-}
-
-func isNotFound(err error) bool {
-	var ae *admin.Error
-	return errors.As(err, &ae) && ae.Code == admin.CodeNotFound
 }
 
 // view is the incident's page. Its path is the incident's own, whatever

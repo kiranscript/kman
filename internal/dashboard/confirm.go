@@ -26,7 +26,7 @@ type confirmation struct {
 	// commandNote is what to know on running the command.
 	commandNote string
 	// asked says the operator asked for it: it takes the focus as it appears
-	// (static/pages/confirm.js).
+	// (static/pages/confirm.js). The shared builders of confirmations set it.
 	asked bool
 }
 

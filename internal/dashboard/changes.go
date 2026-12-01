@@ -5,13 +5,87 @@ package dashboard
 // with why it was not done.
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
 
+	"github.com/a-h/templ"
+
 	"github.com/kiranscript/kman/internal/admin"
 )
+
+// An outcome is what to show after a change: the secrets it made, once, or a
+// word that it was done.
+type outcome struct {
+	secrets *secretView
+	toast   string
+}
+
+// A change is what a page's POST asks for, for takeChange.
+type change[P any] struct {
+	section string
+	// secret says the change makes or takes a secret.
+	secret bool
+	// read reads the page the change is asked from, and missing is what to show
+	// when it is not there.
+	read    func(context.Context) (P, error)
+	missing func() view
+	// do makes the change the form asks for.
+	do func(context.Context, P, url.Values) (outcome, error)
+	// show draws the page, saying why a change was refused. Its view names the
+	// page's own path.
+	show func(page P, refused *failure) view
+}
+
+// takeChange reads a change's form, makes the change and answers with the page
+// as it then stands: with the secrets it made, shown once, with a word that it
+// was done, or with why it was not.
+func takeChange[P any](s *Server, w http.ResponseWriter, r *http.Request, c change[P]) {
+	form, ok := changeForm(w, r)
+	if !ok || (c.secret && !onlyFromThePage(w, r)) {
+		return
+	}
+	// unreadable answers for a page that cannot be shown.
+	unreadable := func(err error) {
+		if isNotFound(err) {
+			s.respond(w, r, c.section, c.missing())
+		} else {
+			s.respond(w, r, c.section, s.errorView(r, err))
+		}
+	}
+	before, err := c.read(r.Context())
+	if err != nil {
+		unreadable(err)
+		return
+	}
+	made, err := c.do(r.Context(), before, form)
+	after, readErr := c.read(r.Context())
+	if readErr != nil {
+		// A secret that was made is shown whatever else fails: it is not to be
+		// had again. It goes over the page as it stood.
+		if made.secrets == nil {
+			unreadable(readErr)
+			return
+		}
+		s.log.Error("dashboard request failed", "route", s.match(r.Method, r.URL.Path).path)
+		after = before
+	}
+	switch {
+	case err != nil:
+		refused, status := s.notDone(s.match(r.Method, r.URL.Path).path, err)
+		v := c.show(after, &refused)
+		v.status = status
+		s.respond(w, r, c.section, v)
+	case made.secrets != nil:
+		s.respondSecret(w, r, c.section, c.show(after, nil), *made.secrets)
+	default:
+		v := c.show(after, nil)
+		v.pane = templ.Join(v.pane, done(made.toast))
+		s.respond(w, r, c.section, v)
+	}
+}
 
 // maxChangeForm bounds a change's form. The longest holds a credential, of at
 // most 16 KiB, each byte of which a form may write as three.
@@ -37,6 +111,11 @@ func onlyFromThePage(w http.ResponseWriter, r *http.Request) bool {
 	}
 	http.Error(w, "A secret is only shown to the dashboard's own page", http.StatusBadRequest)
 	return false
+}
+
+func isNotFound(err error) bool {
+	var ae *admin.Error
+	return errors.As(err, &ae) && ae.Code == admin.CodeNotFound
 }
 
 // A formError is what is wrong with a form, for the operator to read.

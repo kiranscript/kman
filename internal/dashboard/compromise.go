@@ -41,7 +41,7 @@ func compromiseConfirmation(t compromiseTarget) confirmation {
 	slices.Sort(rotated)
 	name := t.credential.Name
 	c := confirmation{id: "compromise", title: "Replace the leaked credential " + name + "?", action: t.path, cancel: t.back, danger: true,
-		typedName: name, needScript: true, command: cmdCompromise(name, t.incident),
+		typedName: name, needScript: true, command: cmdCompromise(name, t.incident), asked: true,
 		commandNote: "The command asks for the new key: a secret is never part of a command.",
 		fields:      compromiseFields(t.incident, t.credential.Upstream)}
 	c.does = []string{"Replaces the key kman holds for " + name + " with the new one you give here."}

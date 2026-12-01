@@ -37,7 +37,7 @@ func (t keyTarget) label() string { return keyLabel(t.key.Name, t.key.ID) }
 
 // confirmation is a confirmation of an action on the key.
 func (t keyTarget) confirmation(id string) confirmation {
-	return confirmation{id: id, action: t.path, cancel: t.back, fields: forIncidentField(t.incident)}
+	return confirmation{id: id, action: t.path, cancel: t.back, fields: forIncidentField(t.incident), asked: true}
 }
 
 func resolves(incident int64) string {

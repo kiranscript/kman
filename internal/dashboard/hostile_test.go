@@ -71,7 +71,7 @@ func payload(f hostileField) string {
 		`</bdi></code></div><a href="javascript:window.pwned=1">j</a>` +
 		`<div hx-get="/ui/pwned/` + name + `" hx-trigger="load" hx-on::load="window.pwned=1">h</div>` +
 		" {{.Secret}} ${7*7} <% x %> " +
-		"‮evil‬​\r\n" +
+		"\u202eevil\u202c\u200b\r\n" +
 		"שלום עולם " + strings.Repeat("W", 120) + " " + name
 }
 
