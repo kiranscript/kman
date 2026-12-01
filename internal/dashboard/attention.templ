@@ -1,0 +1,87 @@
+package dashboard
+
+// groupHeading starts a group of the list's rows.
+templ groupHeading(title string) {
+	<h3 class="row-heading">{ title }</h3>
+}
+
+// allClear stands where the open incidents would, when there is none.
+templ allClear(a attention) {
+	<div class="row-note">
+		<span class="row-note-icon">
+			@icon(iconCheckRing)
+		</span>
+		<p class="row-note-title">
+			if len(a.atRisk) == 0 {
+				Nothing needs attention
+			} else {
+				No open incident
+			}
+		</p>
+		<p>
+			{ a.watching() } ·
+			@lastRequest(a)
+		</p>
+	</div>
+}
+
+templ lastRequest(a attention) {
+	if a.lastRequest == nil {
+		<span>No request recorded yet</span>
+	} else {
+		<span>
+			last request
+			@relTime(a.lastRequest.Time)
+		</span>
+	}
+}
+
+// attentionPane is the pane with nothing selected.
+templ attentionPane(a attention) {
+	@paneHeader(paneHead{title: "Right now", meta: words("Nothing is selected. Open a row from the list.")})
+	@liveRegion("attention-summary", attentionSummary(a))
+}
+
+templ attentionSummary(a attention) {
+	<div class="summary">
+		@gaugeRow(a.summaryGauges()...)
+		if len(a.open) > 0 {
+			<div class="next-step tone-high">
+				@icon(iconHigh)
+				<div>
+					<p>
+						<strong>Start with the most severe incident.</strong>
+						{ " " }
+						@untrusted(keyLabel(a.open[0].KeyName, a.open[0].KeyID))
+						: { lower(rulesText(a.open[0].Rules)) }.
+					</p>
+					<a class="button button-primary" href={ link(incidentPath(a.open[0].ID)) } hx-get={ link(incidentPath(a.open[0].ID)) } hx-target="#pane" hx-push-url="true">Respond to this incident</a>
+				</div>
+			</div>
+		} else if len(a.atRisk) == 0 {
+			<div class="next-step tone-good">
+				@icon(iconCheckRing)
+				<div>
+					<p><strong>Nothing needs attention.</strong> No incident is open and no key is at risk.</p>
+					<p>
+						{ a.watching() } ·
+						@lastRequest(a)
+					</p>
+				</div>
+			</div>
+		}
+		if len(a.atRisk) > 0 {
+			<p>
+				{ counted(len(a.atRisk), "key") } under Keys at risk would cost more than
+				if len(a.atRisk) == 1 {
+					it
+				} else {
+					they
+				}
+				should in a leak. See what makes a
+				@hint("Key at risk")
+				.
+			</p>
+		}
+	</div>
+}

@@ -33,6 +33,7 @@ import (
 // live is a dashboard served on a port of this machine, over the real admin
 // service and store.
 type live struct {
+	world
 	t     *testing.T
 	svc   *admin.Service
 	owner string
@@ -62,7 +63,8 @@ func serveDashboard(t *testing.T, setup ...func(*Server)) *live {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	d.svc = admin.New(admin.Options{Store: db, Now: time.Now, DashboardOrigin: func() (string, string) { return d.url, port }})
+	d.db = db
+	d.furnish(admin.Options{Store: db, Now: time.Now, DashboardOrigin: func() (string, string) { return d.url, port }})
 	token, err := d.svc.CreateAdminToken(d.asOwner(t.Context()), admin.CreateAdminTokenRequest{Name: "owner"})
 	if err != nil {
 		t.Fatal(err)

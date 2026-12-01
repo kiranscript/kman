@@ -1,0 +1,200 @@
+package dashboard
+
+// What Needs attention shows (SPEC §13): unresolved incidents, most severe
+// first; then keys at risk; then what was resolved lately.
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strconv"
+
+	"github.com/kiranscript/kman/internal/admin"
+)
+
+// recentlyResolved is how many resolved incidents the list keeps showing.
+const recentlyResolved = 5
+
+type attention struct {
+	open     []admin.Incident // unresolved, most severe first
+	atRisk   []keyAtRisk      // without those that have an unresolved incident
+	resolved []admin.Incident // newest resolution first
+	// What kman is watching.
+	keys, canaries int
+	spentToday     int64
+	metered        bool           // some spend is known
+	lastRequest    *admin.Event   // nil when none is recorded
+}
+
+func (s *Server) openIncidents(ctx context.Context) ([]admin.Incident, error) {
+	var all []admin.Incident
+	query := admin.IncidentQuery{Open: true, Limit: 500}
+	for {
+		page, err := s.auth.ListIncidents(ctx, query)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page.Incidents...)
+		if !page.More || len(page.Incidents) == 0 {
+			return all, nil
+		}
+		query.Before = page.Incidents[len(page.Incidents)-1].ID
+	}
+}
+
+var severityRank = map[severity]int{severityLow: 1, severityMedium: 2, severityHigh: 3, severityCritical: 4}
+
+func (s *Server) readAttention(ctx context.Context) (attention, error) {
+	var a attention
+	var err error
+	if a.open, err = s.openIncidents(ctx); err != nil {
+		return a, err
+	}
+	slices.SortStableFunc(a.open, func(x, y admin.Incident) int {
+		return cmp.Or(severityRank[severity(y.Severity)]-severityRank[severity(x.Severity)], y.LastFiredAt.Compare(x.LastFiredAt), cmp.Compare(y.ID, x.ID))
+	})
+	newest, err := s.auth.ListIncidents(ctx, admin.IncidentQuery{Limit: 100})
+	if err != nil {
+		return a, err
+	}
+	for _, i := range newest.Incidents {
+		if i.State == admin.IncidentResolved && i.ResolvedAt != nil {
+			a.resolved = append(a.resolved, i)
+		}
+	}
+	slices.SortStableFunc(a.resolved, func(x, y admin.Incident) int { return y.ResolvedAt.Compare(*x.ResolvedAt) })
+	a.resolved = a.resolved[:min(len(a.resolved), recentlyResolved)]
+
+	keys, err := s.auth.ListKeys(ctx, admin.KeyQuery{})
+	if err != nil {
+		return a, err
+	}
+	upstreams, err := s.auth.ListUpstreams(ctx)
+	if err != nil {
+		return a, err
+	}
+	risky, err := keysAtRisk(keys.Keys, upstreams.Upstreams, clock(ctx))
+	if err != nil {
+		return a, err
+	}
+	for _, k := range risky {
+		if !slices.ContainsFunc(a.open, func(i admin.Incident) bool { return i.KeyID == k.key.ID }) {
+			a.atRisk = append(a.atRisk, k)
+		}
+	}
+	for _, k := range keys.Keys {
+		if k.Status == admin.KeyActive && !k.Expired {
+			a.keys++
+		}
+		if k.Spend != nil {
+			a.spentToday += k.Spend.Today.CostMicro
+			a.metered = true
+		}
+	}
+	canaries, err := s.auth.ListCanaries(ctx)
+	if err != nil {
+		return a, err
+	}
+	for _, c := range canaries.Canaries {
+		if c.State != admin.CanaryRevoked {
+			a.canaries++
+		}
+	}
+	events, err := s.auth.Events(ctx, admin.EventQuery{Limit: 1})
+	if err != nil {
+		return a, err
+	}
+	if len(events.Events) > 0 {
+		a.lastRequest = &events.Events[0]
+	}
+	return a, nil
+}
+
+// watching says what kman is watching.
+func (a attention) watching() string {
+	words := "Watching " + counted(a.keys, "key")
+	if a.canaries == 1 {
+		words += " and 1 canary"
+	} else if a.canaries > 1 {
+		words += " and " + strconv.Itoa(a.canaries) + " canaries"
+	}
+	return words
+}
+
+func incidentPath(id int64) string { return "/ui/incidents/" + strconv.FormatInt(id, 10) }
+
+func incidentListRow(i admin.Incident) listRow {
+	row := listRow{
+		ID: "incident-" + strconv.FormatInt(i.ID, 10), Href: incidentPath(i.ID), Title: keyLabel(i.KeyName, i.KeyID),
+		Sub:   rulesText(i.Rules) + " · " + counted(i.DetectionCount, "detection"),
+		Badge: severityBadge(severity(i.Severity)), Tag: stateBadge(stateOf(i)), Unread: i.State == "open",
+		Meta: relTime(i.LastFiredAt),
+	}
+	if i.Quiet {
+		row.Sub += " · quiet"
+	}
+	if i.ResolvedAt != nil {
+		row.Meta = relTime(*i.ResolvedAt)
+	}
+	return row
+}
+
+// rows are the list's. A heading or a note is a row too, so that a live update
+// moves it as calmly as any other.
+func (a attention) rows(ctx context.Context) []listRow {
+	var rows []listRow
+	group := func(id, title string) {
+		rows = append(rows, listRow{ID: "group-" + id, block: groupHeading(title)})
+	}
+	if len(a.open) == 0 {
+		rows = append(rows, listRow{ID: "all-clear", block: allClear(a)})
+	} else {
+		group("incidents", "Open incidents")
+		for _, i := range a.open {
+			rows = append(rows, incidentListRow(i))
+		}
+	}
+	if len(a.atRisk) > 0 {
+		group("risk", "Keys at risk")
+		for _, k := range a.atRisk {
+			rows = append(rows, keyRiskRow(k.key.ID, keyLabel(k.key.Name, k.key.ID), k.words(clock(ctx))))
+		}
+	}
+	if len(a.resolved) > 0 {
+		group("resolved", "Recently resolved")
+		for _, i := range a.resolved {
+			rows = append(rows, incidentListRow(i))
+		}
+	}
+	return rows
+}
+
+func keyRiskRow(id, title string, reasons []string) listRow {
+	line := ""
+	for i, r := range reasons {
+		if i > 0 {
+			line += " · "
+		}
+		line += r
+	}
+	return listRow{ID: "key-" + id, Href: "/ui/keys/" + id, Title: title, Sub: line, Tag: stateBadge(stateAtRisk)}
+}
+
+// summaryGauges are the figures shown with nothing selected.
+func (a attention) summaryGauges() []gauge {
+	incidents := gauge{label: "Open incidents", value: strconv.Itoa(len(a.open)), status: &look{"good", iconCheckRing, "None open"}}
+	if len(a.open) > 0 {
+		worst := severity(a.open[0].Severity).look()
+		incidents.status = &look{worst.tone, worst.icon, "Most severe: " + worst.label}
+	}
+	keys := gauge{label: "Active keys", value: strconv.Itoa(a.keys), status: &look{"good", iconCheckRing, "None at risk"}}
+	if len(a.atRisk) > 0 {
+		keys.status = &look{"warn", iconHigh, strconv.Itoa(len(a.atRisk)) + " at risk"}
+	}
+	spend := gauge{label: "Spend today", value: money(a.spentToday), status: &look{"neutral", iconRing, "All keys"}, note: "What kman can meter: OpenAI and Anthropic upstreams."}
+	if !a.metered {
+		spend = gauge{label: "Spend today", value: "Unknown", status: &look{"neutral", iconRing, "Not metered"}}
+	}
+	return []gauge{incidents, keys, spend}
+}
+

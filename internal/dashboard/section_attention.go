@@ -1,11 +1,68 @@
 package dashboard
 
+import (
+	"context"
+	"net/http"
+	"strings"
+
+	"github.com/kiranscript/kman/internal/admin"
+)
+
 // attentionAdmin names the commands the pages of this section use.
-type attentionAdmin interface{}
+type attentionAdmin interface {
+	ListIncidents(context.Context, admin.IncidentQuery) (admin.IncidentList, error)
+	ListKeys(context.Context, admin.KeyQuery) (admin.KeyList, error)
+	ListCanaries(context.Context) (admin.CanaryList, error)
+	ListUpstreams(context.Context) (admin.UpstreamList, error)
+	Events(context.Context, admin.EventQuery) (admin.EventPage, error)
+}
 
 // attentionSection is Needs attention, the home page, and the incidents under
-// it. Its pages are not built yet: it shows how to see them from a terminal.
+// it.
 func (s *Server) attentionSection() section {
-	return stubSection(section{id: "attention", title: "Needs attention", path: "/ui/", shortcut: "n", icon: iconAttention},
-		[]string{"kman", "incidents"}, "/ui", "/ui/incidents/")
+	home := func(r *http.Request) (view, error) {
+		a, err := s.readAttention(r.Context())
+		if err != nil {
+			return view{}, err
+		}
+		return view{title: "Needs attention", pane: attentionPane(a)}, nil
+	}
+	return section{
+		id: "attention", title: "Needs attention", path: "/ui/", shortcut: "n", icon: iconAttention,
+		list: func(ctx context.Context) (listView, error) {
+			a, err := s.readAttention(ctx)
+			if err != nil {
+				return listView{}, err
+			}
+			return listView{id: "attention", title: "Needs attention", note: "Most severe first", rows: a.rows(ctx)}, nil
+		},
+		pages: []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}},
+		live:  s.onChange(s.attentionUpdates),
+	}
 }
+
+// attentionUpdates is what keeps an open page current: the rail's count and the
+// list, on every page, since a row of the list opens panes of other sections;
+// and the pane, when it is one of this section's.
+func (s *Server) attentionUpdates(ctx context.Context, path string) ([]update, error) {
+	a, err := s.readAttention(ctx)
+	if err != nil {
+		return nil, err
+	}
+	list, err := listUpdate(ctx, "attention", a.rows(ctx))
+	if err != nil {
+		return nil, err
+	}
+	updates := []update{countUpdate("attention", len(a.open)), list}
+	if path == "/ui" || path == "/ui/" {
+		summary, err := regionUpdate(ctx, "attention-summary", attentionSummary(a))
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, summary)
+	}
+	return updates, nil
+}
+
+// isIncidentPath says whether path is under an incident's page.
+func isIncidentPath(path string) bool { return strings.HasPrefix(path, "/ui/incidents/") }

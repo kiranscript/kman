@@ -89,3 +89,6 @@ func untrusted(s string) templ.Component {
 		return err
 	})
 }
+
+// words is a line of a page that is not markup, as a component.
+func words(s string) templ.Component { return untrusted(s) }

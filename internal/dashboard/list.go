@@ -29,6 +29,9 @@ type listRow struct {
 	Unread     bool
 	// Inserted marks a row a live update brought.
 	Inserted bool
+	// block, when set, is what the row shows in place of all the above: a heading
+	// or a note, which opens nothing.
+	block templ.Component
 }
 
 // link is the dashboard path a link leads to; anything else leads home.

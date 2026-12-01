@@ -27,8 +27,6 @@ func markup(open, close string, children ...templ.Component) templ.Component {
 	})
 }
 
-func words(s string) templ.Component { return markup("", "", untrusted(s)) }
-
 func paragraph(children ...templ.Component) templ.Component {
 	return markup("<p>", "</p>", children...)
 }
