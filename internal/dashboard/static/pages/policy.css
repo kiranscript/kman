@@ -11,7 +11,7 @@
 .policy-form fieldset > .field-help { margin: var(--space-2) 0 var(--space-4); }
 .policy-form legend + .field { margin-top: var(--space-3); }
 .policy-form textarea { max-width: 26rem; font-family: var(--mono); font-size: var(--text-s); resize: vertical; }
-.policy-form .form-problem { margin-bottom: var(--space-4); }
+.policy-form .form-problem, .policy-form > .callout, .policy-form > .footnote:first-of-type { margin-bottom: var(--space-4); }
 
 .edit-conflict { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--surface); border: 1px solid var(--warn-line); border-top: 3px solid var(--warn); border-radius: var(--radius-m); }
 .edit-conflict h2 { display: flex; align-items: flex-start; gap: var(--space-2); }

@@ -39,15 +39,13 @@ templ editPane(p *editPage) {
 }
 
 templ editMeta(p *editPage) {
-	<p>
-		if p.key.Upstream != "" {
-			Forwards to
-			{ " " }
-			@untrusted(p.key.Upstream + " · credential " + p.key.Credential)
-			{ ". " }
-		}
-		A change holds from the key’s next request.
-	</p>
+	if p.key.Upstream != "" {
+		Forwards to
+		{ " " }
+		@untrusted(p.key.Upstream + " · credential " + p.key.Credential)
+		·
+	}
+	A change holds from the key’s next request.
 }
 
 // editState says whether the key changed since the form beside it was filled.
@@ -216,15 +214,7 @@ templ policyForm(p *editPage) {
 			<div class="field">
 				<label for="policy-ttl">New expiry</label>
 				<p class="field-help" id="policy-ttl-help">
-					The key now
-					if p.key.Expired {
-						ran out
-					} else {
-						runs out
-					}
-					{ " " }
-					@relTime(p.key.ExpiresAt)
-					. After that every request is refused: 401 key_expired. A new time counts from when you save, and can be no later than the longest lifetime kman allows, counted from the day the key was made.
+					@prose(own(expiryNow(p.key)), when(p.key.ExpiresAt), own(". After that every request is refused: 401 key_expired. A new time counts from when you save, and can be no later than the longest lifetime kman allows, counted from the day the key was made."))
 				</p>
 				<select
 					id="policy-ttl"

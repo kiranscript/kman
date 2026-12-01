@@ -98,4 +98,16 @@ func TestThePolicyFormIsFilledAndSavedByKeyboard(t *testing.T) {
 	if got := d.read(id); string(got.Policy) != `{"allowed_cidrs":["203.0.113.0/24"],"rpm_limit":12,"daily_cap_micro":10000000}` {
 		t.Errorf("stored %s", got.Policy)
 	}
+
+	// What kman refuses at the save is read first, above the field it marks.
+	b.open(d, "/ui/keys/"+id+"/edit")
+	b.choose(`#policy-ttl`, "180d")
+	b.reviewPolicy(policyReview)
+	longest := int64(100 * 24 * 3600)
+	if _, err := d.svc.UpdateSettings(d.asOwner(t.Context()), admin.SettingsUpdate{MaxKeyLifetimeSeconds: &longest}); err != nil {
+		t.Fatal(err)
+	}
+	b.settled()
+	b.click(submitButton)
+	b.until("why, in focus and in sight", `document.activeElement.classList.contains('refusal') && document.activeElement.getBoundingClientRect().top > -2 && document.activeElement.getBoundingClientRect().top < innerHeight`)
 }

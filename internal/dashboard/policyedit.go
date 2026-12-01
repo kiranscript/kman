@@ -276,6 +276,13 @@ func (p *editPage) review() (status int, err error) {
 	return http.StatusOK, nil
 }
 
+func expiryNow(k admin.Key) string {
+	if k.Expired {
+		return "The key ran out "
+	}
+	return "The key now runs out "
+}
+
 // A bothValues is a setting as it was when the form was filled, as it is stored
 // now and as the form has it.
 type bothValues struct {
@@ -303,7 +310,7 @@ func (p *editPage) compare(was keyPolicy) bool {
 		row := bothValues{label: f.label, opened: f.say(was), stored: f.say(p.policy), elsewhere: elsewhere}
 		switch {
 		case !mine:
-			row.typed, merged[f.name] = "Not changed by you: the form now has the stored value", stored
+			row.typed, merged[f.name] = "You left it: now the stored value", stored
 		case typed == "":
 			row.typed = "Emptied"
 		default:
@@ -314,7 +321,7 @@ func (p *editPage) compare(was keyPolicy) bool {
 	moved := !p.base.expires.Equal(p.key.ExpiresAt)
 	if expiry, _ := p.newExpiry(); moved || (changed && expiry.seconds != 0) {
 		row := bothValues{label: "Expiry", opened: exactTime(p.base.expires), stored: exactTime(p.key.ExpiresAt), elsewhere: moved,
-			typed: "Not changed by you"}
+			typed: "You left it as it is"}
 		if expiry.seconds != 0 {
 			row.typed = expiry.label
 		}

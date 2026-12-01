@@ -310,7 +310,7 @@ func TestSavingAfterTheKeyChangedElsewhereSaysSoAndShowsBoth(t *testing.T) {
 		// Both changed it: what was typed stays, beside what is stored.
 		"Daily cap $10.00 $3.00 changed elsewhere 20",
 		// Changed elsewhere alone: the form takes it.
-		"Requests a minute No limit 5 changed elsewhere Not changed by you: the form now has the stored value",
+		"Requests a minute No limit 5 changed elsewhere You left it: now the stored value",
 		// Changed here alone.
 		"Allowed countries Any country Any country DE")
 	if strings.Contains(page, "Allowed networks $") || strings.Contains(page, "Allowed networks 203") {
