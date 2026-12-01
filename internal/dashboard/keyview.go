@@ -12,6 +12,13 @@ import (
 	"github.com/kiranscript/kman/internal/admin"
 )
 
+// What the templates call the admin API's types: a template names no import of
+// the module's, which the releasing guide would have to list.
+type (
+	placeSeen   = admin.Place
+	sourceMatch = admin.SourceMatch
+)
+
 func keyBadges(p *keyPage) []templ.Component {
 	if p.canary != nil {
 		return []templ.Component{stateBadge(state(p.canary.State))}

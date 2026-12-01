@@ -1,10 +1,6 @@
 package dashboard
 
-import (
-	"strconv"
-
-	"github.com/kiranscript/kman/internal/admin"
-)
+import "strconv"
 
 templ keyPane(p *keyPage) {
 	if p.refused != nil {
@@ -161,7 +157,7 @@ templ keyPlaces(p *keyPage) {
 }
 
 templ neverUsed(p *keyPage) {
-	if p.key.Status == admin.KeyRevoked {
+	if p.state() == stateRevoked {
 		<p>It was never used.</p>
 	} else if p.state() != stateActive {
 		<p>It has never been used. Its places appear here from the first request.</p>
@@ -178,7 +174,7 @@ templ neverUsed(p *keyPage) {
 	}
 }
 
-templ placeTable(p *keyPage, title, column string, shown []admin.Place, more int) {
+templ placeTable(p *keyPage, title, column string, shown []placeSeen, more int) {
 	<div class="table-block">
 		<h3>{ title }</h3>
 		<table class="table places">
@@ -218,7 +214,7 @@ templ placeTable(p *keyPage, title, column string, shown []admin.Place, more int
 }
 
 // knownMarks flags what a known source names.
-templ knownMarks(sources []admin.SourceMatch) {
+templ knownMarks(sources []sourceMatch) {
 	for _, source := range sources {
 		<span class="known">
 			@icon(iconCheck)
