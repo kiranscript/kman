@@ -31,6 +31,22 @@ func (h *home) waitPlace(t *testing.T, key, country string) {
 	}
 }
 
+// waitClient waits until the key has been seen called by a program.
+func (h *home) waitClient(t *testing.T, key, client string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		out, _ := h.mustRun(t, "key", "places", key, "--json", "--kind", "client")
+		if strings.Contains(out, `"`+client+`"`) {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s never became a client of %s: %s", client, key, out)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
 // until waits for a condition to hold on the page.
 func until(t *testing.T, ctx context.Context, condition string) {
 	t.Helper()

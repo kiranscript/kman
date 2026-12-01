@@ -25,10 +25,15 @@ import (
 
 func awaitPromise(p *cdpruntime.EvaluateParams) { p.AwaitPromise = new(true) }
 
+// browserNamed says whether the browser gate runs here.
+func browserNamed() bool {
+	return runtime.GOOS == "linux" && os.Getenv("KMAN_E2E_BROWSER") != ""
+}
+
 // browserOrSkip skips the test where the browser gate does not run.
 func browserOrSkip(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS != "linux" || os.Getenv("KMAN_E2E_BROWSER") == "" {
+	if !browserNamed() {
 		t.Skip("set KMAN_E2E_BROWSER to the Chromium executable to run the Linux browser gate")
 	}
 }
