@@ -42,6 +42,7 @@ templ canaryStanding(p *keyPage) {
 
 // canaryFacts is where a canary is planted and what it has recorded.
 templ canaryFacts(p *keyPage) {
+	<div class="canary-facts">
 	<section class="section">
 		<h2>Planted at</h2>
 		<blockquote class="planted">
@@ -133,4 +134,5 @@ templ canaryFacts(p *keyPage) {
 		<p class="footnote">Use from an address on the ignore list, such as your own scanner’s, does not set it off. To change that list, where it is planted or its tags, use kman canary update. See it whole from a terminal:</p>
 		@command(cmdShowCanary(p.canary.ID))
 	</section>
+	</div>
 }

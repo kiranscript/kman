@@ -91,9 +91,10 @@
 .canary-list { padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .canary-head { font-size: var(--text-l); }
 .canary-use { font-size: var(--text-s); color: var(--muted); }
+.canary-facts { display: flex; flex-direction: column; gap: var(--space-5); }
 
 .known-page { display: flex; flex-direction: column; gap: var(--space-4); }
-.source-list { display: flex; flex-direction: column; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.source-list { display: flex; flex-direction: column; padding: 0; list-style: none; }
 .source-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
 .source-facts { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 .source-added { font-size: var(--text-s); color: var(--muted); }

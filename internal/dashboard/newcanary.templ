@@ -73,18 +73,13 @@ templ canaryFormBody(f *canaryForm) {
 		<div class="field">
 			<label for="canary-base_url">Address a thief would call</label>
 			<p class="field-help" id="canary-base_url-help">
-				A canary fires only if the thief’s request reaches kman, so this must be one they can reach, such as https://kman.example.com/v1. It goes into what you plant. An OpenAI SDK’s ends in /v1; Anthropic’s has no /v1. Left empty, the canary fires only for someone who already knows where kman is.
+				A canary fires only if the thief’s request reaches kman, so this must be one they can reach, such as https://kman.example.com/v1. It goes into what you plant. For ANTHROPIC_API_KEY, leave off the /v1. Empty: it fires only for someone who already knows where kman is.
 			</p>
-			if reachesOnlyItsOwnMachine(f.typed.baseURL) {
-				<p class="callout tone-warn" id="canary-local">
-					@icon(iconHigh)
-					<span>The address below reaches kman only from its own machine. Replace it with the one kman can be reached at from outside, or a thief elsewhere never sets the canary off.</span>
-				</p>
-			}
 			<input
 				id="canary-base_url"
 				name="base_url"
-				type="url"
+				type="text"
+				inputmode="url"
 				value={ f.typed.baseURL }
 				maxlength="256"
 				autocomplete="off"
@@ -95,6 +90,12 @@ templ canaryFormBody(f *canaryForm) {
 					aria-invalid="true"
 				}
 			/>
+			if reachesOnlyItsOwnMachine(f.typed.baseURL) {
+				<p class="callout tone-warn">
+					@icon(iconHigh)
+					<span>This address reaches kman only from its own machine. Replace it with the one kman can be reached at from outside, or a thief elsewhere never sets the canary off.</span>
+				</p>
+			}
 			@fieldProblem("canary-base_url", f.problems["base_url"])
 		</div>
 		<details class="more-options" open?={ f.moreOpen() }>

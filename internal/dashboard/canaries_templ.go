@@ -387,7 +387,7 @@ func canaryList(list canaryRows) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "<div><p><strong>No canary yet.</strong> Plant one where a leak would find it: a repository’s .env file, a wiki page, a CI secret. If anyone sends it to kman, you get a critical alert that names that place.</p><p>It is a ")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 27, "<div><p><strong>No canary yet.</strong> Plant one where a leak would find it: a repository’s .env file, a wiki page, a CI secret. If anyone sends it to kman, you get a critical alert that names that place.</p><p>A ")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -400,11 +400,11 @@ func canaryList(list canaryRows) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = hint("Virtual key").Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = hint("Canary key").Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, " like any other to whoever reads it, and it forwards nothing.</p><a class=\"button button-primary\" href=\"")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 28, " looks like any other key to whoever reads it.</p><a class=\"button button-primary\" href=\"")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

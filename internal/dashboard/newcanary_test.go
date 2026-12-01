@@ -96,7 +96,7 @@ func TestCreatingACanaryIsReviewedThenShownOnceAsTheLinesToPlant(t *testing.T) {
 	if strings.Contains(strings.ToLower(lines[1]), "canary") || strings.Contains(lines[1], "deploy") {
 		t.Errorf("the lines say what they are: %q", lines[1])
 	}
-	checkReads(t, modal, "Plant the canary deploy-env", "Put these lines where you said", "the deploy repo's .env", "Shown once", ".env file",
+	checkReads(t, modal, "Plant the canary deploy-env", "Put this where you said", "the deploy repo's .env", "Shown once", ".env file",
 		"a repository", "a wiki page", "a CI secret", "I have saved it")
 	checkReads(t, pane, "deploy-env", "Armed", "Planted at", "the deploy repo's .env")
 	if made.header.Get("HX-Replace-Url") != "/ui/keys/"+canaries[0].ID {

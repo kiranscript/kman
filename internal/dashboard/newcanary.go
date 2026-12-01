@@ -177,8 +177,8 @@ func canarySecret(c admin.CreatedCanary) *secretView {
 	f := canaryForm{typed: newCanary{format: c.Format}}
 	format, _ := f.format()
 	return &secretView{title: "Plant the canary " + keyLabel(c.Canary.Name, c.Canary.ID),
-		note: "Put these lines where you said you would: " + c.Canary.Planted,
-		secrets: []shownSecret{{name: "Lines to plant", copyLabel: "Copy the lines to plant", value: c.Snippet,
+		note: "Put this where you said you would: " + c.Canary.Planted,
+		secrets: []shownSecret{{name: "What to plant", copyLabel: "Copy what to plant", value: c.Snippet,
 			about: plantingAdvice(format)}}}
 }
 
