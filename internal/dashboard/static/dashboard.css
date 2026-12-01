@@ -353,6 +353,8 @@ time[data-relative] { white-space: nowrap; }
 
 /* Page-level states lie over the page, at its foot, and move nothing */
 .link-notice { position: fixed; bottom: var(--space-4); left: 50%; z-index: 30; width: min(40rem, calc(100vw - 2rem)); transform: translateX(-50%); }
+/* Beside the rail, so that its buttons stay in sight. */
+@media (min-width: 1024px) { .app ~ .link-notice { left: calc(50% + 7.25rem); width: min(40rem, calc(100vw - 16.5rem)); } }
 .notice { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-3) var(--space-4); background: var(--tone-soft); border: 1px solid var(--tone-line); border-left: 4px solid var(--tone); border-radius: var(--radius-m); box-shadow: var(--shadow-2); }
 .notice > .icon { width: 1.25rem; height: 1.25rem; margin-top: 0.1rem; color: var(--tone); }
 .notice > div { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }

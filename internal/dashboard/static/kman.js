@@ -347,16 +347,20 @@
 
   // --- Hints ----------------------------------------------------------------------
 
-  // A hint opens beside its button.
-  document.addEventListener('toggle', (event) => {
-    const body = event.target;
-    if (!body.matches?.('.hint-body') || event.newState !== 'open') return;
+  // A hint opens beside its button, and stays beside it.
+  function beside(body) {
     const button = $(`[popovertarget="${body.id}"]`).getBoundingClientRect();
     const below = button.bottom + 8;
     const top = below + body.offsetHeight > innerHeight ? button.top - body.offsetHeight - 8 : below;
     body.style.top = `${Math.max(8, top)}px`;
     body.style.left = `${Math.max(8, Math.min(button.left - 24, innerWidth - body.offsetWidth - 8))}px`;
+  }
+  document.addEventListener('toggle', (event) => {
+    if (event.target.matches?.('.hint-body') && event.newState === 'open') beside(event.target);
   }, true);
+  const follow = () => all('.hint-body:popover-open').forEach(beside);
+  addEventListener('resize', follow);
+  addEventListener('scroll', follow, true);
 
   // --- Keyboard -------------------------------------------------------------------
 
