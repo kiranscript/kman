@@ -52,8 +52,10 @@ func dashboardBrowserFor(t *testing.T, limit time.Duration, extra ...chromedp.Ex
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A width the dashboard is designed for. In the default window, 780 by 380,
+	// a toast can lie over a button scrolled into view and take its click.
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(binary), chromedp.Flag("no-proxy-server", true))
+		chromedp.ExecPath(binary), chromedp.Flag("no-proxy-server", true), chromedp.WindowSize(1440, 900))
 	opts = append(opts, extra...)
 	a, release := chromedp.NewExecAllocator(t.Context(), opts...)
 	c, closeBrowser := chromedp.NewContext(a)
