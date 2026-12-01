@@ -348,7 +348,7 @@ The sign-in routes need no session, so any user of the machine can hold connecti
 | `TestAFeedThatFallsBehindSaysHowManyRequestsItMissed` | A page that does not keep up shows what arrived and the count of what did not, which together are everything sent | #160 |
 | `TestTenThousandRequestsDoNotSlowTheFeed` | The page stays quick and keeps 500 rows | #160 |
 
-A page that reads nothing holds one of its session’s 6 streams, and no event queue grows for it: the review sent 6,000 requests past one and the process grew by under 3 MB, and revoking the session’s admin token closed it in 0.0 s.
+A page that reads nothing holds one of its session’s 6 streams, and no event queue grows for it: the review sent 3,000 requests past one and the process grew by 2.8 MB, and revoking the session’s admin token closed a stream whose client reads nothing in 0.0 s.
 
 **What is left.** A stream whose client has stopped reading is stuck in a write, where the heartbeat’s check of the session cannot run, so it outlives the session’s timeout (not its sign-out, rotation or revocation) until the client reads or the connection drops, holding one of the 64 ([L-4](docs/security-review-v0.3.0.md#l-4-low-open-a-stream-whose-client-stopped-reading-outlives-its-sessions-timeout)). A flood pushes what matters off the 500 rows, and the bus itself can drop events when its own queue is full (counted in `/metrics`, not on the page). Incidents and alerts do not depend on the page. A mark says what resembles an incident, not that it is part of it, and an unmarked request is not thereby yours.
 

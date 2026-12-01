@@ -44,7 +44,7 @@ ADR 0016's harness (branch `research/dashboard-browser-checks`, `harness.mjs`) r
 
 | Browser | Result against the run of 2026-11-30 |
 |---|---|
-| Chrome for Testing 159.0.8154.6 (the run was on Chrome 158.0.8127.36) | **0 differences.** `kman.localhost` reaches loopback; `__Host-`, `Secure` and plain cookies kept; a cookie goes to every port; Back after `no-store` brings the script-inserted node back and `pagehide` removes it; the htmx settings keep the policy clean and keep secrets out of storage; a page and a worker another process left are cleared by `Clear-Site-Data`. |
+| Chrome for Testing 159.0.8154.6 (the run was on Chrome 158.0.8127.36) | **0 differences** (ignoring the order in which the browser listed policy violations). `kman.localhost` reaches loopback; `__Host-`, `Secure` and plain cookies kept; a cookie goes to every port; Back after `no-store` brings the script-inserted node back and `pagehide` removes it; the htmx settings keep the policy clean and keep secrets out of storage; a page and a worker another process left are cleared by `Clear-Site-Data`. |
 | Firefox 161.0 (160.0.1 before) | **4 differences, all the same one**: `localhost` was reached over IPv4 where the runner reached it over IPv6 (`familiesSeen`, `load.family`, and two more `family` fields). Nothing else changed. |
 | Safari | **Not run.** Safari needs macOS, opened normally, for the cache check ADR 0016 left to this review, and nothing here could say whether Safari 27.2 or a newer one now keeps `Secure` cookies from loopback. ADR 0016 keeps the cookie as it is, without `__Host-`, and says so. |
 | Edge, Windows, macOS, Chrome and Firefox on those | Not run. |
@@ -53,7 +53,7 @@ ADR 0016 records the rerun and its limits, and one change to its text (L-2). The
 
 ## The scanner
 
-OWASP ZAP 2.17.1, the official image, reaching a kman that was started on loopback only (it listens on `127.0.0.1` and `[::1]`, and nothing relayed it): Docker Desktop forwards `host.docker.internal` to the host's loopback, and `kman.localhost` was mapped to it with `--add-host` so that `Host` stayed the dashboard's own. The scans send a session cookie with a replacer rule and leave `/ui/logout` out. `zap_scan.py` does all of it.
+OWASP ZAP 2.17.1, the official image, reaching a kman that was started on loopback only (it listens on `127.0.0.1` and `[::1]`, and nothing relayed it): Docker Desktop forwards `host.docker.internal` to the host's loopback, and `kman.localhost` was mapped to it with `--add-host` so that `Host` stayed the dashboard's own. The scans send a session cookie with a replacer rule and leave `/ui/logout` out. `zap_scan.py` does all of it. (A relay bound to this machine's LAN address ran for about a minute while the route was being found, with no scan using it, and was killed before any scan; a first `zap-full-scan.py` reached only 6 addresses, and the plan below replaced it.)
 
 | Scan | Result |
 |---|---|
@@ -87,7 +87,7 @@ OWASP ZAP 2.17.1, the official image, reaching a kman that was started on loopba
 
 **Evidence.** The listeners have a deadline for a request's head (10 s, and 64 KiB) and an idle one (2 min), and none for a body. `slow_body_probe.py`: 300 connections to `POST /ui/login`, each with `Content-Length: 4000` and 12 bytes sent, were **all still open after 95 seconds**, costing 2 to 3 KB each (500 connections: +1 MB; the same on `POST /admin/v1/keys` with no token: 500 of 500 open after 3 s). The sign-in routes need no session, so no credential is needed; the v0.1.0 review fixed the same for the proxy listener (S-1) and not for this one. With the listener on loopback, the people who can do it are the machine's users; with an admin listener published (a container, TLS on a public address), anyone. The cost is a goroutine, buffers and a file descriptor each, with no amplification: the proxy is hurt only when the process runs out of descriptors (this machine's limit is 1,048,576).
 
-**Proposed fix.** A deadline for reading a body, and for the sign-in routes a connection cap. Go's `ReadTimeout` would also end a stream (`GET /ui/stream`, `kman events --follow`) when it passes, unless each stream handler clears it with `http.NewResponseController(w).SetReadDeadline(time.Time{})`, so it is not a one-line change and was not made.
+**Proposed fix.** A deadline for reading a body, and for the sign-in routes a connection cap. Go's `ReadTimeout` is likely to end a stream (`GET /ui/stream`, `kman events --follow`) when it passes, unless each stream handler clears it with `http.NewResponseController(w).SetReadDeadline(time.Time{})` (not tried here), so it is not a one-line change and was not made.
 
 ### L-4 Low, open: a stream whose client stopped reading outlives its session's timeout
 
@@ -105,11 +105,11 @@ OWASP ZAP 2.17.1, the official image, reaching a kman that was started on loopba
 
 **Evidence.** ZAP rule 90004 on every page. The dashboard sets `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`, and loads nothing from another origin, so `Cross-Origin-Embedder-Policy: require-corp` would cost nothing and would put the page in a cross-origin isolated process (a Spectre mitigation). It is not in ADR 0016's header list and `TestDashboardSecurityHeaders` does not expect it.
 
-**Proposed fix.** Add it to `headers`, the ADR and the test, and run the browser suite (the page's own files are all same-origin, so none should break).
+**Proposed fix.** Add it to `headers`, the ADR and the test, and run the browser suite (the page's own files are all same-origin, so none should break; not tried here).
 
 ### L-7 Low, open: the audit's address for a dashboard change follows the proxy's `trusted_proxies`
 
-**Evidence.** `cmd/kman/serve.go` gives the dashboard `gateway.ClientIP(r, trustedProxies)`, the setting of the **proxy** listener. With `trusted_proxies` naming `127.0.0.1` (a reverse proxy on the same machine, which the docs ask for), any local process with a session can write whatever address it likes into the audit entries of its changes by sending `X-Forwarded-For`. The `kman demo` sets it so. The process already holds a session, and the actor is the token's name either way, so it hides nothing the session did not already do; it makes the address in the audit less than a fact.
+**Evidence.** `cmd/kman/serve.go` gives the dashboard `gateway.ClientIP(r, trustedProxies)`, the setting of the **proxy** listener. With `trusted_proxies` naming `127.0.0.1` (a reverse proxy on the same machine), any local process with a session can write whatever address it likes into the audit entries of its changes by sending `X-Forwarded-For`. The `kman demo` sets it so. The process already holds a session, and the actor is the token's name either way, so it hides nothing the session did not already do; it makes the address in the audit less than a fact.
 
 **Proposed fix.** A trusted-proxies setting of the dashboard's own listener, or documenting the address as "as the proxy settings read it".
 
@@ -126,7 +126,7 @@ From `/tmp/kman-m3/followups.md`; the review neither reproduced nor refuted them
 ### Observed and left alone
 
 - `POST /ui/logout` reads no body, so a 3 MiB one is answered 303 (Go discards at most 256 KiB): there is nothing to bound.
-- `Origin: http://KMAN.localhost:PORT` (upper case) is refused: Go's `CrossOriginProtection` compares it to `Host` as written, and browsers send the host in lower case.
+- `Origin: http://KMAN.localhost:PORT` (upper case) is refused (observed; it looks like `CrossOriginProtection` comparing it to `Host` as written), and browsers send the host in lower case.
 - A client that sends neither `Origin` nor `Sec-Fetch-Site` and holds the cookie is let through (ZAP's scan, `kman`'s own tools): ADR 0016 judges an old browser by `Origin` and has no answer for one that sends neither.
 
 ## What this review did not cover
