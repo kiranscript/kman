@@ -151,6 +151,9 @@ func (s *Server) rotate(ctx context.Context, key admin.Key, grace string, incide
 	if until := got.PreviousValidUntil; until != nil {
 		note = "The old secret keeps working until " + exactTime(*until) + ". Give the new one to every app that used it before then."
 	}
+	if got.Key.Status == admin.KeyDisabled {
+		note += " The key is still disabled: enable it, or the new secret is refused too."
+	}
 	label := keyLabel(got.Key.Name, got.Key.ID)
 	return &secretView{title: "New secret for " + label, note: note,
 		secrets: []shownSecret{{name: label, value: string(got.Secret), about: s.apps(ctx, got.Key, got.SDKEnv, seen)}}}, nil

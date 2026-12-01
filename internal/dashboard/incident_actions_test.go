@@ -313,3 +313,11 @@ func TestAPlainFormIsSentBackToTheIncident(t *testing.T) {
 		t.Errorf("%d to %q", got.status, got.header.Get("Location"))
 	}
 }
+
+// A disabled key stays disabled through a rotation, and the new secret says so.
+func TestRotatingADisabledKeySaysItStaysDisabled(t *testing.T) {
+	_, o, _, path := leaked(t)
+	changed(t, act(t, o, path+"/disable"), path, "Key disabled.")
+	body := changed(t, act(t, o, path+"/rotate"), path, "The key is still disabled: enable it, or the new secret is refused too.")
+	checkReads(t, stepNamed(t, body, "Contain it"), "The key is disabled", "Enable the key")
+}
