@@ -381,6 +381,9 @@ func retentionReport(log *slog.Logger) func(admin.PruneResult, error) {
 	}
 }
 
+// listenTCP binds a TCP address. Tests replace it, to make an address busy.
+var listenTCP = func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) }
+
 // listener is one bound listener and the server for it.
 type listener struct {
 	name string
@@ -473,7 +476,7 @@ func newListener(name, addr string, t ListenerTLS, h http.Handler, log *slog.Log
 	if path, ok := strings.CutPrefix(addr, unixPrefix); ok {
 		l, err = listenUnix(path)
 	} else {
-		l, err = net.Listen("tcp", addr)
+		l, err = listenTCP(addr)
 		if err == nil {
 			shown = l.Addr().String()
 		}
