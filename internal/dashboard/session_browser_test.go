@@ -612,7 +612,7 @@ func TestTheScriptCountsTimeAsTheServerDoes(t *testing.T) {
 	onSample(b, "/ui/")
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	for _, ago := range []time.Duration{0, 44 * time.Second, 45 * time.Second, 119 * time.Second, 59 * time.Minute, time.Hour, 47 * time.Hour,
-		48 * time.Hour, 59 * 24 * time.Hour, 60 * 24 * time.Hour, 400 * 24 * time.Hour, -time.Minute, -26 * time.Hour, -23 * 24 * time.Hour, -90 * 24 * time.Hour} {
+		48 * time.Hour, 59 * 24 * time.Hour, 60 * 24 * time.Hour, 90 * 24 * time.Hour, 400 * 24 * time.Hour, -time.Minute, -26 * time.Hour, -23 * 24 * time.Hour, -90 * 24 * time.Hour} {
 		then := now.Add(-ago)
 		got := eval[string](b, `kman.relative(`+strconv.FormatInt(now.UnixMilli(), 10)+`, `+strconv.FormatInt(then.UnixMilli(), 10)+`)`)
 		if want := relative(now, then); got != want {

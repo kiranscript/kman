@@ -300,7 +300,9 @@
   // The server's clock is the one times are counted from, as in time.go.
   const skew = Date.parse($('meta[name="kman-now"]').content) - Date.now() || 0;
   const MINUTE = 60000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
-  const longAgo = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  // Written out, since the browser's own short month names are not the server's.
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const date = (then) => { const d = new Date(then); return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
   const local = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' });
   function relative(now, then) {
     const ahead = then > now;
@@ -310,7 +312,7 @@
     if (d < HOUR) words = `${Math.max(1, Math.floor(d / MINUTE))} min`;
     else if (d < 48 * HOUR) words = `${Math.floor(d / HOUR)} h`;
     else if (d < 60 * DAY) words = `${Math.floor(d / DAY)} days`;
-    else return longAgo.format(then);
+    else return date(then);
     return ahead ? `in ${words}` : `${words} ago`;
   }
   kman.relative = relative;

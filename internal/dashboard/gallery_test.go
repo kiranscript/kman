@@ -47,8 +47,8 @@ body { height: auto; }
 .specimens { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(26rem, 100%), 1fr)); gap: var(--space-4); align-items: start; }
 .specimen { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); }
 .specimen > figcaption { font: 600 var(--text-xs) var(--mono); color: var(--muted); }
-.specimen .list { border: 1px solid var(--line); }
-.specimen .list-scroll { max-height: 20rem; }
+.specimen .list { height: auto; border: 1px solid var(--line); }
+.specimen .list-scroll { max-height: none; }
 .specimen .rail { border: 1px solid var(--line); }
 .specimen .pane-center { min-height: 8rem; }
 .specimen .link-notice, .specimen .toasts { position: static; width: auto; transform: none; }
