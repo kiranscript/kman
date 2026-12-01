@@ -42,8 +42,33 @@ templ lastRequest(a attention) {
 
 // attentionPane is the pane with nothing selected.
 templ attentionPane(a attention) {
-	@paneHeader(paneHead{title: "Right now", meta: words("Nothing is selected. Open a row from the list.")})
-	@liveRegion("attention-summary", attentionSummary(a))
+	@liveRegion("attention-summary", attentionHome(a))
+}
+
+// attentionHome is what it holds: on a fresh install a welcome, and from then on
+// how things stand.
+templ attentionHome(a attention) {
+	if a.firstRun() {
+		@welcome()
+	} else {
+		@paneHeader(paneHead{title: "Right now", meta: words("Nothing is selected. Open a row from the list.")})
+		@attentionSummary(a)
+	}
+}
+
+// welcome is where a first-time operator starts.
+templ welcome() {
+	<div class="welcome">
+		<span class="welcome-icon">
+			@icon(iconShield)
+		</span>
+		<h1>Welcome to kman</h1>
+		<p>
+			kman keeps your provider’s API key and gives each of your apps a key of its own.
+			It watches where every key is used, so that a leaked one can be stopped without touching the others.
+		</p>
+		@connectButton(true)
+	</div>
 }
 
 templ attentionSummary(a attention) {

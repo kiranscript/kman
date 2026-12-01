@@ -1,0 +1,266 @@
+package dashboard
+
+// The upstreams and their credentials (SPEC §13): a list that says what each
+// one still needs, and a page for each with its credentials, the keys that use
+// them and the answer to a leaked one.
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
+)
+
+const (
+	upstreamsPath   = "/ui/upstreams"
+	newUpstreamPath = "/ui/upstreams/new"
+)
+
+// A connected upstream is one with the keys made on it, revoked ones among them.
+type connected struct {
+	upstream admin.Upstream
+	keys     []admin.Key
+	// nextCredential is the name its first credential would take.
+	nextCredential string
+}
+
+// live are the upstream's keys that are not revoked.
+func (c connected) live() int {
+	n := 0
+	for _, k := range c.keys {
+		if k.Status != admin.KeyRevoked {
+			n++
+		}
+	}
+	return n
+}
+
+// on are the keys made on one credential, by name.
+func (c connected) on(credential string) []admin.Key {
+	var keys []admin.Key
+	for _, k := range c.keys {
+		if k.CredentialID == credential {
+			keys = append(keys, k)
+		}
+	}
+	return keys
+}
+
+func (c connected) path() string { return upstreamPath(c.upstream.Name, c.upstream.ID) }
+
+// setupPath is where adding the upstream goes on from.
+func (c connected) setupPath() string { return newUpstreamPath + "/" + c.upstream.ID }
+
+func (c connected) credential(id string) (admin.Credential, bool) {
+	i := slices.IndexFunc(c.upstream.Credentials, func(x admin.Credential) bool { return x.ID == id })
+	if i < 0 {
+		return admin.Credential{}, false
+	}
+	return c.upstream.Credentials[i], true
+}
+
+// providers are every upstream, by name, with its keys.
+type providers struct{ all []connected }
+
+func (s *Server) readProviders(ctx context.Context) (providers, error) {
+	var p providers
+	upstreams, err := s.auth.ListUpstreams(ctx)
+	if err != nil {
+		return p, err
+	}
+	keys, err := s.auth.ListKeys(ctx, admin.KeyQuery{})
+	if err != nil {
+		return p, err
+	}
+	for _, u := range upstreams.Upstreams {
+		c := connected{upstream: u}
+		for _, k := range keys.Keys {
+			if k.UpstreamID == u.ID {
+				c.keys = append(c.keys, k)
+			}
+		}
+		slices.SortStableFunc(c.keys, func(a, b admin.Key) int {
+			return strings.Compare(keyLabel(a.Name, a.ID), keyLabel(b.Name, b.ID))
+		})
+		p.all = append(p.all, c)
+	}
+	return p, nil
+}
+
+// address is where an upstream forwards to, as a row says it.
+func address(u admin.Upstream) string {
+	usual := 80
+	if u.TLS {
+		usual = 443
+	}
+	if u.Port == usual {
+		return u.Host
+	}
+	return u.Host + ":" + strconv.Itoa(u.Port)
+}
+
+func (p providers) rows() []listRow {
+	rows := make([]listRow, 0, len(p.all))
+	for _, c := range p.all {
+		row := listRow{ID: c.upstream.ID, Href: c.path(), Title: c.upstream.Name, Sub: address(c.upstream)}
+		switch {
+		case len(c.upstream.Credentials) == 0:
+			row.Badge = badge("upstream", look{"warn", iconHigh, "No credential"})
+		case c.live() == 0:
+			row.Badge = badge("upstream", look{"info", iconKey, "No key yet"})
+		default:
+			row.Badge = badge("upstream", look{"neutral", iconKey, counted(c.live(), "key")})
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func (p providers) list() listView {
+	return listView{id: "upstreams", title: "Upstreams", actions: connectAnother(), rows: p.rows(), empty: &empty{
+		icon: iconUpstream, title: "No upstreams yet", text: "An upstream is a provider kman forwards to.", command: cmdAddUpstream(),
+	}}
+}
+
+// --- An upstream's page -------------------------------------------------------
+
+type upstreamPage struct {
+	connected
+	now time.Time
+	// preset is the title of the preset the upstream was copied from, "" for a
+	// custom one.
+	preset string
+	// open is the credential whose compromise is being confirmed.
+	open string
+	// refused says why the change just asked for was not made.
+	refused *failure
+}
+
+func (s *Server) readUpstreamPage(ctx context.Context, ref string) (*upstreamPage, error) {
+	u, err := s.auth.GetUpstream(ctx, admin.UpstreamRef{Ref: ref})
+	if err != nil {
+		return nil, err
+	}
+	p := &upstreamPage{connected: connected{upstream: u}, now: clock(ctx)}
+	all, err := s.readProviders(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var credentials []string
+	for _, c := range all.all {
+		if c.upstream.ID == u.ID {
+			p.keys = c.keys
+		}
+		for _, credential := range c.upstream.Credentials {
+			credentials = append(credentials, credential.Name)
+		}
+	}
+	p.nextCredential = credentialName(u.Name, credentials)
+	if u.Preset != "" {
+		p.preset = u.Preset
+		presets, err := s.auth.ListPresets(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, preset := range presets.Presets {
+			if preset.Name == u.Preset {
+				p.preset = preset.Title
+			}
+		}
+	}
+	return p, nil
+}
+
+func (p *upstreamPage) view() view {
+	return view{title: "Upstream " + visible(p.upstream.Name), pane: upstreamPane(p), path: p.path()}
+}
+
+func (p *upstreamPage) regions() []region {
+	return []region{{"upstream-head", upstreamHead(p)}, {"upstream-credentials", upstreamCredentials(p)}, {"upstream-settings", upstreamSettings(p)}}
+}
+
+// keySentAs is how the upstream is given its credential.
+func keySentAs(a admin.Auth) string {
+	switch {
+	case a.Header != "":
+		return a.Header
+	case a.BasicUsername != "":
+		return "Basic auth, with the username " + a.BasicUsername
+	}
+	return "Basic auth, with the credential as user:password"
+}
+
+func credentialHint(c admin.Credential) string {
+	if c.Last4 == "" {
+		return "Too short to show any of it"
+	}
+	return "ends in " + c.Last4
+}
+
+func missingUpstream() view {
+	return view{title: "No such upstream", status: http.StatusNotFound, pane: errorState(failure{
+		title:    "No such upstream",
+		happened: "There is no upstream at this address.",
+		next:     "It may have been renamed or removed. Check the list.",
+		command:  cmdListUpstreams(),
+		home:     true,
+	})}
+}
+
+// parseUpstreamPath reads /ui/upstreams/<ref>[/compromise/<credential id>].
+func parseUpstreamPath(path string) (ref, credential string, ok bool) {
+	rest, ok := strings.CutPrefix(path, upstreamsPath+"/")
+	parts := strings.Split(rest, "/")
+	switch {
+	case !ok || parts[0] == "" || parts[0] == "new":
+		return "", "", false
+	case len(parts) == 1:
+		return parts[0], "", true
+	case len(parts) == 3 && parts[1] == "compromise" && parts[2] != "":
+		return parts[0], parts[2], true
+	}
+	return "", "", false
+}
+
+func (s *Server) upstreamView(r *http.Request) (view, error) {
+	ref, credential, ok := parseUpstreamPath(r.URL.Path)
+	if !ok {
+		return missingUpstream(), nil
+	}
+	p, err := s.readUpstreamPage(r.Context(), ref)
+	if isNotFound(err) {
+		return missingUpstream(), nil
+	} else if err != nil {
+		return view{}, err
+	}
+	p.open = credential
+	return p.view(), nil
+}
+
+// upstreamUpdates are the parts of an upstream's page, kept current. A
+// confirmation is not among them.
+func (s *Server) upstreamUpdates(ctx context.Context, path string) ([]update, error) {
+	ref, _, ok := parseUpstreamPath(path)
+	if !ok {
+		return nil, nil
+	}
+	p, err := s.readUpstreamPage(ctx, ref)
+	if isNotFound(err) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var updates []update
+	for _, region := range p.regions() {
+		u, err := regionUpdate(ctx, region.id, region.content)
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, u)
+	}
+	return updates, nil
+}

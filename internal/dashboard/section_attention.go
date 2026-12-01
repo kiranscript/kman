@@ -81,7 +81,7 @@ func (s *Server) attentionUpdates(ctx context.Context, path string) ([]update, e
 		updates = append(updates, region)
 	}
 	if path == "/ui" || path == "/ui/" {
-		summary, err := regionUpdate(ctx, "attention-summary", attentionSummary(a))
+		summary, err := regionUpdate(ctx, "attention-summary", attentionHome(a))
 		if err != nil {
 			return nil, err
 		}

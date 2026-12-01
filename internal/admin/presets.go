@@ -5,8 +5,6 @@ import (
 	"net"
 	"slices"
 	"strconv"
-
-	"github.com/kiranscript/kman/internal/registry"
 )
 
 // Preset is a built-in template for a well-known provider, as AddUpstream would
@@ -38,25 +36,30 @@ func (s *Service) ListPresets(context.Context) (PresetList, error) {
 	out := PresetList{Presets: make([]Preset, 0, len(s.presets))}
 	for _, p := range s.presets {
 		out.Presets = append(out.Presets, Preset{Name: p.Name, Title: p.Title, Version: p.Version, Profile: p.Spec.Profile,
-			BaseURL: providerURL(p.Spec), Host: p.Spec.Host, Port: p.Spec.Port, TLS: p.Spec.TLS, Paths: slices.Clone(p.Spec.Paths),
+			BaseURL: providerURL(p.Spec.TLS, p.Spec.Host, p.Spec.Port, p.Spec.SDKBasePath), Host: p.Spec.Host, Port: p.Spec.Port, TLS: p.Spec.TLS, Paths: slices.Clone(p.Spec.Paths),
 			Auth: Auth(p.Spec.Auth), SDKEnv: p.Spec.SDKEnv, SDKBasePath: p.Spec.SDKBasePath})
 	}
 	return out, nil
 }
 
-// providerURL is the base URL of the provider spec reaches, with the port only
-// when it is not its scheme's own.
-func providerURL(spec registry.Spec) string {
+// ProviderURL is the base URL of the provider the upstream forwards to, as an
+// app would use it without kman.
+func (u Upstream) ProviderURL() string {
+	return providerURL(u.TLS, u.Host, u.Port, u.SDKBasePath)
+}
+
+// providerURL is the base URL of a provider, with the port only when it is not
+// its scheme's own.
+func providerURL(tls bool, host string, port int, basePath string) string {
 	scheme, usual := "http", 80
-	if spec.TLS {
+	if tls {
 		scheme, usual = "https", 443
 	}
-	host := spec.Host
 	switch {
-	case spec.Port != usual:
-		host = net.JoinHostPort(host, strconv.Itoa(spec.Port))
+	case port != usual:
+		host = net.JoinHostPort(host, strconv.Itoa(port))
 	case net.ParseIP(host) != nil && net.ParseIP(host).To4() == nil:
 		host = "[" + host + "]"
 	}
-	return scheme + "://" + host + spec.SDKBasePath
+	return scheme + "://" + host + basePath
 }

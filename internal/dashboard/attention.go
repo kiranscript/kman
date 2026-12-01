@@ -26,7 +26,11 @@ type attention struct {
 	spentToday     int64
 	metered        bool         // some spend is known
 	lastRequest    *admin.Event // nil when none is recorded
+	upstreams      int
 }
+
+// firstRun says nothing is connected yet, and nothing waits for an answer.
+func (a attention) firstRun() bool { return a.upstreams == 0 && len(a.open) == 0 }
 
 func (s *Server) openIncidents(ctx context.Context) ([]admin.Incident, error) {
 	var all []admin.Incident
@@ -75,6 +79,7 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if err != nil {
 		return a, err
 	}
+	a.upstreams = len(upstreams.Upstreams)
 	risky, err := keysAtRisk(keys.Keys, upstreams.Upstreams, clock(ctx))
 	if err != nil {
 		return a, err

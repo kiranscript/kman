@@ -234,8 +234,10 @@ func TestThePaneOfNeedsAttentionSumsUp(t *testing.T) {
 	}
 }
 
+// Before there is an upstream, the home page welcomes instead (upstreams_test.go).
 func TestAnInstallWithNoKeySaysWhatToDoFirst(t *testing.T) {
 	d := serveDashboard(t)
+	d.upstream("openai")
 	page := d.operator().get("/ui/").body
 	checkRows(t, page, []string{"all-clear", "No key to watch yet", "Add an upstream, then create a key for your app."})
 	said := readable(paneOf(page))

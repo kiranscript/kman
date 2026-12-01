@@ -96,6 +96,44 @@ func checkName(kind, name string) error {
 	return nil
 }
 
+// CheckUpstreamRequest says what is wrong with a new upstream's name, host,
+// port, SDK base path and path rules, in that order: the rules AddUpstream
+// keeps for them, for a form to show beside each field. Only what the request
+// gives is checked. It reads nothing, so a name already taken is not found here.
+func CheckUpstreamRequest(req AddUpstreamRequest) []FieldProblem {
+	var out []FieldProblem
+	report := func(field string, err error) {
+		if err != nil {
+			out = append(out, FieldProblem{Field: field, Message: err.Error()})
+		}
+	}
+	if req.Name != "" {
+		report("name", checkName("upstream", req.Name))
+	}
+	// alone validates one setting, on an upstream that is otherwise sound.
+	alone := func(field string, set UpstreamSettings) {
+		spec := registry.Spec{Profile: registry.ProfileGeneric, Host: "example.com", Port: 443, TLS: true, Paths: []string{"* /**"},
+			Auth: registry.Auth{Style: registry.AuthHeader, Header: "Authorization: Bearer {key}"}}
+		set.apply(&spec)
+		report(field, spec.Validate())
+	}
+	if req.Host != nil {
+		alone("host", UpstreamSettings{Host: req.Host})
+	}
+	if req.Port != nil {
+		alone("port", UpstreamSettings{Port: req.Port})
+	}
+	if req.SDKBasePath != nil {
+		alone("sdk_base_path", UpstreamSettings{SDKBasePath: req.SDKBasePath})
+	}
+	if req.Paths != nil {
+		for _, rule := range *req.Paths {
+			alone("path_allowlist", UpstreamSettings{Paths: &[]string{rule}})
+		}
+	}
+	return out
+}
+
 // apply sets on spec the settings that are given.
 func (u UpstreamSettings) apply(spec *registry.Spec) {
 	set(&spec.Profile, u.Profile)

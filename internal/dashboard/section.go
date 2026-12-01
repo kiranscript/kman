@@ -12,7 +12,7 @@ import (
 
 // A section is one item of the rail and everything under it. Each is built in a
 // file of its own (section_<name>.go), so that building one page touches no
-// other. To build a section's pages, replace its stub there:
+// other:
 //
 //   - name the admin commands it uses in the file's interface (keysAdmin and
 //     its like), and list them in the file's gate test;
