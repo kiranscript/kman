@@ -56,7 +56,8 @@ func authenticated(svc Service, log *slog.Logger, rt route) http.Handler {
 			unauthorized(w, &admin.Error{Code: admin.CodeUnauthorized, Message: "send an admin token as Authorization: Bearer kma_..."})
 			return
 		}
-		actor, err := svc.Authenticate(r.Context(), strings.TrimSpace(secret))
+		secret = strings.TrimSpace(secret)
+		actor, err := svc.Authenticate(r.Context(), secret)
 		if err != nil {
 			var ae *admin.Error
 			if errors.As(err, &ae) {
@@ -67,9 +68,7 @@ func authenticated(svc Service, log *slog.Logger, rt route) http.Handler {
 			return
 		}
 		ctx := admin.WithCaller(r.Context(), admin.Caller{Actor: actor, ClientIP: clientIP(r)})
-		if rt.id == createDashboardLoginLink {
-			ctx = admin.WithAdminTokenProof(ctx, strings.TrimSpace(secret))
-		}
+		ctx = admin.WithAdminTokenProof(ctx, secret)
 		var req any
 		if rt.req != nil {
 			if req, err = bind(r, rt.req); err != nil {

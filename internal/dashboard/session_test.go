@@ -61,7 +61,7 @@ func (in *install) serve(t *testing.T, raw string) {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(&in.log, nil))
-	in.h = dashboard.New(o, in.svc, dashboard.Options{Log: log, Now: in.clock}).Wrap(adminapi.Handler(in.svc, log))
+	in.h = dashboard.New(o, in.svc, dashboard.Options{Log: log}).Wrap(adminapi.Handler(in.svc, log))
 }
 
 func (in *install) mint(t *testing.T, secret, next string) *url.URL {
@@ -477,5 +477,16 @@ func TestSignInIgnoresMalformedReturnQueryOnPost(t *testing.T) {
 	signedCookie(t, w)
 	if w.Header().Get("Location") != "/ui/" {
 		t.Errorf("malformed next redirected to %q", w.Header().Get("Location"))
+	}
+}
+
+func TestHTTPSDashboardPasteFormAlwaysTargetsHTTPS(t *testing.T) {
+	const origin = "https://dashboard.example"
+	in := newInstall(t, origin)
+	for _, path := range []string{"/ui/login", "/ui/"} {
+		w := in.request("GET", "http://dashboard.example"+path, "", map[string]string{"Accept": "text/html"})
+		if !strings.Contains(w.Body.String(), `action="https://dashboard.example/ui/login"`) {
+			t.Errorf("%s did not bind its credential form to HTTPS", path)
+		}
 	}
 }

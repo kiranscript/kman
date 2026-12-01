@@ -8,11 +8,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,17 +25,24 @@ import (
 
 func awaitPromise(p *cdpruntime.EvaluateParams) { p.AwaitPromise = new(true) }
 
-func dashboardBrowser(t *testing.T) context.Context {
+// browserOrSkip skips the test where the browser gate does not run.
+func browserOrSkip(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS != "linux" || os.Getenv("KMAN_E2E_BROWSER") == "" {
 		t.Skip("set KMAN_E2E_BROWSER to the Chromium executable to run the Linux browser gate")
 	}
+}
+
+func dashboardBrowser(t *testing.T, extra ...chromedp.ExecAllocatorOption) context.Context {
+	t.Helper()
+	browserOrSkip(t)
 	binary, err := exec.LookPath(os.Getenv("KMAN_E2E_BROWSER"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(binary), chromedp.Flag("no-proxy-server", true))
+	opts = append(opts, extra...)
 	a, release := chromedp.NewExecAllocator(t.Context(), opts...)
 	c, closeBrowser := chromedp.NewContext(a)
 	ctx, cancel := context.WithTimeout(c, 30*time.Second)
@@ -151,6 +160,77 @@ func TestCrossSiteDeepLinkKeepsTheSession(t *testing.T) {
 	}
 	if after := browserCookie(t, ctx, origin); after.Value != before.Value {
 		t.Error("cross-site navigation changed the dashboard session")
+	}
+}
+
+// A TLS proxy's plain HTTP backend serves the paste form to whoever asks it
+// with the dashboard's Host. A token typed there must still leave over HTTPS.
+func TestPlainHTTPNeverCarriesThePastedAdminToken(t *testing.T) {
+	browserOrSkip(t)
+	h := installed(t)
+	h.appendConfig(t, "dashboard:\n  url: https://dashboard.example\n")
+	s := h.serve(t)
+	token := h.savedToken(t)
+	var mu sync.Mutex
+	var plain []string
+	secure := make(chan string, 16)
+	backend := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.SetURL(&url.URL{Scheme: "http", Host: s.admin})
+		r.Out.Host = r.In.Host
+	}}
+	// record returns the whole request as it arrived, and then forwards it.
+	record := func(seen func(string)) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			raw, err := httputil.DumpRequest(r, true)
+			if err != nil {
+				t.Error(err)
+			}
+			seen(string(raw))
+			backend.ServeHTTP(w, r)
+		})
+	}
+	cleartext := httptest.NewServer(record(func(raw string) {
+		mu.Lock()
+		defer mu.Unlock()
+		plain = append(plain, raw)
+	}))
+	t.Cleanup(cleartext.Close)
+	encrypted := httptest.NewTLSServer(record(func(raw string) {
+		if strings.HasPrefix(raw, "POST /ui/login ") {
+			secure <- raw
+		}
+	}))
+	t.Cleanup(encrypted.Close)
+
+	ctx := dashboardBrowser(t,
+		chromedp.Flag("host-resolver-rules", "MAP dashboard.example:80 "+cleartext.Listener.Addr().String()+
+			", MAP dashboard.example:443 "+encrypted.Listener.Addr().String()),
+		chromedp.Flag("ignore-certificate-errors", true),
+		// The test needs the page over plain HTTP, as an old link would open it.
+		chromedp.Flag("disable-features", "HttpsUpgrades,HttpsFirstBalancedModeAutoEnable"))
+	browserRun(t, ctx,
+		chromedp.Navigate("http://dashboard.example/ui/login"),
+		chromedp.Click(chromedp.CSS("summary")),
+		chromedp.SendKeys(chromedp.ID("token"), token),
+		chromedp.Click(chromedp.CSS(`details button[type=submit]`)))
+	select {
+	case raw := <-secure:
+		if !strings.Contains(raw, token) {
+			t.Error("the HTTPS sign-in did not carry the token typed")
+		}
+	case <-ctx.Done():
+		t.Error("the paste form did not post over HTTPS")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(plain) == 0 {
+		t.Fatal("the form was never loaded over plain HTTP")
+	}
+	for _, raw := range plain {
+		if strings.Contains(raw, token) || strings.HasPrefix(raw, "POST ") {
+			line, _, _ := strings.Cut(raw, "\r\n")
+			t.Errorf("sent over plain HTTP: %s", line)
+		}
 	}
 }
 

@@ -8,8 +8,9 @@ import (
 	"net/netip"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // Origin is the dashboard's one browser-facing origin. Its port may differ
@@ -43,12 +44,11 @@ func ParseOrigin(raw string, listenerTLS bool) (Origin, error) {
 	}
 	port := u.Port()
 	if port != "" {
-		n, err := strconv.ParseUint(port, 10, 16)
-		if err != nil || n == 0 || strconv.FormatUint(n, 10) != port {
+		if !admin.ValidPort(port) {
 			return Origin{}, errors.New("dashboard.url has an invalid port")
 		}
 	} else {
-		port = defaultPort(u.Scheme)
+		port = admin.DefaultPort(u.Scheme)
 	}
 	if ip.Is6() {
 		host = ip.String()
@@ -66,13 +66,6 @@ func ParseOrigin(raw string, listenerTLS bool) (Origin, error) {
 	return Origin{URL: *u, port: port}, nil
 }
 
-func defaultPort(scheme string) string {
-	if scheme == "https" {
-		return "443"
-	}
-	return "80"
-}
-
 func loopbackHost(host string) bool {
 	host = strings.ToLower(host)
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
@@ -87,13 +80,13 @@ func hostPort(authority, scheme string) (host, port string) {
 	if err == nil {
 		return host, port
 	}
-	return strings.TrimSuffix(strings.TrimPrefix(authority, "["), "]"), defaultPort(scheme)
+	return strings.TrimSuffix(strings.TrimPrefix(authority, "["), "]"), admin.DefaultPort(scheme)
 }
 
 func (o Origin) matches(authority string) bool {
 	// Match the complete authority, allowing a missing scheme-default port.
 	expected := o.Host
-	if o.port == defaultPort(o.Scheme) {
+	if o.port == admin.DefaultPort(o.Scheme) {
 		expected = strings.TrimSuffix(expected, ":"+o.port)
 		return strings.EqualFold(authority, expected) || strings.EqualFold(authority, expected+":"+o.port)
 	}

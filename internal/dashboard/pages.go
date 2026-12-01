@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 )
@@ -24,7 +23,10 @@ const (
 type pageData struct {
 	kind                 pageKind
 	assets, next, origin string
-	wrongToken           bool
+	// pasteAction is where the paste form sends the admin token: an address on
+	// the configured origin, whatever address the page came from.
+	pasteAction string
+	wrongToken  bool
 }
 
 func (p pageData) command() string {
@@ -36,6 +38,7 @@ func (p pageData) command() string {
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request, status int, p pageData) {
 	p.assets = s.static
+	p.pasteAction = s.origin.String() + loginPath
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
@@ -61,18 +64,18 @@ func (s *Server) paste(w http.ResponseWriter, r *http.Request, _ admin.Dashboard
 	next := returnPath(form.Get("next"))
 	session, err := s.auth.SignInWithAdminToken(r.Context(), form.Get("token"), s.cookies(r), s.clientIP(r))
 	if unauthorized(err) {
-		s.failedPaste()
+		s.failures.add()
 		s.page(w, r, http.StatusUnauthorized, pageData{kind: pagePaste, next: next, wrongToken: true})
 		return
 	}
 	if err == nil {
-		s.log.Info("dashboard request", "route", "/ui/login")
+		s.log.Info("dashboard request", "route", loginPath)
 	}
-	s.finishSignIn(w, session, next, "/ui/login", err)
+	s.finishSignIn(w, session, next, loginPath, err)
 }
 
 func (s *Server) link(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
-	secret := strings.TrimPrefix(r.URL.Path, "/ui/login/")
+	secret := strings.TrimPrefix(r.URL.Path, linkPath)
 	if r.Method != http.MethodPost {
 		if s.auth.CheckDashboardLoginLink(secret) {
 			s.page(w, r, http.StatusOK, pageData{kind: pageLink, next: returnPath(r.URL.Query().Get("next"))})
@@ -90,7 +93,7 @@ func (s *Server) link(w http.ResponseWriter, r *http.Request, _ admin.DashboardS
 		s.page(w, r, http.StatusUnauthorized, pageData{kind: pageExpired})
 		return
 	}
-	s.finishSignIn(w, session, returnPath(form.Get("next")), "/ui/login/", err)
+	s.finishSignIn(w, session, returnPath(form.Get("next")), linkPath, err)
 }
 
 func readForm(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
@@ -125,17 +128,6 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, session admin.Da
 		return
 	}
 	s.cookie(w, "", -1)
-	w.Header().Set("Location", "/ui/login")
+	w.Header().Set("Location", loginPath)
 	w.WriteHeader(http.StatusSeeOther)
-}
-
-func (s *Server) failedPaste() {
-	s.failures.Lock()
-	defer s.failures.Unlock()
-	s.failures.count++
-	now := s.now()
-	if s.failures.last.IsZero() || now.Sub(s.failures.last) >= time.Minute {
-		s.log.Warn("dashboard sign-in refused", "route", "/ui/login", "failed_attempts", s.failures.count)
-		s.failures.last, s.failures.count = now, 0
-	}
 }

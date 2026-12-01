@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"html/template"
 	"io"
@@ -22,26 +21,18 @@ import (
 func cmdWebDashboard(ctx context.Context, c *call) error {
 	fs := c.flags("dashboard [--print-link] [--next path] [--config-dir dir]", false)
 	printLink := fs.Bool("print-link", false, "print the sign-in link and SSH tunnel commands instead of opening a browser")
-	var next string
-	fs.Func("next", "return to this dashboard path after signing in", func(value string) error {
-		next = value
-		return nil
-	})
+	next := fs.String("next", "/ui/", "return to this dashboard `path` after signing in")
 	if _, err := c.parse(fs, 0, 0); err != nil {
 		return err
 	}
-	var invalidNext bool
-	fs.Visit(func(f *flag.Flag) {
-		invalidNext = invalidNext || (f.Name == "next" && !admin.ValidDashboardPath(next))
-	})
-	if invalidNext {
+	if !admin.ValidDashboardPath(*next) {
 		return errors.New("invalid --next: use a dashboard path beginning with /ui/")
 	}
 	cl, login, err := c.connect()
 	if err != nil {
 		return err
 	}
-	result, err := cl.CreateDashboardLoginLink(ctx, admin.CreateDashboardLoginLinkRequest{Next: next})
+	result, err := cl.CreateDashboardLoginLink(ctx, admin.CreateDashboardLoginLinkRequest{Next: *next})
 	if err != nil {
 		return c.explain(err, login)
 	}
@@ -77,18 +68,27 @@ var forwardPage = template.Must(template.New("dashboard").Parse(`<!doctype html>
 <a href="{{.}}">Open kman dashboard</a>
 `))
 
-const forwardPrefix = "dashboard-login-"
+// forwardDir, under the config directory, holds forwarding pages and nothing
+// else: it is the only place old ones are removed from.
+const (
+	forwardDir    = "dashboard-login"
+	forwardPrefix = "dashboard-login-"
+)
 
 func (c *call) forwardingPage(link string) (string, error) {
 	if c.configDir == "" {
 		return "", errors.New("no config directory")
 	}
-	dir, err := filepath.Abs(c.configDir)
+	dir, err := filepath.Abs(filepath.Join(c.configDir, forwardDir))
 	if err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
+	}
+	// A link in its place would send the cleanup to someone else's files.
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+		return "", fmt.Errorf("%s is not a directory", dir)
 	}
 	if c.env.Now != nil {
 		entries, _ := os.ReadDir(dir)
@@ -165,15 +165,12 @@ func printSafariNote(w io.Writer) {
 func printDashboardLink(w io.Writer, u *url.URL, listenPort string) error {
 	port := u.Port()
 	if port == "" {
-		port = "80"
-		if u.Scheme == "https" {
-			port = "443"
-		}
+		port = admin.DefaultPort(u.Scheme)
 	}
-	if !validTunnelPort(port) {
+	if !admin.ValidPort(port) {
 		return errors.New("the dashboard URL has an invalid port")
 	}
-	if !validTunnelPort(listenPort) {
+	if !admin.ValidPort(listenPort) {
 		listenPort = port
 	}
 	_, err := fmt.Fprintf(w, "%s\n\nIf kman runs on another machine and the dashboard uses a loopback origin, open this SSH tunnel there first.\n"+
@@ -182,9 +179,4 @@ func printDashboardLink(w io.Writer, u *url.URL, listenPort string) error {
 		"  ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:%[2]s:127.0.0.1:%[3]s user@host\n", u, port, listenPort)
 	printSafariNote(w)
 	return err
-}
-
-func validTunnelPort(port string) bool {
-	n, err := strconv.ParseUint(port, 10, 16)
-	return err == nil && n != 0 && strconv.FormatUint(n, 10) == port
 }

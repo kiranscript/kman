@@ -77,3 +77,25 @@ func TestDashboardBindsBothLoopbackAddresses(t *testing.T) {
 		}
 	}
 }
+
+// Another spelling of an address the dashboard always binds is not another one.
+func TestDashboardBindsEachLoopbackAddressOnce(t *testing.T) {
+	for _, addr := range []string{"[0:0:0:0:0:0:0:1]:0", "[::ffff:127.0.0.1]:0"} {
+		cfg := Config{ProxyListen: "127.0.0.1:0", AdminListen: addr}
+		plan, err := cfg.planDashboard()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ls, err := listen(cfg, plan, slog.New(slog.DiscardHandler), http.NotFoundHandler(), http.NotFoundHandler())
+		if err != nil {
+			t.Errorf("%s: %v", addr, err)
+			continue
+		}
+		for _, l := range ls {
+			l.l.Close()
+		}
+		if len(ls) > 3 {
+			t.Errorf("%s: bound %d listeners, want the proxy and at most two for the admin API", addr, len(ls))
+		}
+	}
+}

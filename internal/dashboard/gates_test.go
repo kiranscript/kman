@@ -26,7 +26,7 @@ func shellForGate(t *testing.T) *Server {
 		t.Fatal(err)
 	}
 	now := func() time.Time { return time.Unix(0, 0) }
-	return New(o, admin.New(admin.Options{Now: now}), Options{Now: now})
+	return New(o, admin.New(admin.Options{Now: now}), Options{})
 }
 
 func TestDashboardRouteTable(t *testing.T) {
@@ -38,7 +38,7 @@ func TestDashboardRouteTable(t *testing.T) {
 		"/ui": {"GET", "HEAD"}, "/ui/": {"GET", "HEAD"},
 	}
 	exceptions := map[string]bool{"/ui/login": true, "/ui/login/": true, "/ui/static/": true}
-	readOnly := New(s.origin, readsOnly{t}, Options{Now: s.now}).Wrap(http.NotFoundHandler())
+	readOnly := New(s.origin, readsOnly{t}, Options{}).Wrap(http.NotFoundHandler())
 	for _, rt := range routes {
 		t.Run(rt.path+"-"+strings.Join(rt.methods, "-"), func(t *testing.T) {
 			if !slices.Equal(rt.methods, expected[rt.path]) {

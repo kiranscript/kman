@@ -249,7 +249,7 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 			break
 		}
 		ui := dashboard.New(origin, svc, dashboard.Options{
-			Log: log, Now: s.now,
+			Log: log,
 			ClientIP: func(r *http.Request) string {
 				if ip := gateway.ClientIP(r, trustedProxies); ip.IsValid() {
 					return ip.String()
@@ -257,6 +257,7 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 				return ""
 			},
 		})
+		defer ui.Close() // runs after the listeners have stopped
 		for _, l := range ls {
 			if l.name == dash.name() {
 				l.srv.Handler = ui.Wrap(l.srv.Handler)

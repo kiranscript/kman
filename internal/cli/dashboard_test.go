@@ -55,7 +55,7 @@ func TestDashboardCommandPutsNoLinkInProcessArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	file := strings.TrimSpace(string(args))
-	if strings.Contains(file, loginLink) || filepath.Dir(file) != dir || strings.Contains(file, "\n") {
+	if strings.Contains(file, loginLink) || filepath.Dir(file) != filepath.Join(dir, "dashboard-login") || strings.Contains(file, "\n") {
 		t.Fatal("browser was not given a single forwarding file path")
 	}
 	fi, err := os.Stat(file)

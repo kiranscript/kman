@@ -112,7 +112,7 @@ jobs:
       - name: Dashboard browser gate
         env:
           KMAN_E2E_BROWSER: google-chrome
-        run: go test -count=1 -run '^(TestDashboardBrowserSignIn|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters)$' ./e2e
+        run: go test -count=1 -run '^(TestDashboardBrowserSignIn|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken)$' ./e2e
 
   sdk-e2e:
     # SPEC §17: the pinned official SDKs, through the real binary. KMAN_E2E_SDK

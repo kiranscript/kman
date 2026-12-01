@@ -73,7 +73,7 @@ templ pastePage(p pageData) {
 		if p.wrongToken {
 			<p role="alert">That admin token could not sign in.</p>
 		}
-		<form action="/ui/login" method="post">
+		<form action={ templ.URL(p.pasteAction) } method="post">
 			<input type="hidden" name="next" value={ p.next }/>
 			<label for="token">Admin token</label>
 			<input id="token" name="token" type="password" autocomplete="off" required/>

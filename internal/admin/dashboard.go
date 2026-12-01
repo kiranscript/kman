@@ -23,8 +23,8 @@ const (
 	sessionLimit      = 32
 )
 
-// DashboardCookieLimit bounds how many session cookies a request can try.
-const DashboardCookieLimit = 8
+// dashboardCookieLimit bounds how many session cookies a request can try.
+const dashboardCookieLimit = 8
 
 type dashboardCredentials struct {
 	mu       sync.Mutex
@@ -48,14 +48,23 @@ type DashboardSession struct {
 
 type adminTokenProofKey struct{}
 
-// WithAdminTokenProof carries the bearer token's hash to the login link
-// command. The command verifies that hash in the audit transaction.
+// WithAdminTokenProof carries the hash of the token that authenticated a
+// request. A command that binds something to that token, such as a login link,
+// verifies the hash in its audit transaction.
 func WithAdminTokenProof(ctx context.Context, secret string) context.Context {
-	t, err := token.Parse(secret)
-	if err != nil || t.Kind != token.AdminToken {
+	hash, ok := adminTokenHash(secret)
+	if !ok {
 		return ctx
 	}
-	return context.WithValue(ctx, adminTokenProofKey{}, t.Hash)
+	return context.WithValue(ctx, adminTokenProofKey{}, hash)
+}
+
+func adminTokenHash(secret string) (token.Hash, bool) {
+	t, err := token.Parse(secret)
+	if err != nil || t.Kind != token.AdminToken {
+		return token.Hash{}, false
+	}
+	return t.Hash, true
 }
 
 // CreateDashboardLoginLinkRequest asks for a link with an optional return path.
@@ -148,8 +157,7 @@ func (s *Service) SignInWithAdminToken(ctx context.Context, secret string, cooki
 	if err != nil {
 		return "", err
 	}
-	ctx = WithAdminTokenProof(ctx, secret)
-	hash, ok := ctx.Value(adminTokenProofKey{}).(token.Hash)
+	hash, ok := adminTokenHash(secret)
 	if !ok {
 		return "", errUnauthorized
 	}
@@ -171,7 +179,7 @@ func (s *Service) signInDashboard(ctx context.Context, d *dashboardCredentials, 
 	}
 	// A browser may have duplicate names from different paths. End every
 	// session it presented for this origin when replacing its cookie.
-	for _, cookie := range cookies[:min(DashboardCookieLimit, len(cookies))] {
+	for _, cookie := range triedCookies(cookies) {
 		if old, ok := dashboardSecretHash(cookie); ok {
 			delete(d.sessions, old)
 		}
@@ -186,7 +194,7 @@ func (s *Service) CheckDashboardSession(ctx context.Context, cookies []string, i
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := s.now()
-	for _, cookie := range cookies[:min(DashboardCookieLimit, len(cookies))] {
+	for _, cookie := range triedCookies(cookies) {
 		id, valid := dashboardSecretHash(cookie)
 		if !valid {
 			continue
@@ -212,6 +220,10 @@ func (s *Service) CheckDashboardSession(ctx context.Context, cookies []string, i
 		return DashboardSession{Caller: Caller{Actor: binding.name, ClientIP: ip}, id: id}, nil
 	}
 	return DashboardSession{}, errUnauthorized
+}
+
+func triedCookies(cookies []string) []string {
+	return cookies[:min(dashboardCookieLimit, len(cookies))]
 }
 
 // SignOutDashboard ends the session selected for the request.

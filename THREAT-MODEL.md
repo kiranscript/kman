@@ -186,7 +186,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 - A link works **once** and for **60 seconds**, holds 256 random bits, is kept only as a hash in memory, and dies with a restart or with the rotation of the admin token that made it.
 - **Fetching it uses nothing.** The page has a "Sign in" button that POSTs, and nothing submits by itself.
-- The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), and is never a program's argument: the browser is opened on a `0600` file that forwards to it. kman then says how to get a printed link if no dashboard appeared.
+- The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), and is never a program's argument: the browser is opened on a `0600` file that forwards to it, kept in a directory of its own under the config directory. kman then says how to get a printed link if no dashboard appeared.
 - `Referrer-Policy: same-origin` sends it to no other origin, the sign-in page loads only kman's own files, and kman logs neither the link nor the `Referer`.
 - By the time it is in browser history, it is used.
 - Minting and signing in are audited, and the "used or expired" page tells an operator who did not use it what to do.
@@ -305,6 +305,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestRestartEndsEverySession` | An old cookie and an unused link are refused by a new run | #155 |
 | `TestDashboardBrowserSignIn` | Chrome opens a CLI-minted login link, shows the frame after sign-in, and the server refuses the old cookie after sign-out | #155 |
 | `TestDashboardRefusesPlainHTTPOffLoopback` | No sign-in over plain HTTP to a name that is not loopback | #155 |
+| `TestPlainHTTPNeverCarriesThePastedAdminToken` | Chrome loads the paste form of an HTTPS dashboard from its plain HTTP backend, and the token typed into it leaves only over HTTPS | #155 |
 | `TestStaticFilesHaveANewPathEachStart` | A path from an earlier run is not used again | #155 |
 | `TestSignInClearsTheBrowsersCacheAndStorage` | Every sign-in response carries `Clear-Site-Data`, and a page cached by another server is gone after it (`chromedp`) | #155 |
 | `TestAServiceWorkerCheckGetsOneThatUnregisters` | On any path of the listener, and a worker another server registered is gone on the next load (`chromedp`) | #155 |

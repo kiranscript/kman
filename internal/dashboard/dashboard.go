@@ -12,8 +12,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 )
@@ -50,19 +48,13 @@ type Server struct {
 	log         *slog.Logger
 	static      string
 	crossOrigin *http.CrossOriginProtection
-	now         func() time.Time
 	clientIP    func(*http.Request) string
-	failures    struct {
-		sync.Mutex
-		last  time.Time
-		count int
-	}
+	failures    pasteFailures
 }
 
-// Options supplies the process clock, logger, and connection address policy.
+// Options supplies the logger and connection address policy.
 type Options struct {
 	Log *slog.Logger
-	Now func() time.Time
 	// ClientIP resolves the browser address. By default, only the peer is used.
 	ClientIP func(*http.Request) string
 }
@@ -80,9 +72,14 @@ func New(origin Origin, auth dashboardAuth, opts Options) *Server {
 	}
 	return &Server{
 		origin: origin, auth: auth, log: opts.Log, static: "/ui/static/" + rand.Text() + "/",
-		crossOrigin: http.NewCrossOriginProtection(), now: opts.Now, clientIP: opts.ClientIP,
+		crossOrigin: http.NewCrossOriginProtection(), clientIP: opts.ClientIP,
+		failures: pasteFailures{log: opts.Log},
 	}
 }
+
+// Close logs the refused pastes that are still uncounted. Call it once the
+// listeners have stopped.
+func (s *Server) Close() { s.failures.flush() }
 
 // Wrap intercepts worker updates on the entire listener and serves /ui without
 // a ServeMux path redirect, so a malformed login path never ends up in Location.
@@ -110,24 +107,32 @@ func setHeaders(w http.ResponseWriter) {
 	}
 }
 
+const (
+	loginPath = "/ui/login"  // the paste form
+	linkPath  = "/ui/login/" // followed by a login link's token
+)
+
 type route struct {
-	path    string
-	prefix  bool
-	public  bool
-	methods []string
-	handle  func(*Server, http.ResponseWriter, *http.Request, admin.DashboardSession)
+	path   string
+	prefix bool
+	public bool // needs no session
+	signIn bool // clears what the browser cached for the origin
+	// logsPost marks a route whose handler logs its own POSTs.
+	logsPost bool
+	methods  []string
+	handle   func(*Server, http.ResponseWriter, *http.Request, admin.DashboardSession)
 }
 
 // Each entry passes through the same checks. The final entry covers unknown
 // paths so future deep links can still return to the sign-in page.
 var routes = []route{
-	{"/ui/login", false, true, []string{"GET", "HEAD", "POST"}, (*Server).paste},
-	{"/ui/login/", true, true, []string{"GET", "HEAD", "POST"}, (*Server).link},
-	{"/ui/static/", true, true, []string{"GET", "HEAD"}, (*Server).asset},
-	{"/ui/logout", false, false, []string{"POST"}, (*Server).logout},
-	{"/ui", false, false, []string{"GET", "HEAD"}, (*Server).home},
-	{"/ui/", false, false, []string{"GET", "HEAD"}, (*Server).home},
-	{"/ui/", true, false, []string{"GET", "HEAD"}, (*Server).missing},
+	{path: loginPath, public: true, signIn: true, logsPost: true, methods: []string{"GET", "HEAD", "POST"}, handle: (*Server).paste},
+	{path: linkPath, prefix: true, public: true, signIn: true, methods: []string{"GET", "HEAD", "POST"}, handle: (*Server).link},
+	{path: "/ui/static/", prefix: true, public: true, methods: []string{"GET", "HEAD"}, handle: (*Server).asset},
+	{path: "/ui/logout", methods: []string{"POST"}, handle: (*Server).logout},
+	{path: "/ui", methods: []string{"GET", "HEAD"}, handle: (*Server).home},
+	{path: "/ui/", methods: []string{"GET", "HEAD"}, handle: (*Server).home},
+	{path: "/ui/", prefix: true, methods: []string{"GET", "HEAD"}, handle: (*Server).missing},
 }
 
 func match(path string) route {
@@ -142,8 +147,7 @@ func match(path string) route {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	setHeaders(w)
 	rt := match(r.URL.Path)
-	// Password failures have their own bounded log line.
-	if rt.path != "/ui/login" || r.Method != http.MethodPost {
+	if !rt.logsPost || r.Method != http.MethodPost {
 		s.log.Info("dashboard request", "route", rt.path)
 	}
 	if !s.origin.matches(r.Host) {
@@ -157,7 +161,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	if rt.path == "/ui/login" || rt.path == "/ui/login/" {
+	if rt.signIn {
 		clearSite(w)
 	}
 	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "POST" {
@@ -231,10 +235,11 @@ func clearSite(w http.ResponseWriter) {
 	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 }
 
+// cookies returns every value sent under the session cookie's name. The admin
+// service bounds how many it tries.
 func (s *Server) cookies(r *http.Request) []string {
-	all := r.CookiesNamed(s.origin.cookieName())
-	values := make([]string, 0, min(admin.DashboardCookieLimit, len(all)))
-	for _, c := range all[:min(admin.DashboardCookieLimit, len(all))] {
+	var values []string
+	for _, c := range r.CookiesNamed(s.origin.cookieName()) {
 		values = append(values, c.Value)
 	}
 	return values

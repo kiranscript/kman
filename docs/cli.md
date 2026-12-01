@@ -164,8 +164,8 @@ Open a single-use sign-in link for the web dashboard.
 usage: kman dashboard [--print-link] [--next path] [--config-dir dir]
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
-  -next value
-    	return to this dashboard path after signing in
+  -next path
+    	return to this dashboard path after signing in (default "/ui/")
   -print-link
     	print the sign-in link and SSH tunnel commands instead of opening a browser
 ```

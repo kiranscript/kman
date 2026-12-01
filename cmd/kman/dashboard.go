@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -51,8 +53,12 @@ func appendDashboardListeners(ls []*listener, d dashboardPlan, handler http.Hand
 	hosts := []string{host}
 	if isLoopback(host) {
 		hosts = []string{"127.0.0.1", "::1"}
-		if !strings.EqualFold(host, "localhost") && host != "127.0.0.1" && host != "::1" {
-			hosts = append(hosts, host)
+		// Compare addresses, not spellings: 0:0:0:0:0:0:0:1 is ::1, and binding
+		// it twice would fail. localhost does not parse and adds nothing.
+		if ip, err := netip.ParseAddr(host); err == nil {
+			if a := ip.Unmap().WithZone("").String(); !slices.Contains(hosts, a) {
+				hosts = append(hosts, host)
+			}
 		}
 	}
 	for _, h := range hosts {
