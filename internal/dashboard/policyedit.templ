@@ -12,7 +12,7 @@ templ editButton(id string) {
 
 templ editPane(p *editPage) {
 	@paneHeader(paneHead{title: "Edit the policy of " + p.label(), meta: editMeta(p)})
-	if !p.policy.unknown { // nothing is saved from here
+	if !p.policy.unknown {
 		@liveRegion("policy-state", editState(p.key))
 	}
 	if p.refused != nil {
