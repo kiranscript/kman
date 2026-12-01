@@ -251,8 +251,9 @@ func (t targets) of(e admin.AuditEntry) auditTarget {
 			out.path = upstreamPath(c.Upstream)
 		}
 	case "incident":
+		// "incident 3" is what it is called, and what its link says.
 		if id, err := strconv.ParseInt(e.TargetID, 10, 64); err == nil && id > 0 {
-			out.path = incidentPath(id)
+			out = auditTarget{name: "incident " + e.TargetID, id: "incident " + e.TargetID, path: incidentPath(id)}
 		}
 	case "store":
 		out.name, out.id = "", ""

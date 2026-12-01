@@ -7,8 +7,10 @@ import (
 templ auditPane(p auditPage) {
 	<div class="wide">
 		@paneHeader(paneHead{title: "Audit log", meta: auditAbout(p)})
-		@auditFilters(p)
-		@command(p.filter.command())
+		<div class="entries-controls">
+			@auditFilters(p)
+			@command(p.filter.command())
+		</div>
 		@entryTable(p.table())
 	</div>
 }
@@ -83,7 +85,9 @@ templ auditEntryRow(l auditLine) {
 		</td>
 		<td>
 			<span class="cell-main">
-				{ l.target.kind + " " }
+				if l.target.kind != "" {
+					{ l.target.kind + " " }
+				}
 				if l.target.path != "" {
 					<a href={ link(l.target.path) } hx-get={ link(l.target.path) } hx-target="#workspace" hx-push-url="true">
 						@untrusted(l.target.name)

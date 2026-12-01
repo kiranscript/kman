@@ -10,8 +10,10 @@ import (
 templ feedPane(p feedPage) {
 	<div class="wide">
 		@paneHeader(paneHead{title: "Live feed", meta: words("Every request kman sees, newest first: which key, from where, what it asked for and what came of it. It never shows what was in a request.")})
-		@feedFilters(p)
-		@command(cmdFollowEvents(p.filter.key, p.filter.outcome))
+		<div class="entries-controls">
+			@feedFilters(p)
+			@command(cmdFollowEvents(p.filter.key, p.filter.outcome))
+		</div>
 		if p.withheld {
 			@addressesHidden()
 		}
@@ -141,19 +143,18 @@ templ feedRow(l eventLine) {
 // feedEnd is under the table, where the oldest rows are let go.
 templ feedEnd(f feedFilter) {
 	<div class="entries-end">
-		<p>{ "This page begins with the newest " + strconv.Itoa(feedStartsWith) + " requests and keeps up to " + strconv.Itoa(keptEntries) + ", letting the oldest go. Older ones are in the stored events:" }</p>
+		<p>{ "This page begins with the newest " + strconv.Itoa(feedStartsWith) + " requests and keeps up to " + strconv.Itoa(keptEntries) + ", letting the oldest go. A page that falls behind is told how many it missed: kman leaves them out of it rather than slow your apps, and stores them all the same. Older ones are in the stored events:" }</p>
 		@command(cmdOlderEvents(olderEvents, f.key, f.outcome))
 	</div>
 }
 
-// feedMissed says that the server dropped events for this page.
+// feedMissed says that the server dropped events for this page. It lies in the
+// bar above the rows, so that saying so moves none of them.
 templ feedMissed(n int64, path string) {
-	<div class="callout tone-warn">
+	<span class="missed tone-warn" title="This page fell behind, so kman left them out rather than slow your apps. They are stored all the same.">
 		@icon(iconHigh)
-		<p>
-			<strong>{ counted(n, "request") + " missed." }</strong>
-			This page fell behind, so kman left them out rather than slow your apps. They are stored all the same:
-			<a href={ link(path) }>load the newest again</a>.
-		</p>
-	</div>
+		<strong>{ counted(n, "request") + " missed" }</strong>
+		<span>as this page fell behind.</span>
+		<a href={ link(path) }>Load the newest</a>
+	</span>
 }

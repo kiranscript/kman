@@ -115,7 +115,7 @@ func entryTable(t tableView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</p><p class=\"entries-held\" data-stream-held></p><div role=\"status\"><button type=\"button\" class=\"entries-pill\" data-stream-pill data-new-pill=\"entries\" hidden>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "</p><p class=\"entries-held\" data-stream-held></p><div class=\"entries-missed\" role=\"status\" data-stream-missed></div><div class=\"entries-new\" role=\"status\"><button type=\"button\" class=\"entries-pill\" data-stream-pill data-new-pill=\"entries\" hidden>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -123,7 +123,7 @@ func entryTable(t tableView) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<span data-stream-pill-label>New rows</span></button></div></div><div class=\"entries-missed\" role=\"status\" data-stream-missed></div>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<span data-stream-pill-label>New rows</span></button></div></div>")
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

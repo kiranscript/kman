@@ -61,6 +61,10 @@ func TestNeedsAttentionListsModelsWithoutAPrice(t *testing.T) {
 	checkReads(t, pane, "Models without a price", "refuses", "spend cap", "The dashboard does not set prices",
 		"gpt-9-turbo", "2 requests refused", "openai", "web", "worker", setPrice,
 		"kman price set o9-mini --upstream openai", "1 request refused")
+	// The keys are set out as a sentence has them.
+	if !strings.Contains(pane, "</a>, <a ") || !strings.Contains(pane, "</a>.</p>") {
+		t.Errorf("the sentence that names the keys is spaced apart: %s", pane)
+	}
 	for _, id := range []string{web, worker} {
 		if !strings.Contains(pane, `href="/ui/keys/`+id+`"`) {
 			t.Errorf("no link to key %s", id)

@@ -24,14 +24,14 @@ templ entryTable(t tableView) {
 				}
 				<p class="entries-state" role="status" data-stream-state data-trimmed={ t.trimmed }>{ t.running }</p>
 				<p class="entries-held" data-stream-held></p>
-				<div role="status">
+				<div class="entries-missed" role="status" data-stream-missed></div>
+				<div class="entries-new" role="status">
 					<button type="button" class="entries-pill" data-stream-pill data-new-pill="entries" hidden>
 						@icon(iconArrowUp)
 						<span data-stream-pill-label>New rows</span>
 					</button>
 				</div>
 			</div>
-			<div class="entries-missed" role="status" data-stream-missed></div>
 		}
 		<table class={ "table", "entries", "entries-" + t.kind }>
 			<caption class="sr-only">{ t.caption }</caption>

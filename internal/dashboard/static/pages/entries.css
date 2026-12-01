@@ -2,7 +2,9 @@
    the audit log */
 .pane-body:has(> .wide) { max-width: none; }
 .wide { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
-.wide .cli { align-self: flex-start; }
+/* The filters, and beside them the command that shows the same */
+.entries-controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3) var(--space-5); }
+.entries-controls > .cli { flex: 1 1 24rem; min-width: 0; }
 
 .filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-3); margin: 0; }
 .filter { display: grid; gap: var(--space-1); min-width: 0; }
@@ -13,16 +15,24 @@
 .entries-frame { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 /* Above the rows, and in sight while they are read. Its parts keep their places
    whatever they say, so that nothing moves the rows. */
-.entries-bar { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); min-height: 3.5rem; padding: var(--space-2) 0; background: var(--surface); border-bottom: 1px solid var(--line); }
+.entries-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: var(--space-3); height: 3.5rem; background: var(--surface); border-bottom: 1px solid var(--line); }
 .entries-bar .button { min-width: 7.5rem; }
 .entries-bar .button.is-paused { color: var(--on-accent); background: var(--accent); border-color: var(--accent); }
+.entries-bar .when-running { display: inline-flex; }
 .entries-bar .button.is-paused .when-running { display: none; }
-.entries-state { font-size: var(--text-s); color: var(--muted); }
-.entries-held { font-size: var(--text-s); font-weight: 650; font-variant-numeric: tabular-nums; }
-.entries-bar > div[role="status"] { margin-left: auto; }
+.entries-state { min-width: 0; overflow: hidden; font-size: var(--text-s); color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
+.entries-held { font-size: var(--text-s); font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.entries-new { margin-left: auto; }
 .entries-pill { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2.25rem; padding: 0 var(--space-4); font: 650 var(--text-s) var(--font); white-space: nowrap; color: var(--on-accent); background: var(--accent); border: 0; border-radius: var(--radius-pill); box-shadow: var(--shadow-2); cursor: pointer; }
 .entries-pill:hover { background: var(--accent-deep); }
-.entries-missed:empty { display: none; }
+/* What was missed takes the place of the words about what is to come. */
+.entries-bar:has(.missed) .entries-state { display: none; }
+.missed { display: flex; align-items: center; gap: var(--space-2); min-height: 2.25rem; padding: 0 var(--space-3); font-size: var(--text-s); white-space: nowrap; background: var(--tone-soft); border: 1px solid var(--tone-line); border-radius: var(--radius-m); }
+.missed .icon { color: var(--tone); }
+@media (max-width: 40rem) {
+  .entries-bar { flex-wrap: wrap; height: auto; min-height: 3.5rem; padding: var(--space-2) 0; }
+  .missed { flex-wrap: wrap; white-space: normal; }
+}
 
 .entries { table-layout: fixed; }
 .entries th, .entries td { padding-right: var(--space-3); overflow-wrap: anywhere; }
@@ -49,9 +59,9 @@ code.cell-sub { font-family: var(--mono); }
 /* The feed. A row is the same height whatever it says, and whatever it comes to
    be marked with, so that nothing moves a row but a newer one above it. What a
    cell cannot hold is cut off, and given in full on hover. */
-.entries-feed th:nth-child(1) { width: 12%; }
-.entries-feed th:nth-child(2) { width: 18%; }
-.entries-feed th:nth-child(3) { width: 20%; }
+.entries-feed th:nth-child(1) { width: 7.75rem; }
+.entries-feed th:nth-child(2) { width: 16%; }
+.entries-feed th:nth-child(3) { width: 21%; }
 .entries-feed th:nth-child(4) { width: 22%; }
 .entries-feed td { height: 4.75rem; vertical-align: top; }
 .entries-feed .cell-main, .entries-feed .cell-sub { height: 1.3rem; line-height: 1.3rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -70,3 +80,10 @@ code.cell-sub { font-family: var(--mono); }
 .hidden-addresses summary { min-height: 1.5rem; font-size: var(--text-s); color: var(--accent); cursor: pointer; }
 .hidden-addresses p { margin: var(--space-2) 0; font-size: var(--text-s); }
 .entries-end p { margin-bottom: var(--space-2); }
+
+/* With less room, a cell's first line may take two, in rows all taller alike. */
+@media (max-width: 1279.98px) {
+  .entries-feed td { height: 6.25rem; }
+  .entries-feed .cell-main { display: -webkit-box; height: 2.6rem; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .entries-feed .cell-main .untrusted { white-space: pre-wrap; }
+}

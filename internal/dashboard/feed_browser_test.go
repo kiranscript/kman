@@ -2,6 +2,7 @@ package dashboard
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -134,6 +135,15 @@ func TestAFeedThatFallsBehindSaysHowManyRequestsItMissed(t *testing.T) {
 	b.signIn(d)
 	b.open(d, "/ui/feed/key/"+key)
 	const sent = 400
+	// Where the rows begin, at the widest and the narrowest designed.
+	tops := func() (out []float64) {
+		for _, width := range []int64{1440, 768} {
+			b.do(chromedp.EmulateViewport(width, 900))
+			out = append(out, eval[float64](b, `document.querySelector('[data-stream-rows]').getBoundingClientRect().top + document.getElementById('pane').scrollTop`))
+		}
+		return out
+	}
+	before := tops()
 	lock.Lock()
 	for i := range sent {
 		d.emit(key, "model-"+strconv.Itoa(i))
@@ -146,6 +156,9 @@ func TestAFeedThatFallsBehindSaysHowManyRequestsItMissed(t *testing.T) {
 		t.Errorf("the page says %d were missed, the bus dropped %d", got, counted)
 	}
 	b.until("what it means", `document.querySelector('[data-stream-missed]').textContent.includes('missed') && document.querySelector('[data-stream-missed] a').getAttribute('href') === location.pathname`)
+	if now := tops(); !slices.Equal(now, before) {
+		t.Errorf("saying so moved the rows from %v to %v", before, now)
+	}
 }
 
 // Ten thousand requests leave the page as quick as it was: it keeps the newest

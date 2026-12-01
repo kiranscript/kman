@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/a-h/templ"
+
 	"github.com/kiranscript/kman/internal/admin"
 )
 
@@ -126,6 +128,18 @@ func noPrice(n int) string {
 		return "1 model has no price"
 	}
 	return counted(n, "model") + " have no price"
+}
+
+// keyList names keys in a sentence, each leading to its page.
+func keyList(keys []keyOption) templ.Component {
+	var parts []templ.Component
+	for i, k := range keys {
+		if i > 0 {
+			parts = append(parts, prose(own(", ")))
+		}
+		parts = append(parts, keyLink(k))
+	}
+	return templ.Join(parts...)
 }
 
 func staleTitle(p admin.PriceDataStatus) string {

@@ -23,22 +23,11 @@ templ pricesBody(models []unpricedModel) {
 							@untrusted(m.model)
 						}
 					</h2>
-					<p>
-						@prose(own(counted(m.refused, "request")+" refused on upstream "), theirs(m.upstream), own(", the last "), when(m.last), own(". Asked for by "))
-						for i, k := range m.keys {
-							if i > 0 {
-								{ ", " }
-							}
-							if path := keyPath(k.id); path != "" {
-								<a href={ link(path) } hx-get={ link(path) } hx-target="#workspace" hx-push-url="true">
-									@untrusted(k.label)
-								</a>
-							} else {
-								@untrusted(k.label)
-							}
-						}
-						.
-					</p>
+					@element("p", templ.Join(
+						prose(own(counted(m.refused, "request")+" refused on upstream "), theirs(m.upstream), own(", the last "), when(m.last), own(". Asked for by ")),
+						keyList(m.keys),
+						prose(own(".")),
+					))
 					if m.settable() {
 						@command(cmdSetPrice(m.model, m.upstream))
 					} else {
@@ -50,4 +39,14 @@ templ pricesBody(models []unpricedModel) {
 			<p class="prices-note">Read from the requests kman still holds. A key with no spend cap and no list of models is not refused: what it spends on such a model shows as unmetered.</p>
 		}
 	</div>
+}
+
+templ keyLink(k keyOption) {
+	if path := keyPath(k.id); path != "" {
+		<a href={ link(path) } hx-get={ link(path) } hx-target="#workspace" hx-push-url="true">
+			@untrusted(k.label)
+		</a>
+	} else {
+		@untrusted(k.label)
+	}
 }
