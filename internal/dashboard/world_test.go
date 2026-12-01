@@ -173,3 +173,5 @@ func (d *live) actions() []string {
 }
 
 func adminRef(id int64) admin.IncidentRef { return admin.IncidentRef{ID: id} }
+
+func containRequest(key string) admin.ContainKeyRequest { return admin.ContainKeyRequest{ID: key} }
