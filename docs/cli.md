@@ -281,14 +281,24 @@ Durations take a number of days (90d) or hours and minutes (36h, 1h30m).
 List the audit log, or export it.
 
 ```
-usage: kman audit [--limit n] [--json]
+usage: kman audit [--actor name] [--action action] [--limit n] [--before id] [--follow] [--json]
        kman audit export [--after id]
+
+Lists the changes made to this kman, oldest first: when, who (an admin token's name, or system:<what> for kman itself), what, and what it changed. With --follow it prints the last few entries and then each new one, until interrupted; --json prints one entry per line with --follow.
+  -action string
+    	only entries of this action, such as key.rotate
+  -actor string
+    	only this actor's entries, such as owner or system:detect
+  -before int
+    	list the entries older than this entry id
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -follow
+    	keep printing new entries until interrupted
   -json
     	print the admin API's JSON response
   -limit int
-    	how many of the newest entries to list, up to 1000 (default 50)
+    	how many of the newest entries to list, up to 1000; with --follow, how many to start from (default 50)
 ```
 
 ### `kman audit export`
@@ -440,7 +450,7 @@ Removes a known source: use from that place counts as new again.
 List recent requests through kman, or follow them live: which key, from where, what operation, the status and any refusal.
 
 ```
-usage: kman events [--key <name or key id>] [--refused] [--code <refusal code>] [--since <duration>] [--limit n] [--follow] [--json]
+usage: kman events [--key <name or key id>] [--refused | --forwarded] [--code <refusal code>] [--since <duration>] [--limit n] [--follow] [--json]
 
 Lists the requests kman saw, the newest first: when, which key, what called it (CLIENT: its User-Agent reduced to a product and major version, such as openai-python/3 or curl/8, or none), from where, what operation and model, the status, and the refusal code of a request kman refused. A request that presented no key kman could identify is listed too, as (no key), so probing shows. It never shows a request's content, a header, a query string or a secret. The ADDRESS is shown only with the expose_client_addresses setting on; country and AS always are. With --follow it prints the last few events, oldest first, and then each new one as it happens, until interrupted. Events are stored in batches every 5 seconds, so the list can trail the live feed; --json prints one event per line with --follow.
   -code string
@@ -449,6 +459,8 @@ Lists the requests kman saw, the newest first: when, which key, what called it (
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -follow
     	keep printing new events until interrupted
+  -forwarded
+    	only requests kman forwarded to an upstream, and realtime sessions
   -json
     	print the admin API's JSON response
   -key string

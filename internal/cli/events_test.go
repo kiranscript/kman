@@ -108,6 +108,7 @@ func TestEventsFiltersByKeyNameRefusedSinceCodeAndLimit(t *testing.T) {
 		{[]string{"--key", "my-app"}, 2},
 		{[]string{"--key", k.ID}, 2},
 		{[]string{"--refused"}, 2},
+		{[]string{"--forwarded"}, 1},
 		{[]string{"--key", "my-app", "--refused"}, 1},
 		{[]string{"--code", "invalid_key"}, 1},
 		{[]string{"--since", "59m"}, 2}, // the oldest is an hour old
@@ -136,6 +137,7 @@ func TestEventsFiltersByKeyNameRefusedSinceCodeAndLimit(t *testing.T) {
 		{[]string{"--since", "yesterday"}, "--since"},
 		{[]string{"--key", "nobody"}, "nobody"},
 		{[]string{"--limit", "0"}, "--limit"},
+		{[]string{"--refused", "--forwarded"}, "--forwarded"},
 		{[]string{"extra"}, "usage"},
 	} {
 		if r := in.run(t, nil, "", append([]string{"events"}, c.args...)...); r.code != 1 || !strings.Contains(r.stderr, c.want) {

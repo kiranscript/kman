@@ -48,7 +48,8 @@ type Env struct {
 	// Interactive says that Stdin and Stdout are a terminal, so a command may
 	// ask a question. False asks none: a script gets a flag for each answer.
 	Interactive bool
-	// FollowEvery is how often kman incidents --follow asks for changes.
+	// FollowEvery is how often kman incidents --follow and kman audit --follow
+	// ask for changes.
 	// Zero is 2 seconds.
 	FollowEvery time.Duration
 }

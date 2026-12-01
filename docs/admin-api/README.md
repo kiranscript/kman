@@ -20,7 +20,8 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/admin-tokens` | Create a named admin token; its secret is returned only this once |
 | `POST /admin/v1/admin-tokens/{name}/revoke` | Revoke an admin token; the install's last live token cannot be revoked |
 | `POST /admin/v1/admin-tokens/{name}/rotate` | Give an admin token a new secret; the old one stops working at once |
-| `GET /admin/v1/audit` | Read a page of the audit log, oldest entry first |
+| `GET /admin/v1/audit` | Read a page of the audit log, oldest entry first, narrowed by actor or action |
+| `GET /admin/v1/audit/names` | List every actor and action the audit log holds |
 | `POST /admin/v1/backup` | Download a consistent copy of the database, made while kman runs; it holds ciphertext only, so it opens only with the master key |
 | `GET /admin/v1/canaries` | List every canary, with where it was planted, whether it has fired and when it last did, and where its last use came from; the address is left out unless the expose_client_addresses setting is on |
 | `POST /admin/v1/canaries` | Make a canary: a key in the standard format with no credential, which forwards nothing and raises a critical alert when used. Its secret and the snippet to plant are returned only this once |
@@ -112,15 +113,24 @@ Response 200: [CreatedAdminToken](#createdadmintoken).
 
 ### `GET /admin/v1/audit`
 
-Read a page of the audit log, oldest entry first. Operation id `listAudit`.
+Read a page of the audit log, oldest entry first, narrowed by actor or action. Operation id `listAudit`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
 | `after` | query | integer | no | Return the entries after this id, from the start of the log when 0. |
 | `limit` | query | integer | no | The most entries to return, 1 to 1000. Default 100. |
 | `latest` | query | boolean | no | Return the newest entries instead. after must then be 0. |
+| `before` | query | integer | no | Return the newest entries older than the one with this id: the first of the page before. after must then be 0. |
+| `actor` | query | string | no | Only entries by this actor, matched whole: an admin token's name, or system:<what>. |
+| `action` | query | string | no | Only entries of this action, matched whole, such as key.rotate. |
 
 Response 200: [AuditPage](#auditpage).
+
+### `GET /admin/v1/audit/names`
+
+List every actor and action the audit log holds. Operation id `listAuditNames`.
+
+Response 200: [AuditNames](#auditnames).
 
 ### `POST /admin/v1/backup`
 
@@ -716,12 +726,19 @@ Response 200: [Whoami](#whoami).
 | `target_kind` | string | yes |  |
 | `time` | string | yes |  |
 
+### `AuditNames`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `actions` | list of string | yes | Every action with an entry, in order. |
+| `actors` | list of string | yes | Every actor with an entry, in order. |
+
 ### `AuditPage`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `entries` | list of [AuditEntry](#auditentry) | yes |  |
-| `more` | boolean | yes | Whether the log holds more entries beyond this page: after it, or before it with latest. |
+| `more` | boolean | yes | Whether the log holds more entries that match beyond this page: after it, or before it with latest or before. |
 
 ### `Auth`
 
