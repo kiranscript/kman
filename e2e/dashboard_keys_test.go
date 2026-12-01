@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chromedp/chromedp"
 
@@ -26,7 +27,8 @@ func TestDashboardBrowserCreatesAKeyAndWatchesItsFirstRequest(t *testing.T) {
 
 	link := dashboardLink(t, h)
 	origin := link.Scheme + "://" + link.Host
-	ctx := dashboardBrowser(t)
+	// Several changes, each a second after its page, and the 5 s event batch.
+	ctx := dashboardBrowserFor(t, 90*time.Second)
 	signInBrowser(t, ctx, link)
 	settled := `document.documentElement.hasAttribute('data-settled')`
 	browserRun(t, ctx, chromedp.Navigate(origin+"/ui/keys"))
