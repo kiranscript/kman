@@ -18,7 +18,7 @@ var glossary = map[string]string{
 	"Credential compromise": "The response to a leaked provider key: kman replaces it and rotates every virtual key that uses it.",
 	"Rotation":              "Giving a key a new secret. The key keeps its id, its spend and its history.",
 	"Grace period":          "How long the previous secret still works after a rotation.",
-	"Retired secret":        "A previous secret whose grace period is over. It no longer works, and any use of it raises an alert.",
+	"Retired secret":        "A previous secret whose grace period is over. It no longer works. kman keeps its hash for 30 days, and does not yet tell you if someone uses it.",
 	"Detection":             "One rule firing once for a key, with what it saw.",
 	"Incident":              "The open case for one key. It gathers the key's detections until you resolve it.",
 	"Known source":          "A place or client you have said is yours, so that using a key from it raises nothing new.",
