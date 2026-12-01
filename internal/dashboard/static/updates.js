@@ -26,16 +26,29 @@
     badge.toggleAttribute('data-zero', !(n > 0));
   }
 
+  // A row opens a pane. An item without one is a heading or a note between rows.
+  const opens = (item) => item.querySelector('a.row');
+
   // refresh changes what a row says and leaves the row itself, with its focus
   // and its place.
   function refresh(item, incoming) {
-    const row = item.querySelector('a.row');
-    const next = incoming.querySelector('a.row');
+    const row = opens(item);
+    if (!row) {
+      item.replaceChildren(...incoming.childNodes);
+      item.classList.remove('is-gone');
+      arrived(item);
+      return;
+    }
+    const next = opens(incoming);
     row.replaceChildren(...next.childNodes);
     row.classList.toggle('is-unread', next.classList.contains('is-unread'));
     item.classList.remove('is-gone');
     arrived(row);
   }
+  const marked = (item) => {
+    opens(item)?.classList.add('is-new');
+    return item;
+  };
 
   // belowFold says that nothing from item on is in sight.
   const belowFold = (item) => {
@@ -48,6 +61,13 @@
     if (!ul) return;
     const incoming = rows.map(({ id, html }) => ({ id, item: parse(html).firstElementChild }));
     newest.set(target, incoming);
+    // With no row shown, nothing can move from under the pointer.
+    if (ul.children.length && !opens(ul)) {
+      ul.replaceChildren(...incoming.map((row) => marked(row.item.cloneNode(true))));
+      arrived(ul);
+      settle(ul, target);
+      return;
+    }
     const shown = new Map([...ul.children].map((item) => [item.dataset.row, item]));
     const wanted = new Set(incoming.map((row) => row.id));
     for (const [id, item] of shown) {
@@ -70,8 +90,7 @@
       // A row that goes after every row shown, or among rows out of sight,
       // moves nothing in sight.
       if (empty || !next || belowFold(next)) {
-        const fresh = row.item.cloneNode(true);
-        fresh.querySelector('a.row').classList.add('is-new');
+        const fresh = marked(row.item.cloneNode(true));
         ul.insertBefore(fresh, next ?? null);
         shown.set(row.id, fresh);
         arrived(fresh);
@@ -85,14 +104,15 @@
     const incoming = newest.get(target) ?? [];
     const ids = [...ul.children].map((item) => item.dataset.row);
     const here = new Set(ids);
-    const waiting = incoming.filter((row) => !here.has(row.id)).length;
+    const missing = incoming.filter((row) => !here.has(row.id));
+    const waiting = missing.filter((row) => opens(row.item)).length;
     const order = incoming.map((row) => row.id).filter((id) => here.has(id));
     const wanted = new Set(order);
     const moved = ids.filter((id) => wanted.has(id)).some((id, i) => id !== order[i]);
     const gone = ids.length - order.length;
     const pill = named('data-new-pill', target);
     if (pill) {
-      pill.hidden = !(waiting || moved || gone);
+      pill.hidden = !(missing.length || moved || gone);
       pill.querySelector('[data-new-pill-label]').textContent = waiting ? `${waiting} new` : 'Update the list';
     }
     const none = ul.parentElement.querySelector('[data-list-empty]');
@@ -110,16 +130,17 @@
     ul.replaceChildren(...incoming.map((row) => {
       let item = shown.get(row.id);
       if (!item) {
-        item = row.item.cloneNode(true);
-        item.querySelector('a.row').classList.add('is-new');
-        first ??= item;
+        item = marked(row.item.cloneNode(true));
+        if (opens(item)) first ??= item;
+      } else if (!opens(item)) {
+        refresh(item, row.item.cloneNode(true));
       }
       return item;
     }));
     arrived(ul);
     ul.closest('[data-list-scroll]').scrollTop = 0;
-    const at = (focused && ul.querySelector(`[data-row="${CSS.escape(focused)}"]`)) || first || ul.firstElementChild;
-    at?.querySelector('a.row').focus({ preventScroll: true });
+    const at = (focused && ul.querySelector(`[data-row="${CSS.escape(focused)}"]`)) || first;
+    (at ? opens(at) : opens(ul))?.focus({ preventScroll: true });
     settle(ul, target);
     kman.select?.();
   }
