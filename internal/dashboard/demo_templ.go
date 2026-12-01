@@ -28,7 +28,7 @@ func demoBanner() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<div class=\"demo-banner tone-warn\" role=\"note\"><strong class=\"demo-tag\">DEMO</strong> <span>Mock upstream, fake data. Nothing here is real, and nothing leaves this machine.</span> <span class=\"demo-more\">Stopping kman demo deletes it all.</span></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 1, "<section class=\"demo-banner tone-warn\" aria-label=\"This is a demo\"><strong class=\"demo-tag\">DEMO</strong> <span>Mock upstream, fake data. Nothing here is real, and nothing leaves this machine.</span> <span class=\"demo-more\">Stopping kman demo deletes it all.</span></section>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
