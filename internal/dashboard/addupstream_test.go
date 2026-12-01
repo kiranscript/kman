@@ -68,7 +68,7 @@ func TestAPresetProviderIsConnectedInThreeStepsEachSavedOnItsOwn(t *testing.T) {
 	pane := paneOf(page.body)
 	checkReads(t, pane, "Connect a provider", "The upstream", "The provider’s key", "A key for your app",
 		"Provider", "Name", "Base URL", "Custom provider", "Review", "Save step 1 first.", "Save steps 1 and 2 first.")
-	if got := stepStates(page.body); !slices.Equal(got, []string{"current", "blocked", "blocked"}) {
+	if got := stepStates(page.body); !slices.Equal(got, []string{"current", "later", "later"}) {
 		t.Errorf("steps %v", got)
 	}
 	// Each preset says what choosing it fills in.
@@ -111,7 +111,7 @@ func TestAPresetProviderIsConnectedInThreeStepsEachSavedOnItsOwn(t *testing.T) {
 		t.Errorf("the address becomes %q", got)
 	}
 	for name, body := range map[string]string{"the answer": saved.body, "a reload": o.get("/ui/upstreams/new/" + id).body} {
-		if got := stepStates(body); !slices.Equal(got, []string{"done", "current", "blocked"}) {
+		if got := stepStates(body); !slices.Equal(got, []string{"done", "current", "later"}) {
 			t.Errorf("%s: steps %v", name, got)
 		}
 		c = confirmationOn(body)
@@ -240,7 +240,11 @@ func TestACustomProviderListsWhatItAllows(t *testing.T) {
 	// It names no variable for an SDK: its apps are told the base URL.
 	d.credential("local-llm", "local-llm")
 	k := d.key("app", "local-llm", `{}`)
-	checkReads(t, o.get("/ui/upstreams/new/"+u.ID+"/"+k.Key.ID).body, "base URL", "http://127.0.0.1:8080/v1")
+	waiting := o.get("/ui/upstreams/new/" + u.ID + "/" + k.Key.ID).body
+	checkReads(t, waiting, "base URL", "http://127.0.0.1:8080/v1", "Use the key you saved when it was made as the app’s API key.")
+	if strings.Contains(readable(waiting), "placeholder") {
+		t.Error("there is no placeholder to speak of")
+	}
 }
 
 func TestAPresetAtAnotherAddressKeepsItsRules(t *testing.T) {
@@ -309,6 +313,11 @@ func TestWhatIsWrongWithAnUpstreamIsSaidNextToItsField(t *testing.T) {
 	}
 	if got := d.upstreams(); len(got) != 1 {
 		t.Errorf("added %v", got)
+	}
+	// A name taken is said at once, beside what else is wrong.
+	both := o.post("/ui/upstreams/new", url.Values{"step": {"review"}, "preset": {"custom"}, "name": {"anthropic"}, "base_url": {"api.example.com"}, "paths": {"GET /x"}})
+	if said, _ := problemAt(both.body, "upstream-name", "name"); !strings.Contains(said, "already has this name") {
+		t.Errorf("a name taken, with a bad base URL: %q", said)
 	}
 
 	// What only adding finds out keeps what was typed.

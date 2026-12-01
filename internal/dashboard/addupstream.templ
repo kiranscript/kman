@@ -196,10 +196,14 @@ templ keysSaved(c *connected) {
 templ firstRequestSection(p *setupPage) {
 	<section class="section first-request" aria-labelledby="first-request-title">
 		<h2 id="first-request-title">Your app’s first request</h2>
-		<p>Give your app these, and run it:</p>
 		@appLinesBlock(appLines(p.upstream.upstream.SDKEnv, p.upstream.upstream.BaseURL, ""))
 		<p class="footnote">
-			Put the key you saved where the placeholder is. kman cannot show it again: if it is lost,
+			if p.upstream.upstream.SDKEnv != "" {
+				Put the key you saved where the placeholder is.
+			} else {
+				Use the key you saved when it was made as the app’s API key.
+			}
+			kman cannot show it again: if it is lost,
 			<a href={ link(keyPath(p.key.ID) + "/rotate") } hx-get={ link(keyPath(p.key.ID) + "/rotate") } hx-target="#pane" hx-push-url="true">rotate the key</a>
 			to get a new one.
 		</p>

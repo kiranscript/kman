@@ -8,7 +8,7 @@ templ connectButton(primary bool) {
 
 // connectAnother sits beside the list's title.
 templ connectAnother() {
-	<a class="button" href={ link(newUpstreamPath) } hx-get={ link(newUpstreamPath) } hx-target="#pane" hx-push-url="true" aria-label="Connect a provider">New</a>
+	<a class="button" href={ link(newUpstreamPath) } hx-get={ link(newUpstreamPath) } hx-target="#pane" hx-push-url="true">New upstream</a>
 }
 
 // upstreamsPane is the pane with no upstream chosen.

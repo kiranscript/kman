@@ -263,8 +263,8 @@ func (p *setupPage) view() view {
 // steps are the three sections, done, to be saved now, or waiting for one before.
 func (p *setupPage) steps() []step {
 	upstream := step{title: "The upstream", state: stepCurrent}
-	credential := step{title: "The provider’s key", state: stepBlocked, why: "Save step 1 first."}
-	key := step{title: "A key for your app", state: stepBlocked, why: "Save steps 1 and 2 first."}
+	credential := step{title: "The provider’s key", state: stepLater, why: "Save step 1 first."}
+	key := step{title: "A key for your app", state: stepLater, why: "Save steps 1 and 2 first."}
 	switch {
 	case p.upstream == nil:
 		if p.review != nil {
@@ -428,7 +428,7 @@ func (s *Server) addUpstreamChange(w http.ResponseWriter, r *http.Request, _ adm
 	}
 	if form.Get("change") != "" || form.Get("step") != "create" {
 		p, d, err := typed(r.Context())
-		if err == nil && form.Get("change") == "" && len(p.problems) == 0 {
+		if err == nil && form.Get("change") == "" && p.problems["name"] == "" && d.request.Name != "" {
 			var taken admin.UpstreamList
 			taken, err = s.auth.ListUpstreams(r.Context())
 			if slices.ContainsFunc(taken.Upstreams, func(u admin.Upstream) bool { return u.Name == d.request.Name }) {
@@ -516,7 +516,7 @@ func (p *setupPage) credentialConfirmation() confirmation {
 		spares:   []string{"Nothing is sent to the provider yet.", "No app and no virtual key changes."},
 		undoable: true, undo: "Replace it from a terminal with kman credential update, or remove it with kman credential rm while no key uses it.",
 		command: cmdAddCredential(name, u.Name), commandNote: "The command asks for the key: a secret is never part of a command.",
-		fields: credentialFields(name, takesUserAndPassword(u.Auth), p.credentialProblem), needScript: true}
+		fields: credentialFields(name, takesUserAndPassword(u.Auth), p.credentialProblem), needScript: true, asked: true}
 }
 
 // secretProblem is what is wrong with a provider's key as typed. It never quotes
