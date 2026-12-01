@@ -229,6 +229,7 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 		return err
 	}
 	proxyURL = ls[0].localURL(cfg.ProxyListen)
+	var ui *dashboard.Server
 	if dash.addr != "" {
 		origin := dash.origin
 		for _, l := range ls {
@@ -248,8 +249,9 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 			dashboardURL = origin.String()
 			break
 		}
-		ui := dashboard.New(origin, svc, dashboard.Options{
+		ui = dashboard.New(origin, svc, dashboard.Options{
 			Log: log,
+			Now: s.now,
 			ClientIP: func(r *http.Request) string {
 				if ip := gateway.ClientIP(r, trustedProxies); ip.IsValid() {
 					return ip.String()
@@ -297,6 +299,9 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	// A client that follows the live feed would hold a listener open until the
 	// grace ran out.
 	svc.StopEventStreams()
+	if ui != nil {
+		ui.StopStreams()
+	}
 	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
 	defer cancel()
 	for _, l := range ls {

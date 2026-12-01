@@ -1,0 +1,185 @@
+// Live updates, applied calmly: an update never steals focus, never moves the
+// row under the pointer, never re-renders a form being typed in and never
+// shifts the layout. What would move something waits behind a button.
+'use strict';
+(() => {
+  const kman = window.kman;
+  if (!kman) return;
+  const newest = new Map(); // list id -> the rows the server holds now
+  const held = new Map(); // region id -> the content held back from it
+
+  const parse = (html) => {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    return template.content;
+  };
+  const named = (attribute, value) => document.querySelector(`[${attribute}="${CSS.escape(value)}"]`);
+  const arrived = (element) => {
+    window.htmx?.process(element);
+    kman.init?.(element);
+  };
+
+  function count({ target, count: n }) {
+    const badge = named('data-count', target);
+    if (!badge) return;
+    badge.querySelector('[data-count-value]').textContent = n > 99 ? '99+' : n > 0 ? String(n) : '';
+    badge.toggleAttribute('data-zero', !(n > 0));
+  }
+
+  // refresh changes what a row says and leaves the row itself, with its focus
+  // and its place.
+  function refresh(item, incoming) {
+    const row = item.querySelector('a.row');
+    const next = incoming.querySelector('a.row');
+    row.replaceChildren(...next.childNodes);
+    row.classList.toggle('is-unread', next.classList.contains('is-unread'));
+    item.classList.remove('is-gone');
+    arrived(row);
+  }
+
+  // belowFold says that nothing from item on is in sight.
+  const belowFold = (item) => {
+    const frame = item.closest('[data-list-scroll]');
+    return item.getBoundingClientRect().top >= Math.min(frame.getBoundingClientRect().bottom, innerHeight) - 1;
+  };
+
+  function list({ target, rows = [] }) {
+    const ul = named('data-live-list', target);
+    if (!ul) return;
+    const incoming = rows.map(({ id, html }) => ({ id, item: parse(html).firstElementChild }));
+    newest.set(target, incoming);
+    const shown = new Map([...ul.children].map((item) => [item.dataset.row, item]));
+    const wanted = new Set(incoming.map((row) => row.id));
+    for (const [id, item] of shown) {
+      if (wanted.has(id)) continue;
+      if (belowFold(item)) {
+        item.remove();
+        shown.delete(id);
+      } else {
+        item.classList.add('is-gone');
+      }
+    }
+    const empty = ul.children.length === 0;
+    incoming.forEach((row, i) => {
+      const item = shown.get(row.id);
+      if (item) {
+        refresh(item, row.item.cloneNode(true));
+        return;
+      }
+      const next = incoming.slice(i + 1).map((r) => shown.get(r.id)).find(Boolean);
+      // A row that goes after every row shown, or among rows out of sight,
+      // moves nothing in sight.
+      if (empty || !next || belowFold(next)) {
+        const fresh = row.item.cloneNode(true);
+        fresh.querySelector('a.row').classList.add('is-new');
+        ul.insertBefore(fresh, next ?? null);
+        shown.set(row.id, fresh);
+        arrived(fresh);
+      }
+    });
+    settle(ul, target);
+  }
+
+  // settle shows or hides the pill and the empty state of a list.
+  function settle(ul, target) {
+    const incoming = newest.get(target) ?? [];
+    const ids = [...ul.children].map((item) => item.dataset.row);
+    const here = new Set(ids);
+    const waiting = incoming.filter((row) => !here.has(row.id)).length;
+    const order = incoming.map((row) => row.id).filter((id) => here.has(id));
+    const wanted = new Set(order);
+    const moved = ids.filter((id) => wanted.has(id)).some((id, i) => id !== order[i]);
+    const gone = ids.length - order.length;
+    const pill = named('data-new-pill', target);
+    if (pill) {
+      pill.hidden = !(waiting || moved || gone);
+      pill.querySelector('[data-new-pill-label]').textContent = waiting ? `${waiting} new` : 'Update the list';
+    }
+    const none = ul.parentElement.querySelector('[data-list-empty]');
+    if (none) none.hidden = ids.length > 0;
+  }
+
+  // reveal shows a list as the server holds it, because the operator asked.
+  function reveal(target) {
+    const ul = named('data-live-list', target);
+    const incoming = newest.get(target);
+    if (!ul || !incoming) return;
+    const focused = document.activeElement?.closest('[data-row]')?.dataset.row;
+    const shown = new Map([...ul.children].map((item) => [item.dataset.row, item]));
+    let first = null;
+    ul.replaceChildren(...incoming.map((row) => {
+      let item = shown.get(row.id);
+      if (!item) {
+        item = row.item.cloneNode(true);
+        item.querySelector('a.row').classList.add('is-new');
+        first ??= item;
+      }
+      return item;
+    }));
+    arrived(ul);
+    ul.closest('[data-list-scroll]').scrollTop = 0;
+    const at = (focused && ul.querySelector(`[data-row="${CSS.escape(focused)}"]`)) || first || ul.firstElementChild;
+    at?.querySelector('a.row').focus({ preventScroll: true });
+    settle(ul, target);
+    kman.select?.();
+  }
+
+  // dirty says that something has been typed or chosen under element.
+  const dirty = (element) => [...element.querySelectorAll('input, textarea, select')].some((field) => {
+    if (field.type === 'checkbox' || field.type === 'radio') return field.checked !== field.defaultChecked;
+    if (field.tagName === 'SELECT') return [...field.options].some((o) => o.selected !== o.defaultSelected) && field.dataset.touched === '';
+    return field.value !== field.defaultValue;
+  });
+  // engaged says that the operator is on element.
+  const engaged = (element) => element.contains(document.activeElement) || element.matches(':hover') ||
+    element.querySelector('dialog[open], :popover-open') !== null;
+
+  function replace(element, html) {
+    element.replaceChildren(parse(html));
+    arrived(element);
+  }
+
+  function region({ target, html = '' }) {
+    const element = named('data-live-region', target);
+    if (!element) return;
+    if (dirty(element) || engaged(element)) {
+      held.set(target, html);
+    } else {
+      held.delete(target);
+      replace(element, html);
+    }
+    changed();
+  }
+
+  function changed() {
+    const button = document.querySelector('[data-pane-changed]');
+    if (button) button.hidden = held.size === 0;
+  }
+
+  // showHeld applies what was held back, except to a form that holds typing.
+  function showHeld() {
+    for (const [target, html] of held) {
+      const element = named('data-live-region', target);
+      if (element && dirty(element)) continue;
+      held.delete(target);
+      if (element) replace(element, html);
+    }
+    changed();
+    document.getElementById('pane')?.focus({ preventScroll: true });
+  }
+
+  kman.apply = (update) => ({ count, list, region })[update.op]?.(update);
+  kman.forget = (target) => {
+    if (target === 'workspace') newest.clear();
+    held.clear();
+    changed();
+  };
+  document.addEventListener('change', (event) => {
+    if (event.target.tagName === 'SELECT') event.target.dataset.touched = '';
+  });
+  document.addEventListener('click', (event) => {
+    const pill = event.target.closest('[data-new-pill]');
+    if (pill) reveal(pill.dataset.newPill);
+    if (event.target.closest('[data-pane-changed]')) showHeld();
+  });
+})();

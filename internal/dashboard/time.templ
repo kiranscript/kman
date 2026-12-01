@@ -1,0 +1,8 @@
+package dashboard
+
+import "time"
+
+// relTime shows how long ago, or how soon, with the exact local time on hover.
+templ relTime(t time.Time) {
+	<time datetime={ t.UTC().Format(time.RFC3339) } title={ exactTime(t) } data-relative>{ relative(clock(ctx), t) }</time>
+}

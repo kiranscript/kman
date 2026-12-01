@@ -11,13 +11,11 @@ import (
 type pageKind string
 
 const (
-	pageHome    pageKind = "home"
 	pagePaste   pageKind = "paste"
 	pageLink    pageKind = "link"
 	pageExpired pageKind = "expired"
 	pageOrigin  pageKind = "origin"
 	pageReload  pageKind = "reload"
-	pageMissing pageKind = "missing"
 )
 
 type pageData struct {
@@ -29,27 +27,21 @@ type pageData struct {
 	wrongToken  bool
 }
 
-func (p pageData) command() string {
-	if p.next != "" && p.next != "/ui/" {
-		return "kman dashboard --next " + p.next
+// scripts are the page's own. The origin page loads nothing at all: it is
+// served on a host that is not the dashboard's.
+func (p pageData) scripts() []string {
+	if p.kind == pageReload {
+		return []string{"reload.js"}
 	}
-	return "kman dashboard"
+	return nil
 }
 
 func (s *Server) page(w http.ResponseWriter, r *http.Request, status int, p pageData) {
-	p.assets = s.static
-	p.pasteAction = s.origin.String() + loginPath
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	if r.Method != http.MethodHead {
-		if err := layout(p).Render(r.Context(), w); err != nil {
-			s.log.Debug("dashboard page response interrupted", "page", p.kind)
-		}
+	if p.kind != pageOrigin {
+		p.assets = s.static
 	}
-}
-
-func (s *Server) home(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
-	s.page(w, r, http.StatusOK, pageData{kind: pageHome})
+	p.pasteAction = s.origin.String() + loginPath
+	s.render(w, r, status, layout(p))
 }
 
 func (s *Server) paste(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {

@@ -1,0 +1,95 @@
+package dashboard
+
+templ emptyState(e empty) {
+	<div class="empty">
+		<span class="empty-icon">
+			@icon(e.icon)
+		</span>
+		<p class="empty-title">{ e.title }</p>
+		<p>{ e.text }</p>
+		if len(e.command) > 0 {
+			@command(e.command)
+		}
+	</div>
+}
+
+// errorState fills a pane with what went wrong and the next step.
+templ errorState(f failure) {
+	<div class="failure">
+		<span class="failure-icon">
+			@icon(iconCritical)
+		</span>
+		<h1>{ f.title }</h1>
+		<p>{ f.happened }</p>
+		<p><strong>What to do:</strong> { f.next }</p>
+		if len(f.command) > 0 {
+			@command(f.command)
+		}
+		<div class="actions">
+			if f.retry != "" {
+				<a class="button button-primary" href={ link(f.retry) } hx-get={ link(f.retry) } hx-target="#pane">Try again</a>
+			}
+			if f.home {
+				<a class="button" href="/ui/">Go to Needs attention</a>
+			}
+		</div>
+	</div>
+}
+
+templ listFailed(path string) {
+	<div class="empty" role="alert">
+		<span class="empty-icon">
+			@icon(iconCritical)
+		</span>
+		<p class="empty-title">This list could not be loaded</p>
+		<p>Look at the log of kman serve for the reason, then try again.</p>
+		<a class="button" href={ link(path) } hx-get={ link(path) } hx-target="#workspace">Try again</a>
+	</div>
+}
+
+templ skeletonList() {
+	<div class="skeleton skeleton-list">
+		<span class="sr-only">Loading</span>
+		for range 5 {
+			<div class="skeleton-row">
+				<span class="bone bone-wide"></span>
+				<span class="bone bone-narrow"></span>
+			</div>
+		}
+	</div>
+}
+
+templ skeletonPane() {
+	<div class="skeleton skeleton-pane">
+		<span class="sr-only">Loading</span>
+		<span class="bone bone-title"></span>
+		<span class="bone bone-narrow"></span>
+		<span class="bone bone-block"></span>
+		<span class="bone bone-wide"></span>
+		<span class="bone bone-wide"></span>
+		<span class="bone bone-narrow"></span>
+	</div>
+}
+
+// toast is a short message over the page. A change a handler made says so with
+// toastWith.
+templ toast(t look) {
+	<div class={ "toast", "tone-" + t.tone }>
+		@icon(t.icon)
+		<p>{ t.label }</p>
+		<button type="button" class="toast-close" data-toast-close aria-label="Dismiss">
+			@icon(iconCross)
+		</button>
+	</div>
+}
+
+// toastWith adds a toast to the page from the response to an htmx request.
+templ toastWith(t look) {
+	<div hx-swap-oob="beforeend:#toasts">
+		@toast(t)
+	</div>
+}
+
+templ done(message string) {
+	@toastWith(look{"good", iconCheckRing, message})
+}

@@ -1,0 +1,16 @@
+package dashboard
+
+templ severityBadge(s severity) {
+	@badge("severity", s.look())
+}
+
+templ stateBadge(s state) {
+	@badge("state", s.look())
+}
+
+templ badge(kind string, l look) {
+	<span class={ "badge", "badge-" + kind, "tone-" + l.tone }>
+		@icon(l.icon)
+		<span>{ l.label }</span>
+	</span>
+}

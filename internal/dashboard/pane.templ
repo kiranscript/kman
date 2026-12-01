@@ -1,0 +1,52 @@
+package dashboard
+
+templ paneHeader(h paneHead) {
+	<header class="pane-head">
+		<div class="pane-heading">
+			<h1>
+				@untrusted(h.title)
+			</h1>
+			if len(h.badges) > 0 {
+				<div class="pane-badges">
+					for _, b := range h.badges {
+						@b
+					}
+				</div>
+			}
+		</div>
+		if h.actions != nil {
+			<div class="actions">
+				@h.actions
+			</div>
+		}
+		if h.meta != nil {
+			<p class="pane-meta">
+				@h.meta
+			</p>
+		}
+	</header>
+}
+
+// liveRegion is a part of a pane that live updates replace, unless the operator
+// is on it or typing in it.
+templ liveRegion(id string, content templ.Component) {
+	<div data-live-region={ id }>
+		@content
+	</div>
+}
+
+// paneChanged is shown in a pane when an update was held back from it.
+templ paneChanged() {
+	<button type="button" class="pane-changed" data-pane-changed hidden>
+		@icon(iconArrowUp)
+		<span>This page has changed. Show it</span>
+	</button>
+}
+
+templ stubPane(title string, i iconName) {
+	<div class="pane-center">
+		@icon(i)
+		<h1>{ title }</h1>
+		<p>Nothing is selected.</p>
+	</div>
+}

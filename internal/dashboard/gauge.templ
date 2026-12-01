@@ -1,0 +1,53 @@
+package dashboard
+
+import "strconv"
+
+templ gaugeRow(gauges ...gauge) {
+	<div class="gauges">
+		for _, g := range gauges {
+			@gaugeCard(g)
+		}
+	</div>
+}
+
+templ gaugeCard(g gauge) {
+	{{ l := g.level() }}
+	<div class={ "gauge", "tone-" + l.tone }>
+		<p class="gauge-label">
+			if g.locked {
+				@icon(iconLock)
+				<span class="sr-only">Locked: </span>
+			}
+			<span>{ g.label }</span>
+		</p>
+		<p class="gauge-value">
+			<strong>{ g.value }</strong>
+			if g.limit != "" {
+				<span>of { g.limit }</span>
+			}
+		</p>
+		if g.limit != "" {
+			<div role="meter" aria-label={ g.label } aria-valuemin="0" aria-valuemax="100" aria-valuenow={ strconv.Itoa(percent(g.used)) } aria-valuetext={ g.spoken() }>
+				<svg class="gauge-bar" width="100%" height="10" aria-hidden="true" focusable="false">
+					<rect class="gauge-track" width="100%" height="10" rx="5"></rect>
+					if percent(g.used) > 0 {
+						<rect class="gauge-fill" width={ percentWidth(g.used) } height="10" rx="5"></rect>
+					}
+					for _, tick := range g.ticks {
+						<line class="gauge-tick" x1={ percentWidth(tick) } x2={ percentWidth(tick) } y1="0" y2="10"></line>
+					}
+					if g.projected > 0 {
+						<line class="gauge-projected" x1={ percentWidth(g.projected) } x2={ percentWidth(g.projected) } y1="0" y2="10"></line>
+					}
+				</svg>
+			</div>
+		}
+		<p class="gauge-level">
+			@icon(l.icon)
+			<span>{ l.label }</span>
+		</p>
+		if g.note != "" {
+			<p class="gauge-note">{ g.note }</p>
+		}
+	</div>
+}

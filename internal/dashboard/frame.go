@@ -1,0 +1,43 @@
+package dashboard
+
+import (
+	"strconv"
+	"time"
+)
+
+// A shell is what the document of a signed-in page holds besides its frame.
+type shell struct {
+	assets, title, section string
+	page                   pageIdentity
+	now                    time.Time
+}
+
+// A frame is the signed-in page: the rail, the list and the pane.
+type frame struct {
+	section string // the one the rail marks, "" for none
+	view    view
+	path    string    // what the pane shows
+	command []string  // signs in again and returns to path
+	list    *listView // nil on a page without a list
+	// sections are the rail's items, in the whole page only.
+	sections []section
+}
+
+func (f frame) commandLine() string {
+	line, _ := commandText(f.command)
+	return line
+}
+
+func documentTitle(title string) string { return title + " · kman" }
+
+// htmxConfig is what keeps htmx within the content security policy and keeps it
+// from saving pages (ADR 0016).
+const htmxConfig = `{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}`
+
+// countText keeps a count within the place kept for it.
+func countText(n int) string {
+	if n > 99 {
+		return "99+"
+	}
+	return strconv.Itoa(n)
+}

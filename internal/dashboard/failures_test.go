@@ -47,7 +47,7 @@ func TestRefusedPastesAreAllCountedAtMostOnceAMinute(t *testing.T) {
 			t.Fatal(err)
 		}
 		var log lockedLog
-		s := New(origin, refusing{readsOnly{t}}, Options{Log: slog.New(slog.NewTextHandler(&log, nil))})
+		s := New(origin, refusing{readsOnly{t: t}}, Options{Log: slog.New(slog.NewTextHandler(&log, nil))})
 		h := s.Wrap(http.NotFoundHandler())
 		paste := func(times int) {
 			t.Helper()

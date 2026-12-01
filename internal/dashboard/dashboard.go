@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 )
@@ -32,37 +33,64 @@ var headers = map[string]string{
 	"Cache-Control":                "no-store",
 }
 
-// dashboardAuth is the shell's entire access to the admin service.
+// dashboardAuth is the shell's access to the admin service: signing in and out
+// and checking a session.
 type dashboardAuth interface {
 	CheckDashboardLoginLink(string) bool
 	SignInWithDashboardLink(context.Context, string, []string, string) (string, error)
 	SignInWithAdminToken(context.Context, string, []string, string) (string, error)
 	CheckDashboardSession(context.Context, []string, string) (admin.DashboardSession, error)
+	PeekDashboardSession(context.Context, []string, string) (admin.DashboardSession, error)
 	SignOutDashboard(context.Context, admin.DashboardSession) error
+}
+
+// dashboardAdmin is the dashboard's entire access to the admin service: a fixed
+// list of commands, which a test holds it to. Each section names the commands
+// its pages need in an interface of its own, in its own file.
+type dashboardAdmin interface {
+	dashboardAuth
+	attentionAdmin
+	keysAdmin
+	upstreamsAdmin
+	feedAdmin
+	auditAdmin
 }
 
 // Server serves the dashboard on its one origin.
 type Server struct {
 	origin      Origin
-	auth        dashboardAuth
+	auth        dashboardAdmin
 	log         *slog.Logger
+	now         func() time.Time
 	static      string
 	crossOrigin *http.CrossOriginProtection
 	clientIP    func(*http.Request) string
 	failures    pasteFailures
+	// runKey is made at each start. Each signed-in page gets a key derived
+	// from it, with which the aliveness route proves it is the same run.
+	runKey   [32]byte
+	streams  streams
+	sections []section
+	routes   []route
 }
 
-// Options supplies the logger and connection address policy.
+// Options supplies the logger, the clock and the connection address policy.
 type Options struct {
 	Log *slog.Logger
+	// Now is the time pages count relative times from.
+	Now func() time.Time
 	// ClientIP resolves the browser address. By default, only the peer is used.
 	ClientIP func(*http.Request) string
 }
 
-// New makes a dashboard with an asset path unique to this run.
-func New(origin Origin, auth dashboardAuth, opts Options) *Server {
+// New makes a dashboard with an asset path and a page-proof key unique to this
+// run.
+func New(origin Origin, auth dashboardAdmin, opts Options) *Server {
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
+	}
+	if opts.Now == nil {
+		opts.Now = func() time.Time { return time.Time{} }
 	}
 	if opts.ClientIP == nil {
 		opts.ClientIP = func(r *http.Request) string {
@@ -70,16 +98,29 @@ func New(origin Origin, auth dashboardAuth, opts Options) *Server {
 			return host
 		}
 	}
-	return &Server{
-		origin: origin, auth: auth, log: opts.Log, static: "/ui/static/" + rand.Text() + "/",
+	s := &Server{
+		origin: origin, auth: auth, log: opts.Log, now: opts.Now, static: "/ui/static/" + rand.Text() + "/",
 		crossOrigin: http.NewCrossOriginProtection(), clientIP: opts.ClientIP,
 		failures: pasteFailures{log: opts.Log},
+		streams:  streams{perSession: streamsPerSession, inAll: streamsInAll},
 	}
+	rand.Read(s.runKey[:])
+	s.routes = shellRoutes()
+	// The rail shows the sections in this order.
+	s.register(s.attentionSection())
+	s.register(s.keysSection())
+	s.register(s.upstreamsSection())
+	s.register(s.feedSection())
+	s.register(s.auditSection())
+	return s
 }
 
-// Close logs the refused pastes that are still uncounted. Call it once the
-// listeners have stopped.
-func (s *Server) Close() { s.failures.flush() }
+// Close ends the live streams and logs the refused pastes that are still
+// uncounted. Call it once the listeners have stopped.
+func (s *Server) Close() {
+	s.StopStreams()
+	s.failures.flush()
+}
 
 // Wrap intercepts worker updates on the entire listener and serves /ui without
 // a ServeMux path redirect, so a malformed login path never ends up in Location.
@@ -108,8 +149,13 @@ func setHeaders(w http.ResponseWriter) {
 }
 
 const (
-	loginPath = "/ui/login"  // the paste form
-	linkPath  = "/ui/login/" // followed by a login link's token
+	loginPath   = "/ui/login"  // the paste form
+	linkPath    = "/ui/login/" // followed by a login link's token
+	staticPath  = "/ui/static/"
+	logoutPath  = "/ui/logout"
+	alivePath   = "/ui/alive"   // proves the server is the run that made a page
+	sessionPath = "/ui/session" // says whether the session is live
+	streamPath  = "/ui/stream"  // a page's live updates
 )
 
 type route struct {
@@ -117,36 +163,55 @@ type route struct {
 	prefix bool
 	public bool // needs no session
 	signIn bool // clears what the browser cached for the origin
+	// quiet marks a request a page makes by itself, which does not renew the
+	// session.
+	quiet bool
 	// logsPost marks a route whose handler logs its own POSTs.
 	logsPost bool
 	methods  []string
 	handle   func(*Server, http.ResponseWriter, *http.Request, admin.DashboardSession)
 }
 
-// Each entry passes through the same checks. The final entry covers unknown
-// paths so future deep links can still return to the sign-in page.
-var routes = []route{
-	{path: loginPath, public: true, signIn: true, logsPost: true, methods: []string{"GET", "HEAD", "POST"}, handle: (*Server).paste},
-	{path: linkPath, prefix: true, public: true, signIn: true, methods: []string{"GET", "HEAD", "POST"}, handle: (*Server).link},
-	{path: "/ui/static/", prefix: true, public: true, methods: []string{"GET", "HEAD"}, handle: (*Server).asset},
-	{path: "/ui/logout", methods: []string{"POST"}, handle: (*Server).logout},
-	{path: "/ui", methods: []string{"GET", "HEAD"}, handle: (*Server).home},
-	{path: "/ui/", methods: []string{"GET", "HEAD"}, handle: (*Server).home},
-	{path: "/ui/", prefix: true, methods: []string{"GET", "HEAD"}, handle: (*Server).missing},
+var reads = []string{"GET", "HEAD"}
+
+// shellRoutes are the routes that belong to no section. Every route, a
+// section's included, passes through the same checks. The last of these covers
+// unknown paths, so future deep links can still return to the sign-in page.
+func shellRoutes() []route {
+	return []route{
+		{path: loginPath, public: true, signIn: true, logsPost: true, methods: []string{"GET", "HEAD", "POST"}, handle: (*Server).paste},
+		{path: linkPath, prefix: true, public: true, signIn: true, methods: []string{"GET", "HEAD", "POST"}, handle: (*Server).link},
+		{path: staticPath, prefix: true, public: true, methods: reads, handle: (*Server).asset},
+		{path: alivePath, public: true, methods: reads, handle: (*Server).alive},
+		{path: logoutPath, methods: []string{"POST"}, handle: (*Server).logout},
+		{path: sessionPath, quiet: true, methods: reads, handle: (*Server).sessionCheck},
+		{path: streamPath, quiet: true, methods: []string{"GET"}, handle: (*Server).stream},
+		{path: "/ui/", prefix: true, methods: reads, handle: (*Server).missing},
+	}
 }
 
-func match(path string) route {
-	for _, rt := range routes {
-		if path == rt.path || (rt.prefix && strings.HasPrefix(path, rt.path)) {
+// match is the route of a path: the one that names it exactly, otherwise the
+// one with the longest prefix of it, so the order of registration is no matter.
+func (s *Server) match(path string) route {
+	var best route
+	for _, rt := range s.routes {
+		if !rt.prefix && path == rt.path {
 			return rt
 		}
+		if rt.prefix && strings.HasPrefix(path, rt.path) && len(rt.path) > len(best.path) {
+			best = rt
+		}
 	}
-	panic("dashboard path has no route")
+	if best.handle == nil {
+		panic("dashboard path has no route")
+	}
+	return best
 }
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	setHeaders(w)
-	rt := match(r.URL.Path)
+	r = r.WithContext(withClock(r.Context(), s.now))
+	rt := s.match(r.URL.Path)
 	if !rt.logsPost || r.Method != http.MethodPost {
 		s.log.Info("dashboard request", "route", rt.path)
 	}
@@ -181,7 +246,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	var session admin.DashboardSession
 	if !rt.public {
 		var err error
-		session, err = s.auth.CheckDashboardSession(r.Context(), s.cookies(r), s.clientIP(r))
+		check := s.auth.CheckDashboardSession
+		if rt.quiet {
+			check = s.auth.PeekDashboardSession
+		}
+		session, err = check(r.Context(), s.cookies(r), s.clientIP(r))
 		if err != nil {
 			if !unauthorized(err) {
 				s.internalError(w, rt.path)
@@ -269,26 +338,19 @@ func (s *Server) internalError(w http.ResponseWriter, route string) {
 
 func (s *Server) asset(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
 	name, ok := strings.CutPrefix(r.URL.Path, s.static)
-	if !ok || !slices.Contains([]string{"dashboard.css", "htmx.min.js", "htmx-sse.js", "reload.js"}, name) {
+	contentType := staticFiles[name]
+	if !ok || contentType == "" {
 		http.NotFound(w, r)
 		return
 	}
-	data, err := assets.ReadFile("static/" + name)
+	data, err := staticFile(name)
 	if err != nil {
-		s.internalError(w, "/ui/static/")
+		s.internalError(w, staticPath)
 		return
 	}
-	if strings.HasSuffix(name, ".css") {
-		w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	} else {
-		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	}
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if r.Method != http.MethodHead {
 		w.Write(data)
 	}
-}
-
-func (s *Server) missing(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
-	s.page(w, r, http.StatusNotFound, pageData{kind: pageMissing})
 }
