@@ -191,19 +191,29 @@ func shellRoutes() []route {
 	}
 }
 
-// match is the route of a path: the one that names it exactly, otherwise the
-// one with the longest prefix of it, so the order of registration is no matter.
-func (s *Server) match(path string) route {
+// match is the route of a request. Among the routes of its path, one that takes
+// its method is chosen first, so that a change may share a pane's path; then one
+// that names the path exactly; then the one with the longest prefix of it. The
+// order of registration is no matter.
+func (s *Server) match(method, path string) route {
 	var best route
+	bestRank := -1
 	for _, rt := range s.routes {
-		if !rt.prefix && path == rt.path {
-			return rt
+		if path != rt.path && !(rt.prefix && strings.HasPrefix(path, rt.path)) {
+			continue
 		}
-		if rt.prefix && strings.HasPrefix(path, rt.path) && len(rt.path) > len(best.path) {
-			best = rt
+		rank := 2 * len(rt.path)
+		if !rt.prefix {
+			rank = 1 << 20
+		}
+		if slices.Contains(rt.methods, method) {
+			rank += 1 << 21
+		}
+		if rank > bestRank {
+			best, bestRank = rt, rank
 		}
 	}
-	if best.handle == nil {
+	if bestRank < 0 {
 		panic("dashboard path has no route")
 	}
 	return best
@@ -212,7 +222,7 @@ func (s *Server) match(path string) route {
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	setHeaders(w)
 	r = r.WithContext(withClock(r.Context(), s.now))
-	rt := s.match(r.URL.Path)
+	rt := s.match(r.Method, r.URL.Path)
 	if !rt.logsPost || r.Method != http.MethodPost {
 		s.log.Info("dashboard request", "route", rt.path)
 	}

@@ -20,6 +20,6 @@ func (s *Server) respondSecret(w http.ResponseWriter, r *http.Request, sectionID
 		http.Error(w, "A secret is only shown to the dashboard's own page", http.StatusBadRequest)
 		return
 	}
-	f := frame{section: sectionID, view: v, path: v.path, command: signInCommand(v.path)}
+	f := frame{section: sectionID, view: v, path: returnPath(v.path), command: signInCommand(v.path)}
 	s.render(w, r, http.StatusOK, secretResponse(f, secrets))
 }

@@ -138,6 +138,7 @@ func (l leaving) Flush() {
 type gateInstall struct {
 	origin Origin
 	svc    *admin.Service
+	secret string // the admin token "owner"
 }
 
 func newGateInstall(t *testing.T) gateInstall {
@@ -152,7 +153,12 @@ func newGateInstall(t *testing.T) gateInstall {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	return gateInstall{origin: o, svc: admin.New(admin.Options{Store: db, Now: now})}
+	svc := admin.New(admin.Options{Store: db, Now: now})
+	token, err := svc.CreateAdminToken(admin.WithCaller(t.Context(), admin.Caller{Actor: "system:test"}), admin.CreateAdminTokenRequest{Name: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gateInstall{origin: o, svc: svc, secret: token.Secret}
 }
 
 func (g gateInstall) audited(t *testing.T) int {

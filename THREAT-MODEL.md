@@ -148,7 +148,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ## Dashboard
 
-The sign-in and session shell is implemented. The page script, live stream and data pages follow in #156 through #162. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it.
+The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. The data pages follow in #157 through #162, each in place of a stub that names the command to use. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
 
 The dashboard adds two actors to the table above: **a web page the operator visits**, which can make their browser send requests, and **a server on another port of the operator's machine**, which their browser may talk to. What the attacker is after is the operator's session, because a session can do most of what an operator can.
 
@@ -161,7 +161,8 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 **What kman does.**
 
 - Templates (templ) escape every value for where it lands. Nothing bypasses that: no `templ.Raw`, no `templ.SafeURL` of a value that is not a constant. A value kman did not mint or validate never goes into a URL, an `hx-` attribute, a style or a script.
-- Control and bidirectional-override characters are shown visibly, and each such string is isolated (`<bdi>`), so it cannot reorder the text around it. That element also carries `hx-disable`, so htmx ignores attributes inside it.
+- Control and bidirectional-override characters, and the other characters that do not show (zero-width ones, line separators, broken bytes), are written as their numbers, and each such string is isolated (`<bdi>`), so it cannot reorder the text around it. That element also carries `hx-disable`, so htmx ignores attributes inside it. A command that holds such a character is shown with the number and offers no copy button, since a pasted line break would run a command; a command's words are quoted for a shell.
+- A live update carries HTML the same templates made, inside the stream, and the page asks for nothing because one arrived.
 - The policy allows scripts and styles only from kman's own files, with no inline and no `eval`, and htmx is set to run nothing from swapped content.
 - Earlier layers narrow two fields: an event keeps only a reduced **client** ([ADR 0012](docs/adr/0012-an-event-records-the-calling-client-reduced.md)) and only a model name that is a plain id. The templates do not rely on it.
 
@@ -171,7 +172,9 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 |---|---|---|
 | `TestClientOfDropsWhateverAnAppPutInItsUserAgentThatItShouldNotHave`, `FuzzClientOf` | A client holds only a product name and a number | passes today |
 | `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally | #157, extended by #158 to #162 |
-| `TestDashboardLint` | No `templ.Raw`, non-constant `SafeURL`, inline script or style, `hx-on`, `unsafe-*`, polling, or fetch on a live event | #155 |
+| `TestDashboardLint` | No `templ.Raw`, non-constant `SafeURL`, inline script or style, `hx-on`, `unsafe-*` or polling; no request or event stream made by script except the stream and the two checks of `static/live.js`, to constant addresses | #155, #156 |
+| `TestTextSomeoneElseChoseIsShownAsItIs`, `FuzzUntrustedText`, `TestACommandIsQuotedForAShell` | Text someone else chose becomes no markup and no unseen character, and a command made of it is quoted, or not offered to copy | #156 |
+| `TestALiveUpdateKeepsFocusScrollAndTyping` | A live update leaves the focus, the scroll position, the row under the pointer and a form being typed in alone, and the page fetches nothing for it | #156 |
 | `TestDashboardSecurityHeaders` | The policy (workers refused) and the other headers are on every response, refusals included, and the htmx settings are on every page | #155 |
 
 **What is left.** An attacker's text is still shown, and text can lie: a path or a key note that reads as an instruction, or a look-alike letter. Treat what a thief could have typed as theirs. The policy is a second layer for script only. Against injected htmx attributes the defence is escaping: `hx-disable` holds only for markup that stays inside its element, and injected markup that closes it gets out. A browser extension can read and change the page.
@@ -224,7 +227,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 | Test | Proves | Ticket |
 |---|---|---|
-| `TestDashboardRouteTable` | Every shell route except sign-in and static files needs a session, carries the headers, changes only by POST, and sits behind the checks. #156 adds the sessionless aliveness route. | #155, #156 |
+| `TestDashboardRouteTable` | Every route, a section's included, needs a session except the sign-in pages, the static files and the aliveness route, carries the headers, changes only by POST, and sits behind the checks | #155, #156 |
 | `TestDashboardRefusesCrossOriginRequests` | Cross-site, same-site from another port, a foreign `Origin` with no `Sec-Fetch-Site`, and a subresource GET are refused | #155 |
 | `TestDashboardRefusesAForeignHost` | A rebound name gets 421; another loopback name gets the fixed page and no cookie | #155 |
 | `TestCrossSiteDeepLinkKeepsTheSession` | A link from another site reaches the signed-in page, and does nothing else | #155 |
@@ -275,7 +278,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestBackAfterSignOutShowsNoData` | A restored page reloads to sign-in | #156 |
 | `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard, then searches page HTML, the browser profile and cache, live events and the server log | passes today without the dashboard; extended by #157, #158, #159, #161 |
 
-**What is left.** The clipboard and its history, browser extensions, a password manager's offer to save what you pasted, the screen, and the browser's memory. A page restored from the back/forward cache is visible for the moment before it reloads (without secrets). The browser checks were run on one script-inserted node, not on the finished dialog.
+**What is left.** The clipboard and its history, browser extensions, a password manager's offer to save what you pasted, the screen, and the browser's memory. A page restored from the back/forward cache is visible for the moment before it reloads (without secrets). `TestDashboardBackShowsNoSecret` runs this on the finished dialog in Chrome; the checks of Edge, Firefox and Safari were run on one script-inserted node.
 
 ### Other users on the same machine
 
@@ -311,6 +314,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestAServiceWorkerCheckGetsOneThatUnregisters` | On any path of the listener, and a worker another server registered is gone on the next load (`chromedp`) | #155 |
 | `TestAPageUnregistersWorkers` | A worker that passes pages through is gone once a page loads | #156 |
 | `TestAPageResumesOnlyWithTheSameServer` | Against a restarted or a foreign server, or with another page's key, an open page sends no cookie, swaps nothing and does not reload | #156 |
+| `TestTheAliveRouteProvesOnlyThisRun`, `TestTheScriptsHMACMatchesGo` | The proof is the nonce's HMAC-SHA256 under the page's key, which a new run cannot make; the page's own HMAC, used because `crypto.subtle` is missing where a browser does not count the origin as secure, agrees with Go's | #156 |
 
 **What is left.** **While kman is not running, whoever listens on its port is the dashboard** as far as a browser can tell, over plain HTTP: it can show a sign-in page that asks for an admin token, and a pasted token is the operator's whole authority and works when kman is back. **It can also leave something behind.** In the [browser checks](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#what-the-browsers-do), a page it cached was still shown in Chrome, Edge and Firefox after the real server returned (Safari, driven by WebDriver, asked again, which may be WebDriver's doing), and a service worker it registered stayed in all four browsers, until `Clear-Site-Data` or, for most workers, an unregistering script removed it. kman's clearing is not complete: a worker registered to hold on can keep answering, the sign-in link included, until the browser next fetches its script, and a cached page at a fixed address is shown until something clears it. A page like that can act as you after you sign in.
 
@@ -347,6 +351,8 @@ It cannot read a credential or an existing secret, change where an existing upst
 | `TestAnEndedSessionKeepsWhatWasTyped` | A 401 with `Kman-Session: ended` shows the way back over the page, which does not navigate | #156 |
 | `TestStreamsAreCappedAndHiddenTabsHoldNone` | A hidden tab holds no stream; one over a limit is refused and the page says live updates are off | #156 |
 | `TestStreamsCloseWithTheirSession` | Within a second of sign-out or rotation, 15 seconds of a timeout | #156 |
+| `TestTheStreamsAreCapped` | 6 streams a session and 64 in all; a page's new stream replaces its old one; none while kman stops | #156 |
+| `TestAnAnswerOfAnEndedSessionIsShownOverThePage` | An ordinary request's 401 does the same as a stream's | #156 |
 
 **What is left.** A replayed cookie makes no new `dashboard.sign_in` entry, and its changes are audited under the same name, and often from the same loopback address, as yours. Some of what it can do alerts only at low severity: creating a key or a canary, changing a key's policy, **widening a canary's ignore list**, adding an upstream and acknowledging an incident. Set a channel's `min_severity` to low to hear of those.
 

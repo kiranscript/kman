@@ -18,8 +18,11 @@ import (
 //     its like), and list them in the file's gate test;
 //   - give list what the list shows, built of listPanel and listRow;
 //   - give pages what the pane shows at each path;
-//   - give routes its changes, each taken by POST;
-//   - give live what keeps an open page current, with s.onChange;
+//   - give routes its changes, each taken by POST, answered with s.respond (or
+//     s.respondSecret when the change makes a secret) and limited with
+//     http.MaxBytesReader;
+//   - give live what keeps an open page current, with s.onChange: the rail
+//     count on every page, and its list and regions when the path is its own;
 //   - add its states to the gallery in a gallery_<name>_test.go file.
 type section struct {
 	id    string // names its rail item, its list and its count
@@ -32,7 +35,8 @@ type section struct {
 	list func(ctx context.Context) (listView, error)
 	// pages are what the pane shows, by path.
 	pages []pageRoute
-	// routes are the section's other routes.
+	// routes are the section's other routes: its changes, which take POST alone
+	// and may share a pane's path.
 	routes []route
 	live   liveFeed
 }
@@ -93,8 +97,15 @@ func show(sectionID string, render func(*http.Request) (view, error)) func(*Serv
 }
 
 // respond writes a view in the section it belongs to. A handler that changed
-// something calls it with what the pane shows next.
+// something calls it with what the pane shows next, and the path of that pane:
+// htmx swaps it in, and a plain form is sent there, so that a reload does not
+// make the change again.
 func (s *Server) respond(w http.ResponseWriter, r *http.Request, sectionID string, v view) {
+	if r.Method == http.MethodPost && r.Header.Get("HX-Request") != "true" && v.status < 400 {
+		w.Header().Set("Location", returnPath(v.path))
+		w.WriteHeader(http.StatusSeeOther)
+		return
+	}
 	if v.status == 0 {
 		v.status = http.StatusOK
 	}
@@ -155,7 +166,7 @@ func (s *Server) errorView(r *http.Request, err error) view {
 	if errors.As(err, &ae) && ae.Code == admin.CodeNotFound {
 		return notFoundView()
 	}
-	s.log.Error("dashboard request failed", "route", s.match(r.URL.Path).path)
+	s.log.Error("dashboard request failed", "route", s.match(r.Method, r.URL.Path).path)
 	return view{title: "Something went wrong", status: http.StatusInternalServerError, pane: errorState(failure{
 		title:    "This page could not be loaded",
 		happened: "kman could not read what it shows. Nothing was changed.",

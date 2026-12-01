@@ -132,7 +132,7 @@ Cache-Control: no-store
 
 ## htmx
 
-htmx 2 and its SSE extension are vendored at pinned versions with a checksum test, configured by
+htmx 2 is vendored at a pinned version with a checksum test (its SSE extension was to be too; #156 does without it, since it reconnects by itself, and the page's own script opens the stream), configured by
 
 ```html
 <meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>

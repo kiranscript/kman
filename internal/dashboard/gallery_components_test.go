@@ -43,7 +43,7 @@ func init() {
 		part("badges, meta and actions", paneHeader(paneHead{title: "ci-deploy", badges: []templ.Component{severityBadge(severityHigh), stateBadge(stateOpen)},
 			meta: words("Incident 12 · opened 22 min ago · 5 detections"), actions: button("/ui/gallery", "Acknowledge", "button-primary")})),
 		part("a hostile title", paneHeader(paneHead{title: hostile})),
-		part("changed behind the operator", markup(`<button type="button" class="pane-changed">`, `</button>`, words("This page has changed. Show it"))),
+		part("changed behind the operator", markup(`<button type="button" class="pane-changed">`, `</button>`, icon(iconArrowUp), words("This page has changed. Show it"))),
 	)
 	var severities, states []templ.Component
 	for _, s := range []severity{severityCritical, severityHigh, severityMedium, severityLow, "unheard-of"} {

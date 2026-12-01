@@ -21,9 +21,6 @@ func TestDashboardAccessibility(t *testing.T) {
 		t.Run(state.name, func(t *testing.T) {
 			b := openBrowser(t)
 			state.reach(b)
-			if state.name == "signin-reload" {
-				return // scripts are off there, axe among them
-			}
 			for _, width := range []int64{1440, 768} {
 				b.do(chromedp.EmulateViewport(width, 900))
 				b.run(string(axe))
@@ -68,10 +65,8 @@ func TestDashboardScreenshots(t *testing.T) {
 			state.reach(b)
 			for _, size := range sizes {
 				b.do(chromedp.EmulateViewport(size.width, size.height))
-				if state.name != "signin-reload" {
-					if over := eval[int64](b, `document.documentElement.scrollWidth`) - size.width; over > 0 {
-						t.Errorf("at %d px the page is %d px too wide: %s", size.width, over, eval[string](b, widest))
-					}
+				if over := eval[int64](b, `document.documentElement.scrollWidth`) - size.width; over > 0 {
+					t.Errorf("at %d px the page is %d px too wide: %s", size.width, over, eval[string](b, widest))
 				}
 				if directory == "" {
 					continue

@@ -46,11 +46,14 @@ templ listPanel(l listView, current string) {
 
 // newRowsPill waits above a list until rows arrive that would move the ones
 // shown. It lies over the list, so that it moves nothing itself.
+// A screen reader hears of them from the status around it.
 templ newRowsPill(list string) {
-	<button type="button" class="new-pill" data-new-pill={ list } hidden>
-		@icon(iconArrowUp)
-		<span data-new-pill-label>New rows</span>
-	</button>
+	<div role="status">
+		<button type="button" class="new-pill" data-new-pill={ list } hidden>
+			@icon(iconArrowUp)
+			<span data-new-pill-label>New rows</span>
+		</button>
+	</div>
 }
 
 templ listItem(list string, row listRow) {

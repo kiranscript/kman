@@ -5,8 +5,8 @@ package dashboard
 
 import (
 	"net/http"
+	"strings"
 
-	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
@@ -166,19 +166,22 @@ func init() {
 		b.do(chromedp.Navigate("http://"+d.addr+"/ui/"), chromedp.WaitVisible(chromedp.CSS("a")))
 	})
 	// The page that reloads a link from another site runs one script that moves
-	// on at once, so it is shown with scripts off.
+	// on at once, so it is shown with that script emptied.
 	signInPage("signin-reload", "", "", func(b *browser, d *live) {
 		d.stop()
 		d.wrap = func(next http.Handler) http.Handler {
 			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				r.Header.Set("Sec-Fetch-Site", "cross-site")
+				if strings.HasSuffix(r.URL.Path, "/reload.js") {
+					w.Header().Set("Content-Type", scriptType)
+					return
+				}
+				if r.Header.Get("Sec-Fetch-Dest") == "document" {
+					r.Header.Set("Sec-Fetch-Site", "cross-site")
+				}
 				next.ServeHTTP(w, r)
 			})
 		}
 		d.resume()
-		if _, err := chromedp.Call(b.ctx, emulation.SetScriptExecutionDisabled, emulation.SetScriptExecutionDisabledParams{Value: true}); err != nil {
-			b.t.Fatal(err)
-		}
 		b.do(chromedp.Navigate(d.url+"/ui/keys"), chromedp.WaitVisible(chromedp.CSS("h1")))
 	})
 }
