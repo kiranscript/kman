@@ -26,7 +26,7 @@ func init() {
 	evidence := []hostileField{hostileAddress, hostileNetwork, hostileUsual, hostileCountry, hostileASOrg, hostileClient, hostileObserved, hostileBaseline, hostileDetail, hostileRule}
 	hostilePages = append(hostilePages,
 		hostilePage{name: "needs attention", path: func(hostileInstall) string { return "/ui/" },
-			shows: []hostileField{hostileKeyName, hostileCanaryName, hostileRule}},
+			shows: []hostileField{hostileKeyName, hostileCanaryName, hostilePlanted, hostileRule}},
 		hostilePage{name: "incident", path: incident,
 			shows: append([]hostileField{hostileKeyName, hostileUpstream, hostileCredential, hostileActor, hostileAction}, evidence...),
 			reach: func(b *browser, _ hostileInstall) {

@@ -14,7 +14,7 @@ import (
 
 const (
 	canaryTexts = `document.querySelector('[data-live-region="canaries"]')?.innerText.replace(/\s+/g, ' ') ?? ''`
-	sourceRows = `document.querySelector('[data-live-region="known-sources"]')?.innerText.replace(/\s+/g, ' ') ?? ''`
+	sourceRows  = `document.querySelector('[data-live-region="known-sources"]')?.innerText.replace(/\s+/g, ' ') ?? ''`
 )
 
 // follow clicks a link of the pane or the list and waits for the address it
