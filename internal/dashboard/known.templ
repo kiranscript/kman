@@ -1,0 +1,189 @@
+package dashboard
+
+templ knownPane(p *knownPage) {
+	@paneHeader(paneHead{title: "Known sources", meta: words("Places you have said are yours. They never count as a new location."), actions: addSourceButton()})
+	if p.refused != nil {
+		@refusal(*p.refused)
+	}
+	<div class="known-page">
+		// Not a live region: an open confirmation is never drawn again.
+		if k, ok := p.source(p.removing); ok {
+			@inlineConfirm(removeSourceConfirmation(k))
+		}
+		@liveRegion("known-sources", knownList(p.sources))
+	</div>
+}
+
+templ addSourceButton() {
+	<a class="button button-primary" href={ link(newSourcePath) } hx-get={ link(newSourcePath) } hx-target="#pane" hx-push-url="true">Add a known source</a>
+}
+
+templ knownList(sources []knownSource) {
+	<div class="canaries">
+		if len(sources) == 0 {
+			<div class="next-step tone-info">
+				@icon(iconCheck)
+				<div>
+					<p>
+						<strong>No known source yet.</strong>
+						A
+						{ " " }
+						@hint("Known source")
+						is a network, country, network operator or program you say is yours. Use from it never counts as a new location, so it does not warn you.
+					</p>
+					<p>Add one here, or answer “This was me” on an incident: that adds what the incident saw.</p>
+					<a class="button button-primary" href={ link(newSourcePath) } hx-get={ link(newSourcePath) } hx-target="#pane" hx-push-url="true">Add a known source</a>
+					<p>Or, in a terminal:</p>
+					@command(cmdAddKnownSource("country", "DE", "Berlin office", ""))
+				</div>
+			</div>
+		} else {
+			<ul class="source-list">
+				for _, k := range sources {
+					<li>
+						<div class="source-facts">
+							<p class="source-label">
+								<strong>
+									@untrusted(k.Label)
+								</strong>
+							</p>
+							<p>
+								@untrusted(sentence(sourceWhat(k)))
+							</p>
+							<p>
+								if k.Scope == "" {
+									Every key
+								} else {
+									Only
+									{ " " }
+									<a href={ link(keyPath(k.Scope)) } hx-get={ link(keyPath(k.Scope)) } hx-target="#pane" hx-push-url="true">
+										@untrusted(keyLabel(k.KeyName, k.Scope))
+									</a>
+								}
+							</p>
+							<p class="source-added">
+								@prose(own("Added by "), theirs(k.CreatedBy), own(" · "), when(k.CreatedAt))
+							</p>
+						</div>
+						<a class="button" href={ link(sourcePath(k.ID)) } hx-get={ link(sourcePath(k.ID)) } hx-target="#pane" hx-replace-url="true">
+							Remove…<span class="sr-only">{ " " }the known source { visible(k.Label) }</span>
+						</a>
+					</li>
+				}
+			</ul>
+			<p class="footnote">A known network covers everything new about a request from inside it. A country, network operator or program covers only a new place of its own kind. It never silences a canary.</p>
+			@command(cmdListKnownSources())
+		}
+	</div>
+}
+
+templ newSourcePane(body templ.Component) {
+	@paneHeader(paneHead{title: "Add a known source", meta: words("Say what is yours, so that kman does not warn about it.")})
+	@body
+}
+
+// sourceFormBody is the form of a new known source.
+templ sourceFormBody(f *sourceForm) {
+	if f.refused != nil {
+		@refusal(*f.refused)
+	}
+	<form class="key-form" hx-post={ link(newSourcePath) } hx-target="#pane" method="post" action={ link(newSourcePath) } novalidate>
+		<input type="hidden" name="step" value="review"/>
+		if len(f.problems) > 0 {
+			<p class="form-problem" role="alert" data-form-problem tabindex="-1">Nothing was added. Correct what is marked below.</p>
+		}
+		<div class="field">
+			<label for="source-kind">What it is</label>
+			<select
+				id="source-kind"
+				name="kind"
+				aria-describedby={ describedBy("source-kind", f.problems["kind"], false) }
+				if f.problems["kind"] != "" {
+					aria-invalid="true"
+				}
+			>
+				if _, ok := f.kind(); !ok {
+					<option value="">Choose one…</option>
+				}
+				for _, k := range sourceKindChoices {
+					<option value={ k.kind } selected?={ k.kind == f.typed.kind }>{ k.label }</option>
+				}
+			</select>
+			@fieldProblem("source-kind", f.problems["kind"])
+		</div>
+		<div class="field">
+			<label for="source-value">Value</label>
+			<div class="field-help" id="source-value-help">
+				<ul class="examples">
+					<li>Network: a range or one address, such as <code>203.0.113.0/24</code></li>
+					<li>Country: two capital letters, such as <code>DE</code></li>
+					<li>Network operator: its AS number, such as <code>AS3320</code></li>
+					<li>Program: its name and major version, as kman shows it, such as <code>curl/8</code></li>
+				</ul>
+			</div>
+			<input
+				id="source-value"
+				name="value"
+				type="text"
+				value={ f.typed.value }
+				maxlength="128"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy("source-value", f.problems["value"], true) }
+				if f.problems["value"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldProblem("source-value", f.problems["value"])
+		</div>
+		<div class="field">
+			<label for="source-label">Label</label>
+			<p class="field-help" id="source-label-help">What it is to you, such as “Berlin office” or “CI runners”.</p>
+			<input
+				id="source-label"
+				name="label"
+				type="text"
+				value={ f.typed.label }
+				maxlength="64"
+				autocomplete="off"
+				aria-describedby={ describedBy("source-label", f.problems["label"], true) }
+				if f.problems["label"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldProblem("source-label", f.problems["label"])
+		</div>
+		<div class="field">
+			<label for="source-key">Applies to</label>
+			<p class="field-help" id="source-key-help">One key, or every key, new ones too.</p>
+			<select
+				id="source-key"
+				name="key"
+				aria-describedby={ describedBy("source-key", f.problems["key"], true) }
+				if f.problems["key"] != "" {
+					aria-invalid="true"
+				}
+			>
+				<option value="">Every key</option>
+				for _, k := range f.keys {
+					<option value={ k.ID } selected?={ k.ID == f.typed.key }>Only { visible(keyLabel(k.Name, k.ID)) }</option>
+				}
+			</select>
+			@fieldProblem("source-key", f.problems["key"])
+		</div>
+		<div class="actions">
+			<button type="submit" class="button button-primary">Review</button>
+			<a class="button" href={ link(sourcesPath) } hx-get={ link(sourcesPath) } hx-target="#pane" hx-push-url="true">Cancel</a>
+		</div>
+		<p class="footnote">Nothing is added until you have reviewed it.</p>
+	</form>
+}
+
+templ sourceFormFields(k newSource) {
+	<input type="hidden" name="step" value="create"/>
+	<input type="hidden" name="kind" value={ k.kind }/>
+	<input type="hidden" name="value" value={ k.value }/>
+	<input type="hidden" name="label" value={ k.label }/>
+	<input type="hidden" name="key" value={ k.key }/>
+}

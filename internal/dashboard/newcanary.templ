@@ -1,0 +1,189 @@
+package dashboard
+
+templ newCanaryPane(body templ.Component) {
+	@paneHeader(paneHead{title: "New canary", meta: words("A key nobody should use, to plant where a leak would find it.")})
+	@body
+}
+
+// canaryFormBody is the form of a new canary.
+templ canaryFormBody(f *canaryForm) {
+	if f.refused != nil {
+		@refusal(*f.refused)
+	}
+	<form class="key-form" hx-post={ link(newCanaryPath) } hx-target="#pane" method="post" action={ link(newCanaryPath) } novalidate>
+		<input type="hidden" name="step" value="review"/>
+		if len(f.problems) > 0 {
+			<p class="form-problem" role="alert" data-form-problem tabindex="-1">Nothing was created. Correct what is marked below.</p>
+		}
+		<div class="field">
+			<label for="canary-planted">Where will you plant it?</label>
+			<p class="field-help" id="canary-planted-help">Somewhere a leak would find it: a repository’s .env file, a wiki page, a CI secret. The alert says these words, so write what you will want to read when it wakes you.</p>
+			<input
+				id="canary-planted"
+				name="planted"
+				type="text"
+				value={ f.typed.planted }
+				maxlength="200"
+				autocomplete="off"
+				placeholder="the deploy repository’s .env file"
+				aria-describedby={ describedBy("canary-planted", f.problems["planted"], true) }
+				if f.problems["planted"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldProblem("canary-planted", f.problems["planted"])
+		</div>
+		<div class="field">
+			<label for="canary-name">Name</label>
+			<p class="field-help" id="canary-name-help">For you to know it by: small letters, digits, dots, hyphens and underscores. It is never part of what you plant. Optional.</p>
+			<input
+				id="canary-name"
+				name="name"
+				type="text"
+				value={ f.typed.name }
+				maxlength="63"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy("canary-name", f.problems["name"], true) }
+				if f.problems["name"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldProblem("canary-name", f.problems["name"])
+		</div>
+		<div class="field">
+			<label for="canary-format">Format</label>
+			<p class="field-help" id="canary-format-help">Match the place you are planting it.</p>
+			<select
+				id="canary-format"
+				name="format"
+				aria-describedby={ describedBy("canary-format", f.problems["format"], true) }
+				if f.problems["format"] != "" {
+					aria-invalid="true"
+				}
+			>
+				{{ chosen, _ := f.format() }}
+				for _, c := range canaryFormats {
+					<option value={ c.format } selected?={ c == chosen }>{ c.label }</option>
+				}
+			</select>
+			@fieldProblem("canary-format", f.problems["format"])
+		</div>
+		<div class="field">
+			<label for="canary-base_url">Address a thief would call</label>
+			<p class="field-help" id="canary-base_url-help">
+				A canary fires only if the thief’s request reaches kman, so this must be one they can reach, such as https://kman.example.com/v1. It goes into what you plant. For ANTHROPIC_API_KEY, leave off the /v1. Empty: it fires only for someone who already knows where kman is.
+			</p>
+			<input
+				id="canary-base_url"
+				name="base_url"
+				type="text"
+				inputmode="url"
+				value={ f.typed.baseURL }
+				maxlength="256"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy("canary-base_url", f.problems["base_url"], true) }
+				if f.problems["base_url"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			if reachesOnlyItsOwnMachine(f.typed.baseURL) {
+				<p class="callout tone-warn">
+					@icon(iconHigh)
+					<span>This address reaches kman only from its own machine. Replace it with the one kman can be reached at from outside, or a thief elsewhere never sets the canary off.</span>
+				</p>
+			}
+			@fieldProblem("canary-base_url", f.problems["base_url"])
+		</div>
+		<details class="more-options" open?={ f.moreOpen() }>
+			<summary>More options</summary>
+			<div class="field">
+				<label for="canary-var">Variable</label>
+				<p class="field-help" id="canary-var-help">The name the key is set under. Empty: { defaultCanaryVar }. A thief looks for keys by name, so use the name the real one has there, such as ANTHROPIC_API_KEY.</p>
+				<input
+					id="canary-var"
+					name="var"
+					type="text"
+					value={ f.typed.variable }
+					maxlength="64"
+					autocomplete="off"
+					autocapitalize="characters"
+					spellcheck="false"
+					aria-describedby={ describedBy("canary-var", f.problems["var"], true) }
+					if f.problems["var"] != "" {
+						aria-invalid="true"
+					}
+				/>
+				@fieldProblem("canary-var", f.problems["var"])
+			</div>
+			<div class="field">
+				<label for="canary-tags">Tags</label>
+				<p class="field-help" id="canary-tags-help">Separated by commas, such as team:web, prod. Optional.</p>
+				<input
+					id="canary-tags"
+					name="tags"
+					type="text"
+					value={ f.typedTags }
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					aria-describedby={ describedBy("canary-tags", f.problems["tags"], true) }
+					if f.problems["tags"] != "" {
+						aria-invalid="true"
+					}
+				/>
+				@fieldProblem("canary-tags", f.problems["tags"])
+			</div>
+			<div class="field">
+				<label for="canary-ignore">Ignore list</label>
+				<p class="field-help" id="canary-ignore-help">Addresses and networks of your own scanners, whose use must not set it off, such as 192.0.2.0/24. Separated by commas. Optional.</p>
+				<input
+					id="canary-ignore"
+					name="ignore"
+					type="text"
+					value={ f.typedIgnore }
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					aria-describedby={ describedBy("canary-ignore", f.problems["ignore"], true) }
+					if f.problems["ignore"] != "" {
+						aria-invalid="true"
+					}
+				/>
+				@fieldProblem("canary-ignore", f.problems["ignore"])
+			</div>
+		</details>
+		<div class="actions">
+			<button type="submit" class="button button-primary">Review</button>
+			<a class="button" href={ link(canariesPath) } hx-get={ link(canariesPath) } hx-target="#pane" hx-push-url="true">Cancel</a>
+		</div>
+		<p class="footnote">Nothing is created until you have reviewed it.</p>
+	</form>
+}
+
+// canaryFormFields carry the form through its confirmation.
+templ canaryFormFields(f *canaryForm) {
+	<input type="hidden" name="step" value="create"/>
+	<input type="hidden" name="name" value={ f.typed.name }/>
+	<input type="hidden" name="planted" value={ f.typed.planted }/>
+	<input type="hidden" name="format" value={ f.typed.format }/>
+	<input type="hidden" name="var" value={ f.typed.variable }/>
+	<input type="hidden" name="base_url" value={ f.typed.baseURL }/>
+	<input type="hidden" name="tags" value={ f.typedTags }/>
+	<input type="hidden" name="ignore" value={ f.typedIgnore }/>
+}
+
+// plantingAdvice says where the lines of a new canary go.
+templ plantingAdvice(c canaryFormat) {
+	<div class="planting">
+		<p>{ c.into }</p>
+		<p>Planting one works best where a leak would expose it and nothing of yours would use it: a repository, a wiki page, a CI secret.</p>
+	</div>
+}
+
+templ canaryMadeUnread() {
+	<p>The canary was created. Open it from the Canaries page.</p>
+}

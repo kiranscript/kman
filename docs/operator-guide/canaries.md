@@ -44,6 +44,14 @@ Q3mXk2aB  deploy-env  fired  the deploy repo's .env  2026-11-05T08:30Z  3     DE
 
 `STATE` is `armed` until it is used and `fired` after. `LAST FROM` is the country, the AS and the client of the last use, and, only if you have turned on `expose_client_addresses` (`kman settings set expose_client_addresses on`), its address. A client address is personal data, so the admin API leaves it out by default; the canary still says that it fired and when. `kman canary show <canary>` has the rest, `kman events --key <canary>` has every request, and `kman key places <canary>` says where it has been used from.
 
+## On the dashboard
+
+Under **Keys**, **Canaries** (`/ui/keys/canaries`) lists every canary with where it is planted, its state and when it was last used. **New canary** asks the same things as the command, shows the command it will run, and then shows what to plant, once.
+
+The form's address starts as kman's proxy as the server itself reaches it, with `/v1`, which on a default install only that machine can reach. **Replace it with an address a thief could reach**, as for `--base-url`, or empty it; for `ANTHROPIC_API_KEY`, leave off the `/v1`.
+
+A canary's page shows what it recorded, arms it again once it has fired, and revokes it (you type its name). To change where it is planted, its tags or its ignore list, use `kman canary update`.
+
 ## When it fires
 
 The alert is critical, so every channel takes it, and it names:

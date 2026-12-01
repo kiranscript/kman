@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/a-h/templ"
+
 	"github.com/kiranscript/kman/internal/admin"
 )
 
@@ -25,6 +27,10 @@ type listedKey struct {
 type fleet struct {
 	keys      []listedKey
 	upstreams []admin.Upstream
+	// What else lies under Keys: the canaries, and how many known sources there
+	// are.
+	canaries []admin.Canary
+	known    int
 }
 
 func (s *Server) readFleet(ctx context.Context) (fleet, error) {
@@ -38,6 +44,16 @@ func (s *Server) readFleet(ctx context.Context) (fleet, error) {
 		return f, err
 	}
 	f.upstreams = upstreams.Upstreams
+	canaries, err := s.auth.ListCanaries(ctx)
+	if err != nil {
+		return f, err
+	}
+	f.canaries = canaries.Canaries
+	known, err := s.auth.ListKnownSources(ctx, admin.KnownSourceQuery{})
+	if err != nil {
+		return f, err
+	}
+	f.known = len(known.KnownSources)
 	open, err := s.openIncidents(ctx)
 	if err != nil {
 		return f, err
@@ -149,8 +165,9 @@ func (f fleet) rows(ctx context.Context) []listRow {
 func (f fleet) list(ctx context.Context) listView {
 	l := listView{id: "keys", title: "Keys", note: "Incidents and risks first", actions: newKeyButton(), rows: f.rows(ctx),
 		empty: &empty{icon: iconKey, title: "No keys yet", text: "A key is what an app uses in place of the provider’s own."}}
+	l.tools = keysMore()
 	if len(f.keys) > 0 {
-		l.tools = keyFilters()
+		l.tools = templ.Join(keysMore(), keyFilters())
 	}
 	return l
 }

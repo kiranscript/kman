@@ -145,6 +145,28 @@ assert "Waiting for your app" in page(waiting)
 leak = "/ui/upstreams/connected/compromise/" + credential
 assert "kman credential compromise connected" in page(leak)
 assert request("POST", leak, make, body="confirm_name=connected&secret=sk-recorder-next").status == 200
+# Canaries and known sources: the canary that was used is armed again, one is
+# made and revoked, and a known source is added and removed.
+assert "the network recorder" in page("/ui/keys/canaries")
+assert "kman canary reset" in page("/ui/keys/" + canary_key + "/reset")
+assert request("POST", "/ui/keys/" + canary_key + "/reset", make, body="").status == 200
+assert "name=\"planted\"" in page("/ui/keys/canaries/new")
+typed = "planted=the+recorder%27s+page&name=recorded-canary&format=env&base_url=http%3A%2F%2F127.0.0.1%3A8080%2Fv1"
+assert request("POST", "/ui/keys/canaries/new", make, body="step=review&" + typed).status == 200
+conn.request("POST", "/ui/keys/canaries/new", headers=make, body="step=create&" + typed)
+made = conn.getresponse()
+assert made.status == 200
+planted = made.getheader("HX-Replace-Url")
+made.read()
+assert "kman key revoke" in page(planted + "/revoke")
+assert request("POST", planted + "/revoke", make, body="confirm_name=recorded-canary").status == 200
+page("/ui/keys/known-sources/new")
+source = "kind=country&value=DE&label=recorder"
+assert request("POST", "/ui/keys/known-sources/new", make, body="step=review&" + source).status == 200
+assert request("POST", "/ui/keys/known-sources/new", make, body="step=create&" + source).status == 200
+assert "recorder" in page("/ui/keys/known-sources")
+assert "kman known-source rm 1" in page("/ui/keys/known-sources/1/remove")
+assert request("POST", "/ui/keys/known-sources/1/remove", make, body="").status == 200
 # Needs attention leads to the incident: its page, a confirmation and the action.
 assert "/ui/incidents/1" in html
 assert "the network recorder" in page("/ui/incidents/1")

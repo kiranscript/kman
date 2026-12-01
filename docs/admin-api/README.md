@@ -799,6 +799,7 @@ Response 200: [Whoami](#whoami).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `canaries` | list of [Canary](#canary) | yes |  |
+| `proxy_url` | string | no | The running proxy origin as reached from the server host, including its bound port: where a new canary's base_url starts, if the address is one a thief could reach. Absent when the proxy is not listening. |
 
 ### `CanaryOrigin`
 

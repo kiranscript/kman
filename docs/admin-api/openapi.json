@@ -398,6 +398,10 @@
               "$ref": "#/components/schemas/Canary"
             },
             "type": "array"
+          },
+          "proxy_url": {
+            "description": "The running proxy origin as reached from the server host, including its bound port: where a new canary's base_url starts, if the address is one a thief could reach. Absent when the proxy is not listening.",
+            "type": "string"
           }
         },
         "required": [

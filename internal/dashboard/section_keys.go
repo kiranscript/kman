@@ -10,6 +10,8 @@ import (
 type keysAdmin interface {
 	newKeyAdmin
 	keyPageAdmin
+	canaryAdmin
+	knownAdmin
 }
 
 // keysSection is the virtual keys: the list, a key's page and creating a key.
@@ -30,9 +32,16 @@ func (s *Server) keysSection() section {
 			}
 			return f.list(ctx), nil
 		},
-		pages: []pageRoute{{path: "/ui/keys", render: home}, {path: newKeyPath, render: s.newKeyView}, {path: "/ui/keys/", prefix: true, render: s.keyView}},
+		pages: []pageRoute{{path: "/ui/keys", render: home}, {path: newKeyPath, render: s.newKeyView},
+			{path: canariesPath, render: s.canariesView}, {path: newCanaryPath, render: s.newCanaryView},
+			{path: sourcesPath, render: s.knownView}, {path: newSourcePath, render: s.newSourceView},
+			{path: sourcesPath + "/", prefix: true, render: s.knownView},
+			{path: "/ui/keys/", prefix: true, render: s.keyView}},
 		routes: []route{
 			{path: newKeyPath, methods: []string{"POST"}, handle: (*Server).newKeyChange},
+			{path: newCanaryPath, methods: []string{"POST"}, handle: (*Server).createCanary},
+			{path: newSourcePath, methods: []string{"POST"}, handle: (*Server).addSource},
+			{path: sourcesPath + "/", prefix: true, methods: []string{"POST"}, handle: (*Server).removeSource},
 			{path: "/ui/keys/", prefix: true, methods: []string{"POST"}, handle: (*Server).keyChange},
 		},
 		live: s.onChange(s.keysUpdates),
@@ -55,13 +64,38 @@ func (s *Server) keysUpdates(ctx context.Context, path string) ([]update, error)
 		return nil, err
 	}
 	updates := []update{list}
-	if path == "/ui/keys" {
+	switch {
+	case path == "/ui/keys":
 		summary, err := regionUpdate(ctx, "keys-summary", keysSummary(f))
 		if err != nil {
 			return nil, err
 		}
 		updates = append(updates, summary)
-	} else if mine {
+	case path == canariesPath:
+		canaries, err := s.readCanaries(ctx)
+		if err != nil {
+			return nil, err
+		}
+		region, err := regionUpdate(ctx, "canaries", canaryList(canaries))
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, region)
+	case path == sourcesPath || strings.HasPrefix(path, sourcesPath+"/"):
+		if path == newSourcePath {
+			break // a form is never drawn again
+		}
+		p, err := s.readKnown(ctx)
+		if err != nil {
+			return nil, err
+		}
+		region, err := regionUpdate(ctx, "known-sources", knownList(p.sources))
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, region)
+	case path == newCanaryPath: // a form is never drawn again
+	case mine:
 		pane, err := s.keyUpdates(ctx, path)
 		if err != nil {
 			return nil, err

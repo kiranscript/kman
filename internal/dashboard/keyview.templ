@@ -42,13 +42,15 @@ templ keyHead(p *keyPage) {
 				</div>
 			}
 			@keyStanding(p)
+		} else {
+			@canaryStanding(p)
 		}
 	</div>
 }
 
 templ keyButtons(p *keyPage) {
 	for _, name := range p.offers() {
-		@offerButton(p.path()+"/"+name, offer{action: name, label: keyActions[name].label, danger: keyActions[name].danger}, name == "enable")
+		@offerButton(p.path()+"/"+name, offer{action: name, label: keyActions[name].label, danger: keyActions[name].danger}, name == "enable" || name == "reset")
 	}
 }
 
@@ -405,7 +407,10 @@ templ keyKnown(p *keyPage) {
 			</table>
 			<p class="footnote">A known source never counts as a new location. It never silences a canary.</p>
 		}
-		<p class="footnote">Manage them from a terminal:</p>
+		<p>
+			<a href={ link(sourcesPath) } hx-get={ link(sourcesPath) } hx-target="#pane" hx-push-url="true">Add or remove known sources</a>
+		</p>
+		<p class="footnote">Or from a terminal:</p>
 		@command(cmdKnownSources(p.key.ID))
 	</section>
 }
@@ -456,29 +461,5 @@ templ keyRotations(p *keyPage) {
 				@command(cmdKeyRotations(p.key.ID))
 			}
 		}
-	</section>
-}
-
-templ canaryFacts(p *keyPage) {
-	<section class="section">
-		<h2>Planted at</h2>
-		<p>
-			A
-			{ " " }
-			@hint("Canary key")
-			forwards nothing, and any use of it raises an alert.
-		</p>
-		<blockquote class="planted">
-			@untrusted(p.canary.Planted)
-		</blockquote>
-		if p.canary.LastFiredAt != nil {
-			<p>
-				@prose(own("Used "+counted(p.canary.Fires, "time")+", last "), when(*p.canary.LastFiredAt), own("."))
-			</p>
-		} else {
-			<p>Nothing has used it.</p>
-		}
-		<p>See it, change it or arm it again from a terminal:</p>
-		@command(cmdShowCanary(p.canary.ID))
 	</section>
 }

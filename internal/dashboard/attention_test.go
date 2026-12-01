@@ -167,7 +167,7 @@ func TestNeedsAttentionListsIncidentsMostSevereFirstThenKeysAtRiskThenResolved(t
 	}
 	checkRows(t, page.body,
 		[]string{"group-incidents", "Open incidents"},
-		[]string{incidentRowID(critical), "decoy", "Canary used", "Critical", "Open"},
+		[]string{incidentRowID(critical), "decoy", "Canary planted at the deploy repo's .env", "Critical", "Open"},
 		[]string{incidentRowID(high), "web", "New country, new client", "2 detections", "High", "Acknowledged"},
 		[]string{incidentRowID(low), "api", "New network", "1 detection", "Low", "Open"},
 		[]string{"group-risk", "Keys at risk"},
