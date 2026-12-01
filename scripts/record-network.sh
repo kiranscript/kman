@@ -71,12 +71,15 @@ except urllib.error.HTTPError as refused:
 PYC
 sleep 1
 run incident show 1
+# An upstream on a port of this machine, for the dashboard to make a key on.
+printf %s sk-recorder | run upstream add recorder --host 127.0.0.1 --port 9 --no-tls --path '* /**'
 run dashboard --print-link
 # Dial loopback directly so resolving the browser's reserved .localhost name is
 # outside this recorder. The HTTP authority is still the dashboard's origin.
-python3 -I - "$work/out" <<'PYD'
+python3 -I - "$work/out" "$canary" <<'PYD'
 import http.client, re, sys, urllib.parse
 
+canary = sys.argv[2]
 with open(sys.argv[1]) as output:
     link = next(line.strip() for line in output if line.startswith("http://"))
 origin = urllib.parse.urlsplit(link)
@@ -107,6 +110,21 @@ for asset in re.findall(r'(?:src|href)="(/ui/static/[^"]+)"', html):
     page(asset)
 for path in ("/ui/keys", "/ui/upstreams", "/ui/feed", "/ui/audit"):
     page(path)
+# A key is reviewed and created from the key pages, read and disabled there, and
+# the canary's page is opened.
+credential = re.search(r'<option value="(cr_[^"]+)"[^>]*>recorder</option>', page("/ui/keys/new")).group(1)
+make = {**headers, "HX-Request": "true", "HX-Target": "pane", "Sec-Fetch-Site": "same-origin"}
+assert request("POST", "/ui/keys/new", make, body="step=review&name=recorded&credential=" + credential).status == 200
+conn.request("POST", "/ui/keys/new", headers=make, body="step=create&name=recorded&credential=" + credential)
+made = conn.getresponse()
+assert made.status == 200
+key = made.getheader("HX-Replace-Url")
+made.read()
+assert "Waiting for its first request" in page(key)
+assert "kman key disable" in page(key + "/disable")
+assert request("POST", key + "/disable", make, body="for_incident=").status == 200
+canary_key = canary.split("_")[1]
+assert "the network recorder" in page("/ui/keys/" + canary_key)
 # Needs attention leads to the incident: its page, a confirmation and the action.
 assert "/ui/incidents/1" in html
 assert "the network recorder" in page("/ui/incidents/1")
