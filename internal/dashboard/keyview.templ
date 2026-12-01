@@ -109,7 +109,15 @@ templ keyIncidentCallout(p *keyPage) {
 
 // keyRisks says why a leak of the key would cost more than it should.
 templ keyRisks(p *keyPage) {
-	if risks := p.risks(); len(risks) > 0 {
+	if p.riskErr != nil {
+		<div class="callout tone-warn" role="alert">
+			@icon(iconHigh)
+			<div class="callout-body">
+				<p><strong>kman could not work out whether a leak of this key would cost more than it should.</strong></p>
+				<p><strong>What to do:</strong> look at the log of kman serve for the reason. Do not take the key for safe until it says.</p>
+			</div>
+		</div>
+	} else if risks := p.risks(); len(risks) > 0 {
 		<div class="callout tone-warn">
 			@icon(iconHigh)
 			<div class="callout-body">

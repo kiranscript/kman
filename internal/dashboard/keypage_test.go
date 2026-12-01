@@ -1,6 +1,7 @@
 package dashboard
 
 import (
+	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -271,5 +272,34 @@ func TestAUsedCanaryDoesNotSayItWasNeverUsed(t *testing.T) {
 	d.useCanary(id, store.Evidence{Client: "curl/8"})
 	if got := head(); !strings.Contains(got, "last used just now") || strings.Contains(got, "never used") {
 		t.Errorf("after: %s", got)
+	}
+}
+
+// A key whose risks cannot be worked out says so: it is not shown as a key with
+// none.
+func TestAKeysPageSaysWhenItCannotWorkOutTheKeysRisks(t *testing.T) {
+	d := serveDashboard(t, func(s *Server) {
+		s.riskOf = func(admin.Key, bool, time.Time) ([]admin.KeyRisk, error) {
+			return nil, errors.New("the policy is in pieces")
+		}
+	})
+	k := aWatchedKey(d)
+	page := d.operator().get("/ui/keys/" + k.Key.ID)
+	pane := readable(paneOf(page.body))
+	if page.status != 200 {
+		t.Fatalf("the key's page: %d", page.status)
+	}
+	for _, want := range []string{"web-chat-prod", "could not work out whether a leak of this key would cost more than it should", "What to do:"} {
+		if !strings.Contains(pane, want) {
+			t.Errorf("the page does not say %q:\n%.800s", want, pane)
+		}
+	}
+	for _, not := range []string{"the policy is in pieces", "At risk"} {
+		if strings.Contains(pane, not) {
+			t.Errorf("the page says %q:\n%.800s", not, pane)
+		}
+	}
+	if !strings.Contains(d.log.String(), "key risks") {
+		t.Errorf("the log does not say why:\n%s", d.log.String())
 	}
 }

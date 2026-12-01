@@ -45,6 +45,8 @@ type keyPage struct {
 	known     []admin.KnownSource
 	policy    keyPolicy
 	now       time.Time
+	risked    []admin.KeyRisk
+	riskErr   error // why risked is not known
 	// open is the action whose confirmation is shown, and option the choice made
 	// in it.
 	open, option string
@@ -80,12 +82,9 @@ func (p *keyPage) forIncident() int64 {
 	return 0
 }
 
-// risks are why the key is at risk now.
-func (p *keyPage) risks() []admin.KeyRisk {
-	// The policy has been read, so it can be again.
-	risks, _ := admin.KeyRisks(p.key, p.metered(), p.now)
-	return risks
-}
+// risks are why the key is at risk now. They are empty if they could not be
+// worked out, which riskErr says.
+func (p *keyPage) risks() []admin.KeyRisk { return p.risked }
 
 func (s *Server) readKeyPage(ctx context.Context, id string) (*keyPage, error) {
 	ref := admin.KeyRef{ID: id}
@@ -116,6 +115,9 @@ func (s *Server) readKeyPage(ctx context.Context, id string) (*keyPage, error) {
 		if u.ID == p.key.UpstreamID {
 			p.upstream = u
 		}
+	}
+	if p.risked, p.riskErr = s.riskOf(p.key, p.metered(), p.now); p.riskErr != nil {
+		s.log.Error("dashboard could not work out key risks", "route", "/ui/keys/")
 	}
 	if p.places, err = s.auth.Places(ctx, admin.PlaceQuery{ID: id}); err != nil {
 		return nil, err

@@ -77,6 +77,8 @@ type Server struct {
 	sections []section
 	routes   []route
 	demo     *Demo
+	// riskOf says why a key is at risk. It is admin.KeyRisks; a test makes it fail.
+	riskOf func(admin.Key, bool, time.Time) ([]admin.KeyRisk, error)
 	// demoOpened says the operator of the demo has opened an incident.
 	demoOpened atomic.Bool
 }
@@ -111,7 +113,7 @@ func New(origin Origin, auth dashboardAdmin, opts Options) *Server {
 		origin: origin, auth: auth, log: opts.Log, now: opts.Now, static: "/ui/static/" + rand.Text() + "/",
 		crossOrigin: http.NewCrossOriginProtection(), clientIP: opts.ClientIP,
 		failures: pasteFailures{log: opts.Log}, demo: opts.Demo,
-		streams: streams{perSession: streamsPerSession, inAll: streamsInAll},
+		streams: streams{perSession: streamsPerSession, inAll: streamsInAll}, riskOf: admin.KeyRisks,
 	}
 	rand.Read(s.runKey[:])
 	s.routes = shellRoutes()

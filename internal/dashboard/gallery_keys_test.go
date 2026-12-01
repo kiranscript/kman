@@ -5,6 +5,7 @@ package dashboard
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"testing"
@@ -218,6 +219,7 @@ func init() {
 				{At: now.Add(-time.Hour), Actor: "owner", GraceSeconds: 7 * 24 * 3600, IncidentID: 41, OldSecretUntil: now.Add(6 * 24 * time.Hour), OldSecretKeptUntil: now.Add(36 * 24 * time.Hour)},
 				{At: now.Add(-90 * 24 * time.Hour), Actor: "owner", OldSecretUntil: now.Add(-90 * 24 * time.Hour), OldSecretKeptUntil: now.Add(-60 * 24 * time.Hour)},
 			}}}
+		p.risked, _ = admin.KeyRisks(p.key, p.metered(), now)
 		if change != nil {
 			change(p)
 		}
@@ -233,6 +235,7 @@ func init() {
 	exhibitOf("Key head",
 		part("active", keyHead(made(nil))),
 		part("at risk", keyRisks(made(nil))),
+		part("risks could not be worked out", keyRisks(made(func(p *keyPage) { p.risked, p.riskErr = nil, errors.New("not shown") }))),
 		part("disabled", keyHead(made(func(p *keyPage) { p.key.Status = admin.KeyDisabled }))),
 		part("revoked", keyHead(made(func(p *keyPage) { p.key.Status = admin.KeyRevoked }))),
 		part("expired", keyHead(made(func(p *keyPage) { p.key.Expired, p.key.ExpiresAt = true, p.now.Add(-time.Hour) }))),
