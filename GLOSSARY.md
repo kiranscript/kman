@@ -143,7 +143,7 @@ The install-wide limit on how long any virtual key may stay valid. No key can be
 _Avoid_: TTL (that is the default expiry, not the limit)
 
 **Key at risk**:
-A virtual key whose settings or state would make a leak more costly: open to any address, without a spend cap, close to its cap, or about to expire.
+A virtual key whose settings or state would make a leak more costly: open to any address, without a spend cap, close to its cap, or about to expire. Only a key that can be used is at risk, and one on an upstream kman does not meter is not without a cap, since a cap would refuse its every request.
 
 **Retired secret**:
 A virtual key's old secret after its grace period has ended. It no longer works, but kman still recognises it so that any later use raises an alert.

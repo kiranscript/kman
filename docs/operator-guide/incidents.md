@@ -65,6 +65,14 @@ What each one silences depends on its kind ([known sources](#known-sources)): th
 
 Two limits are deliberate. A **network** is added only with `expose_client_addresses` on (kman says it skipped one), because adding it would show it to anyone who can list known sources. And a **canary's incident takes no known sources**: `this-was-me` still resolves it if you tested your own canary, but `--add-known-sources` is refused.
 
+## On the dashboard
+
+`kman dashboard` opens **Needs attention**: the incidents not yet resolved, most severe first, then the keys at risk, then what was resolved lately. It changes as incidents open, escalate and are resolved. An incident's page is `/ui/incidents/7`, the link an alert carries when `dashboard.url` is set.
+
+The page says what happened, in sentences with the recorded values beneath, and then walks you through the answer: seen it, was this you, contain it, replace the secret, did the real credential leak, close it. Each step says what it will do, what it will not touch and whether it can be undone before you confirm it, and shows the `kman` command that does the same. Revoking a key and replacing a credential also ask you to type its name. A new secret is shown once. A canary's page is shorter, and names where the canary was planted.
+
+Rotating or revoking resolves the incident. Its page keeps the checklist, so that you can still answer whether the real credential leaked.
+
 ## Location rules
 
 A leaked key turns up somewhere it has never been. kman keeps the **places** each key is used from (`kman key places`), and once a key has been **learned**, the first use from a place it has never been used from is a detection on its incident:

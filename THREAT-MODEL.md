@@ -148,7 +148,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ## Dashboard
 
-The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. The data pages follow in #157 through #162, each in place of a stub that names the command to use. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
+The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions; the other data pages follow in #158 through #162, each in place of a stub that names the command to use. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
 
 The dashboard adds two actors to the table above: **a web page the operator visits**, which can make their browser send requests, and **a server on another port of the operator's machine**, which their browser may talk to. What the attacker is after is the operator's session, because a session can do most of what an operator can.
 
@@ -171,7 +171,8 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | Test | Proves | Ticket |
 |---|---|---|
 | `TestClientOfDropsWhateverAnAppPutInItsUserAgentThatItShouldNotHave`, `FuzzClientOf` | A client holds only a product name and a number | passes today |
-| `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally | #157, extended by #158 to #162 |
+| `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally, the layout holds. So far on Needs attention, the incident pages, their confirmations and the show-once secrets | #157, extended by #158 to #162 |
+| `TestHostileFieldsAreShownSomewhere` | Every seeded field is shown by a page of that test, or is listed as waiting for its page | #157, extended by #158 to #162 |
 | `TestDashboardLint` | No `templ.Raw`, non-constant `SafeURL`, inline script or style, `hx-on`, `unsafe-*` or polling; no request or event stream made by script except the stream and the two checks of `static/live.js`, to constant addresses | #155, #156 |
 | `TestTextSomeoneElseChoseIsShownAsItIs`, `FuzzUntrustedText`, `TestACommandIsQuotedForAShell` | Text someone else chose becomes no markup and no unseen character, and a command made of it is quoted, or not offered to copy | #156 |
 | `TestALiveUpdateKeepsFocusScrollAndTyping` | A live update leaves the focus, the scroll position, the row under the pointer and a form being typed in alone, and the page fetches nothing for it | #156 |
@@ -275,8 +276,9 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | Test | Proves | Ticket |
 |---|---|---|
 | `TestDashboardBackShowsNoSecret` | After closing the dialog, leaving and coming Back, no secret is on the page or in storage | #156, driven for real keys by #157 |
+| `TestRotatingShowsTheNewSecretOnceWithTheAppsThatNeedIt`, `TestACompromiseShowsEveryNewSecretOnce` | A new secret is only in the modal of the answer to the POST, a plain form without the page's script changes nothing, and a credential given is neither shown back nor logged | #157 |
 | `TestBackAfterSignOutShowsNoData` | A restored page reloads to sign-in | #156 |
-| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard, then searches page HTML, the browser profile and cache, live events and the server log | passes today without the dashboard; extended by #157, #158, #159, #161 |
+| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #161 |
 
 **What is left.** The clipboard and its history, browser extensions, a password manager's offer to save what you pasted, the screen, and the browser's memory. A page restored from the back/forward cache is visible for the moment before it reloads (without secrets). `TestDashboardBackShowsNoSecret` runs this on the finished dialog in Chrome; the checks of Edge, Firefox and Safari were run on one script-inserted node.
 
@@ -344,6 +346,9 @@ It cannot read a credential or an existing secret, change where an existing upst
 | Test | Proves | Ticket |
 |---|---|---|
 | `TestDashboardCallsOnlyTheCommandsItIsAllowed` | The dashboard reaches no admin command outside its list | #155, extended by each page ticket |
+| `TestEveryActionShowsTheCommandThatDoesIt`, `TestEveryChangeTheDashboardMakesHasACommandCase` | Confirming an action and running the command its confirmation shows leave the same audit log, so a session does nothing the command does not say | #157, extended by each page ticket |
+| `TestDashboardBrowserLeakResponse` | Through the real binary, a leak is answered from the incident's page, and every change is audited under the signed-in token's name | #157 |
+| `TestRevokeAndCompromiseNeedTheNameTyped` | Revoking and credential compromise change nothing without the name typed, checked by the server | #157 |
 | `TestSessionEndsWhenIdleOrOld` | 12 hours idle, 7 days old, on the test's clock | #155 |
 | `TestSignOutEndsTheSession` | The old cookie is refused | #155 |
 | `TestRotatingAnAdminTokenEndsItsSessionsAndLinks` | Rotation and revocation end them, and no other token's | #155 |
