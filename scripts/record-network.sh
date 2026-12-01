@@ -18,8 +18,8 @@ if [ "${KMAN_RECORD_INNER:-}" != 1 ]; then
 fi
 
 work=$(mktemp -d)
-trap 'kill $sniffer $serve 2>/dev/null || true; rm -rf "$work"' EXIT
-sniffer= serve=
+trap 'kill $sniffer $serve $demo 2>/dev/null || true; rm -rf "$work"' EXIT
+sniffer= serve= demo=
 export HOME="$work/home" XDG_CONFIG_HOME= XDG_DATA_HOME=
 mkdir -p "$HOME"
 kman=$KMAN_BIN
@@ -239,6 +239,62 @@ sleep 1.5
 run
 kill "$serve"; wait "$serve" || true
 sleep 1
+
+# kman demo, from its start to its end: its own install, a mock upstream and a week
+# of traffic, all on loopback. A browser's visit is made as above, the decoy's
+# incident is answered, and the demo is stopped as Ctrl+C stops it, which must
+# leave nothing of it in the temporary directory.
+mkdir -p "$work/demo-tmp"
+TMPDIR="$work/demo-tmp" "$kman" demo --print-link >"$work/demo.out" 2>&1 &
+demo=$!
+for _ in $(seq 1 100); do
+	grep -q '/ui/login/' "$work/demo.out" && break
+	kill -0 "$demo" 2>/dev/null || { echo "kman demo ended early:"; cat "$work/demo.out"; exit 1; }
+	sleep 0.3
+done
+grep -q '/ui/login/' "$work/demo.out" || { echo "kman demo printed no link:"; cat "$work/demo.out"; exit 1; }
+python3 -I - "$work/demo.out" <<'PYE'
+import http.client, re, sys, urllib.parse
+
+with open(sys.argv[1]) as output:
+    link = next(line.strip() for line in output if "/ui/login/" in line)
+origin = urllib.parse.urlsplit(link)
+conn = http.client.HTTPConnection("127.0.0.1", origin.port, timeout=5)
+headers = {"Host": origin.netloc}
+def request(method, path, headers, body=None):
+    conn.request(method, path, headers=headers, body=body)
+    resp = conn.getresponse()
+    resp.read()
+    return resp
+def page(path):
+    conn.request("GET", path, headers=headers)
+    resp = conn.getresponse()
+    assert resp.status == 200, path
+    return resp.read().decode()
+
+assert "Sign in" in page(origin.path)
+headers.update({"Origin": origin.scheme + "://" + origin.netloc, "Content-Type": "application/x-www-form-urlencoded"})
+resp = request("POST", origin.path, headers, body="")
+assert resp.status == 303
+headers["Cookie"] = resp.getheader("Set-Cookie").split(";", 1)[0]
+home = page("/ui/")
+assert "DEMO" in home and "A decoy key was just used" in home
+for asset in re.findall(r'(?:src|href)="(/ui/static/[^"]+)"', home):
+    page(asset)
+for path in ("/ui/keys", "/ui/upstreams", "/ui/feed", "/ui/audit", "/ui/keys/canaries"):
+    assert "DEMO" in page(path), path
+incident = re.search(r'href="(/ui/incidents/[0-9]+)"', home).group(1)
+assert "decoy" in page(incident)
+change = {**headers, "HX-Request": "true", "HX-Target": "pane", "Sec-Fetch-Site": "same-origin"}
+assert "kman incident ack" in page(incident + "/acknowledge")
+assert request("POST", incident + "/acknowledge", change, body="for_incident=").status == 200
+assert request("POST", "/ui/logout", headers, body="").status == 303
+conn.close()
+PYE
+sleep 1
+kill -INT "$demo"; wait "$demo" || { echo "kman demo did not end cleanly:"; cat "$work/demo.out"; exit 1; }
+demo=
+[ -z "$(ls -A "$work/demo-tmp")" ] || { echo "kman demo left behind: $(ls "$work/demo-tmp")"; exit 1; }
 
 echo "packets sent off the machine: $(wc -l <"$work/packets")"
 sort "$work/packets" | uniq -c
