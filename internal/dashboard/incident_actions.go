@@ -183,9 +183,6 @@ func thisWasMeConfirmation(p *incidentPage, t keyTarget) confirmation {
 		}
 		c.does = append(c.does, "Adds what it saw as known sources "+scope+", so they stop counting as new:")
 		c.does = append(c.does, seen...)
-		if withheld {
-			c.does = append(c.does, "The network is not added: adding it would show a client address while expose_client_addresses is off.")
-		}
 	}
 	if len(p.detail.Candidates) > 0 {
 		c.choices = choices("Known sources", []choice{
@@ -195,6 +192,9 @@ func thisWasMeConfirmation(p *incidentPage, t keyTarget) confirmation {
 		})
 	}
 	c.spares = []string{"The key keeps its secret, policy and state.", "A key you disabled stays disabled."}
+	if add && withheld {
+		c.spares = append(c.spares, "The network is not added: adding it would show a client address while expose_client_addresses is off.")
+	}
 	c.undo = "A resolved incident cannot be reopened. A known source can be removed with kman known-source rm."
 	return c
 }

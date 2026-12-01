@@ -252,7 +252,7 @@ func TestACompromiseShowsEveryNewSecretOnce(t *testing.T) {
 	if len(secrets) != 2 || secrets[0] == secrets[1] {
 		t.Fatalf("%d new secrets for 2 keys", len(secrets))
 	}
-	checkReads(t, modal, "New secrets for the keys on openai-prod", "web", "worker", "knows of no app")
+	checkReads(t, modal, "New secrets for 2 keys on openai-prod", "Save all 2 before you close this", "web", "worker", "knows of no app")
 	if strings.Contains(body, replacement) || strings.Contains(d.log.String(), replacement) {
 		t.Error("the credential is shown back or logged")
 	}

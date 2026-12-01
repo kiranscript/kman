@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/kiranscript/kman/internal/admin"
@@ -77,8 +78,12 @@ func (s *Server) compromise(ctx context.Context, credential admin.Credential, fo
 	if err != nil || len(got.RotatedKeys) == 0 {
 		return nil, err
 	}
-	v := &secretView{title: "New secrets for the keys on " + got.Credential.Name,
+	n := len(got.RotatedKeys)
+	v := &secretView{title: "New secrets for " + counted(n, "key") + " on " + got.Credential.Name,
 		note: "The old secrets stopped working at once. Give each app its new one."}
+	if n > 1 {
+		v.note += " Save all " + strconv.Itoa(n) + " before you close this."
+	}
 	for _, r := range got.RotatedKeys {
 		label := keyLabel(r.Key.Name, r.Key.ID)
 		if r.Key.Status == admin.KeyDisabled {
