@@ -379,7 +379,8 @@
   });
 
   function move(by) {
-    const rows = all('#workspace a.row');
+    // A row a filter hides is passed over.
+    const rows = all('#workspace a.row').filter((row) => row.getClientRects().length);
     if (!rows.length) return false;
     let at = rows.indexOf(document.activeElement);
     if (at < 0) {

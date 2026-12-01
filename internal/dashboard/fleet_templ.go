@@ -164,7 +164,7 @@ func keyFilters() templ.Component {
 		}
 		ctx = templ.InitializeContext(ctx)
 		ctx = templ.ClearChildren(ctx)
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<div class=\"list-tools\" role=\"search\" aria-label=\"Filter keys\" data-key-filters><div class=\"filter-search\"><label class=\"sr-only\" for=\"key-search\">Search keys by name</label> <input id=\"key-search\" type=\"search\" placeholder=\"Search by name or id\" autocomplete=\"off\" spellcheck=\"false\" data-filter-search></div><div class=\"filter-row\"><label class=\"sr-only\" for=\"key-state\">Show keys that are</label> <select id=\"key-state\" data-filter-state><option value=\"\">Every state</option> <option value=\"active\">Active</option> <option value=\"disabled\">Disabled</option> <option value=\"key_expired\">Expired</option> <option value=\"revoked\">Revoked</option></select> <label class=\"switch\"><input type=\"checkbox\" data-filter-risk> <span>At risk only</span></label></div><p class=\"filter-count\" role=\"status\" data-filter-count></p></div>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "<div class=\"list-tools\" role=\"search\" aria-label=\"Filter keys\" data-key-filters><div class=\"filter-search\"><label class=\"sr-only\" for=\"key-search\">Search keys by name</label> <input id=\"key-search\" type=\"search\" placeholder=\"Search by name or id\" autocomplete=\"off\" spellcheck=\"false\" data-filter-search></div><div class=\"filter-row\"><label class=\"sr-only\" for=\"key-state\">Show keys that are</label> <select id=\"key-state\" data-filter-state><option value=\"\">Every state</option> <option value=\"active\">Active</option> <option value=\"disabled\">Disabled</option> <option value=\"key_expired\">Expired</option> <option value=\"revoked\">Revoked</option></select> <label class=\"switch\"><input type=\"checkbox\" data-filter-risk> <span>At risk only</span></label></div><p class=\"filter-count\" role=\"status\" data-filter-count></p><div class=\"filter-none\" role=\"status\"><div data-filter-none hidden><p><strong>No key matches.</strong> The search and filters hide every key.</p><button type=\"button\" class=\"button\" data-filter-clear>Clear filters</button></div></div></div>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -285,7 +285,7 @@ func keysSummary(f fleet) templ.Component {
 			var templ_7745c5c3_Var10 string
 			templ_7745c5c3_Var10, templ_7745c5c3_Err = templruntime.NewAttributeExpression(link(newKeyPath)).ResolveURL(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `fleet.templ`, Line: 79, Col: 61}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `fleet.templ`, Line: 85, Col: 61}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var10)
 			if templ_7745c5c3_Err != nil {
@@ -298,7 +298,7 @@ func keysSummary(f fleet) templ.Component {
 			var templ_7745c5c3_Var11 string
 			templ_7745c5c3_Var11, templ_7745c5c3_Err = templruntime.NewAttributeExpression(link(newKeyPath)).Resolve(ctx)
 			if templ_7745c5c3_Err != nil {
-				return templ.Error{Err: templ_7745c5c3_Err, FileName: `fleet.templ`, Line: 79, Col: 89}
+				return templ.Error{Err: templ_7745c5c3_Err, FileName: `fleet.templ`, Line: 85, Col: 89}
 			}
 			_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ_7745c5c3_Var11)
 			if templ_7745c5c3_Err != nil {
