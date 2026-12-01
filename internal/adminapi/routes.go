@@ -90,7 +90,8 @@ var routes = []route{
 	opDownload("POST", "/backup", "createBackup", "Download a consistent copy of the database, made while kman runs; it holds ciphertext only, so it opens only with the master key", Service.Backup),
 	op("POST", "/prune", "pruneData", "Delete events, hourly usage and delivered alerts older than a date, and with audit_log the audit log's entries too; the prune is audited", http.StatusOK, Service.Prune),
 	op0("GET", "/update", "getUpdateStatus", "Say whether a newer kman release is known; only an install with update_check on ever asks", Service.UpdateStatus),
-	op("GET", "/audit", "listAudit", "Read a page of the audit log, oldest entry first", http.StatusOK, Service.Audit),
+	op("GET", "/audit", "listAudit", "Read a page of the audit log, oldest entry first, narrowed by actor or action", http.StatusOK, Service.Audit),
+	op0("GET", "/audit/names", "listAuditNames", "List every actor and action the audit log holds", Service.AuditNames),
 
 	op("GET", "/prices", "listPrices", "List the built-in price table, how old it is, and the price overrides", http.StatusOK, Service.ListPrices),
 	op0("GET", "/prices/status", "getPriceDataStatus", "Say how old the built-in price table is, and whether to upgrade", Service.PriceDataStatus),

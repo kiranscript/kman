@@ -48,6 +48,8 @@ body { height: auto; }
 .specimen { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 0; padding: var(--space-3); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); }
 .specimen > figcaption { font: 600 var(--text-xs) var(--mono); color: var(--muted); }
 .specimen .list { height: auto; border: 1px solid var(--line); }
+.specimen:has(.entries-frame) { grid-column: 1 / -1; }
+.specimen .entries-bar { position: static; }
 .specimen .list-scroll { max-height: none; }
 .specimen .rail { border: 1px solid var(--line); }
 .specimen .pane-center { min-height: 8rem; }

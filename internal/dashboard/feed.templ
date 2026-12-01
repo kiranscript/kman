@@ -1,0 +1,158 @@
+package dashboard
+
+import (
+	"strconv"
+	"time"
+)
+
+templ feedPane(p feedPage) {
+	<div class="wide">
+		@paneHeader(paneHead{title: "Live feed", meta: words("Every request kman sees, newest first: which key, from where, what it asked for and what came of it. It never shows what was in a request.")})
+		<div class="entries-controls">
+			@feedFilters(p)
+			@command(cmdFollowEvents(p.filter.key, p.filter.outcome))
+		</div>
+		if p.withheld {
+			@addressesHidden()
+		}
+		@entryTable(p.table())
+	</div>
+}
+
+// addressesHidden says once how to see client addresses (ADR 0010).
+templ addressesHidden() {
+	<details class="hidden-addresses">
+		<summary>Client addresses are hidden. How to show them</summary>
+		<p>An address identifies a person or an office, so kman shows it only once the install turns it on:</p>
+		@command(cmdExposeAddresses())
+	</details>
+}
+
+// feedFilters picks what the feed shows. Choosing changes nothing until Show
+// is pressed.
+templ feedFilters(p feedPage) {
+	<form class="filters" action="/ui/feed" method="get" hx-get="/ui/feed" hx-target="#pane" aria-label="Narrow the feed">
+		<div class="filter">
+			<label for="feed-key">Key</label>
+			<select id="feed-key" name="key">
+				<option value="">Any key</option>
+				for _, k := range p.keys {
+					<option value={ k.id } selected?={ k.id == p.filter.key }>{ k.label }</option>
+				}
+			</select>
+		</div>
+		<div class="filter">
+			<label for="feed-outcome">Outcome</label>
+			<select id="feed-outcome" name="outcome">
+				<option value="">Every outcome</option>
+				<option value={ outcomeForwarded } selected?={ p.filter.outcome == outcomeForwarded }>Forwarded</option>
+				<option value={ outcomeRefused } selected?={ p.filter.outcome == outcomeRefused }>Refused</option>
+			</select>
+		</div>
+		<button type="submit" class="button">Show</button>
+		if p.filter != (feedFilter{}) {
+			<a class="filter-clear" href="/ui/feed" hx-get="/ui/feed" hx-target="#pane" hx-push-url="true">Show everything</a>
+		}
+	</form>
+}
+
+templ feedRow(l eventLine) {
+	<tr
+		class={ "entry", templ.KV("is-critical", l.mark != nil && l.mark.tone == "critical"), templ.KV("is-warn", l.mark != nil && l.mark.tone == "warn") }
+		data-row={ l.id }
+		data-at={ strconv.FormatInt(l.event.Time.UnixMilli(), 10) }
+	>
+		<td>
+			<span class="cell-main">
+				@relTime(l.event.Time)
+			</span>
+			<span class="cell-sub">
+				<time datetime={ l.event.Time.UTC().Format(time.RFC3339) }>{ utcClock(l.event.Time) }</time>
+			</span>
+		</td>
+		<td>
+			<span class="cell-main">
+				if l.event.KeyID == "" || l.event.UnidentifiedKey {
+					(no key)
+				} else if path := keyPath(l.event.KeyID); path != "" {
+					<a href={ link(path) } hx-get={ link(path) } hx-target="#workspace" hx-push-url="true">
+						@untrusted(keyLabel(l.event.KeyName, l.event.KeyID))
+					</a>
+				} else {
+					@untrusted(keyLabel(l.event.KeyName, l.event.KeyID))
+				}
+			</span>
+			<span class="cell-sub">
+				@untrusted(clientText(l.event.Client))
+			</span>
+		</td>
+		<td>
+			<span class="cell-main" title={ visible(fromPlace(l.event)) }>
+				if place := fromPlace(l.event); place != "" {
+					@untrusted(place)
+				} else {
+					<span class="none">Place unknown</span>
+				}
+			</span>
+			<span class="cell-sub">
+				if l.event.ClientAddressWithheld {
+					address hidden
+				} else {
+					@untrusted(l.event.ClientAddress)
+				}
+			</span>
+		</td>
+		<td>
+			<span class="cell-main" title={ visible(l.event.Operation) }>
+				@untrusted(l.event.Operation)
+			</span>
+			<span class="cell-sub" title={ visible(l.event.Model) }>
+				@untrusted(l.event.Model)
+			</span>
+		</td>
+		<td class="result">
+			<span class="cell-main outcome" title={ visible(outcomeLine(l.event)) }>
+				@untrusted(outcomeLine(l.event))
+			</span>
+			if l.mark != nil {
+				<span class={ "mark", "tone-" + l.mark.tone }>
+					if l.mark.tone == "critical" {
+						@icon(iconCritical)
+					} else {
+						@icon(iconHigh)
+					}
+					if l.mark.path != "" {
+						<a href={ link(l.mark.path) } hx-get={ link(l.mark.path) } hx-target="#workspace" hx-push-url="true">
+							@untrusted(l.mark.why)
+						</a>
+					} else {
+						@untrusted(l.mark.why)
+					}
+				</span>
+			} else if l.event.RefusalCode != "" {
+				<span class="cell-sub">
+					@untrusted(refusalText(l.event.RefusalCode))
+				</span>
+			}
+		</td>
+	</tr>
+}
+
+// feedEnd is under the table, where the oldest rows are let go.
+templ feedEnd(f feedFilter) {
+	<div class="entries-end">
+		<p>{ "This page begins with the newest " + strconv.Itoa(feedStartsWith) + " requests and keeps up to " + strconv.Itoa(keptEntries) + ", letting the oldest go. A page that falls behind is told how many it missed: kman leaves them out of it rather than slow your apps, and stores them all the same. Older ones are in the stored events:" }</p>
+		@command(cmdOlderEvents(olderEvents, f.key, f.outcome))
+	</div>
+}
+
+// feedMissed says that the server dropped events for this page. It lies in the
+// bar above the rows, so that saying so moves none of them.
+templ feedMissed(n int64, path string) {
+	<span class="missed tone-warn" title="This page fell behind, so kman left them out rather than slow your apps. They are stored all the same.">
+		@icon(iconHigh)
+		<strong>{ counted(n, "request") + " missed" }</strong>
+		<span>as this page fell behind.</span>
+		<a href={ link(path) }>Load the newest</a>
+	</span>
+}

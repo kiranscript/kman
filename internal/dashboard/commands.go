@@ -69,3 +69,51 @@ func cmdResetCanary(id string) []string { return []string{"kman", "canary", "res
 func cmdExposeAddresses() []string {
 	return []string{"kman", "settings", "set", "expose_client_addresses", "true"}
 }
+
+// auditNarrowed adds the audit log's filters.
+func auditNarrowed(words []string, actor, action string) []string {
+	if actor != "" {
+		words = append(words, "--actor", actor)
+	}
+	if action != "" {
+		words = append(words, "--action", action)
+	}
+	return words
+}
+
+func cmdFollowAudit(actor, action string) []string {
+	return auditNarrowed([]string{"kman", "audit", "--follow"}, actor, action)
+}
+
+// cmdAuditBefore lists the entries older than the one with id before.
+func cmdAuditBefore(before int64, limit int, actor, action string) []string {
+	return auditNarrowed([]string{"kman", "audit", "--limit", strconv.Itoa(limit), "--before", strconv.FormatInt(before, 10)}, actor, action)
+}
+
+// eventsNarrowed adds the feed's filters; outcome is "", "forwarded" or
+// "refused".
+func eventsNarrowed(words []string, key, outcome string) []string {
+	if key != "" {
+		words = append(words, "--key", key)
+	}
+	if outcome != "" {
+		words = append(words, "--"+outcome)
+	}
+	return words
+}
+
+func cmdFollowEvents(key, outcome string) []string {
+	return eventsNarrowed([]string{"kman", "events", "--follow"}, key, outcome)
+}
+
+// cmdOlderEvents lists the stored events, newest first.
+func cmdOlderEvents(limit int, key, outcome string) []string {
+	return eventsNarrowed([]string{"kman", "events", "--limit", strconv.Itoa(limit)}, key, outcome)
+}
+
+// cmdSetPrice gives a model a price on an upstream. The operator fills in the
+// three values; as they stand, the shell takes them as text and kman refuses
+// them.
+func cmdSetPrice(model, upstream string) []string {
+	return []string{"kman", "price", "set", model, "--upstream", upstream, "--input", "<dollars>", "--output", "<dollars>", "--max-output", "<tokens>"}
+}

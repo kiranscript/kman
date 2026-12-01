@@ -153,7 +153,7 @@ func newGateInstall(t *testing.T) gateInstall {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	svc := admin.New(admin.Options{Store: db, Now: now})
+	svc := admin.New(admin.Options{Store: db, Now: now, Prices: freshPrices(now)})
 	token, err := svc.CreateAdminToken(admin.WithCaller(t.Context(), admin.Caller{Actor: "system:test"}), admin.CreateAdminTokenRequest{Name: "owner"})
 	if err != nil {
 		t.Fatal(err)
@@ -383,5 +383,12 @@ func TestVendoredHtmxChecksums(t *testing.T) {
 		if got := fmt.Sprintf("%x", sha256.Sum256(raw)); got != want {
 			t.Errorf("%s SHA-256 = %s, want %s", name, got, want)
 		}
+	}
+}
+
+// freshPrices is a price table made now, which every install has.
+func freshPrices(now func() time.Time) func() admin.PriceTable {
+	return func() admin.PriceTable {
+		return admin.PriceTable{GeneratedAt: now(), StaleAfter: 60 * 24 * time.Hour}
 	}
 }

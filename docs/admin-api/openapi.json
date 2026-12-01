@@ -248,6 +248,30 @@
         ],
         "type": "object"
       },
+      "AuditNames": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "description": "Every action with an entry, in order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "actors": {
+            "description": "Every actor with an entry, in order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "actors",
+          "actions"
+        ],
+        "type": "object"
+      },
       "AuditPage": {
         "additionalProperties": false,
         "properties": {
@@ -258,7 +282,7 @@
             "type": "array"
           },
           "more": {
-            "description": "Whether the log holds more entries beyond this page: after it, or before it with latest.",
+            "description": "Whether the log holds more entries that match beyond this page: after it, or before it with latest or before.",
             "type": "boolean"
           }
         },
@@ -3142,6 +3166,34 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "description": "Return the newest entries older than the one with this id: the first of the page before. after must then be 0.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Only entries by this actor, matched whole: an admin token's name, or system:<what>.",
+            "in": "query",
+            "name": "actor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only entries of this action, matched whole, such as key.rotate.",
+            "in": "query",
+            "name": "action",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -3166,7 +3218,35 @@
             "description": "An error"
           }
         },
-        "summary": "Read a page of the audit log, oldest entry first"
+        "summary": "Read a page of the audit log, oldest entry first, narrowed by actor or action"
+      }
+    },
+    "/admin/v1/audit/names": {
+      "get": {
+        "operationId": "listAuditNames",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditNames"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "List every actor and action the audit log holds"
       }
     },
     "/admin/v1/backup": {

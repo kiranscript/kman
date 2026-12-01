@@ -34,6 +34,7 @@ type API interface {
 	UpdateSettings(ctx context.Context, req SettingsUpdate) (Settings, error)
 
 	Audit(ctx context.Context, req AuditQuery) (AuditPage, error)
+	AuditNames(ctx context.Context) (AuditNames, error)
 
 	AddUpstream(ctx context.Context, req AddUpstreamRequest) (Upstream, error)
 	ListUpstreams(ctx context.Context) (UpstreamList, error)
@@ -180,6 +181,8 @@ type Service struct {
 	bus          *events.Bus
 	streamBuffer int
 	streams      *streams
+	// watched are the streams of WatchEvents.
+	watched *streams
 
 	// publishing holds a command from its transaction to its publish, so
 	// memory sees commands in the order they committed. The request path
@@ -192,7 +195,7 @@ type Service struct {
 
 // New returns the admin service over opts.Store.
 func New(opts Options) *Service {
-	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams()}
+	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams(maxEventStreams), watched: newStreams(maxWatchedStreams)}
 	s.settle = make(chan struct{}, 1)
 	s.dashboardOrigin = opts.DashboardOrigin
 	s.dashboard.links = make(map[token.Hash]dashboardCredential)

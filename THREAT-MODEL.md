@@ -148,7 +148,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ## Dashboard
 
-The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, and so are the key list, the key pages and creating a key (#158); the other data pages follow in #159 through #162, each in place of a stub that names the command to use. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
+The sign-in and session shell (#155), and the page script, the live stream and the design system the pages are built from (#156), are built; so are the tests marked for those two tickets. Needs attention and the incident pages (#157) are built, with their actions, so are the key list, the key pages and creating a key (#158), and the live feed, the audit log and the price notes (#160), which only read; the other data pages follow in #159 through #162, each in place of a stub that names the command to use. The dashboard ships with M3 (`v0.3.0`). This section is the design its build tickets implement, with the reasons in [ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md). Each test’s ticket identifies the build step that adds or extends it. The tests that drive a browser run in their own CI job.
 
 The dashboard adds two actors to the table above: **a web page the operator visits**, which can make their browser send requests, and **a server on another port of the operator's machine**, which their browser may talk to. What the attacker is after is the operator's session, because a session can do most of what an operator can.
 
@@ -163,6 +163,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 - Templates (templ) escape every value for where it lands. Nothing bypasses that: no `templ.Raw`, no `templ.SafeURL` of a value that is not a constant. A value kman did not mint or validate never goes into a URL, an `hx-` attribute, a style or a script.
 - Control and bidirectional-override characters, and the other characters that do not show (zero-width ones, line separators, broken bytes), are written as their numbers, and each such string is isolated (`<bdi>`), so it cannot reorder the text around it. That element also carries `hx-disable`, so htmx ignores attributes inside it. A command that holds such a character is shown with the number and offers no copy button, since a pasted line break would run a command; a command's words are quoted for a shell.
 - A live update carries HTML the same templates made, inside the stream, and the page asks for nothing because one arrived.
+- The audit log's filters are part of its address, and only a value made of letters, digits, `.`, `_` and `-` goes into one. The command shown for a model without a price is not offered for a name that is not a plain id, or that a shell command would read as a flag.
 - The policy allows scripts and styles only from kman's own files, with no inline and no `eval`, and htmx is set to run nothing from swapped content.
 - Earlier layers narrow two fields: an event keeps only a reduced **client** ([ADR 0012](docs/adr/0012-an-event-records-the-calling-client-reduced.md)) and only a model name that is a plain id. The templates do not rely on it.
 
@@ -171,7 +172,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | Test | Proves | Ticket |
 |---|---|---|
 | `TestClientOfDropsWhateverAnAppPutInItsUserAgentThatItShouldNotHave`, `FuzzClientOf` | A client holds only a product name and a number | passes today |
-| `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally, the layout holds. So far on Needs attention, the incident pages, the key list and pages (a canary's among them), creating a key, their confirmations and the show-once secrets | #157, extended by #158 to #162 |
+| `TestDashboardHostileDataRunsNoScript` | Every field above, seeded straight into the store with payloads: no script ran, no violation fired, no request the test did not make, the text shows literally, the layout holds. So far on Needs attention, the incident pages, the key list and pages (a canary's among them), creating a key, their confirmations, the show-once secrets, every column of the live feed and the audit log (as loaded and as it arrives) and the price notes | #157, extended by #158 to #162 |
 | `TestHostileFieldsAreShownSomewhere` | Every seeded field is shown by a page of that test, or is listed as waiting for its page | #157, extended by #158 to #162 |
 | `TestDashboardLint` | No `templ.Raw`, non-constant `SafeURL`, inline script or style, `hx-on`, `unsafe-*` or polling; no request or event stream made by script except the stream and the two checks of `static/live.js`, to constant addresses | #155, #156 |
 | `TestTextSomeoneElseChoseIsShownAsItIs`, `FuzzUntrustedText`, `TestACommandIsQuotedForAShell` | Text someone else chose becomes no markup and no unseen character, and a command made of it is quoted, or not offered to copy | #156 |
@@ -279,7 +280,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestRotatingShowsTheNewSecretOnceWithTheAppsThatNeedIt`, `TestACompromiseShowsEveryNewSecretOnce` | A new secret is only in the modal of the answer to the POST, a plain form without the page's script changes nothing, and a credential given is neither shown back nor logged | #157 |
 | `TestBackAfterSignOutShowsNoData` | A restored page reloads to sign-in | #156 |
 | `TestCreatingAKeyIsReviewedThenShownOnceWithTheLinesForTheApp`, `TestDashboardBrowserCreatesAKeyAndWatchesItsFirstRequest` | A key made on the dashboard is only in the modal of the answer to the confirmed form, never in its review, a later page, the address or storage, and a plain form without the page's script makes none | #158 |
-| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #161 |
+| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages, and the live feed and audit log while keys are used and admin tokens made, so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #160, #161 |
 
 **What is left.** The clipboard and its history, browser extensions, a password manager's offer to save what you pasted, the screen, and the browser's memory. A page restored from the back/forward cache is visible for the moment before it reloads (without secrets). `TestDashboardBackShowsNoSecret` runs this on the finished dialog in Chrome; the checks of Edge, Firefox and Safari were run on one script-inserted node.
 
@@ -322,6 +323,22 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 **What is left.** **While kman is not running, whoever listens on its port is the dashboard** as far as a browser can tell, over plain HTTP: it can show a sign-in page that asks for an admin token, and a pasted token is the operator's whole authority and works when kman is back. **It can also leave something behind.** In the [browser checks](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#what-the-browsers-do), a page it cached was still shown in Chrome, Edge and Firefox after the real server returned (Safari, driven by WebDriver, asked again, which may be WebDriver's doing), and a service worker it registered stayed in all four browsers, until `Clear-Site-Data` or, for most workers, an unregistering script removed it. kman's clearing is not complete: a worker registered to hold on can keep answering, the sign-in link included, until the browser next fetches its script, and a cached page at a fixed address is shown until something clears it. A page like that can act as you after you sign in.
 
 So: if `kman serve` fails because its port is taken, or you opened the dashboard while kman was down on a machine others use, **clear the browser's data for the dashboard's origin**, sign in with a link from `kman dashboard`, and rotate any admin token you pasted. HTTPS on the listener stops another process posing as the dashboard, as long as it cannot read the key. The same listener can catch the CLI's token, which is older than the dashboard. With a published container port, a tunnel you made yourself, WSL2, Docker Desktop or a virtual machine's port forwarding, kman cannot hold the browser's loopback addresses: whoever else listens there is the dashboard even while kman runs. Root, and anyone who can read your files, are not defended against.
+
+### A flood of requests, watched from the dashboard
+
+**Wants.** To slow the proxy, or to hide a use of a key, by sending more requests than an open page can take, with or without a key.
+
+**What kman does.** The live feed loses events before it ever waits: each page has a bounded subscription of its own on the event bus ([ADR 0011](docs/adr/0011-the-live-event-feed-drops-for-a-slow-client-and-never-waits.md)), counted apart from the admin API's streams, at most 6 pages a session and 64 in all, and the page says how many it missed. A page keeps 500 rows. The events themselves are stored whatever a page shows.
+
+**Evidence.**
+
+| Test | Proves | Ticket |
+|---|---|---|
+| `TestWatchedEventStreamsAreCountedApartFromTheAdminAPIs` | Open pages leave the admin API its event streams, and are bounded themselves | #160 |
+| `TestAFeedThatFallsBehindSaysHowManyRequestsItMissed` | A page that does not keep up shows what arrived and the count of what did not, which together are everything sent | #160 |
+| `TestTenThousandRequestsDoNotSlowTheFeed` | The page stays quick and keeps 500 rows | #160 |
+
+**What is left.** A flood pushes what matters off the 500 rows, and the bus itself can drop events when its own queue is full (counted in `/metrics`, not on the page). Incidents and alerts do not depend on the page. A mark says what resembles an incident, not that it is part of it, and an unmarked request is not thereby yours.
 
 ### A stolen session
 

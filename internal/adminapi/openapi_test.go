@@ -159,6 +159,7 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 		"get /admin/v1/keys/{id}/places":              "listKeyPlaces",
 		"get /admin/v1/keys/{id}/callers":             "listKeyCallers",
 		"get /admin/v1/keys/{id}/rotations":           "listKeyRotations",
+		"get /admin/v1/audit/names":                   "listAuditNames",
 		"get /admin/v1/events":                        "listEvents",
 		"get /admin/v1/events/stream":                 "streamEvents",
 		"get /admin/v1/canaries":                      "listCanaries",
@@ -179,8 +180,8 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 			t.Errorf("%s has operationId %q, want %q", want, ops[want], id)
 		}
 	}
-	if len(ops) != 61 {
-		t.Errorf("the document has %d operations, want 61: %v", len(ops), ops)
+	if len(ops) != 62 {
+		t.Errorf("the document has %d operations, want 62: %v", len(ops), ops)
 	}
 	// The live feed is server-sent events, not JSON.
 	if _, ok := doc.Paths["/admin/v1/events/stream"]["get"].Responses["200"].Content["text/event-stream"]; !ok {
@@ -255,7 +256,8 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 	for _, p := range audit.Parameters {
 		params[p.In+" "+p.Name] = p.Schema.Type
 	}
-	if params["query after"] != "integer" || params["query limit"] != "integer" || params["query latest"] != "boolean" || len(params) != 3 {
+	if params["query after"] != "integer" || params["query limit"] != "integer" || params["query latest"] != "boolean" ||
+		params["query before"] != "integer" || params["query actor"] != "string" || params["query action"] != "string" || len(params) != 6 {
 		t.Errorf("listAudit's parameters = %v", params)
 	}
 	if sec := doc.Paths["/admin/v1/openapi.json"]["get"].Security; sec == nil || len(*sec) != 0 {

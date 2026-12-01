@@ -214,8 +214,22 @@ func (c *client) Audit(ctx context.Context, req admin.AuditQuery) (admin.AuditPa
 	if req.Latest {
 		q.Set("latest", "true")
 	}
+	if req.Before != 0 {
+		q.Set("before", strconv.FormatInt(req.Before, 10))
+	}
+	if req.Actor != "" {
+		q.Set("actor", req.Actor)
+	}
+	if req.Action != "" {
+		q.Set("action", req.Action)
+	}
 	var out admin.AuditPage
 	return out, c.do(ctx, "GET", "/audit", q, nil, &out)
+}
+
+func (c *client) AuditNames(ctx context.Context) (admin.AuditNames, error) {
+	var out admin.AuditNames
+	return out, c.do(ctx, "GET", "/audit/names", nil, nil, &out)
 }
 
 func (c *client) AddUpstream(ctx context.Context, req admin.AddUpstreamRequest) (admin.Upstream, error) {

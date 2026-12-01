@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -41,15 +42,73 @@ func (tx *Tx) AppendAudit(e AuditEntry) (int64, error) {
 	return id, nil
 }
 
+// An AuditFilter picks audit entries. A field left empty narrows nothing.
+type AuditFilter struct {
+	AfterID, BeforeID int64 // entries with ids above, and below, these
+	Actor, Action     string
+	// Newest takes the newest entries that match, not the oldest.
+	Newest bool
+}
+
+// ListAuditEntries returns up to limit entries that match f, oldest first.
+func (tx *Tx) ListAuditEntries(f AuditFilter, limit int) ([]AuditEntry, error) {
+	where, args := []string{"id > ?"}, []any{f.AfterID}
+	if f.BeforeID > 0 {
+		where, args = append(where, "id < ?"), append(args, f.BeforeID)
+	}
+	if f.Actor != "" {
+		where, args = append(where, "actor = ?"), append(args, f.Actor)
+	}
+	if f.Action != "" {
+		where, args = append(where, "action = ?"), append(args, f.Action)
+	}
+	query := `SELECT ` + auditColumns + ` FROM audit_log WHERE ` + strings.Join(where, " AND ") + ` ORDER BY id`
+	if f.Newest {
+		query = `SELECT * FROM (` + query + ` DESC LIMIT ?) ORDER BY id`
+	} else {
+		query += ` LIMIT ?`
+	}
+	return tx.auditEntries(query, append(args, limit)...)
+}
+
 // AuditEntries returns up to limit entries with ids above afterID, oldest
 // first. Pass afterID 0 to start from the beginning.
 func (tx *Tx) AuditEntries(afterID int64, limit int) ([]AuditEntry, error) {
-	return tx.auditEntries(`SELECT `+auditColumns+` FROM audit_log WHERE id > ? ORDER BY id LIMIT ?`, afterID, limit)
+	return tx.ListAuditEntries(AuditFilter{AfterID: afterID}, limit)
 }
 
 // LatestAuditEntries returns the newest limit entries, oldest first.
 func (tx *Tx) LatestAuditEntries(limit int) ([]AuditEntry, error) {
-	return tx.auditEntries(`SELECT * FROM (SELECT `+auditColumns+` FROM audit_log ORDER BY id DESC LIMIT ?) ORDER BY id`, limit)
+	return tx.ListAuditEntries(AuditFilter{Newest: true}, limit)
+}
+
+// AuditNames returns every actor and every action the log holds, each in order.
+func (tx *Tx) AuditNames() (actors, actions []string, err error) {
+	if actors, err = tx.distinct(`SELECT DISTINCT actor FROM audit_log ORDER BY actor`); err != nil {
+		return nil, nil, err
+	}
+	actions, err = tx.distinct(`SELECT DISTINCT action FROM audit_log ORDER BY action`)
+	return actors, actions, err
+}
+
+func (tx *Tx) distinct(query string) ([]string, error) {
+	rows, err := tx.tx.QueryContext(tx.ctx, query)
+	if err != nil {
+		return nil, typed(err, "list audit names")
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var s string
+		if err := rows.Scan(&s); err != nil {
+			return nil, typed(err, "list audit names")
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, typed(err, "list audit names")
+	}
+	return out, nil
 }
 
 // AuditEntriesOf returns every entry of action about one target, the newest

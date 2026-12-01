@@ -46,7 +46,9 @@ func TestEveryPaneHasAURLThatReloads(t *testing.T) {
 			t.Errorf("%s: pane fragment %q", path, pane)
 		}
 		workspace := in.fragment(c, path, "workspace").Body.String()
-		if !strings.Contains(workspace, `<main id="pane"`) || !strings.Contains(workspace, `class="list"`) || strings.Contains(workspace, `class="rail"`) ||
+		// The feed and the audit log take the full width: no list is beside them.
+		wide := path == "/ui/feed" || path == "/ui/audit"
+		if !strings.Contains(workspace, `<main id="pane"`) || strings.Contains(workspace, `class="list"`) == wide || strings.Contains(workspace, `class="rail"`) ||
 			strings.Contains(workspace, "kman-page") {
 			t.Errorf("%s: workspace fragment %q", path, workspace)
 		}

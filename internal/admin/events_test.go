@@ -410,6 +410,54 @@ func TestTooManyOpenStreamsAreRefusedUntilOneCloses(t *testing.T) {
 	}
 }
 
+// The dashboard bounds its own followers, so theirs are counted apart from the
+// admin API's (ADR 0016): neither side's streams use up the other's.
+func TestWatchedEventStreamsAreCountedApartFromTheAdminAPIs(t *testing.T) {
+	in, k := feedFixture(t)
+	bus := in.withBus(t, events.Options{})
+	for {
+		s, err := in.svc.StreamEvents(as("owner"), admin.EventStreamQuery{})
+		if err != nil {
+			break
+		}
+		t.Cleanup(s.Close)
+	}
+	watch := func() (admin.EventStream, error) {
+		return in.svc.WatchEvents(as("owner"), admin.EventStreamQuery{Key: k.ID, Kind: admin.EventRefused})
+	}
+	var open []admin.EventStream
+	for range 64 { // as many as the dashboard may hold at once
+		s, err := watch()
+		if err != nil {
+			t.Fatalf("watcher %d: %v", len(open)+1, err)
+		}
+		t.Cleanup(s.Close)
+		open = append(open, s)
+	}
+	if _, err := watch(); code(err) != admin.CodeConflict {
+		t.Errorf("a watcher past the most: %v, want a conflict", err)
+	}
+
+	// It carries what a stream with the same filters does.
+	bus.Emit(newEvent(k.ID, events.KindRequest, ""))
+	bus.Emit(newEvent(k.ID, events.KindBlocked, "key_disabled"))
+	if e := <-open[0].Events(); e.RefusalCode != "key_disabled" || e.KeyName != "my-app" || e.ClientAddress != "" || !e.ClientAddressWithheld {
+		t.Errorf("watched event = %+v", e)
+	}
+	if _, err := in.svc.WatchEvents(context.Background(), admin.EventStreamQuery{}); code(err) != admin.CodeUnauthorized {
+		t.Errorf("watching without a caller: %v", err)
+	}
+	// kman stopping ends them with the rest.
+	in.svc.StopEventStreams()
+	for _, s := range open {
+		for range s.Events() {
+		}
+	}
+	if _, err := watch(); code(err) != admin.CodeConflict {
+		t.Errorf("watching while kman stops: %v, want a conflict", err)
+	}
+}
+
 // A client that does not read never holds up the request path, and what it
 // missed is counted, in its stream and in the bus's drops by subscriber.
 func TestASlowStreamLosesEventsNotTheRequestPathAndTheDropsAreCounted(t *testing.T) {

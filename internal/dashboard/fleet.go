@@ -127,8 +127,6 @@ func lastFrom(s admin.KeyLastSeen) string {
 // asLabel is an autonomous system as pages name it.
 func asLabel(asn, org string) string { return strings.TrimSpace("AS" + asn + " " + org) }
 
-func keyPath(id string) string { return "/ui/keys/" + id }
-
 func (f fleet) rows(ctx context.Context) []listRow {
 	rows := make([]listRow, 0, len(f.keys))
 	for _, k := range f.keys {

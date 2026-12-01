@@ -16,7 +16,7 @@ templ allClear(a attention) {
 			<p>Add an upstream, then create a key for your app.</p>
 		} else {
 			<p class="row-note-title">
-				if len(a.atRisk) == 0 {
+				if len(a.atRisk) == 0 && len(a.unpriced) == 0 {
 					Nothing needs attention
 				} else {
 					No open incident
@@ -68,7 +68,7 @@ templ attentionSummary(a attention) {
 					<a class="button button-primary" href="/ui/upstreams" hx-get="/ui/upstreams" hx-target="#workspace" hx-push-url="true">Go to Upstreams</a>
 				</div>
 			</div>
-		} else if len(a.atRisk) == 0 {
+		} else if len(a.atRisk) == 0 && len(a.unpriced) == 0 {
 			<div class="next-step tone-good">
 				@icon(iconCheckRing)
 				<div>
@@ -87,5 +87,33 @@ templ attentionSummary(a attention) {
 				?
 			</p>
 		}
+		if len(a.unpriced) > 0 {
+			<div class="next-step tone-warn">
+				@icon(iconHigh)
+				<div>
+					<p><strong>{ noPrice(len(a.unpriced)) + "." }</strong> kman refuses requests for such a model from a key with a spend cap or a list of models.</p>
+					<a class="button" href="/ui/prices" hx-get="/ui/prices" hx-target="#pane" hx-push-url="true">Set their prices</a>
+				</div>
+			</div>
+		}
+		if a.prices.Stale {
+			<div class="next-step tone-info">
+				@icon(iconClock)
+				<div>
+					<p><strong>{ staleTitle(a.prices) + "." }</strong> Upgrade kman to get current prices. Until then spend is counted at these ones, and spend caps still hold.</p>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+// stalePrices notes in the list that the price table has grown old.
+templ stalePrices(title string) {
+	<div class="row-note">
+		<span class="row-note-icon">
+			@icon(iconClock)
+		</span>
+		<p class="row-note-title">{ title }</p>
+		<p>Upgrade kman to get current prices.</p>
 	</div>
 }

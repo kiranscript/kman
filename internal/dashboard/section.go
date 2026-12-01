@@ -58,6 +58,9 @@ type view struct {
 	// path is the pane's own, which a response to a POST must set: the page
 	// returns to it after signing in again. A GET's is the request's.
 	path string
+	// push is the address a GET of a form is answered with: the page the form
+	// asked for, which the browser shows and a reload reaches again.
+	push string
 }
 
 // register adds a section to the rail and its routes to the mux.
@@ -108,6 +111,15 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, sectionID strin
 	}
 	if r.Method == http.MethodPost && v.path != "" {
 		addressChanged(w, v.path)
+	}
+	if v.push != "" && v.status < 400 {
+		v.path = returnPath(v.push)
+		if r.Header.Get("HX-Request") != "true" {
+			w.Header().Set("Location", v.path)
+			w.WriteHeader(http.StatusSeeOther)
+			return
+		}
+		w.Header().Set("HX-Push-Url", v.path)
 	}
 	if v.status == 0 {
 		v.status = http.StatusOK

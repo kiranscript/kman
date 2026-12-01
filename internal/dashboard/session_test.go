@@ -56,7 +56,10 @@ func (in *install) advance(d time.Duration) { in.now.Add(int64(d / time.Second))
 
 func (in *install) serve(t *testing.T, raw string) {
 	t.Helper()
-	in.svc = admin.New(admin.Options{Store: in.db, Now: in.clock, DashboardOrigin: func() (string, string) { return raw, "8081" }})
+	in.svc = admin.New(admin.Options{Store: in.db, Now: in.clock, DashboardOrigin: func() (string, string) { return raw, "8081" },
+		Prices: func() admin.PriceTable {
+			return admin.PriceTable{GeneratedAt: in.clock(), StaleAfter: 60 * 24 * time.Hour}
+		}})
 	o, err := dashboard.ParseOrigin(raw, false)
 	if err != nil {
 		t.Fatal(err)
