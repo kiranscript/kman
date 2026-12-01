@@ -1,0 +1,312 @@
+package dashboard
+
+templ editButton(id string) {
+	<a class="button" href={ link(editKeyPath(id)) } hx-get={ link(editKeyPath(id)) } hx-target="#pane" hx-push-url="true">Edit policy…</a>
+}
+
+templ editPane(p *editPage) {
+	@paneHeader(paneHead{title: "Edit the policy of " + p.label(), meta: editMeta(p)})
+	if !p.policy.unknown {
+		@liveRegion("policy-state", editStateOf(p.key))
+	}
+	if p.refused != nil {
+		@refusal(*p.refused)
+	}
+	if p.conflict != nil {
+		@editConflict(p.conflict)
+	}
+	switch  {
+		case p.policy.unknown:
+			<div class="callout tone-warn">
+				@icon(iconHigh)
+				<div class="callout-body">
+					<p><strong>This policy holds settings this page does not know, so it cannot be edited here.</strong> A newer kman may have written it. Read it whole, and change it from a terminal:</p>
+					@command(cmdShowKey(p.key.ID))
+					<p><a href={ link(keyPath(p.key.ID)) } hx-get={ link(keyPath(p.key.ID)) } hx-target="#pane" hx-push-url="true">Back to the key</a></p>
+				</div>
+			</div>
+		case p.confirm != nil:
+			<div data-edit-base={ p.base.revision }>
+				@inlineConfirm(*p.confirm)
+			</div>
+		default:
+			@policyForm(p)
+	}
+}
+
+templ editMeta(p *editPage) {
+	if p.key.Upstream != "" {
+		Forwards to
+		{ " " }
+		@untrusted(p.key.Upstream + " · credential " + p.key.Credential)
+		·
+	}
+	A change holds from the key’s next request.
+}
+
+// editState says whether the key changed since the form beside it was filled.
+// The page's script compares the two (static/pages/policy.js).
+templ editState(standing string, revoked bool) {
+	<div class="edit-state" data-edit-now={ standing }>
+		<p class="footnote" data-edit-same>Saving checks that nobody changed the key meanwhile.</p>
+		<p class="edit-changed" role="status" data-edit-differs hidden>
+			@icon(iconHigh)
+			if revoked {
+				<strong>This key was revoked elsewhere: it cannot be changed.</strong>
+			} else {
+				<strong>Changed elsewhere since you opened this. Nothing will be written over: the next step shows what changed.</strong>
+			}
+		</p>
+	</div>
+}
+
+// editConflict shows what changed elsewhere beside what the form has.
+templ editConflict(rows []bothValues) {
+	<section class="edit-conflict" tabindex="-1" data-read-first aria-labelledby="edit-conflict-title">
+		<h2 id="edit-conflict-title">
+			@icon(iconHigh)
+			This key changed while you were editing. Nothing was saved.
+		</h2>
+		<p>Compare the two. What you changed is still in the form below; change it if you need to, then review again.</p>
+		<table class="table edit-both">
+			<thead>
+				<tr>
+					<th scope="col">Setting</th>
+					<th scope="col">When you opened the form</th>
+					<th scope="col">Stored now</th>
+					<th scope="col">In your form</th>
+				</tr>
+			</thead>
+			<tbody>
+				for _, row := range rows {
+					<tr>
+						<th scope="row">{ row.label }</th>
+						<td data-label="When you opened the form">
+							@untrusted(row.opened)
+						</td>
+						<td data-label="Stored now" class={ templ.KV("is-elsewhere", row.elsewhere) }>
+							@untrusted(row.stored)
+							if row.elsewhere {
+								<span class="edit-mark">changed elsewhere</span>
+							}
+						</td>
+						<td data-label="In your form">
+							@untrusted(row.typed)
+						</td>
+					</tr>
+				}
+			</tbody>
+		</table>
+	</section>
+}
+
+// editReview is what saving would change, and what to think about first.
+templ editReview(rows []changedSetting, warnings []editWarning, note string) {
+	for _, w := range warnings {
+		<div class="callout tone-warn" role="alert">
+			@icon(iconHigh)
+			<div class="callout-body">
+				<p>
+					<strong>
+						{ w.title }
+						if w.term != "" {
+							{ " " }
+							@hint(w.term)
+						}
+					</strong>
+				</p>
+				<ul class="risks">
+					for _, line := range w.lines {
+						<li>{ line }</li>
+					}
+				</ul>
+			</div>
+		</div>
+	}
+	if note != "" {
+		<p class="footnote">{ note }</p>
+	}
+	<table class="table edit-changes">
+		<caption>What changes</caption>
+		<thead>
+			<tr>
+				<th scope="col">Setting</th>
+				<th scope="col">Now</th>
+				<th scope="col">After saving</th>
+			</tr>
+		</thead>
+		<tbody>
+			for _, row := range rows {
+				<tr>
+					<th scope="row">{ row.label }</th>
+					<td data-label="Now">
+						@untrusted(row.before)
+					</td>
+					<td data-label="After saving">
+						<strong>
+							@untrusted(row.after)
+						</strong>
+					</td>
+				</tr>
+			}
+		</tbody>
+	</table>
+}
+
+// editFields carry the form through a step.
+templ editFields(p *editPage, step string) {
+	<input type="hidden" name="step" value={ step }/>
+	@editBase(p)
+	if step == "save" {
+		<input type="hidden" name="if_revision" value={ p.base.revision }/>
+		for _, f := range policyFields() {
+			<input type="hidden" name={ f.name } value={ p.typed[f.name] }/>
+		}
+		<input type="hidden" name="ttl" value={ p.ttl }/>
+	}
+}
+
+// editBase is the key as the form was filled from it.
+templ editBase(p *editPage) {
+	<input type="hidden" name="revision" value={ p.base.revision }/>
+	<input type="hidden" name="was_policy" value={ string(p.base.policy) }/>
+	<input type="hidden" name="was_expires" value={ p.base.expiresText() }/>
+}
+
+templ policyForm(p *editPage) {
+	<form
+		class="key-form policy-form"
+		id="policy-form"
+		data-edit-base={ p.base.revision }
+		hx-post={ link(editKeyPath(p.key.ID)) }
+		hx-target="#pane"
+		method="post"
+		action={ link(editKeyPath(p.key.ID)) }
+		novalidate
+	>
+		@editFields(p, "review")
+		if len(p.problems) > 0 && p.refused == nil {
+			<p class="form-problem" role="alert" data-form-problem tabindex="-1">Nothing was changed. Correct what is marked below.</p>
+		}
+		if p.unchanged {
+			<p class="form-problem" role="alert" tabindex="-1" data-read-first>Nothing is changed yet. Change a setting, then review.</p>
+		}
+		if p.note != "" {
+			<p class="footnote">{ p.note }</p>
+		}
+		if !p.metered() {
+			<div class="callout tone-warn">
+				@icon(iconHigh)
+				<div class="callout-body">
+					<p><strong>Leave the caps and the model list empty on this key.</strong> { unmeteredWarning }</p>
+				</div>
+			</div>
+		}
+		for _, group := range policyGroups {
+			<fieldset>
+				<legend>{ group.title }</legend>
+				@policyIntro(group.title)
+				for _, f := range group.fields {
+					@policyInput(f, p.typed[f.name], p.problems[f.name])
+				}
+			</fieldset>
+		}
+		<fieldset>
+			<legend>Expiry</legend>
+			<div class="field">
+				<label for="policy-ttl">New expiry</label>
+				<p class="field-help" id="policy-ttl-help">
+					@prose(own(expiryNow(p.key)), when(p.key.ExpiresAt), own(". After that every request is refused: 401 key_expired. A new time counts from when you save, and can be no later than the longest lifetime kman allows, counted from the day the key was made."))
+				</p>
+				<select
+					id="policy-ttl"
+					name="ttl"
+					aria-describedby={ describedBy("policy-ttl", p.problems["ttl"], true) }
+					if p.problems["ttl"] != "" {
+						aria-invalid="true"
+					}
+				>
+					for _, l := range newExpiries {
+						<option value={ l.flag } selected?={ l.flag == p.ttl }>{ l.label }</option>
+					}
+				</select>
+				@fieldProblem("policy-ttl", p.problems["ttl"])
+			</div>
+		</fieldset>
+		<div class="actions">
+			<button type="submit" class="button button-primary">Review changes</button>
+			<a class="button" href={ link(keyPath(p.key.ID)) } hx-get={ link(keyPath(p.key.ID)) } hx-target="#pane" hx-push-url="true">Cancel</a>
+		</div>
+		<p class="footnote">Nothing changes until you have reviewed it and saved.</p>
+	</form>
+}
+
+// policyIntro says what a group's settings do together.
+templ policyIntro(group string) {
+	switch group {
+		case "Spend":
+			<p class="field-help">
+				A
+				{ " " }
+				@hint("Spend cap")
+				{ " " }
+				refuses requests. A
+				{ " " }
+				@hint("Soft budget")
+				{ " " }
+				only warns. A key with a cap may send only requests kman can price: any other, such as GET /v1/models, is refused with 403 unmetered_request, and a model kman has no price for with 403 unknown_model_price.
+			</p>
+		case "Where it may be used from":
+			<p class="field-help">
+				These two make the key’s
+				{ " " }
+				@hint("Address lock")
+				{ " " }
+				and a request from anywhere else is refused before it is read: the app gets 403 address_not_allowed. With networks and countries both, a request must match both. With neither, whoever has the key can use it from anywhere.
+			</p>
+	}
+}
+
+templ policyInput(f policyField, value, problem string) {
+	{{ id := "policy-" + f.name }}
+	<div class="field">
+		<label for={ id }>{ f.label }</label>
+		<p class="field-help" id={ id + "-help" }>
+			for _, line := range f.help {
+				{ line }
+			}
+		</p>
+		if f.lines > 0 {
+			<textarea
+				id={ id }
+				name={ f.name }
+				rows={ f.lines }
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy(id, problem, true) }
+				if problem != "" {
+					aria-invalid="true"
+				}
+			>{ value }</textarea>
+		} else {
+			<input
+				id={ id }
+				name={ f.name }
+				type="text"
+				value={ value }
+				if f.digits {
+					inputmode="decimal"
+				}
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy(id, problem, true) }
+				if problem != "" {
+					aria-invalid="true"
+				}
+			/>
+		}
+		@fieldProblem(id, problem)
+	</div>
+}

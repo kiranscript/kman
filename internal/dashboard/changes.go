@@ -93,7 +93,12 @@ const maxChangeForm = 64 << 10
 
 // changeForm reads the form of a change. It reports false having answered.
 func changeForm(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxChangeForm)
+	return limitedForm(w, r, maxChangeForm)
+}
+
+// limitedForm is changeForm for a form of at most limit bytes.
+func limitedForm(w http.ResponseWriter, r *http.Request, limit int64) (url.Values, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 	// The query of the address is not part of what was confirmed.
 	r.URL.RawQuery = ""
 	if err := r.ParseForm(); err != nil {

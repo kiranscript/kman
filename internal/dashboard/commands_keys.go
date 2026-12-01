@@ -25,6 +25,20 @@ func cmdCreateKey(k newKey) []string {
 	return words
 }
 
+// cmdUpdateKey changes a key's policy, its expiry or both, and only while both
+// are as they were at the revision. policy is "" and ttl "" when it is not
+// changed.
+func cmdUpdateKey(key, policy, ttl, revision string) []string {
+	words := []string{"kman", "key", "update", key}
+	if policy != "" {
+		words = append(words, "--policy", policy)
+	}
+	if ttl != "" {
+		words = append(words, "--ttl", ttl)
+	}
+	return append(words, "--if-revision", revision)
+}
+
 // cmdAddUpstream connects a provider. It asks for the provider's key: a secret
 // is never part of a command.
 func cmdAddUpstream() []string {

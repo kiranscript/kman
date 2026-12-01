@@ -24,6 +24,7 @@ type keyPageAdmin interface {
 	ListUpstreams(context.Context) (admin.UpstreamList, error)
 	ListIncidents(context.Context, admin.IncidentQuery) (admin.IncidentList, error)
 	GetKey(context.Context, admin.KeyRef) (admin.Key, error)
+	UpdateKey(context.Context, admin.KeyUpdate) (admin.Key, error)
 	GetCanary(context.Context, admin.CanaryRef) (admin.Canary, error)
 	Places(context.Context, admin.PlaceQuery) (admin.KeyPlaces, error)
 	KeyCallers(context.Context, admin.KeyRef) (admin.KeyCallers, error)
@@ -172,6 +173,9 @@ func (p *keyPage) view() view {
 }
 
 func (s *Server) keyView(r *http.Request) (view, error) {
+	if id, ok := editPath(r.URL.Path); ok {
+		return s.editView(r, id)
+	}
 	id, action, option, ok := parseKeyPath(r.URL.Path)
 	if !ok {
 		return missingKey(), nil
@@ -189,6 +193,9 @@ func (s *Server) keyView(r *http.Request) (view, error) {
 // keyUpdates are the parts of a key's page, kept current. A confirmation is not
 // among them, so one that is open stays as it is.
 func (s *Server) keyUpdates(ctx context.Context, path string) ([]update, error) {
+	if id, ok := editPath(path); ok {
+		return s.editUpdates(ctx, id)
+	}
 	id, _, _, ok := parseKeyPath(path)
 	if !ok {
 		return nil, nil
@@ -289,6 +296,10 @@ func init() {
 	}
 }
 
+// editable says the key's policy and expiry can be changed: a revoked key is
+// over, and a canary is held to nothing.
+func editable(k admin.Key) bool { return k.Kind != canaryKind && k.Status != admin.KeyRevoked }
+
 // offers are the actions the key takes as it stands. A revoked key is over. A
 // canary is armed again once it fired, or revoked: nothing else may change what
 // its use looks like.
@@ -318,6 +329,10 @@ func (p *keyPage) confirmation() *confirmation {
 
 // keyChange takes the form of a confirmation.
 func (s *Server) keyChange(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
+	if id, ok := editPath(r.URL.Path); ok {
+		s.editChange(w, r, id)
+		return
+	}
 	id, name, option, ok := parseKeyPath(r.URL.Path)
 	if !ok || name == "" {
 		s.respond(w, r, "keys", missingKey())

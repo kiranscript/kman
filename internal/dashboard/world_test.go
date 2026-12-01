@@ -53,7 +53,10 @@ func (d *live) furnish(o admin.Options) {
 		t.Fatal(err)
 	}
 	reg := registry.New()
-	o.Vault, o.Presets, o.NormalizePolicy, o.Apply, o.Spend = keys, profiles.Presets(), policy.Normalize, reg.Apply, d.spend
+	if o.NormalizePolicy == nil {
+		o.NormalizePolicy = policy.Normalize
+	}
+	o.Vault, o.Presets, o.Apply, o.Spend = keys, profiles.Presets(), reg.Apply, d.spend
 	o.Prices = d.prices
 	d.bus = runBus(t)
 	o.Events = d.bus
