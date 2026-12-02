@@ -59,6 +59,7 @@ type UsageRow struct {
 }
 
 const hourMS = int64(time.Hour / time.Millisecond)
+const dayMS = 24 * hourMS
 
 // AddEvents stores the events, adds what they used to usage_hourly, and adds
 // where they came from to their keys' places, in this transaction, so a batch is
@@ -86,6 +87,7 @@ func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 	usage := map[usageKey]*UsageRow{}
 	var order []usageKey
 	places := newPlaceTally()
+	callers := map[callerKey]*callerBucket{}
 	learning := map[string]time.Time{} // the earliest forwarded request of each key in the batch
 	var learners []string
 	for i, r := range rows {
@@ -103,6 +105,20 @@ func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 			continue
 		}
 		k := usageKey{r.KeyID, toMilli(r.Time) / hourMS * hourMS}
+		for _, span := range callerSpans {
+			ck := callerKey{key: r.KeyID, span: span, start: toMilli(r.Time) / span * span, client: r.Client, country: r.Country, asn: r.ASN}
+			c := callers[ck]
+			if c == nil {
+				c = &callerBucket{first: toMilli(r.Time), last: toMilli(r.Time)}
+				callers[ck] = c
+			}
+			c.first, c.last = min(c.first, toMilli(r.Time)), max(c.last, toMilli(r.Time))
+			if r.Kind == "blocked" {
+				c.blocked++
+			} else {
+				c.requests++
+			}
+		}
 		u := usage[k]
 		if u == nil {
 			u = &UsageRow{}
@@ -151,6 +167,18 @@ func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 			return nil, typed(err, "add usage of key "+k.key)
 		}
 	}
+	for ck, c := range callers {
+		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO caller_buckets (key_id, span, start, client, country, asn, requests, blocked, first_seen, last_seen)
+			VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+			ON CONFLICT (key_id, span, start, client, country, asn) DO UPDATE SET
+				requests = requests + excluded.requests,
+				blocked = blocked + excluded.blocked,
+				first_seen = MIN(first_seen, excluded.first_seen),
+				last_seen = MAX(last_seen, excluded.last_seen)`,
+			ck.key, ck.span, ck.start, ck.client, ck.country, ck.asn, c.requests, c.blocked, c.first, c.last); err != nil {
+			return nil, typed(err, "add callers of key "+ck.key)
+		}
+	}
 	for _, key := range learners {
 		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO key_learning (key_id, started_at) VALUES (?1, ?2)
 			ON CONFLICT (key_id) DO UPDATE SET started_at = MIN(started_at, excluded.started_at)`, key, toMilli(learning[key])); err != nil {
@@ -164,6 +192,16 @@ type usageKey struct {
 	key  string
 	hour int64
 }
+
+// callerKey and callerBucket are what a batch adds to a row of caller_buckets.
+type callerKey struct {
+	key             string
+	span, start     int64
+	client, country string
+	asn             int64
+}
+
+type callerBucket struct{ requests, blocked, first, last int64 }
 
 func boolInt(b bool) int {
 	if b {
@@ -336,7 +374,38 @@ type CallerRow struct {
 // KeyCallers is who called a key at or after since, the most recently seen
 // first, at most limit of them. total is how many there are. With byAddress,
 // callers also differ by client address; without it no address is read.
+//
+// Without byAddress it reads the whole days of the window from caller_buckets,
+// then the hours of the day the window starts in, and only the events of the
+// hour it starts in, so a busy key costs about a week and a day of buckets and
+// not its requests (#175). With byAddress it groups the events, which are all
+// that holds addresses.
 func (tx *Tx) KeyCallers(keyID string, since time.Time, byAddress bool, limit int) (rows []CallerRow, total int, err error) {
+	if byAddress {
+		return tx.callersFromEvents(keyID, since, true, limit)
+	}
+	from := toMilli(since)
+	hour := (from + hourMS - 1) / hourMS * hourMS // the first hour that begins in the window
+	day := (from + dayMS - 1) / dayMS * dayMS     // the first day that does
+	res, err := tx.tx.QueryContext(tx.ctx, `SELECT client, country, asn, SUM(requests), SUM(blocked), MIN(first_seen), MAX(last_seen), COUNT(*) OVER ()
+		FROM (
+			SELECT client, country, asn, requests, blocked, first_seen, last_seen FROM caller_buckets WHERE key_id = ?1 AND span = ?6 AND start >= ?4
+			UNION ALL
+			SELECT client, country, asn, requests, blocked, first_seen, last_seen FROM caller_buckets WHERE key_id = ?1 AND span = ?5 AND start >= ?3 AND start < ?4
+			UNION ALL
+			SELECT COALESCE(client, ''), COALESCE(country, ''), COALESCE(asn, 0), SUM(kind IN ('request', 'session')), SUM(kind = 'blocked'), MIN(ts), MAX(ts)
+				FROM events WHERE key_id = ?1 AND ts >= ?2 AND ts < ?3 GROUP BY 1, 2, 3
+		)
+		GROUP BY 1, 2, 3 ORDER BY MAX(last_seen) DESC, 1, 2, 3 LIMIT ?7`, keyID, from, hour, day, hourMS, dayMS, limit)
+	if err != nil {
+		return nil, 0, typed(err, "read callers")
+	}
+	return scanCallers(res, false)
+}
+
+// callersFromEvents is KeyCallers grouped from the events themselves: the
+// result the aggregate must equal, and the only one that can show addresses.
+func (tx *Tx) callersFromEvents(keyID string, since time.Time, byAddress bool, limit int) (rows []CallerRow, total int, err error) {
 	res, err := tx.tx.QueryContext(tx.ctx, `SELECT COALESCE(client, ''), COALESCE(country, ''), COALESCE(asn, 0),
 			CASE WHEN ?3 THEN COALESCE(client_ip, '') ELSE '' END,
 			SUM(kind IN ('request', 'session')), SUM(kind = 'blocked'), MIN(ts), MAX(ts), COUNT(*) OVER ()
@@ -345,11 +414,20 @@ func (tx *Tx) KeyCallers(keyID string, since time.Time, byAddress bool, limit in
 	if err != nil {
 		return nil, 0, typed(err, "read callers")
 	}
+	return scanCallers(res, true)
+}
+
+// scanCallers reads callers, with an address column when withIP, and closes res.
+func scanCallers(res *sql.Rows, withIP bool) (rows []CallerRow, total int, err error) {
 	defer res.Close()
 	for res.Next() {
 		var r CallerRow
 		var first, last int64
-		if err := res.Scan(&r.Client, &r.Country, &r.ASN, &r.IP, &r.Requests, &r.Blocked, &first, &last, &total); err != nil {
+		dest := []any{&r.Client, &r.Country, &r.ASN}
+		if withIP {
+			dest = append(dest, &r.IP)
+		}
+		if err := res.Scan(append(dest, &r.Requests, &r.Blocked, &first, &last, &total)...); err != nil {
 			return nil, 0, typed(err, "read callers")
 		}
 		r.FirstSeen, r.LastSeen = fromMilli(first), fromMilli(last)

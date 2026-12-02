@@ -11,9 +11,25 @@ import (
 // no method for them.
 
 // PruneEvents deletes the events older than before. It leaves usage_hourly,
-// which counted them into hours as they arrived.
+// which counted them into hours as they arrived. caller_buckets goes with the
+// events it was grouped from: the buckets that began before the one that holds
+// before are deleted, and that one is grouped again from the events it still
+// has, so it never shows an event that was deleted.
 func (tx *Tx) PruneEvents(before time.Time) (int64, error) {
-	return tx.deleted("prune events", `DELETE FROM events WHERE ts < ?`, toMilli(before))
+	n, err := tx.deleted("prune events", `DELETE FROM events WHERE ts < ?`, toMilli(before))
+	if err != nil {
+		return 0, err
+	}
+	for _, span := range callerSpans {
+		start := toMilli(before) / span * span
+		if _, err := tx.deleted("prune callers", `DELETE FROM caller_buckets WHERE span = ? AND start <= ?`, span, start); err != nil {
+			return 0, err
+		}
+		if _, err := tx.tx.ExecContext(tx.ctx, callerBucketsFromEvents+` WHERE key_id IS NOT NULL AND ts >= ?2 AND ts < ?2 + ?1 GROUP BY 1, 2, 3, 4, 5, 6`, span, start); err != nil {
+			return 0, typed(err, "prune callers")
+		}
+	}
+	return n, nil
 }
 
 // PruneUsageHourly deletes the hours that ended at or before the given time. An

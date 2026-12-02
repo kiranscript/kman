@@ -3,10 +3,8 @@ package dashboard
 // The 100 ms bar of #153: every page and fragment against a seeded week of
 // busy traffic, in the real store (700,000 events, 200,000 of them one key's).
 // KMAN_PERF=1 go test -v -run PageRenderTimes ./internal/dashboard runs it and
-// prints the numbers; it asserts nothing, and without KMAN_PERF it is skipped.
-// It is not a gate: the page of a key that busy is over the bar (KeyCallers
-// groups every request of the week), and a gate that fails or is loosened to
-// pass says nothing.
+// prints the numbers and asserts nothing; without KMAN_PERF it is skipped.
+// TestBusyKeyPageIsUnderTheBudget gates the page of the busiest key (#175).
 
 import (
 	"fmt"
@@ -163,5 +161,49 @@ func TestPageRenderTimesOnABusyWeek(t *testing.T) {
 			mark = "  OVER"
 		}
 		t.Logf("%-40s %-10s %7.1f ms (first %7.1f)%s", r.page, r.fragment, r.ms, r.first, mark)
+	}
+}
+
+// A key with 200,000 requests in a week has its page, pane, workspace and live
+// update in under 100 ms (#175): who called it comes from the hours of a week,
+// not from grouping every request. Like the measurement above it needs KMAN_PERF=1.
+func TestBusyKeyPageIsUnderTheBudget(t *testing.T) {
+	if os.Getenv("KMAN_PERF") == "" {
+		t.Skip("KMAN_PERF=1 measures it")
+	}
+	d := serveDashboard(t)
+	busyKey, pages := aBusyWeek(t, d, 200_000, 100_000)
+	o := d.operator()
+	median := func(read func()) float64 {
+		var runs []float64
+		for range 7 {
+			d.record(aRequest(busyKey, 0)) // a new event, as live traffic brings
+			at := time.Now()
+			read()
+			runs = append(runs, float64(time.Since(at).Microseconds())/1000)
+		}
+		slices.Sort(runs)
+		return runs[len(runs)/2]
+	}
+	for _, fragment := range []string{"", paneTarget, workspaceTarget} {
+		ms := median(func() {
+			if a := get(o, pages[4], fragment); a.status != 200 {
+				t.Fatalf("%s: %d", pages[4], a.status)
+			}
+		})
+		t.Logf("the busy key's page %-10s %6.1f ms", fragment, ms)
+		if ms > 100 {
+			t.Errorf("the busy key's page %q took %.1f ms, over the 100 ms bar", fragment, ms)
+		}
+	}
+	ui, ctx := d.dashboard(), d.asOwner(t.Context())
+	ms := median(func() {
+		if _, err := ui.keysUpdates(ctx, pages[4]); err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Logf("the busy key's live update %6.1f ms", ms)
+	if ms > 100 {
+		t.Errorf("the busy key's live update took %.1f ms, over the 100 ms bar", ms)
 	}
 }

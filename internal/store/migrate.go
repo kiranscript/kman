@@ -22,12 +22,12 @@ type migrationEnv struct {
 
 // SchemaVersion is the schema this kman migrates every database to: the
 // number of migrations.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // migrations are applied in order: migrations[i] takes user_version from i to
 // i+1. Once a release is tagged, its migrations never change; the schema
 // moves on only by appending a migration.
-var migrations = []migration{migrate0001, migrate0002}
+var migrations = []migration{migrate0001, migrate0002, migrate0003}
 
 // schemaPart is something a migration creates: a table, an index (named in
 // table, with no column), or one column of a table that an earlier migration
