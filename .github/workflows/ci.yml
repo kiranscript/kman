@@ -101,11 +101,64 @@ jobs:
   # TestDashboardBrowser… or listed below (e2e, TestEveryBrowserTestRunsInCI,
   # fails otherwise). They skip everywhere else. The screenshots of the gallery and of every page state
   # at 1440, 1024 and 768 px are kept as an artifact, for review.
-  dashboard-browser:
+  changes:
+    # Whether a pull request can change what the dashboard-browser gate tests.
+    # It runs unless every file changed is one no browser test builds from or
+    # reads: docs, Markdown outside the code, tools/, tui/, scripts/, examples/,
+    # packaging/ and the release config. A push to main always runs it.
     runs-on: ubuntu-latest
-    # internal/dashboard walks every page state at three widths, which takes
-    # longer than go test allows unless told.
-    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      browser: ${{ steps.files.outputs.browser }}
+    steps:
+      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        with:
+          egress-policy: audit
+      - name: Does the change reach the dashboard?
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          browser=true
+          if [ "$EVENT" = pull_request ]; then
+            files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
+            count=$(printf '%s\n' "$files" | grep -c . || true)
+            # The API lists at most 3000 files: a bigger change runs the gate.
+            if [ "$count" -gt 0 ] && [ "$count" -lt 3000 ]; then
+              browser=false
+              while IFS= read -r f; do
+                case "$f" in
+                  internal/*|cmd/*|e2e/*|gates/*) browser=true ;;
+                  docs/*|*.md|tools/*|tui/*|scripts/*|examples/*|packaging/*) ;;
+                  .github/rulesets/*|.github/workflows/release*.yml|install.sh|Dockerfile|.goreleaser.yaml|LICENSE) ;;
+                  *) browser=true ;;
+                esac
+              done <<< "$files"
+            fi
+            printf 'Changed files:\n%s\n' "$files"
+          fi
+          echo "dashboard-browser runs: $browser"
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+
+  dashboard-browser:
+    needs: changes
+    if: needs.changes.outputs.browser == 'true'
+    # The gate took 18 minutes as one job, nearly all of it in the page-state
+    # walks, where each state is a subtest with its own browser. Five jobs each
+    # run the internal/dashboard browser tests whose name hashes to their part
+    # (KMAN_BROWSER_SHARD, internal/dashboard/shard_test.go), so each test runs
+    # in exactly one; a sixth runs the browser tests of ./e2e.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["0/5", "1/5", "2/5", "3/5", "4/5", e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -120,16 +173,18 @@ jobs:
         env:
           KMAN_E2E_BROWSER: google-chrome
           KMAN_SCREENSHOTS: ${{ runner.temp }}/dashboard-screenshots
+          PART: ${{ matrix.part }}
         run: |
-          go test -count=1 -timeout 25m -v ./internal/dashboard > "$RUNNER_TEMP/dash.txt" 2>&1 || { cat "$RUNNER_TEMP/dash.txt"; exit 1; }
-          echo "SLOWEST:"; grep -E '^(    )?--- (PASS|FAIL|SKIP)' "$RUNNER_TEMP/dash.txt" | sed -E 's/.*--- [A-Z]+: (\S+) \(([0-9.]+)s\)/\2 \1/' | sort -rn | head -60
-          tail -3 "$RUNNER_TEMP/dash.txt"
-          go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
+          if [ "$PART" = e2e ]; then
+            go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
+          else
+            KMAN_BROWSER_SHARD="$PART" go test -count=1 -timeout 15m ./internal/dashboard
+          fi
       - name: Keep the screenshots
-        if: always()
+        if: always() && matrix.part != 'e2e'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dashboard-screenshots
+          name: dashboard-screenshots-${{ strategy.job-index }}
           path: ${{ runner.temp }}/dashboard-screenshots
           if-no-files-found: error
 
@@ -449,7 +504,7 @@ jobs:
 
   required:
     if: always()
-    needs: [lint, test, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench, tui]
+    needs: [lint, test, changes, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench, tui]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
