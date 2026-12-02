@@ -138,3 +138,25 @@ func waitFor(t *testing.T, w *syncBuffer, want string, done <-chan int) {
 		}
 	}
 }
+
+func TestServeSaysHowToOpenTheDashboard(t *testing.T) {
+	dir := t.TempDir()
+	config, data := filepath.Join(dir, "config"), filepath.Join(dir, "data")
+	s, stdout, stderr := testSys(t, nil)
+	if code := run(t.Context(), []string{"init", "--config-dir", config, "--data-dir", data, "--allow-debug"}, s); code != 0 {
+		t.Fatalf("init exited %d:\n%s%s", code, stdout, stderr)
+	}
+	if !strings.Contains(stdout.String(), "\n  kman dashboard\n") {
+		t.Errorf("init's Next does not name kman dashboard:\n%s", stdout)
+	}
+	freePorts(t, config)
+	s, _, stderr = testSys(t, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan int)
+	go func() { done <- run(ctx, []string{"serve", "--config-dir", config, "--allow-debug"}, s) }()
+	waitFor(t, stderr, "dashboard: run kman dashboard", done)
+	cancel()
+	if code := <-done; code != 0 {
+		t.Fatalf("serve exited %d:\n%s", code, stderr)
+	}
+}

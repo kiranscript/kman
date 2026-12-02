@@ -18,13 +18,15 @@ The dashboard is served on the admin listener, at `http://kman.localhost:8081` o
 
 ### Over SSH, under WSL, or with no browser
 
-When kman has no browser to open (no desktop session, WSL, `--print-link`), it prints the link and the tunnel to open first:
+When kman has no browser to open (no desktop session, WSL, `--print-link`), it prints the link, and only the link, if its admin listener is on your own machine's loopback. That is the one line to act on before the link expires.
+
+To reach a dashboard on another machine, run `kman dashboard --remote` (it implies `--print-link`). It prints the link and then the notes below, and prints them without the flag when the admin address kman uses is not a loopback one. The tunnel to open first:
 
 ```sh
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8081:127.0.0.1:8081 -L "[::1]:8081:127.0.0.1:8081" user@host
 ```
 
-Then open the printed link on your own machine. The tunnel carries both loopback addresses because a browser uses either: with one, another program on your machine that holds the other would be the dashboard to your browser. On a machine with no IPv6 loopback, `kman dashboard` also prints a command with the second `-L` left out, marked as for such a machine only. Under WSL2, Docker Desktop and virtual machines the browser's loopback is another machine's, which kman cannot check, so `kman dashboard` says so.
+Then open the printed link on your own machine. The tunnel carries both loopback addresses because a browser uses either: with one, another program on your machine that holds the other would be the dashboard to your browser. On a machine with no IPv6 loopback, `kman dashboard --remote` also prints a command with the second `-L` left out, marked as for such a machine only. Under WSL2, Docker Desktop and virtual machines the browser's loopback is another machine's, which kman cannot check, so `kman dashboard --remote` says so.
 
 If a browser opened but showed no dashboard, run `kman dashboard --print-link`. (A browser installed as a snap or flatpak may not read the hidden directory the link's forwarding page is written to.)
 

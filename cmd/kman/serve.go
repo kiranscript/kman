@@ -314,6 +314,9 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	dashboardReady.Store(true)
 	log.Info("kman is running")
+	if dash.addr != "" {
+		log.Info("dashboard: run kman dashboard")
+	}
 	readyCtx, stopReady := context.WithCancel(ctx)
 	defer stopReady()
 	readyDone := make(chan struct{})

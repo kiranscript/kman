@@ -174,13 +174,15 @@ usage: kman demo [flags]
 Open a single-use sign-in link for the web dashboard.
 
 ```
-usage: kman dashboard [--print-link] [--next path] [--config-dir dir]
+usage: kman dashboard [--print-link] [--remote] [--next path] [--config-dir dir]
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -next path
     	return to this dashboard path after signing in (default "/ui/")
   -print-link
-    	print the sign-in link and SSH tunnel commands instead of opening a browser
+    	print the sign-in link instead of opening a browser
+  -remote
+    	print the link, then the SSH tunnel commands and browser notes for reaching a dashboard from another machine; implies --print-link. Printed without this flag only when the admin listener is not on this machine's loopback
 ```
 
 ## `kman tui`
