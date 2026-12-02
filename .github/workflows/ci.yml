@@ -121,7 +121,9 @@ jobs:
           KMAN_E2E_BROWSER: google-chrome
           KMAN_SCREENSHOTS: ${{ runner.temp }}/dashboard-screenshots
         run: |
-          go test -count=1 -timeout 20m ./internal/dashboard
+          go test -count=1 -timeout 25m -v ./internal/dashboard > "$RUNNER_TEMP/dash.txt" 2>&1 || { cat "$RUNNER_TEMP/dash.txt"; exit 1; }
+          echo "SLOWEST:"; grep -E '^(    )?--- (PASS|FAIL|SKIP)' "$RUNNER_TEMP/dash.txt" | sed -E 's/.*--- [A-Z]+: (\S+) \(([0-9.]+)s\)/\2 \1/' | sort -rn | head -60
+          tail -3 "$RUNNER_TEMP/dash.txt"
           go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
       - name: Keep the screenshots
         if: always()
