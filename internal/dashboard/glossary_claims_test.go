@@ -20,7 +20,8 @@ func TestNothingPromisesAnAlertForARetiredSecretUntilTheRuleExists(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, entry, _ := strings.Cut(string(raw), "**Retired secret**:")
+	// A Windows checkout ends its lines in CR LF.
+	_, entry, _ := strings.Cut(strings.ReplaceAll(string(raw), "\r\n", "\n"), "**Retired secret**:")
 	entry, _, _ = strings.Cut(entry, "\n\n")
 	if strings.Contains(strings.ToLower(entry), "alert") {
 		t.Errorf("GLOSSARY.md promises an alert: %q", entry)

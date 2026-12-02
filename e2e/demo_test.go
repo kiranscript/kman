@@ -97,6 +97,9 @@ func (d *demo) interrupt(t *testing.T) error {
 	}
 	select {
 	case err := <-d.exited:
+		if runtime.GOOS == "windows" {
+			return nil // a killed process exits with status 1
+		}
 		return err
 	case <-time.After(30 * time.Second):
 		t.Fatal("kman demo did not stop in 30 s")
