@@ -185,6 +185,12 @@ func openBrowser(t *testing.T) *browser {
 	if runtime.GOOS != "linux" || os.Getenv("KMAN_E2E_BROWSER") == "" {
 		t.Skip("set KMAN_E2E_BROWSER to the Chromium executable to run the Linux browser gate")
 	}
+	switch mine, err := inShard(os.Getenv(shardEnv), t.Name()); {
+	case err != nil:
+		t.Fatal(err)
+	case !mine:
+		t.Skip("another shard of the browser gate runs this test (" + shardEnv + ")")
+	}
 	binary, err := exec.LookPath(os.Getenv("KMAN_E2E_BROWSER"))
 	if err != nil {
 		t.Fatal(err)
