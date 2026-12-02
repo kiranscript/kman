@@ -10,7 +10,7 @@
 # it refuse.
 #
 # Environment:
-#   KMAN_VERSION            a tag such as v0.1.0 (default: the latest stable release)
+#   KMAN_VERSION            a tag such as v0.3.0 (default: the latest stable release)
 #   KMAN_INSTALL_DIR        where kman goes (default: /usr/local/bin if writable,
 #                           else ~/.local/bin)
 #   KMAN_REQUIRE_SIGNATURE  1 refuses to install unless a signature verified

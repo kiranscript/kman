@@ -43,6 +43,7 @@ cat <<FORMULA
 class Kman < Formula
   desc "Key manager and proxy for LLM API keys"
   homepage "https://github.com/kiranscript/kman"
+  license "Apache-2.0"
   version "$version"
 
   on_macos do

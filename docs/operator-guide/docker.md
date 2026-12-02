@@ -70,7 +70,7 @@ The new key must be readable by the container's user. Copies of the volume made 
 
 ## Upgrade
 
-Set `KMAN_VERSION` to pin a release (such as `KMAN_VERSION=0.1.0`); without it the example runs `latest`. Then:
+Set `KMAN_VERSION` to pin a release (such as `KMAN_VERSION=0.3.0`); without it the example runs `latest`. Then:
 
 ```sh
 docker compose pull
