@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestDashboardConfigAcceptsTheURLAndOffSwitch(t *testing.T) {
 	for _, tc := range []struct {
@@ -33,5 +36,36 @@ func TestDashboardURLMisconfigurationLeavesAdminEnabled(t *testing.T) {
 		if _, err := c.planDashboard(); err == nil {
 			t.Errorf("dashboard available at invalid URL %q", raw)
 		}
+	}
+}
+
+func TestDashboardTrustedProxiesAreTheDashboardsOwn(t *testing.T) {
+	c, err := loadConfig(writeConfig(t, goodConfig+"trusted_proxies:\n  - 127.0.0.1\n"), noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.dashboardTrustedProxies(); len(got) != 0 {
+		t.Errorf("the proxy listener's trusted_proxies trusted for the dashboard: %v", got)
+	}
+	c, err = loadConfig(writeConfig(t, goodConfig+"dashboard:\n  url: https://kman.example.com\n  trusted_proxies:\n    - 10.0.0.0/8\n    - 127.0.0.1\n"), noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := c.dashboardTrustedProxies(); len(got) != 2 || got[0].String() != "10.0.0.0/8" || got[1].String() != "127.0.0.1/32" {
+		t.Errorf("dashboard.trusted_proxies = %v", got)
+	}
+	if c.Dashboard.URL != "https://kman.example.com" {
+		t.Errorf("dashboard.url = %q", c.Dashboard.URL)
+	}
+	raw, err := c.marshal()
+	if err != nil || !strings.Contains(string(raw), "10.0.0.0/8") {
+		t.Errorf("dashboard.trusted_proxies lost on write: %s, %v", raw, err)
+	}
+}
+
+func TestDashboardTrustedProxiesMustBeAddressesOrNetworks(t *testing.T) {
+	_, err := loadConfig(writeConfig(t, goodConfig+"dashboard:\n  trusted_proxies:\n    - not-an-address\n"), noEnv)
+	if err == nil || !strings.Contains(err.Error(), "dashboard.trusted_proxies") {
+		t.Errorf("a bad dashboard.trusted_proxies entry: %v", err)
 	}
 }
