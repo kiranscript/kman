@@ -27,6 +27,10 @@ const (
 	// heartbeat is how often a quiet stream says it is still there, and how
 	// often its session is checked.
 	heartbeat = 15 * time.Second
+	// sendWithin is how long a stream waits for its browser to take one
+	// write. A browser that has stopped reading costs its stream, so that the
+	// stream cannot outlive its session, which is checked between writes.
+	sendWithin = heartbeat
 )
 
 // A page id is rand.Text's. A nonce is at least 16 random bytes as base64url.
@@ -203,6 +207,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, session admin.Da
 	}()
 	defer func() { end(); <-watched }()
 	send := func(frame string) bool {
+		late := time.AfterFunc(sendWithin, end)
+		defer late.Stop()
 		_, err := io.WriteString(w, frame)
 		return err == nil && control.Flush() == nil
 	}

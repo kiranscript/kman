@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -139,6 +140,29 @@ type openedStream struct {
 	body   strings.Builder
 	done   chan struct{}
 	leave  context.CancelFunc
+	// A browser that has stopped reading holds every write until the
+	// write's deadline, as a full socket does.
+	stalled  bool
+	deadline time.Time
+	moved    chan struct{} // closed when the deadline changes
+}
+
+// stopReading has the browser read nothing more.
+func (s *openedStream) stopReading() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stalled = true
+}
+
+func (s *openedStream) SetWriteDeadline(d time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.deadline = d
+	if s.moved != nil {
+		close(s.moved)
+	}
+	s.moved = make(chan struct{})
+	return nil
 }
 
 func (s *openedStream) Header() http.Header { return s.header }
@@ -151,6 +175,25 @@ func (s *openedStream) WriteHeader(status int) {
 func (s *openedStream) Write(b []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for s.stalled {
+		if !s.deadline.IsZero() && !time.Now().Before(s.deadline) {
+			return 0, os.ErrDeadlineExceeded
+		}
+		if s.moved == nil {
+			s.moved = make(chan struct{})
+		}
+		moved, forever, until := s.moved, s.deadline.IsZero(), time.Until(s.deadline)
+		s.mu.Unlock()
+		if forever {
+			<-moved
+		} else {
+			select {
+			case <-moved:
+			case <-time.After(until):
+			}
+		}
+		s.mu.Lock()
+	}
 	if s.status == 0 {
 		s.status = http.StatusOK
 	}
@@ -268,6 +311,20 @@ func TestStreamsCloseWithTheirSession(t *testing.T) {
 			synctest.Wait()
 			if !s.closed() {
 				t.Error("still open 15 s after the session timed out")
+			}
+		})
+	})
+	// A write to a browser that stopped reading never returns by itself, so
+	// the stream cannot wait in it for its next session check (#171).
+	t.Run("timeout, with the browser not reading", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			in := newBubbleInstall(t)
+			s := in.open(t, in.signIn(t), pageNumber(1))
+			s.stopReading()
+			time.Sleep(12*time.Hour + 2*heartbeat)
+			synctest.Wait()
+			if !s.closed() {
+				t.Error("still open after the session timed out")
 			}
 		})
 	})
