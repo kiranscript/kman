@@ -143,6 +143,9 @@ func serveStream(w http.ResponseWriter, r *http.Request, log *slog.Logger, rt ro
 	}
 	defer st.Close()
 	rc := http.NewResponseController(w)
+	// The listener bounds how long a request may take to arrive, and a stream
+	// is a request that lasts as long as its client stays (#170).
+	rc.SetReadDeadline(time.Time{})
 	h := w.Header()
 	h.Set("Content-Type", "text/event-stream")
 	h.Set("X-Accel-Buffering", "no") // a reverse proxy must not hold the events back
