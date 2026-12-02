@@ -25,27 +25,41 @@ import (
 
 func awaitPromise(p *cdpruntime.EvaluateParams) { p.AwaitPromise = new(true) }
 
+// browserNamed says whether the browser gate runs here.
+func browserNamed() bool {
+	return runtime.GOOS == "linux" && os.Getenv("KMAN_E2E_BROWSER") != ""
+}
+
 // browserOrSkip skips the test where the browser gate does not run.
 func browserOrSkip(t *testing.T) {
 	t.Helper()
-	if runtime.GOOS != "linux" || os.Getenv("KMAN_E2E_BROWSER") == "" {
+	if !browserNamed() {
 		t.Skip("set KMAN_E2E_BROWSER to the Chromium executable to run the Linux browser gate")
 	}
 }
 
 func dashboardBrowser(t *testing.T, extra ...chromedp.ExecAllocatorOption) context.Context {
 	t.Helper()
+	return dashboardBrowserFor(t, 30*time.Second, extra...)
+}
+
+// dashboardBrowserFor is dashboardBrowser for a test whose steps take limit in
+// all: each change waits a second for its page to settle.
+func dashboardBrowserFor(t *testing.T, limit time.Duration, extra ...chromedp.ExecAllocatorOption) context.Context {
+	t.Helper()
 	browserOrSkip(t)
 	binary, err := exec.LookPath(os.Getenv("KMAN_E2E_BROWSER"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A width the dashboard is designed for. In the default window, 780 by 380,
+	// a toast can lie over a button scrolled into view and take its click.
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(binary), chromedp.Flag("no-proxy-server", true))
+		chromedp.ExecPath(binary), chromedp.Flag("no-proxy-server", true), chromedp.WindowSize(1440, 900))
 	opts = append(opts, extra...)
 	a, release := chromedp.NewExecAllocator(t.Context(), opts...)
 	c, closeBrowser := chromedp.NewContext(a)
-	ctx, cancel := context.WithTimeout(c, 30*time.Second)
+	ctx, cancel := context.WithTimeout(c, limit)
 	t.Cleanup(func() { cancel(); closeBrowser(); release() })
 	return ctx
 }
@@ -83,7 +97,7 @@ func signInBrowser(t *testing.T, ctx context.Context, link *url.URL) {
 		chromedp.Navigate(link.String()),
 		chromedp.WaitVisible(chromedp.CSS(`button[type=submit]`)),
 		chromedp.Click(chromedp.CSS(`button[type=submit]`)),
-		chromedp.WaitVisible(chromedp.CSS("main.workspace")))
+		chromedp.WaitVisible(chromedp.CSS("main#pane")))
 }
 
 func browserCookie(t *testing.T, ctx context.Context, origin string) *network.Cookie {
@@ -111,6 +125,8 @@ func TestDashboardBrowserSignIn(t *testing.T) {
 	signInBrowser(t, ctx, link)
 	cookie := browserCookie(t, ctx, origin)
 	browserRun(t, ctx,
+		// A change waits a second after the page appears.
+		chromedp.WaitReady(chromedp.CSS(`html[data-settled]`)),
 		chromedp.Click(chromedp.CSS(`form[action="/ui/logout"] button`)),
 		chromedp.WaitVisible(chromedp.CSS("details")))
 	status, _, ended := dashboardRequest(t, s.admin, link.Host, "GET", "/ui/", cookie.Name+"="+cookie.Value)

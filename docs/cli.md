@@ -15,6 +15,7 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 | [`kman version`](#kman-version) | print the version, the commit and the build date; --check asks GitHub for a newer release |
 | [`kman geoip`](#kman-geoip) | download the DB-IP Lite GeoIP databases that country locks and events read (the one command that reaches DB-IP) |
 | [`kman scan`](#kman-scan) | find kman keys in files, offline, and say which key each is |
+| [`kman demo`](#kman-demo) | try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer |
 | [`kman dashboard`](#kman-dashboard) | open a single-use sign-in link for the web dashboard |
 | [`kman tui`](#kman-tui) | browse keys, exposure, audit and upstreams in a terminal |
 | [`kman login`](#kman-login) | save an admin URL and token for the commands on this machine |
@@ -27,7 +28,7 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 | [`kman known-source`](#kman-known-source) | add, list or remove known sources: networks, countries, ASNs and clients you say are legitimate |
 | [`kman events`](#kman-events) | list recent requests through kman, or follow them live: which key, from where, what operation, the status and any refusal |
 | [`kman price`](#kman-price) | list the price table, and set, remove or import price overrides |
-| [`kman upstream`](#kman-upstream) | add, list, show, update, remove or sync upstreams |
+| [`kman upstream`](#kman-upstream) | add, list, show, update, remove or sync upstreams, and list presets |
 | [`kman credential`](#kman-credential) | add, update or remove credentials |
 | [`kman key`](#kman-key) | create, list, show, update, disable, enable or revoke virtual keys |
 | [`kman canary`](#kman-canary) | create, list, show, update or reset canary keys, which raise a critical alert when anyone uses them |
@@ -156,6 +157,18 @@ Exit codes: 0 nothing found, 3 a key was found, 1 an error or a file it could no
     	print the findings as JSON
 ```
 
+## `kman demo`
+
+Try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer.
+
+```
+usage: kman demo [flags]
+  -config-dir string
+    	refused: the demo makes an install of its own
+  -print-link
+    	print the sign-in link and SSH tunnel commands instead of opening a browser
+```
+
 ## `kman dashboard`
 
 Open a single-use sign-in link for the web dashboard.
@@ -281,14 +294,24 @@ Durations take a number of days (90d) or hours and minutes (36h, 1h30m).
 List the audit log, or export it.
 
 ```
-usage: kman audit [--limit n] [--json]
+usage: kman audit [--actor name] [--action action] [--limit n] [--before id] [--follow] [--json]
        kman audit export [--after id]
+
+Lists the changes made to this kman, oldest first: when, who (an admin token's name, or system:<what> for kman itself), what, and what it changed. With --follow it prints the last few entries and then each new one, until interrupted; --json prints one entry per line with --follow.
+  -action string
+    	only entries of this action, such as key.rotate
+  -actor string
+    	only this actor's entries, such as owner or system:detect
+  -before int
+    	list the entries older than this entry id
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -follow
+    	keep printing new entries until interrupted
   -json
     	print the admin API's JSON response
   -limit int
-    	how many of the newest entries to list, up to 1000 (default 50)
+    	how many of the newest entries to list, up to 1000; with --follow, how many to start from (default 50)
 ```
 
 ### `kman audit export`
@@ -440,7 +463,7 @@ Removes a known source: use from that place counts as new again.
 List recent requests through kman, or follow them live: which key, from where, what operation, the status and any refusal.
 
 ```
-usage: kman events [--key <name or key id>] [--refused] [--code <refusal code>] [--since <duration>] [--limit n] [--follow] [--json]
+usage: kman events [--key <name or key id>] [--refused | --forwarded] [--code <refusal code>] [--since <duration>] [--limit n] [--follow] [--json]
 
 Lists the requests kman saw, the newest first: when, which key, what called it (CLIENT: its User-Agent reduced to a product and major version, such as openai-python/3 or curl/8, or none), from where, what operation and model, the status, and the refusal code of a request kman refused. A request that presented no key kman could identify is listed too, as (no key), so probing shows. It never shows a request's content, a header, a query string or a secret. The ADDRESS is shown only with the expose_client_addresses setting on; country and AS always are. With --follow it prints the last few events, oldest first, and then each new one as it happens, until interrupted. Events are stored in batches every 5 seconds, so the list can trail the live feed; --json prints one event per line with --follow.
   -code string
@@ -449,6 +472,8 @@ Lists the requests kman saw, the newest first: when, which key, what called it (
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -follow
     	keep printing new events until interrupted
+  -forwarded
+    	only requests kman forwarded to an upstream, and realtime sessions
   -json
     	print the admin API's JSON response
   -key string
@@ -539,7 +564,7 @@ microdollars per million tokens, as kman price list --json prints them. It is al
 
 ## `kman upstream`
 
-Add, list, show, update, remove or sync upstreams.
+Add, list, show, update, remove or sync upstreams, and list presets.
 
 ### `kman upstream add`
 
@@ -685,6 +710,18 @@ This replaces any edit made since the last copy. --json prints the plan and appl
     	apply without asking
 ```
 
+### `kman upstream presets`
+
+```
+usage: kman upstream presets [--json]
+
+Lists the presets that kman upstream add --preset copies, each with the provider's base URL.
+  -config-dir string
+    	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -json
+    	print the admin API's JSON response
+```
+
 ## `kman credential`
 
 Add, update or remove credentials.
@@ -811,6 +848,18 @@ usage: kman key places <name or key id> [--kind country|asn|network|client] [--j
     	only places of this kind: country, asn, network or client
 ```
 
+### `kman key callers`
+
+```
+usage: kman key callers <name or key id> [--json]
+
+Lists who called a key in the last 7 days, the most recently seen first: each client, country and AS, and which known sources name it. Client addresses are shown only with the expose_client_addresses setting.
+  -config-dir string
+    	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -json
+    	print the admin API's JSON response
+```
+
 ### `kman key clients`
 
 ```
@@ -823,12 +872,26 @@ Lists the client addresses a key was used from, the most recently seen first, wi
     	print the admin API's JSON response
 ```
 
+### `kman key rotations`
+
+```
+usage: kman key rotations <name or key id> [--json]
+  -config-dir string
+    	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -json
+    	print the admin API's JSON response
+```
+
 ### `kman key update`
 
 ```
-usage: kman key update <name or key id> [--name <name>] [--note <text>] [--tag <tag>]... [--no-tags] [--ttl <duration>] [--policy <json>] [--json]
+usage: kman key update <name or key id> [--name <name>] [--note <text>] [--tag <tag>]... [--no-tags] [--ttl <duration>] [--policy <json>] [--if-revision <revision>] [--json]
+
+--if-revision makes the update only if the key's policy and expiry are as they were at that revision, which kman key show prints.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
+  -if-revision string
+    	update only if the key's policy and expiry have not changed since it had this revision
   -json
     	print the admin API's JSON response
   -name string

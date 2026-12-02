@@ -1,0 +1,155 @@
+package dashboard
+
+templ newKeyPane(body templ.Component) {
+	@paneHeader(paneHead{title: "Create a key", meta: words("A key is what one app uses in place of the provider’s own.")})
+	@body
+}
+
+// keyFormBody is the form of a new key.
+templ keyFormBody(f *keyForm) {
+	if f.refused != nil {
+		@refusal(*f.refused)
+	}
+	if len(f.choices) == 0 {
+		<div class="next-step tone-info">
+			@icon(iconUpstream)
+			<div>
+				<p><strong>Connect a provider first.</strong> A key forwards requests to an upstream with its credential, and there is none yet.</p>
+				<a class="button button-primary" href="/ui/upstreams" hx-get="/ui/upstreams" hx-target="#workspace" hx-push-url="true">Go to Upstreams</a>
+				<p>Or, in a terminal, which asks for the provider’s key:</p>
+				@command(cmdAddUpstream())
+			</div>
+		</div>
+	} else {
+		<form class="key-form" hx-post={ link(f.flow.path) } hx-target="#pane" method="post" action={ link(f.flow.path) } novalidate>
+			<input type="hidden" name="step" value="review"/>
+			if len(f.problems) > 0 {
+				<p class="form-problem" role="alert" data-form-problem tabindex="-1">Nothing was created. Correct what is marked below.</p>
+			}
+			<div class="field">
+				<label for="new-key-name">Name</label>
+				<p class="field-help" id="new-key-name-help">Such as the app it is for: small letters, digits, dots, hyphens and underscores. Optional.</p>
+				<input
+					id="new-key-name"
+					name="name"
+					type="text"
+					value={ f.typed.name }
+					maxlength="63"
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					aria-describedby={ describedBy("new-key-name", f.problems["name"], true) }
+					if f.problems["name"] != "" {
+						aria-invalid="true"
+					}
+				/>
+				@fieldProblem("new-key-name", f.problems["name"])
+			</div>
+			<div class="field">
+				<label for="new-key-credential">Upstream</label>
+				<p class="field-help" id="new-key-credential-help">The provider this key’s requests are forwarded to.</p>
+				<select
+					id="new-key-credential"
+					name="credential"
+					aria-describedby={ describedBy("new-key-credential", f.problems["credential"], true) }
+					if f.problems["credential"] != "" {
+						aria-invalid="true"
+					}
+				>
+					if _, ok := f.chosen(); !ok {
+						<option value="">Choose one…</option>
+					}
+					for _, c := range f.choices {
+						<option value={ c.credential.ID } selected?={ c.credential.ID == f.typed.choice }>{ visible(c.label()) }</option>
+					}
+				</select>
+				@fieldProblem("new-key-credential", f.problems["credential"])
+			</div>
+			<div class="field">
+				<label for="new-key-ttl">Expires</label>
+				<p class="field-help" id="new-key-ttl-help">Every key stops working in the end.</p>
+				<select
+					id="new-key-ttl"
+					name="ttl"
+					aria-describedby={ describedBy("new-key-ttl", f.problems["ttl"], true) }
+					if f.problems["ttl"] != "" {
+						aria-invalid="true"
+					}
+				>
+					for _, l := range lifetimes {
+						<option value={ l.flag } selected?={ l.flag == f.typed.ttl }>{ l.label }</option>
+					}
+				</select>
+				@fieldProblem("new-key-ttl", f.problems["ttl"])
+			</div>
+			<div class="field">
+				<label for="new-key-note">Note</label>
+				<p class="field-help" id="new-key-note-help">Who owns the app, or where it runs. Shown when the key is rotated. Optional.</p>
+				<input
+					id="new-key-note"
+					name="note"
+					type="text"
+					value={ f.typed.note }
+					maxlength="1024"
+					autocomplete="off"
+					aria-describedby={ describedBy("new-key-note", f.problems["note"], true) }
+					if f.problems["note"] != "" {
+						aria-invalid="true"
+					}
+				/>
+				@fieldProblem("new-key-note", f.problems["note"])
+			</div>
+			<div class="field">
+				<label for="new-key-tags">Tags</label>
+				<p class="field-help" id="new-key-tags-help">Separated by commas, such as team:web, prod. Optional.</p>
+				<input
+					id="new-key-tags"
+					name="tags"
+					type="text"
+					value={ f.typed.typedTags }
+					autocomplete="off"
+					autocapitalize="off"
+					spellcheck="false"
+					aria-describedby={ describedBy("new-key-tags", f.problems["tags"], true) }
+					if f.problems["tags"] != "" {
+						aria-invalid="true"
+					}
+				/>
+				@fieldProblem("new-key-tags", f.problems["tags"])
+			</div>
+			<div class="actions">
+				<button type="submit" class="button button-primary">Review</button>
+				<a class="button" href={ link(f.flow.back) } hx-get={ link(f.flow.back) } hx-target="#pane" hx-push-url="true">Cancel</a>
+			</div>
+			<p class="footnote">Nothing is created until you have reviewed it.</p>
+		</form>
+	}
+}
+
+templ fieldProblem(field, problem string) {
+	if problem != "" {
+		<p class="field-error" id={ field + "-error" }>
+			@icon(iconCritical)
+			@untrusted(problem)
+		</p>
+	}
+}
+
+// keyFormFields carry the form through its confirmation.
+templ keyFormFields(k newKey) {
+	<input type="hidden" name="step" value="create"/>
+	<input type="hidden" name="name" value={ k.name }/>
+	<input type="hidden" name="credential" value={ k.choice }/>
+	<input type="hidden" name="ttl" value={ k.ttl }/>
+	<input type="hidden" name="note" value={ k.note }/>
+	<input type="hidden" name="tags" value={ k.typedTags }/>
+}
+
+// changeButton goes back to the form as it was filled.
+templ changeButton() {
+	<button type="submit" class="button" name="change" value="1">Change something</button>
+}
+
+templ keyMadeUnread() {
+	<p>The key was created. Open it from the list.</p>
+}

@@ -1,0 +1,149 @@
+package dashboard
+
+// groupHeading starts a group of the list's rows.
+templ groupHeading(title string) {
+	<h3 class="row-heading">{ title }</h3>
+}
+
+// allClear stands where the open incidents would, when there is none.
+templ allClear(a attention) {
+	<div class="row-note">
+		<span class="row-note-icon">
+			@icon(iconCheckRing)
+		</span>
+		if a.watchesNothing() {
+			<p class="row-note-title">No key to watch yet</p>
+			<p>Add an upstream, then create a key for your app.</p>
+		} else {
+			<p class="row-note-title">
+				if len(a.atRisk) == 0 && len(a.unpriced) == 0 {
+					Nothing needs attention
+				} else {
+					No open incident
+				}
+			</p>
+			<p>
+				{ a.watching() + " · " }
+				@lastRequest(a)
+			</p>
+		}
+	</div>
+}
+
+templ lastRequest(a attention) {
+	if a.lastRequest == nil {
+		<span>No request recorded yet</span>
+	} else {
+		<span>
+			@prose(own("last request "), when(a.lastRequest.Time))
+		</span>
+	}
+}
+
+// attentionPane is the pane with nothing selected.
+templ attentionPane(a attention) {
+	@liveRegion("attention-summary", attentionHome(a))
+}
+
+// attentionHome is what it holds: on a fresh install a welcome, and from then on
+// how things stand.
+templ attentionHome(a attention) {
+	if a.firstRun() {
+		@welcome()
+	} else {
+		@paneHeader(paneHead{title: "Right now", meta: words("Nothing is selected. Open a row from the list.")})
+		@attentionSummary(a)
+	}
+}
+
+// welcome is where a first-time operator starts.
+templ welcome() {
+	<div class="welcome">
+		<span class="welcome-icon">
+			@icon(iconShield)
+		</span>
+		<h1>Welcome to kman</h1>
+		<p>
+			kman keeps your provider’s API key and gives each of your apps a key of its own.
+			It watches where every key is used, so that a leaked one can be stopped without touching the others.
+		</p>
+		@connectButton(true)
+	</div>
+}
+
+templ attentionSummary(a attention) {
+	<div class="summary">
+		if a.guide != nil {
+			@demoGuideStep(*a.guide)
+		}
+		@gaugeRow(a.summaryGauges()...)
+		if a.guide != nil {
+			// The demo's first step, above, leads to the incident.
+		} else if len(a.open) > 0 {
+			<div class="next-step tone-high">
+				@icon(iconHigh)
+				<div>
+					<p><strong>Start with the most severe incident.</strong></p>
+					<p>
+						@prose(theirs(keyLabel(a.open[0].KeyName, a.open[0].KeyID)), own(": "+lower(rulesText(a.open[0].Rules))+"."))
+					</p>
+					<a class="button button-primary" href={ link(incidentPath(a.open[0].ID)) } hx-get={ link(incidentPath(a.open[0].ID)) } hx-target="#pane" hx-push-url="true">Respond to this incident</a>
+				</div>
+			</div>
+		} else if a.watchesNothing() {
+			<div class="next-step tone-info">
+				@icon(iconKey)
+				<div>
+					<p><strong>No key to watch yet.</strong> Add an upstream, then create a key for your app. kman watches it from its first request.</p>
+					<a class="button button-primary" href="/ui/upstreams" hx-get="/ui/upstreams" hx-target="#workspace" hx-push-url="true">Go to Upstreams</a>
+				</div>
+			</div>
+		} else if len(a.atRisk) == 0 && len(a.unpriced) == 0 {
+			<div class="next-step tone-good">
+				@icon(iconCheckRing)
+				<div>
+					<p><strong>Nothing needs attention.</strong> No incident is open and no key is at risk.</p>
+					<p>
+						{ a.watching() + " · " }
+						@lastRequest(a)
+					</p>
+				</div>
+			</div>
+		}
+		if len(a.atRisk) > 0 {
+			<p>
+				{ a.riskSentence() + " What makes a " }
+				@hint("Key at risk")
+				?
+			</p>
+		}
+		if len(a.unpriced) > 0 {
+			<div class="next-step tone-warn">
+				@icon(iconHigh)
+				<div>
+					<p><strong>{ noPrice(len(a.unpriced)) + "." }</strong> kman refuses requests for such a model from a key with a spend cap or a list of models.</p>
+					<a class="button" href="/ui/prices" hx-get="/ui/prices" hx-target="#pane" hx-push-url="true">Set their prices</a>
+				</div>
+			</div>
+		}
+		if a.prices.Stale {
+			<div class="next-step tone-info">
+				@icon(iconClock)
+				<div>
+					<p><strong>{ staleTitle(a.prices) + "." }</strong> Upgrade kman to get current prices. Until then spend is counted at these ones, and spend caps still hold.</p>
+				</div>
+			</div>
+		}
+	</div>
+}
+
+// stalePrices notes in the list that the price table has grown old.
+templ stalePrices(title string) {
+	<div class="row-note">
+		<span class="row-note-icon">
+			@icon(iconClock)
+		</span>
+		<p class="row-note-title">{ title }</p>
+		<p>Upgrade kman to get current prices.</p>
+	</div>
+}

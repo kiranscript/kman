@@ -48,7 +48,8 @@ type Env struct {
 	// Interactive says that Stdin and Stdout are a terminal, so a command may
 	// ask a question. False asks none: a script gets a flag for each answer.
 	Interactive bool
-	// FollowEvery is how often kman incidents --follow asks for changes.
+	// FollowEvery is how often kman incidents --follow and kman audit --follow
+	// ask for changes.
 	// Zero is 2 seconds.
 	FollowEvery time.Duration
 }
@@ -73,7 +74,7 @@ var commands = []command{
 	{"known-source", "add, list or remove known sources: networks, countries, ASNs and clients you say are legitimate", cmdKnownSource},
 	{"events", "list recent requests through kman, or follow them live: which key, from where, what operation, the status and any refusal", cmdEvents},
 	{"price", "list the price table, and set, remove or import price overrides", cmdPrice},
-	{"upstream", "add, list, show, update, remove or sync upstreams", cmdUpstream},
+	{"upstream", "add, list, show, update, remove or sync upstreams, and list presets", cmdUpstream},
 	{"credential", "add, update or remove credentials", cmdCredential},
 	{"key", "create, list, show, update, disable, enable or revoke virtual keys", cmdKey},
 	{"canary", "create, list, show, update or reset canary keys, which raise a critical alert when anyone uses them", cmdCanary},

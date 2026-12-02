@@ -1,0 +1,298 @@
+package dashboard
+
+import (
+	"strconv"
+	"time"
+)
+
+templ setupPane(p *setupPage) {
+	@paneHeader(paneHead{title: "Connect a provider", meta: words("Three steps, each saved on its own: you can leave, and come back to where you were.")})
+	if p.refused != nil {
+		@refusal(*p.refused)
+	}
+	<div class="setup">
+		@checklist(p.steps()...)
+		if p.key != nil {
+			@firstRequestSection(p)
+		}
+	</div>
+}
+
+// upstreamFields is the form of the first section.
+templ upstreamFields(p *setupPage) {
+	<form class="key-form" hx-post={ link(newUpstreamPath) } hx-target="#pane" method="post" action={ link(newUpstreamPath) } novalidate>
+		<input type="hidden" name="step" value="review"/>
+		if len(p.problems) > 0 {
+			<p class="form-problem" role="alert" data-form-problem tabindex="-1">Nothing was added. Correct what is marked below.</p>
+		}
+		<div class="field">
+			<label for="upstream-preset">Provider</label>
+			<p class="field-help" id="upstream-preset-help">Choosing one fills in the rest.</p>
+			<select
+				id="upstream-preset"
+				name="preset"
+				data-provider
+				aria-describedby={ describedBy("upstream-preset", p.problems["preset"], true) }
+				if p.problems["preset"] != "" {
+					aria-invalid="true"
+				}
+			>
+				<option value="" data-name="" data-url="">Choose your provider…</option>
+				for _, preset := range p.presets {
+					<option value={ preset.Name } data-name={ preset.Name } data-url={ preset.BaseURL } selected?={ preset.Name == p.form.preset }>{ preset.Title }</option>
+				}
+				<option value={ customProvider } data-name="" data-url="" selected?={ p.form.preset == customProvider }>Custom provider</option>
+			</select>
+			@fieldProblem("upstream-preset", p.problems["preset"])
+		</div>
+		<div class="field">
+			<label for="upstream-name">Name</label>
+			<p class="field-help" id="upstream-name-help">What kman calls it: small letters, digits, dots, hyphens and underscores.</p>
+			<input
+				id="upstream-name"
+				name="name"
+				type="text"
+				value={ p.form.name }
+				maxlength="63"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy("upstream-name", p.problems["name"], true) }
+				if p.problems["name"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldProblem("upstream-name", p.problems["name"])
+		</div>
+		<div class="field">
+			<label for="upstream-base-url">Base URL</label>
+			<p class="field-help" id="upstream-base-url-help">Where the provider’s API is, such as https://api.example.com/v1.</p>
+			<input
+				id="upstream-base-url"
+				name="base_url"
+				type="text"
+				inputmode="url"
+				value={ p.form.baseURL }
+				maxlength="2048"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy("upstream-base-url", p.problems["base_url"], true) }
+				if p.problems["base_url"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldProblem("upstream-base-url", p.problems["base_url"])
+		</div>
+		<div class="field" data-custom hidden?={ p.form.preset != customProvider }>
+			<label for="upstream-paths">Allowed requests</label>
+			<p class="field-help" id="upstream-paths-help">
+				One a line, as METHOD /path, with the whole path, the base URL’s part included. * stands for any method or one part of a path, and ** at the end for the rest. kman refuses everything else.
+			</p>
+			<textarea
+				id="upstream-paths"
+				name="paths"
+				rows="4"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				placeholder="POST /v1/chat/completions"
+				aria-describedby={ describedBy("upstream-paths", p.problems["paths"], true) }
+				if p.problems["paths"] != "" {
+					aria-invalid="true"
+				}
+			>{ p.form.paths }</textarea>
+			@fieldProblem("upstream-paths", p.problems["paths"])
+			<p class="footnote">kman gives a custom provider its key as Authorization: Bearer. For another header, add the upstream from a terminal.</p>
+		</div>
+		<div class="actions">
+			<button type="submit" class="button button-primary">Review</button>
+			<a class="button" href={ link(upstreamsPath) } hx-get={ link(upstreamsPath) } hx-target="#pane" hx-push-url="true">Cancel</a>
+		</div>
+		<p class="footnote">Nothing is added until you have reviewed it.</p>
+	</form>
+}
+
+// upstreamHidden carries the first section through its confirmation.
+templ upstreamHidden(f upstreamForm) {
+	<input type="hidden" name="step" value="create"/>
+	<input type="hidden" name="preset" value={ f.preset }/>
+	<input type="hidden" name="name" value={ f.name }/>
+	<input type="hidden" name="base_url" value={ f.baseURL }/>
+	<input type="hidden" name="paths" value={ f.paths }/>
+}
+
+templ credentialFields(name string, both bool, problem string) {
+	<input type="hidden" name="name" value={ name }/>
+	<div class="field">
+		<label for="credential-secret">Provider’s key</label>
+		<p class="field-help" id="credential-secret-help">
+			if both {
+				This provider takes a user name and password: type them as user:password. kman seals them.
+			} else {
+				Paste the API key you made at the provider. kman seals it.
+			}
+		</p>
+		<input
+			id="credential-secret"
+			name="secret"
+			type="password"
+			autocomplete="off"
+			autocapitalize="off"
+			spellcheck="false"
+			data-secret-field
+			aria-describedby={ describedBy("credential-secret", problem, true) }
+			if problem != "" {
+				aria-invalid="true"
+			}
+		/>
+		@fieldProblem("credential-secret", problem)
+	</div>
+}
+
+templ upstreamSaved(p *setupPage) {
+	<p>
+		<strong>
+			@untrusted(p.upstream.upstream.Name)
+		</strong>
+		forwards to
+		<code>
+			@untrusted(p.upstream.upstream.ProviderURL())
+		</code>
+	</p>
+	<a href={ link(p.upstream.path()) } hx-get={ link(p.upstream.path()) } hx-target="#pane" hx-push-url="true">See the upstream</a>
+}
+
+templ credentialSaved(u *connected) {
+	{{ c := u.upstream.Credentials[0] }}
+	<p>
+		Sealed as
+		<strong>
+			@untrusted(c.Name)
+		</strong>
+		<span class="credential-hint">
+			@untrusted("· " + credentialHint(c))
+		</span>
+	</p>
+}
+
+templ keysSaved(c *connected) {
+	<ul class="saved-keys">
+		for _, k := range c.liveKeys() {
+			<li>
+				<a href={ link(keyPath(k.ID)) } hx-get={ link(keyPath(k.ID)) } hx-target="#pane" hx-push-url="true">
+					@untrusted(keyLabel(k.Name, k.ID))
+				</a>
+			</li>
+		}
+	</ul>
+}
+
+// firstRequestSection waits for the key's first request. The lines for the app
+// stand outside what changes, so an update never draws them again.
+templ firstRequestSection(p *setupPage) {
+	<section class="section first-request" aria-labelledby="first-request-title">
+		<h2 id="first-request-title">Your app’s first request</h2>
+		@appLinesBlock(appLines(p.upstream.upstream.SDKEnv, p.upstream.upstream.BaseURL, ""))
+		<p class="footnote">
+			if p.upstream.upstream.SDKEnv != "" {
+				Put the key you saved where the placeholder is.
+			} else {
+				Use the key you saved when it was made as the app’s API key.
+			}
+			kman cannot show it again: if it is lost,
+			<a href={ link(keyPath(p.key.ID) + "/rotate") } hx-get={ link(keyPath(p.key.ID) + "/rotate") } hx-target="#pane" hx-push-url="true">rotate the key</a>
+			to get a new one.
+		</p>
+		<div role="status" data-live-status="first-request">
+			@statusRegion("first-request", firstStatus(p))
+		</div>
+		<div data-after-status>
+			<p class="footnote">
+				A request with a wrong key belongs to no key, so it does not show here:
+				<a href={ link(feedPath) } hx-get={ link(feedPath) } hx-target="#workspace" hx-push-url="true">look in the live feed</a>.
+			</p>
+		</div>
+	</section>
+}
+
+templ seeKey(id string) {
+	<a class="button button-primary" href={ link(keyPath(id)) } hx-get={ link(keyPath(id)) } hx-target="#pane" hx-push-url="true">See the key</a>
+}
+
+// firstStatus is how the wait stands. Until a request gets through it holds
+// nothing to click, so that it can change under the pointer.
+templ firstStatus(p *setupPage) {
+	if e := p.first.worked; e != nil {
+		<div class="next-step tone-good">
+			@icon(iconCheckRing)
+			<div>
+				<p class="first-title">
+					<strong>
+						Working:
+						if p.first.older {
+							requests from
+						} else {
+							first request from
+						}
+						{ " " }
+						@prose(caller(*e))
+						{ " " }
+						at
+						{ " " }
+						@clockTime(e.Time)
+					</strong>
+				</p>
+				<p>
+					@prose(theirs(e.Operation), own(" · answered "+strconv.Itoa(e.Status)))
+				</p>
+				@seeKey(p.key.ID)
+			</div>
+		</div>
+	} else if e := p.first.failed; e != nil {
+		<div class="next-step tone-warn">
+			@icon(iconHigh)
+			<div>
+				<p class="first-title">
+					<strong>
+						if e.RefusalCode != "" {
+							Still waiting: kman refused a request
+						} else {
+							@prose(own("Still waiting: "), theirs(p.upstream.upstream.Name), own(" answered "+strconv.Itoa(e.Status)))
+						}
+					</strong>
+				</p>
+				<p>
+					if e.RefusalCode != "" {
+						<code>
+							@untrusted(e.RefusalCode)
+						</code>
+						{ " " }
+					}
+					@prose(theirs(e.Operation), own(" · from "), caller(*e), own(", "), when(e.Time))
+				</p>
+				<p>
+					if e.RefusalCode != "" {
+						{ adviceFor(e.RefusalCode) }
+					} else {
+						{ answerAdvice(e.Status) }
+					}
+				</p>
+			</div>
+		</div>
+	} else {
+		<div class="next-step tone-info first-waiting">
+			@icon(iconClock)
+			<div>
+				<p class="first-title"><strong>Waiting for your app’s first request…</strong></p>
+				<p>It shows here a few seconds after your app sends it. Leave this page open.</p>
+			</div>
+		</div>
+	}
+}
+
+// clockTime is a time of day. The page's script writes it in the operator's own
+// time zone (static/pages/upstreams.js).
+templ clockTime(t time.Time) {
+	<time datetime={ t.UTC().Format(time.RFC3339) } title={ exactTime(t) } data-clock>{ t.UTC().Format("15:04:05 UTC") }</time>
+}

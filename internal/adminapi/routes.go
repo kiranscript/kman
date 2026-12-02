@@ -90,7 +90,8 @@ var routes = []route{
 	opDownload("POST", "/backup", "createBackup", "Download a consistent copy of the database, made while kman runs; it holds ciphertext only, so it opens only with the master key", Service.Backup),
 	op("POST", "/prune", "pruneData", "Delete events, hourly usage and delivered alerts older than a date, and with audit_log the audit log's entries too; the prune is audited", http.StatusOK, Service.Prune),
 	op0("GET", "/update", "getUpdateStatus", "Say whether a newer kman release is known; only an install with update_check on ever asks", Service.UpdateStatus),
-	op("GET", "/audit", "listAudit", "Read a page of the audit log, oldest entry first", http.StatusOK, Service.Audit),
+	op("GET", "/audit", "listAudit", "Read a page of the audit log, oldest entry first, narrowed by actor or action", http.StatusOK, Service.Audit),
+	op0("GET", "/audit/names", "listAuditNames", "List every actor and action the audit log holds", Service.AuditNames),
 
 	op("GET", "/prices", "listPrices", "List the built-in price table, how old it is, and the price overrides", http.StatusOK, Service.ListPrices),
 	op0("GET", "/prices/status", "getPriceDataStatus", "Say how old the built-in price table is, and whether to upgrade", Service.PriceDataStatus),
@@ -98,6 +99,7 @@ var routes = []route{
 	op("DELETE", "/price-overrides", "removePriceOverride", "Remove a price override", http.StatusOK, Service.RemovePriceOverride),
 	op("POST", "/price-overrides/import", "importPriceOverrides", "Set many price overrides, all or none", http.StatusOK, Service.ImportPriceOverrides),
 
+	op0("GET", "/presets", "listPresets", "List the presets an upstream can be added from", Service.ListPresets),
 	op0("GET", "/upstreams", "listUpstreams", "List every upstream with its credentials, never their secrets", Service.ListUpstreams),
 	op("POST", "/upstreams", "addUpstream", "Add an upstream, copying a preset or built from the settings", http.StatusCreated, Service.AddUpstream),
 	op("GET", "/upstreams/{ref}", "getUpstream", "Read one upstream, by name or id", http.StatusOK, Service.GetUpstream),
@@ -125,6 +127,8 @@ var routes = []route{
 	op("POST", "/keys/{id}/revoke", "revokeKey", "End a virtual key for good, from the next request; it cannot be undone", http.StatusOK, Service.RevokeKey),
 	op("GET", "/keys/{id}/places", "listKeyPlaces", "List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused", http.StatusOK, Service.Places),
 	op("GET", "/keys/{id}/clients", "getKeyClients", "List the client addresses a virtual key was used from, grouped, from the events kept; refused unless the expose_client_addresses setting is on", http.StatusOK, Service.KeyClients),
+	op("GET", "/keys/{id}/callers", "listKeyCallers", "List who called a virtual key in the last 7 days, from the events kept: each client, country and AS, with how many requests were forwarded and refused and which known sources name it. A client address is left out unless the expose_client_addresses setting is on", http.StatusOK, Service.KeyCallers),
+	op("GET", "/keys/{id}/rotations", "listKeyRotations", "List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working", http.StatusOK, Service.KeyRotations),
 	op("POST", "/keys/{id}/rotate", "rotateKey", "Replace a virtual key's secret and keep the key; the new secret is returned only this once", http.StatusOK, Service.RotateKey),
 
 	op0("GET", "/canaries", "listCanaries", "List every canary, with where it was planted, whether it has fired and when it last did, and where its last use came from; the address is left out unless the expose_client_addresses setting is on", Service.ListCanaries),

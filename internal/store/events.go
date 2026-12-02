@@ -321,6 +321,46 @@ func (tx *Tx) KeyClients(keyID string, limit int) (rows []ClientRow, total int, 
 	return rows, total, nil
 }
 
+// CallerRow is one caller of a key, from the events table: the events that show
+// the same client, country and ASN, and the same address when they are grouped
+// by it. A field is empty, and ASN zero, when the events showed none.
+type CallerRow struct {
+	Client, Country, IP string
+	ASN                 int64
+	// Requests counts the forwarded requests and realtime sessions; Blocked the
+	// requests kman refused.
+	Requests, Blocked   int64
+	FirstSeen, LastSeen time.Time
+}
+
+// KeyCallers is who called a key at or after since, the most recently seen
+// first, at most limit of them. total is how many there are. With byAddress,
+// callers also differ by client address; without it no address is read.
+func (tx *Tx) KeyCallers(keyID string, since time.Time, byAddress bool, limit int) (rows []CallerRow, total int, err error) {
+	res, err := tx.tx.QueryContext(tx.ctx, `SELECT COALESCE(client, ''), COALESCE(country, ''), COALESCE(asn, 0),
+			CASE WHEN ?3 THEN COALESCE(client_ip, '') ELSE '' END,
+			SUM(kind IN ('request', 'session')), SUM(kind = 'blocked'), MIN(ts), MAX(ts), COUNT(*) OVER ()
+		FROM events WHERE key_id = ?1 AND ts >= ?2
+		GROUP BY 1, 2, 3, 4 ORDER BY MAX(ts) DESC, 1, 2, 3, 4 LIMIT ?4`, keyID, toMilli(since), byAddress, limit)
+	if err != nil {
+		return nil, 0, typed(err, "read callers")
+	}
+	defer res.Close()
+	for res.Next() {
+		var r CallerRow
+		var first, last int64
+		if err := res.Scan(&r.Client, &r.Country, &r.ASN, &r.IP, &r.Requests, &r.Blocked, &first, &last, &total); err != nil {
+			return nil, 0, typed(err, "read callers")
+		}
+		r.FirstSeen, r.LastSeen = fromMilli(first), fromMilli(last)
+		rows = append(rows, r)
+	}
+	if err := res.Err(); err != nil {
+		return nil, 0, typed(err, "read callers")
+	}
+	return rows, total, nil
+}
+
 // EventFilter picks events for ListEvents. A field left at its zero value
 // filters nothing.
 type EventFilter struct {

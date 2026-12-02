@@ -96,9 +96,16 @@ jobs:
         run: go -C tools test ./...
       - uses: ./.github/actions/save-go-cache
 
+  # The tests that drive headless Chrome. All of internal/dashboard runs, so a
+  # browser test added there needs nothing here. One in e2e runs if it is named
+  # TestDashboardBrowser… or listed below (e2e, TestEveryBrowserTestRunsInCI,
+  # fails otherwise). They skip everywhere else. The screenshots of the gallery and of every page state
+  # at 1440, 1024 and 768 px are kept as an artifact, for review.
   dashboard-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # internal/dashboard walks every page state at three widths, which takes
+    # longer than go test allows unless told.
+    timeout-minutes: 30
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         with:
@@ -112,7 +119,17 @@ jobs:
       - name: Dashboard browser gate
         env:
           KMAN_E2E_BROWSER: google-chrome
-        run: go test -count=1 -run '^(TestDashboardBrowserSignIn|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken)$' ./e2e
+          KMAN_SCREENSHOTS: ${{ runner.temp }}/dashboard-screenshots
+        run: |
+          go test -count=1 -timeout 20m ./internal/dashboard
+          go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard-screenshots
+          path: ${{ runner.temp }}/dashboard-screenshots
+          if-no-files-found: error
 
   sdk-e2e:
     # SPEC §17: the pinned official SDKs, through the real binary. KMAN_E2E_SDK

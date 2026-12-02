@@ -21,7 +21,7 @@ const defaultEventsLimit = 20
 // those that happen as the command runs. It answers "is anyone using my key
 // right now?" and never shows content.
 func cmdEvents(ctx context.Context, c *call) error {
-	fs := c.flags("events [--key <name or key id>] [--refused] [--code <refusal code>] [--since <duration>] [--limit n] [--follow] [--json]\n\n"+
+	fs := c.flags("events [--key <name or key id>] [--refused | --forwarded] [--code <refusal code>] [--since <duration>] [--limit n] [--follow] [--json]\n\n"+
 		"Lists the requests kman saw, the newest first: when, which key, what called it (CLIENT: its User-Agent reduced to a product and major version, such as openai-python/3 or curl/8, or none), from where, what operation and model, the status, and the refusal code of a request kman refused. "+
 		"A request that presented no key kman could identify is listed too, as (no key), so probing shows. "+
 		"It never shows a request's content, a header, a query string or a secret. "+
@@ -30,6 +30,7 @@ func cmdEvents(ctx context.Context, c *call) error {
 		"Events are stored in batches every 5 seconds, so the list can trail the live feed; --json prints one event per line with --follow.", true)
 	key := fs.String("key", "", "only this key's events, by name or key id")
 	refused := fs.Bool("refused", false, "only requests kman refused")
+	forwarded := fs.Bool("forwarded", false, "only requests kman forwarded to an upstream, and realtime sessions")
 	code := fs.String("code", "", "only events with this refusal code, such as invalid_key")
 	since := fs.String("since", "", "only events from this long ago, such as 30m, 24h or 7d")
 	limit := fs.Int("limit", defaultEventsLimit, "how many events to list, from 1 to 1000; with --follow, how many to start from")
@@ -41,8 +42,13 @@ func cmdEvents(ctx context.Context, c *call) error {
 		return errors.New("--limit: want a number from 1 to 1000")
 	}
 	req := admin.EventQuery{Code: *code, Limit: *limit}
-	if *refused {
+	switch {
+	case *refused && *forwarded:
+		return errors.New("--refused and --forwarded are each other's opposite: give one of them")
+	case *refused:
 		req.Kind = admin.EventRefused
+	case *forwarded:
+		req.Kind = admin.EventForwarded
 	}
 	if *since != "" {
 		secs, err := parseSeconds(*since)

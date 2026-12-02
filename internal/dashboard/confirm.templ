@@ -1,0 +1,112 @@
+package dashboard
+
+// inlineConfirm is a confirmation in the place the action was asked for.
+templ inlineConfirm(c confirmation) {
+	<section
+		class={ "confirm", templ.KV("is-danger", c.danger) }
+		aria-labelledby={ c.id + "-title" }
+		if c.asked {
+			tabindex="-1"
+			data-confirm
+		}
+	>
+		<h2 id={ c.id + "-title" }>
+			@untrusted(c.title)
+		</h2>
+		if c.choices != nil {
+			@c.choices
+		}
+		if c.detail != nil {
+			@c.detail
+		}
+		<dl class="effects">
+			<div>
+				<dt>
+					@icon(iconBolt)
+					<span>What this does</span>
+				</dt>
+				<dd>
+					<ul>
+						for _, line := range c.does {
+							<li>
+								@untrusted(line)
+							</li>
+						}
+					</ul>
+				</dd>
+			</div>
+			<div>
+				<dt>
+					@icon(iconShield)
+					<span>What it does not touch</span>
+				</dt>
+				<dd>
+					<ul>
+						for _, line := range c.spares {
+							<li>
+								@untrusted(line)
+							</li>
+						}
+					</ul>
+				</dd>
+			</div>
+			<div>
+				<dt>
+					@icon(iconUndo)
+					<span>Can it be undone?</span>
+				</dt>
+				<dd>
+					<strong>
+						if c.undoable {
+							Yes.
+						} else {
+							No.
+						}
+					</strong>
+					{ " " }
+					@untrusted(c.undo)
+				</dd>
+			</div>
+		</dl>
+		@command(c.command)
+		if c.commandNote != "" {
+			<p class="command-note">{ c.commandNote }</p>
+		}
+		// Without the script a form that handles a secret does nothing: its
+		// method is dialog, and it is not in one.
+		<form
+			hx-post={ link(c.action) }
+			id={ c.id + "-form" }
+			hx-target="#pane"
+			if c.needScript {
+				method="dialog"
+			} else {
+				method="post"
+				action={ link(c.action) }
+			}
+		>
+			if c.fields != nil {
+				@c.fields
+			}
+			if c.typedName != "" {
+				<div class="field">
+					<label for={ c.id + "-name" }>
+						Type
+						<code>
+							@untrusted(c.typedName)
+						</code>
+						to confirm
+					</label>
+					<input id={ c.id + "-name" } name="confirm_name" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" data-confirm-name={ visible(c.typedName) }/>
+				</div>
+			}
+			<div class="actions">
+				<button type="submit" class={ "button", templ.KV("button-danger", c.danger), templ.KV("button-primary", !c.danger) }>{ c.submit }</button>
+				if c.also != nil {
+					@c.also
+				}
+				<a class="button" href={ link(c.cancel) } hx-get={ link(c.cancel) } hx-target="#pane" hx-replace-url="true">Cancel</a>
+			</div>
+		</form>
+	</section>
+}

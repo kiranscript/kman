@@ -214,13 +214,32 @@ func (c *client) Audit(ctx context.Context, req admin.AuditQuery) (admin.AuditPa
 	if req.Latest {
 		q.Set("latest", "true")
 	}
+	if req.Before != 0 {
+		q.Set("before", strconv.FormatInt(req.Before, 10))
+	}
+	if req.Actor != "" {
+		q.Set("actor", req.Actor)
+	}
+	if req.Action != "" {
+		q.Set("action", req.Action)
+	}
 	var out admin.AuditPage
 	return out, c.do(ctx, "GET", "/audit", q, nil, &out)
+}
+
+func (c *client) AuditNames(ctx context.Context) (admin.AuditNames, error) {
+	var out admin.AuditNames
+	return out, c.do(ctx, "GET", "/audit/names", nil, nil, &out)
 }
 
 func (c *client) AddUpstream(ctx context.Context, req admin.AddUpstreamRequest) (admin.Upstream, error) {
 	var out admin.Upstream
 	return out, c.do(ctx, "POST", "/upstreams", nil, req, &out)
+}
+
+func (c *client) ListPresets(ctx context.Context) (admin.PresetList, error) {
+	var out admin.PresetList
+	return out, c.do(ctx, "GET", "/presets", nil, nil, &out)
 }
 
 func (c *client) ListUpstreams(ctx context.Context) (admin.UpstreamList, error) {
@@ -301,6 +320,16 @@ func (c *client) KeyClients(ctx context.Context, req admin.KeyRef) (admin.KeyCli
 	return out, c.do(ctx, "GET", "/keys/"+url.PathEscape(req.ID)+"/clients", nil, nil, &out)
 }
 
+func (c *client) KeyCallers(ctx context.Context, req admin.KeyRef) (admin.KeyCallers, error) {
+	var out admin.KeyCallers
+	return out, c.do(ctx, "GET", "/keys/"+url.PathEscape(req.ID)+"/callers", nil, nil, &out)
+}
+
+func (c *client) KeyRotations(ctx context.Context, req admin.KeyRef) (admin.KeyRotations, error) {
+	var out admin.KeyRotations
+	return out, c.do(ctx, "GET", "/keys/"+url.PathEscape(req.ID)+"/rotations", nil, nil, &out)
+}
+
 func (c *client) CreateCanary(ctx context.Context, req admin.CreateCanaryRequest) (admin.CreatedCanary, error) {
 	var out admin.CreatedCanary
 	return out, c.do(ctx, "POST", "/canaries", nil, req, &out)
@@ -356,6 +385,10 @@ func (c *call) connect() (*client, login, error) {
 		return nil, login{}, err
 	}
 	cl, err := newClient(l.url, l.token)
+	if l.demo {
+		// On stderr, so that what a script reads is the answer alone.
+		fmt.Fprintln(c.env.Stderr, demoNote)
+	}
 	return cl, l, err
 }
 
@@ -377,3 +410,6 @@ func (c *call) printJSON(v any) error {
 	_, err = c.env.Stdout.Write(append(b, '\n'))
 	return err
 }
+
+// demoNote is said by every command that reaches kman demo's install.
+const demoNote = "DEMO: this is kman demo's throwaway install, with a mock upstream and fake data."

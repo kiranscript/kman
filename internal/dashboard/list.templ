@@ -1,0 +1,115 @@
+package dashboard
+
+// listPanel is the list beside the pane. current is the path the pane shows,
+// whose row is marked as selected.
+templ listPanel(l listView, current string) {
+	<section class="list" aria-labelledby={ "list-title-" + l.id }>
+		<header class="list-head">
+			<div>
+				<h2 id={ "list-title-" + l.id }>{ l.title }</h2>
+				if l.note != "" {
+					<p class="list-note">{ l.note }</p>
+				}
+			</div>
+			if l.actions != nil {
+				@l.actions
+			}
+		</header>
+		if l.tools != nil {
+			@l.tools
+		}
+		<div class="list-frame">
+			@newRowsPill(l.id)
+			// A list with nothing in it has nothing to focus, and may still scroll.
+			<div
+				class="list-scroll"
+				data-list-scroll
+				if len(l.rows) == 0 {
+					tabindex="0"
+				}
+			>
+				if l.content != nil {
+					@l.content
+				} else {
+					<ul class="rows" data-live-list={ l.id } aria-labelledby={ "list-title-" + l.id }>
+						for _, row := range l.rows {
+							@listItemAt(l.id, row, current)
+						}
+					</ul>
+					if l.empty != nil {
+						<div data-list-empty hidden?={ len(l.rows) > 0 }>
+							@emptyState(*l.empty)
+						</div>
+					}
+				}
+			</div>
+		</div>
+	</section>
+}
+
+// newRowsPill waits above a list until rows arrive that would move the ones
+// shown. It lies over the list, so that it moves nothing itself.
+// A screen reader hears of them from the status around it.
+templ newRowsPill(list string) {
+	<div role="status">
+		<button type="button" class="new-pill" data-new-pill={ list } hidden>
+			@icon(iconArrowUp)
+			<span data-new-pill-label>New rows</span>
+		</button>
+	</div>
+}
+
+templ listItem(list string, row listRow) {
+	@listItemAt(list, row, "")
+}
+
+templ listItemAt(list string, row listRow, current string) {
+	<li class={ "row-item", templ.KV("row-block", row.block != nil) } id={ "row-" + list + "-" + row.ID } data-row={ row.ID }>
+		if row.block != nil {
+			@row.block
+		} else {
+			@rowLink(row, current)
+		}
+	</li>
+}
+
+templ rowLink(row listRow, current string) {
+	<a
+		class={ "row", templ.KV("is-unread", row.Unread), templ.KV("is-new", row.Inserted) }
+		href={ link(row.Href) }
+		hx-get={ link(row.Href) }
+		hx-target="#pane"
+		hx-push-url="true"
+		if current == row.Href {
+			aria-current="page"
+		}
+	>
+		<span class="row-line">
+			if row.Unread {
+				<span class="unread-dot"><span class="sr-only">Unread: </span></span>
+			}
+			<span class="row-title">
+				@untrusted(row.Title)
+			</span>
+			if row.Meta != nil {
+				<span class="row-meta">
+					@row.Meta
+				</span>
+			}
+		</span>
+		<span class="row-line">
+			<span class="row-sub">
+				@untrusted(row.Sub)
+			</span>
+		</span>
+		// Kept when empty, so that a live change never changes the height.
+		<span class="row-line row-badges">
+			if row.Badge != nil {
+				@row.Badge
+			}
+			if row.Tag != nil {
+				@row.Tag
+			}
+		</span>
+	</a>
+}

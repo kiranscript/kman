@@ -1,0 +1,19 @@
+package dashboard
+
+// command shows a kman command with a button that copies it. The button needs
+// the page's script, which unhides it.
+templ command(words []string) {
+	{{ line, copyable := commandText(demoWords(ctx, words)) }}
+	<div class="cli">
+		<span class="cli-prompt" aria-hidden="true">$</span>
+		<bdi hx-disable class="cli-text"><code data-copy-source>{ line }</code></bdi>
+		if copyable {
+			<button type="button" class="copy" data-copy aria-label="Copy command" hidden>
+				@icon(iconCopy)
+				<span data-copy-label>Copy</span>
+			</button>
+		} else {
+			<p class="cli-note">Not copyable: it holds characters that do not show, written here as their numbers.</p>
+		}
+	</div>
+}

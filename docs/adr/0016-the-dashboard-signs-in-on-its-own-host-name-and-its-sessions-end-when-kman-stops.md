@@ -20,6 +20,8 @@ Checked on 2026-11-30 with a harness on the branch [`research/dashboard-browser-
 
 For cookies, `[::1]` behaved as `127.0.0.1` did everywhere. Every browser dropped the control, a `__Host-` cookie sent without `Secure`.
 
+**Rerun on 2026-12-01** for the security review before v0.3.0 ([#165](https://github.com/kiranscript/kman/issues/165)), with the same harness, headless under WebDriver, on Chrome for Testing 159.0.8154.6 and Firefox 161.0, both on Linux (WSL2, not a runner). Every value the harness records, 474 for each browser, matches the run above and the list below, except that Firefox reached `localhost` over IPv4 where the runner reached it over IPv6. Nothing in this ADR changes for them. **Safari was not rerun**: it needs macOS opened normally, which the review had no way to do, so Safari's cache with Safari opened normally is still unchecked, and nothing says whether a Safari newer than 27.2 keeps `Secure` cookies from loopback: the cookie stays as it is, with no `__Host-`. Edge, Windows and macOS were not rerun either.
+
 The same run showed:
 
 - **A cookie goes to every port of its host,** in every browser and for every host name: a server on another port received it, and a page there could POST to kman's port with it (`Sec-Fetch-Site: same-site`; Firefox says `cross-site` on `[::1]`). In Chrome, Edge and Firefox the other port could also overwrite even the `__Host-` cookie.
@@ -132,13 +134,13 @@ Cache-Control: no-store
 
 ## htmx
 
-htmx 2 and its SSE extension are vendored at pinned versions with a checksum test, configured by
+htmx 2 is vendored at a pinned version with a checksum test (its SSE extension was to be too; #156 does without it, since it reconnects by itself, and the page's own script opens the stream), configured by
 
 ```html
-<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true}'>
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"includeIndicatorStyles":false,"historyCacheSize":0,"refreshOnHistoryMiss":true,"defaultSettleDelay":0}'>
 ```
 
-The first four are what the policy needs (the indicator styles move into the stylesheet). The last two keep htmx from saving pages in `sessionStorage` for Back, which then loads from the server. Moving to htmx 4 means running these checks again.
+The first four are what the policy needs (the indicator styles move into the stylesheet). The next two keep htmx from saving pages in `sessionStorage` for Back, which then loads from the server. The last has htmx wire up what it swaps in as it swaps it in, rather than 20 ms after showing it, so that a button works as soon as it can be pressed and no live update arrives while a confirmation is shown and not yet focused. Moving to htmx 4 means running these checks again.
 
 A show-once secret is only ever in the response to an htmx POST: never in a GET, a URL, a redirect, a cookie or an event. kman's own script removes it when the dialog closes and on `pagehide`, clears secret fields on `pagehide`, and reloads a page restored from the back/forward cache. Actions that issue or take a secret need script and have no plain-form fallback.
 
@@ -151,7 +153,7 @@ kman's own script, besides handling secrets as above:
 
 ## The live stream, and losing the server
 
-- **One stream for each visible tab.** A tab closes its stream when hidden and opens it again when shown, because plain HTTP allows a browser six connections to an origin across all its tabs. At most 6 streams per session and 64 in all, counted apart from the admin API's 16 (ADR 0011). One more is refused. A page whose stream fails again right after both checks below pass says live updates are off, and tries again, waiting longer each time.
+- **One stream for each visible tab.** A tab closes its stream when hidden and opens it again when shown, because plain HTTP allows a browser six connections to an origin across all its tabs. At most 6 streams per session and 64 in all, counted apart from the admin API's 16 (ADR 0011). One more is refused. A page numbers its streams, and one that reaches kman after a newer one of the same page, as the page closes a stream as it opens the next, is refused (409) instead of replacing it: it would end the stream the page is on, which the page would take for a loss of the server. A page whose stream fails again right after both checks below pass says live updates are off, and tries again, waiting longer each time.
 - **A heartbeat comment every 15 seconds,** so a proxy does not take a quiet stream for a dead one. kman checks the session at each.
 - **Each connection begins with the current state** of what it feeds, so a reconnect needs no replay and no fetch, and it changes the page as any live update does: never a form being typed in.
 - **A page that loses its server goes quiet.** On any stream error it closes the stream before the browser reconnects by itself and, until the checks below pass, sends nothing that carries the cookie, the operator's actions included, and swaps nothing in.
@@ -166,7 +168,7 @@ kman's own script, besides handling secrets as above:
 While kman is down, whatever listens on its port serves pages for its origin. Over HTTPS it cannot, without the certificate's key. Over plain HTTP, kman undoes what it can:
 
 - Static files are served under a path with a random part made at each start, so nothing cached earlier is loaded as kman's script or stylesheet.
-- Every sign-in response (the sign-in pages and the redirect after them) carries `Clear-Site-Data: "cache", "storage"`, and every operator signs in again after a restart.
+- Every sign-in response (the sign-in pages and the redirect after them) that passed the checks above carries `Clear-Site-Data: "cache", "storage"`, and every operator signs in again after a restart. A request the checks refused carries none. It did, until the review of v0.3.0, which could not make a browser act on it from another site but saw no use for it.
 - Any request, on any path of the dashboard's listener, that carries `Service-Worker: script` is answered with a script that unregisters itself. kman registers no worker, its policy allows none, and its page script unregisters any it finds, which reaches a worker that passes kman's pages through.
 
 This is not complete. A worker registered to hold on keeps answering until the browser next fetches its script (the specification forces that after 24 hours; not checked here), and a page cached at a fixed address, the paste form's included, is shown until something clears it. If anything else held the port, clear the browser's data for the dashboard's origin and sign in with a link.
@@ -197,4 +199,4 @@ This is not complete. A worker registered to hold on keeps answering until the b
 - An operator signs in again after every restart or upgrade, and after closing the browser. Signing in clears what the browser had cached for the origin.
 - An existing install with another process on `[::1]` at the admin port stops starting once the dashboard ships, with a message naming the address. `dashboard: false` avoids it.
 - `dashboard: false` ([#153](https://github.com/kiranscript/kman/issues/153)) and the `dashboard.url` that ships today share a key in `kman.yaml`, so #155 has to read both shapes or rename one, and say which in SPEC.
-- The browser checks are a snapshot. The security review before `v0.3.0` ([#165](https://github.com/kiranscript/kman/issues/165)) runs them again, Safari's cache with Safari opened normally, and if Safari starts to keep `Secure` cookies from loopback, the cookie can gain `__Host-` there.
+- The browser checks are a snapshot. The security review before `v0.3.0` ran them again, in Chrome and Firefox only (above). They are to be run again, with Safari's cache checked with Safari opened normally, when a browser changes how it treats cookies or caches from loopback; and if Safari starts to keep `Secure` cookies from loopback, the cookie can gain `__Host-` there.

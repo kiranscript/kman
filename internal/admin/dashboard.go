@@ -38,13 +38,25 @@ type dashboardCredential struct {
 	tokenHash     token.Hash
 	created, used time.Time
 	sequence      uint64
+	// ended is closed when a session is ended. Links have none.
+	ended chan struct{}
 }
 
 // DashboardSession identifies a live session and its caller for this request.
 type DashboardSession struct {
 	Caller Caller
 	id     token.Hash
+	ended  <-chan struct{}
 }
+
+// ID names the session without holding its cookie. Two checks that selected
+// one session return one ID.
+func (s DashboardSession) ID() [32]byte { return s.id }
+
+// Ended is closed when the session is ended: by sign-out, by a new sign-in
+// from its browser, by its admin token's rotation or revocation, or when a
+// check finds that it timed out. Timing out closes nothing by itself.
+func (s DashboardSession) Ended() <-chan struct{} { return s.ended }
 
 type adminTokenProofKey struct{}
 
@@ -181,15 +193,28 @@ func (s *Service) signInDashboard(ctx context.Context, d *dashboardCredentials, 
 	// session it presented for this origin when replacing its cookie.
 	for _, cookie := range triedCookies(cookies) {
 		if old, ok := dashboardSecretHash(cookie); ok {
-			delete(d.sessions, old)
+			d.end(old)
 		}
 	}
+	binding.ended = make(chan struct{})
 	d.insert(d.sessions, id, binding, at, sessionLimit, sessionLifetime, sessionIdle)
 	return value, nil
 }
 
-// CheckDashboardSession selects the first live cookie among at most eight.
+// CheckDashboardSession selects the first live cookie among at most eight, for
+// a request of the operator's own, which renews the session.
 func (s *Service) CheckDashboardSession(ctx context.Context, cookies []string, ip string) (DashboardSession, error) {
+	return s.dashboardSession(ctx, cookies, ip, true)
+}
+
+// PeekDashboardSession is CheckDashboardSession for a request a page makes by
+// itself, such as its live stream: it does not renew the session, so that a tab
+// left open still goes idle.
+func (s *Service) PeekDashboardSession(ctx context.Context, cookies []string, ip string) (DashboardSession, error) {
+	return s.dashboardSession(ctx, cookies, ip, false)
+}
+
+func (s *Service) dashboardSession(ctx context.Context, cookies []string, ip string, renew bool) (DashboardSession, error) {
 	d := &s.dashboard
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -204,20 +229,22 @@ func (s *Service) CheckDashboardSession(ctx context.Context, cookies []string, i
 			continue
 		}
 		if expired(binding, now, sessionLifetime, sessionIdle) {
-			delete(d.sessions, id)
+			d.end(id)
 			continue
 		}
 		err := s.store.Do(ctx, func(tx *store.Tx) error { return liveDashboardToken(tx, binding) })
 		if errors.Is(err, errUnauthorized) {
-			delete(d.sessions, id)
+			d.end(id)
 			continue
 		}
 		if err != nil {
 			return DashboardSession{}, err
 		}
-		binding.used = now
-		d.sessions[id] = binding
-		return DashboardSession{Caller: Caller{Actor: binding.name, ClientIP: ip}, id: id}, nil
+		if renew {
+			binding.used = now
+			d.sessions[id] = binding
+		}
+		return DashboardSession{Caller: Caller{Actor: binding.name, ClientIP: ip}, id: id, ended: binding.ended}, nil
 	}
 	return DashboardSession{}, errUnauthorized
 }
@@ -238,8 +265,16 @@ func (s *Service) SignOutDashboard(ctx context.Context, session DashboardSession
 	if _, err := s.auditDashboard(WithCaller(ctx, session.Caller), "dashboard.sign_out", binding); err != nil {
 		return err
 	}
-	delete(d.sessions, session.id)
+	d.end(session.id)
 	return nil
+}
+
+// end ends one session. It is called with mu held.
+func (d *dashboardCredentials) end(id token.Hash) {
+	if e, ok := d.sessions[id]; ok {
+		close(e.ended)
+		delete(d.sessions, id)
+	}
 }
 
 func (s *Service) auditDashboard(ctx context.Context, action string, binding dashboardCredential) (time.Time, error) {
@@ -293,12 +328,18 @@ func expired(e dashboardCredential, now time.Time, lifetime, idle time.Duration)
 }
 
 func (d *dashboardCredentials) insert(entries map[token.Hash]dashboardCredential, id token.Hash, binding dashboardCredential, now time.Time, limit int, lifetime, idle time.Duration) {
+	drop := func(id token.Hash) {
+		if e := entries[id]; e.ended != nil {
+			close(e.ended)
+		}
+		delete(entries, id)
+	}
 	var oldest token.Hash
 	var oldestSequence uint64
 	count := 0
 	for hash, e := range entries {
 		if expired(e, now, lifetime, idle) {
-			delete(entries, hash)
+			drop(hash)
 		} else if e.name == binding.name {
 			count++
 			if oldestSequence == 0 || e.sequence < oldestSequence {
@@ -307,7 +348,7 @@ func (d *dashboardCredentials) insert(entries map[token.Hash]dashboardCredential
 		}
 	}
 	if count >= limit {
-		delete(entries, oldest)
+		drop(oldest)
 	}
 	d.sequence++
 	binding.created, binding.used, binding.sequence = now, now, d.sequence
@@ -317,7 +358,7 @@ func (d *dashboardCredentials) insert(entries map[token.Hash]dashboardCredential
 func (d *dashboardCredentials) endForToken(name string) {
 	for id, e := range d.sessions {
 		if e.name == name {
-			delete(d.sessions, id)
+			d.end(id)
 		}
 	}
 	for id, e := range d.links {

@@ -419,21 +419,22 @@ func MatchKnownPlace(sources []store.KnownSource, keyID string, canary bool, kin
 		if s.Scope != "" && s.Scope != keyID {
 			continue
 		}
-		switch s.Kind {
-		case store.SourceCIDR:
-			if p, err := netip.ParsePrefix(s.Value); err == nil && addr.IsValid() && p.Contains(addr) {
+		switch {
+		// A network source silences whatever the request showed.
+		case s.Kind == store.SourceCIDR:
+			if addr.IsValid() && s.Names(store.PlaceNetwork, addr.String()) {
 				return s, true
 			}
-		case store.SourceCountry:
-			if kind == store.PlaceCountry && o.Country != "" && s.Value == o.Country {
+		case kind == store.PlaceCountry:
+			if s.Names(kind, o.Country) {
 				return s, true
 			}
-		case store.SourceASN:
-			if kind == store.PlaceASN && o.ASN != 0 && s.Value == strconv.FormatInt(o.ASN, 10) {
+		case kind == store.PlaceASN:
+			if o.ASN != 0 && s.Names(kind, strconv.FormatInt(o.ASN, 10)) {
 				return s, true
 			}
-		case store.SourceClient:
-			if kind == store.PlaceClient && o.Client != "" && s.Value == o.Client {
+		case kind == store.PlaceClient:
+			if s.Names(kind, o.Client) {
 				return s, true
 			}
 		}

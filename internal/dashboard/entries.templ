@@ -1,0 +1,58 @@
+package dashboard
+
+import "strconv"
+
+// entryTable is a table of entries that runs on. Its parts above the rows keep
+// their places whatever they say, so that nothing moves the rows.
+templ entryTable(t tableView) {
+	<div
+		class="entries-frame"
+		data-kept={ strconv.Itoa(keptEntries) }
+		if t.stream != "" {
+			data-stream={ t.stream }
+		}
+	>
+		if t.stream != "" {
+			<div class="entries-bar">
+				if t.pausable {
+					<button type="button" class="button" data-stream-pause hidden>
+						<span class="when-running">
+							@icon(iconPause)
+						</span>
+						<span data-stream-pause-label>Pause</span>
+					</button>
+				}
+				<p class="entries-state" role="status" data-stream-state data-trimmed={ t.trimmed }>{ t.running }</p>
+				<p class="entries-held" data-stream-held></p>
+				<div class="entries-missed" role="status" data-stream-missed></div>
+				<div class="entries-new" role="status">
+					<button type="button" class="entries-pill" data-stream-pill data-new-pill="entries" hidden>
+						@icon(iconArrowUp)
+						<span data-stream-pill-label>New rows</span>
+					</button>
+				</div>
+			</div>
+		}
+		<table class={ "table", "entries", "entries-" + t.kind }>
+			<caption class="sr-only">{ t.caption }</caption>
+			<thead>
+				<tr>
+					for _, column := range t.columns {
+						<th scope="col">{ column }</th>
+					}
+				</tr>
+			</thead>
+			<tbody data-stream-rows>
+				for _, row := range t.rows {
+					@row
+				}
+			</tbody>
+		</table>
+		<div data-stream-empty hidden?={ len(t.rows) > 0 }>
+			@emptyState(t.empty)
+		</div>
+		if t.end != nil {
+			@t.end
+		}
+	</div>
+}

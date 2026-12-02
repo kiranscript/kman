@@ -36,13 +36,31 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 			sqlTx.Rollback()
 		}
 	}()
+	// The count of changed rows is read only while someone watches.
+	watched, before := s.watchers.watching(), int64(0)
+	if watched {
+		if before, err = rowsChanged(ctx, sqlTx); err != nil {
+			return fmt.Errorf("store: begin: %w", err)
+		}
+	}
 	if err := fn(&Tx{ctx: ctx, tx: sqlTx, rand: s.rand}); err != nil {
 		return err
+	}
+	changed := false
+	if watched {
+		after, err := rowsChanged(ctx, sqlTx)
+		if err != nil {
+			return fmt.Errorf("store: commit: %w", err)
+		}
+		changed = after != before
 	}
 	if err := sqlTx.Commit(); err != nil {
 		return fmt.Errorf("store: commit: %w", err)
 	}
 	committed = true
+	if changed {
+		s.watchers.tell()
+	}
 	return nil
 }
 

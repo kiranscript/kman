@@ -30,11 +30,12 @@ type eventPipeline struct {
 }
 
 // startEvents runs the bus and its subscribers until stop.
-func startEvents(ctx context.Context, st *store.Store, log *slog.Logger, alert *alerts.Service, incidents *detect.Engine) *eventPipeline {
+// flushEvery is how long events wait to be written; zero is the default.
+func startEvents(ctx context.Context, st *store.Store, log *slog.Logger, alert *alerts.Service, incidents *detect.Engine, flushEvery time.Duration) *eventPipeline {
 	p := &eventPipeline{
 		bus:     events.New(events.Options{}),
 		metrics: events.NewMetrics(),
-		writer:  events.NewWriter(events.WriterOptions{Sink: events.SQLite(st, incidents), Log: log}),
+		writer:  events.NewWriter(events.WriterOptions{Sink: events.SQLite(st, incidents), Log: log, FlushEvery: flushEvery}),
 	}
 	// A writer behind by a whole queue's worth means the store is slow; the bus
 	// counts what it then drops, and metrics show it.

@@ -1,0 +1,106 @@
+/* The key list's filters, a key's page and the form of a new key. */
+.list-tools { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
+.filter-search input { max-width: none; }
+.filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.filter-row select { width: auto; }
+.filter-count { font-size: var(--text-xs); color: var(--muted); }
+.filter-count:empty { display: none; }
+.filter-none > div { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding-top: var(--space-1); color: var(--muted); }
+.filter-none > div p { color: var(--text); }
+.row-item[data-filtered] { display: none; }
+.key-tags { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.badge-risk { flex: 0 1 auto; min-width: 0; }
+.badge-risk > span { overflow: hidden; text-overflow: ellipsis; }
+
+.key-page { display: flex; flex-direction: column; gap: var(--space-5); }
+.key-head { display: flex; flex-direction: column; gap: var(--space-3); }
+.key-page > [data-live-region]:empty { display: none; }
+.key-about { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-size: var(--text-s); }
+.tags { display: flex; flex-wrap: wrap; gap: var(--space-1); padding: 0; list-style: none; }
+.tags li { padding: 0 var(--space-2); font: 600 var(--text-xs)/1.375rem var(--mono); background: var(--sunken); border-radius: var(--radius-pill); }
+.callout-body { display: flex; flex: 1; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.risks { padding-left: var(--space-4); }
+.next-step-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+
+.table-block { display: flex; flex-direction: column; gap: var(--space-1); }
+.table-block h3 { font-size: var(--text-s); }
+.table .number { text-align: right; font-variant-numeric: tabular-nums; }
+.table .is-refused { font-weight: 700; color: var(--critical); }
+/* The columns of the tables of places line up, one table under another. */
+.places { table-layout: fixed; }
+.places th:first-child { width: 34%; }
+.places th:nth-child(2), .places th:nth-child(3) { width: 18%; }
+.places th:last-child { width: 13%; }
+.rotations { table-layout: fixed; }
+.rotations th:nth-child(1) { width: 7.5rem; }
+.rotations th:nth-child(2) { width: 22%; }
+.from { display: block; }
+.known { display: inline-flex; align-items: center; gap: var(--space-1); margin-left: var(--space-2); padding: 0 var(--space-2); font-size: var(--text-xs); font-weight: 650; color: var(--good); background: var(--good-soft); border: 1px solid var(--good-line); border-radius: var(--radius-pill); }
+.known .icon { width: 0.75rem; height: 0.75rem; }
+.withheld > .cli { margin-bottom: var(--space-2); }
+
+.first-use { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius-m); }
+.first-use-title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-l); }
+.app-lines { display: flex; flex-direction: column; gap: var(--space-2); }
+/* A line breaks where it must, so that "export" is never left alone on one. */
+.app-lines .cli-text { white-space: pre-wrap; word-break: break-all; }
+
+.incident-list { display: flex; flex-direction: column; padding: 0; list-style: none; }
+.incident-list li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding: var(--space-2) 0; font-size: var(--text-s); border-bottom: 1px solid var(--line); }
+.incident-rules { flex: 1; min-width: 8rem; }
+.incident-when { color: var(--muted); }
+
+.settings { display: flex; flex-direction: column; }
+.settings > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+.settings dt { color: var(--muted); }
+.settings dd { overflow-wrap: anywhere; }
+.settings .is-risk dd { font-weight: 650; color: var(--warn); }
+
+.key-form { display: flex; flex-direction: column; max-width: 32rem; }
+.key-form .field { margin-top: 0; margin-bottom: var(--space-4); }
+.key-form select { max-width: 26rem; }
+.field-help { font-size: var(--text-s); color: var(--muted); }
+.field-error { display: flex; align-items: flex-start; gap: var(--space-2); font-size: var(--text-s); font-weight: 600; color: var(--critical); }
+.field-error .icon { margin-top: 0.2rem; }
+.key-form [aria-invalid="true"] { border: 2px solid var(--critical); }
+.form-problem { margin-bottom: var(--space-3); font-weight: 650; color: var(--critical); }
+.key-form .footnote { margin-top: var(--space-2); }
+
+/* In a narrow pane the actions go under the key's name, and the headings of its
+   tables are set small enough to stand side by side. */
+.key-page { container-type: inline-size; }
+@container (max-width: 38rem) {
+  .key-head .pane-head { grid-template-columns: minmax(0, 1fr); }
+  .key-head .pane-head > .actions { grid-column: 1; grid-row: auto; }
+  .key-page .table th { padding-right: var(--space-2); text-transform: none; letter-spacing: normal; }
+  .key-page .table td { padding-right: var(--space-2); font-size: var(--text-s); }
+}
+
+@media (max-width: 40rem) {
+  .settings > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}
+
+/* What else lies under Keys: canaries and known sources. */
+.keys-more { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line); }
+.keys-more a { display: inline-flex; align-items: center; gap: var(--space-2); min-height: 1.75rem; font-size: var(--text-s); font-weight: 600; }
+.keys-more a + a { margin-left: var(--space-3); }
+.traps { display: flex; flex-direction: column; padding: 0; list-style: none; }
+.traps li, .canary-list li { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.trap-title, .canary-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); font-weight: 650; }
+.canaries { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); }
+.canary-list { padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.canary-head { font-size: var(--text-l); }
+.canary-use { font-size: var(--text-s); color: var(--muted); }
+.canary-facts { display: flex; flex-direction: column; gap: var(--space-5); }
+
+.known-page { display: flex; flex-direction: column; gap: var(--space-4); }
+.source-list { display: flex; flex-direction: column; padding: 0; list-style: none; }
+.source-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-4); padding: var(--space-3) 0; border-bottom: 1px solid var(--line); }
+.source-facts { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+.source-added { font-size: var(--text-s); color: var(--muted); }
+.examples { padding-left: var(--space-4); }
+
+.more-options { margin-bottom: var(--space-4); }
+.more-options > summary { min-height: 1.75rem; font-weight: 600; color: var(--accent); cursor: pointer; }
+.more-options[open] > summary { margin-bottom: var(--space-3); }
+.planting { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-s); }

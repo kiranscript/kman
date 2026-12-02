@@ -27,12 +27,26 @@ const DefaultAdminURL = "http://127.0.0.1:8081"
 type credentials struct {
 	AdminURL string `json:"admin_url"`
 	Token    string `json:"token"`
+	// Demo marks the install of kman demo. Commands that reach it say so, and
+	// take nothing from KMAN_ADMIN_URL or KMAN_ADMIN_TOKEN: the dashboard of the
+	// demo shows commands that name it by --config-dir, and one run in a shell
+	// that holds a real install's settings must still reach the demo.
+	Demo bool `json:"demo,omitempty"`
 }
 
 // SaveCredentials writes the credentials file at path, 0600, replacing any
 // earlier one in one step.
 func SaveCredentials(path, adminURL, token string) error {
-	raw, err := json.MarshalIndent(credentials{AdminURL: adminURL, Token: token}, "", "  ")
+	return saveCredentials(path, credentials{AdminURL: adminURL, Token: token})
+}
+
+// SaveDemoCredentials writes the credentials file of kman demo's install.
+func SaveDemoCredentials(path, adminURL, token string) error {
+	return saveCredentials(path, credentials{AdminURL: adminURL, Token: token, Demo: true})
+}
+
+func saveCredentials(path string, c credentials) error {
+	raw, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -57,6 +71,7 @@ type login struct {
 	url, token string
 	path       string // the credentials file
 	tokenFrom  string // the credentials file's path, or TokenEnv
+	demo       bool   // the file is kman demo's
 }
 
 func (c *call) credentialsPath() (string, error) {
@@ -93,9 +108,12 @@ func (c *call) loginOrNone() (login, error) {
 		if err := json.Unmarshal(raw, &cr); err != nil {
 			return login{}, fmt.Errorf("%s: %v; run kman login again", path, err)
 		}
-		l.url, l.token, l.tokenFrom = cr.AdminURL, cr.Token, path
+		l.url, l.token, l.tokenFrom, l.demo = cr.AdminURL, cr.Token, path, cr.Demo
 	case !errors.Is(err, os.ErrNotExist):
 		return login{}, err
+	}
+	if l.demo {
+		return l, nil
 	}
 	if u := c.env.Getenv(URLEnv); u != "" {
 		l.url = u

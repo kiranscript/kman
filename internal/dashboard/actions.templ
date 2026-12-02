@@ -1,0 +1,88 @@
+package dashboard
+
+import "strconv"
+
+// forIncidentField carries the incident a confirmed command is done for.
+templ forIncidentField(incident int64) {
+	if incident != 0 {
+		<input type="hidden" name="for_incident" value={ strconv.FormatInt(incident, 10) }/>
+	}
+}
+
+// seenField carries what a confirmation listed, for the command to hold the
+// operator to it (candidatesSeen).
+templ seenField(seen string) {
+	<input type="hidden" name="seen" value={ seen }/>
+}
+
+// revokeFirst is what to do before a compromise is confirmed.
+templ revokeFirst() {
+	<p class="callout tone-warn">
+		@icon(iconHigh)
+		<strong>Revoke the leaked key at the provider first. That is what stops whoever has it: until you do, it still works there.</strong>
+	</p>
+}
+
+templ compromiseFields(incident int64, upstream, problem string) {
+	@forIncidentField(incident)
+	<div class="field">
+		<label for="compromise-secret">
+			@prose(own("New key from "), theirs(upstream), own(", made after you revoked the leaked one there"))
+		</label>
+		<input
+			id="compromise-secret"
+			name="secret"
+			type="password"
+			autocomplete="off"
+			autocapitalize="off"
+			spellcheck="false"
+			data-secret-field
+			if problem != "" {
+				aria-invalid="true"
+				aria-describedby="compromise-secret-error"
+			}
+		/>
+		@fieldProblem("compromise-secret", problem)
+	</div>
+}
+
+// A choice is one of the options of a confirmation, which has an address of its
+// own.
+templ choices(label string, items []choice) {
+	<div class="choices" role="group" aria-label={ label }>
+		<span class="choices-label" aria-hidden="true">{ label }:</span>
+		for _, item := range items {
+			<a
+				class="choice"
+				href={ link(item.path) }
+				hx-get={ link(item.path) }
+				hx-target="#pane"
+				hx-replace-url="true"
+				if item.chosen {
+					aria-current="true"
+				}
+			>{ item.label }</a>
+		}
+	</div>
+}
+
+// appFacts says what is known of the apps that need a new secret.
+templ appFacts(facts [][2]string, unknown bool) {
+	<div class="app-facts">
+		if unknown {
+			<p>kman knows of no app using it: it has no note, no tag and no program seen.</p>
+		}
+		if len(facts) > 0 {
+			<dl class="facts">
+				for _, f := range facts {
+					<div>
+						<dt>{ f[0] }</dt>
+						<dd>
+							@untrusted(f[1])
+						</dd>
+					</div>
+				}
+			</dl>
+		}
+	</div>
+}

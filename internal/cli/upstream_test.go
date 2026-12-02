@@ -429,3 +429,18 @@ func TestACredentialNeverAppearsInAnyOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestUpstreamPresetsListsWhatCanBeCopied(t *testing.T) {
+	in := newInstall(t).loggedIn(t)
+	r := in.kmanIn(t, "", "upstream", "presets")
+	for _, want := range []string{"NAME", "BASE URL", "openai", "OpenAI", "https://api.openai.com/v1", "anthropic", "https://api.anthropic.com"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("output lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	var list admin.PresetList
+	in.kmanJSON(t, &list, "upstream", "presets")
+	if len(list.Presets) < 2 || list.Presets[0].Name != "openai" || len(list.Presets[0].Paths) == 0 {
+		t.Errorf("--json = %+v", list)
+	}
+}

@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"net/netip"
 	"time"
 )
 
@@ -28,6 +29,38 @@ type KnownSource struct {
 	CreatedAt time.Time
 	// Generation is set by the store.
 	Generation int64
+}
+
+// Names reports whether the source is about value, a place of this kind (a Place
+// constant): a country, ASN or client source names its own value, and a CIDR
+// source names a network, or an address, that it holds all of. Whom it applies
+// to (Scope) is not asked here.
+func (ks KnownSource) Names(kind, value string) bool {
+	if value == PlaceOther {
+		return false
+	}
+	switch kind {
+	case PlaceCountry:
+		return ks.Kind == SourceCountry && ks.Value == value
+	case PlaceASN:
+		return ks.Kind == SourceASN && ks.Value == value
+	case PlaceClient:
+		return ks.Kind == SourceClient && ks.Value == value
+	case PlaceNetwork:
+		if ks.Kind != SourceCIDR {
+			return false
+		}
+		held, err := netip.ParsePrefix(ks.Value)
+		if err != nil {
+			return false
+		}
+		if a, err := netip.ParseAddr(value); err == nil {
+			return held.Contains(a.Unmap())
+		}
+		p, err := netip.ParsePrefix(value)
+		return err == nil && held.Bits() <= p.Bits() && held.Contains(p.Addr())
+	}
+	return false
 }
 
 const knownSourceColumns = `id, scope, kind, value, label, created_by, created_at, generation`

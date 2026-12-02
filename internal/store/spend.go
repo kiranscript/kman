@@ -1,6 +1,10 @@
 package store
 
-import "time"
+import (
+	"fmt"
+	"math"
+	"time"
+)
 
 // SpendRow is one key's spend for one day, from the spend_daily table. Day is
 // the date in the spend timezone, such as 2026-11-11. When rows are added, the
@@ -43,6 +47,59 @@ func (tx *Tx) AddSpend(rows []SpendRow) error {
 func SpendLabels(t time.Time, loc *time.Location) (day, month string) {
 	day = t.In(loc).Format(time.DateOnly)
 	return day, day[:len("2006-01")]
+}
+
+// A Projection is what a month's spend is on course to reach (SPEC §9): the
+// spend so far, plus the daily average of the 7 days before today for each day
+// left. Today is not in the average, since a day that is not over would make it
+// low. The alerts that warn of it and the reads that show it share it.
+type Projection struct {
+	// RecentDays are the labels of the 7 days before today, oldest first.
+	RecentDays []string
+	// DaysLeft is how many days the month has after today.
+	DaysLeft int
+}
+
+// ProjectionFrom is the projection made on the day labelled today, as
+// SpendLabels labels it.
+func ProjectionFrom(today string) (Projection, error) {
+	// A label is a date of the calendar, so counting days from it needs no zone.
+	day, err := time.Parse(time.DateOnly, today)
+	if err != nil {
+		return Projection{}, fmt.Errorf("store: %q labels no day: %w", today, err)
+	}
+	var p Projection
+	for i := 7; i >= 1; i-- {
+		p.RecentDays = append(p.RecentDays, day.AddDate(0, 0, -i).Format(time.DateOnly))
+	}
+	p.DaysLeft = time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day() - day.Day()
+	return p, nil
+}
+
+// Month is the projected total of a month that has spent soFar, from the spend
+// of each day in byDay, and the daily average it used. It does not wrap around
+// on an absurd spend.
+func (p Projection) Month(soFar int64, byDay map[string]int64) (projected, average int64) {
+	var recent int64
+	for _, d := range p.RecentDays {
+		recent = addCapped(recent, byDay[d])
+	}
+	average = recent / int64(len(p.RecentDays))
+	rest := int64(0)
+	if average != 0 && p.DaysLeft != 0 {
+		rest = math.MaxInt64
+		if average <= math.MaxInt64/int64(p.DaysLeft) {
+			rest = average * int64(p.DaysLeft)
+		}
+	}
+	return addCapped(soFar, rest), average
+}
+
+func addCapped(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 // SpendSince returns every row whose day is not before day, by key and day.

@@ -214,6 +214,9 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 	run("key", "disable", "app-down")
 	run("settings", "set", "default_key_ttl_seconds=86400")
 
+	// The dashboard, signed in with a pasted admin token (secrets_dashboard_test.go).
+	dashboardPlanted := dashboardSecretSession(t, h, s, said, ci2)
+
 	stopServer(t, s)
 	said.add("kman serve log", s.logs.String())
 
@@ -289,6 +292,7 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 		{name: "admin token ci (after rotation)", secret: ci2, fragments: []string{secretBody(ci2)}},
 		{name: "master key", secret: masterKey, fragments: []string{masterKey[:40]}, allowedIn: []string{"master.key"}},
 	}
+	secrets = append(secrets, dashboardPlanted...)
 	for _, p := range secrets {
 		for _, sf := range said.items {
 			if allowed(sf.from, p.allowedIn) {

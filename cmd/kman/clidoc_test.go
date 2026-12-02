@@ -29,6 +29,7 @@ var offlineSummaries = map[string]string{
 	"restore": "replace the database with a backup, with the server stopped",
 	"version": "print the version, the commit and the build date; --check asks GitHub for a newer release",
 	"geoip":   "download the DB-IP Lite GeoIP databases that country locks and events read (the one command that reaches DB-IP)",
+	"demo":    "try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer",
 	"scan":    "find kman keys in files, offline, and say which key each is",
 }
 

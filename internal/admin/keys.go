@@ -3,6 +3,8 @@ package admin
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +46,19 @@ type Key struct {
 	ExpiresAt     time.Time       `json:"expires_at" doc:"When the key stops working. Every key has one: there is no never. A canary has none, and shows the zero time."`
 	CreatedAt     time.Time       `json:"created_at"`
 	Spend         *KeySpend       `json:"spend,omitempty" doc:"What the key has spent today and this month, beside its caps. Shown when the key is read, and not in the audit log."`
+	LastSeen      *KeyLastSeen    `json:"last_seen,omitempty" doc:"When the key was last used, forwarded or refused, and from where. Absent for a key never used. Shown when the key is read or listed, and not in the audit log."`
+	Revision      string          `json:"revision,omitempty" doc:"Stands for the key's policy and expiry: it changes when either does, and with nothing else. Give it to an update as if_revision to have the update refused if either has changed since. Shown when the key is read, listed or updated, and not in the audit log."`
+}
+
+// KeyLastSeen is a key's latest request, as its places keep it: it outlives the
+// events. A field is absent when that request showed none. It holds no client
+// address.
+type KeyLastSeen struct {
+	At      time.Time `json:"at"`
+	Country string    `json:"country,omitempty" doc:"ISO 3166-1 alpha-2 country code, when there is a country database that knows the address."`
+	ASN     string    `json:"asn,omitempty" doc:"The autonomous system number, when there is an ASN database that knows the address."`
+	ASOrg   string    `json:"as_org,omitempty" doc:"The autonomous system's organisation, from the ASN database."`
+	Client  string    `json:"client,omitempty" doc:"The client: the User-Agent reduced to a product and major version, or none."`
 }
 
 // KeySpend is what a key has spent today and this month. A request counts when it has been charged, whether or
@@ -51,6 +66,8 @@ type Key struct {
 type KeySpend struct {
 	Today SpendPeriod `json:"today"`
 	Month SpendPeriod `json:"month"`
+	// WarnPercents is in a read of one key alone.
+	WarnPercents []int `json:"warn_percents,omitempty" doc:"In a read of one key: the percentages of a cap or soft budget that raise a warning when crossed, the key's own or the install's. Absent for none."`
 }
 
 // SpendPeriod is a key's spend in one day or month of the spend_timezone, with its cap.
@@ -62,6 +79,7 @@ type SpendPeriod struct {
 	Requests          int64  `json:"requests" doc:"Requests charged."`
 	UnmeteredRequests int64  `json:"unmetered_requests" doc:"Requests forwarded that could not be metered, whose cost is unknown and so is not in cost_micro."`
 	CapMicro          int64  `json:"cap_micro,omitempty" doc:"The key's cap for the period, in microdollars. Absent for none."`
+	ProjectedMicro    int64  `json:"projected_micro,omitempty" doc:"For the month, in a read of one key: what the month is on course to cost, which is cost_micro plus the daily average of the last 7 days for each day left, as the budget_projection alert counts it. Absent when it is nothing."`
 }
 
 // CreatedKey is a new key and its secret, which is shown only this once.
@@ -107,6 +125,7 @@ type KeyUpdate struct {
 	Tags       *[]string       `json:"tags,omitempty" doc:"The new tags, which replace the old ones."`
 	TTLSeconds *int64          `json:"ttl_seconds,omitempty" doc:"A new expiry, this long from now. It may not be later than the key's creation plus the maximum key lifetime, unless that shortens the key's life."`
 	Policy     json.RawMessage `json:"policy,omitempty" doc:"The new policy, a JSON object, which replaces the old one."`
+	IfRevision string          `json:"if_revision,omitempty" doc:"Make the update only if the key still has this revision, so that its policy and expiry are as they were when it was read: otherwise it is refused as a conflict and changes nothing."`
 }
 
 // Limits on a key's note and tags.
@@ -181,22 +200,37 @@ func checkTTL(ttl, max int64) error {
 // seconds is n seconds as a duration. Callers keep n within maxLifetime.
 func seconds(n int64) time.Duration { return time.Duration(n) * time.Second }
 
+// A FieldProblem is what is wrong with one field of a request.
+type FieldProblem struct {
+	Field, Message string
+}
+
+// CheckKeyRequest says what is wrong with a new key's name, note and tags, in
+// that order: the rules CreateKey keeps for them, for a form to show beside
+// each field. It reads nothing, so a name already taken is not found here.
+func CheckKeyRequest(req CreateKeyRequest) []FieldProblem {
+	var out []FieldProblem
+	check := func(field string, err error) {
+		if err != nil {
+			out = append(out, FieldProblem{Field: field, Message: err.Error()})
+		}
+	}
+	if req.Name != "" {
+		check("name", checkName("key", req.Name))
+	}
+	check("note", checkNote(req.Note))
+	check("tags", checkTags(req.Tags))
+	return out
+}
+
 // CreateKey mints a new virtual key on an upstream. The secret is returned
 // once, here: only its hash is stored.
 func (s *Service) CreateKey(ctx context.Context, req CreateKeyRequest) (CreatedKey, error) {
-	if req.Name != "" {
-		if err := checkName("key", req.Name); err != nil {
-			return CreatedKey{}, err
-		}
-	}
 	if req.Upstream == "" {
 		return CreatedKey{}, errorf(CodeInvalid, "a key needs an upstream")
 	}
-	if err := checkNote(req.Note); err != nil {
-		return CreatedKey{}, err
-	}
-	if err := checkTags(req.Tags); err != nil {
-		return CreatedKey{}, err
+	if problems := CheckKeyRequest(req); len(problems) > 0 {
+		return CreatedKey{}, errorf(CodeInvalid, "%s", problems[0].Message)
 	}
 	tags, err := marshalTags(req.Tags)
 	if err != nil {
@@ -325,6 +359,10 @@ func (s *Service) ListKeys(ctx context.Context, req KeyQuery) (KeyList, error) {
 		if err != nil {
 			return err
 		}
+		seen, err := tx.LastSightings("")
+		if err != nil {
+			return err
+		}
 		for _, k := range rows {
 			if k.Kind == store.KeyCanary && req.Name == "" {
 				continue // a canary is not a key at risk: kman canary list shows them
@@ -333,7 +371,7 @@ func (s *Service) ListKeys(ctx context.Context, req KeyQuery) (KeyList, error) {
 			if err != nil {
 				return err
 			}
-			out.Keys = append(out.Keys, s.withSpend(dto))
+			out.Keys = append(out.Keys, withRevision(withLastSeen(s.withSpend(dto), seen), k))
 		}
 		return nil
 	})
@@ -353,9 +391,16 @@ func (s *Service) GetKey(ctx context.Context, req KeyRef) (Key, error) {
 		if err != nil {
 			return err
 		}
-		out, err = keyDTO(k, now, names)
-		out = s.withSpend(out)
-		return err
+		dto, err := keyDTO(k, now, names)
+		if err != nil {
+			return err
+		}
+		seen, err := tx.LastSightings(k.ID)
+		if err != nil {
+			return err
+		}
+		out = withRevision(withLastSeen(s.withSpend(dto), seen), k)
+		return forecast(tx, &out)
 	})
 	return out, err
 }
@@ -370,8 +415,72 @@ func (s *Service) withSpend(k Key) Key {
 	return k
 }
 
+// forecast adds to a key's spend what a read of it alone says: where its month
+// is heading, and the percentages that warn.
+func forecast(tx *store.Tx, k *Key) error {
+	if k.Spend == nil || k.Kind == store.KeyCanary {
+		return nil
+	}
+	var policy struct {
+		SoftBudgetPercents []int `json:"soft_budget_percents"`
+	}
+	if err := json.Unmarshal(k.Policy, &policy); err != nil {
+		return fmt.Errorf("admin: key %s: policy: %w", k.ID, err)
+	}
+	if k.Spend.WarnPercents = policy.SoftBudgetPercents; len(k.Spend.WarnPercents) == 0 {
+		settings, err := loadSettings(tx)
+		if err != nil {
+			return err
+		}
+		k.Spend.WarnPercents = settings.SoftBudgetPercents
+	}
+	if k.Spend.Today.Period == "" {
+		return nil // no meter has said what today is
+	}
+	p, err := store.ProjectionFrom(k.Spend.Today.Period)
+	if err != nil {
+		return err
+	}
+	rows, err := tx.SpendSince(p.RecentDays[0])
+	if err != nil {
+		return err
+	}
+	byDay := map[string]int64{}
+	for _, r := range rows {
+		if r.KeyID == k.ID {
+			byDay[r.Day] += r.CostMicro
+		}
+	}
+	k.Spend.Month.ProjectedMicro, _ = p.Month(k.Spend.Month.CostMicro, byDay)
+	return nil
+}
+
+// withLastSeen adds where the key was last seen, from the sightings read with
+// it. Like spend, it is for what the API shows and not for what it records.
+func withLastSeen(k Key, seen map[string]store.Sighting) Key {
+	if s, ok := seen[k.ID]; ok {
+		k.LastSeen = &KeyLastSeen{At: s.At, Country: s.Country, ASN: s.ASN, ASOrg: s.ASOrg, Client: s.Client}
+	}
+	return k
+}
+
+// withRevision adds what stands for the row's policy and expiry. Like spend, it
+// is for what the API shows and not for what it records.
+func withRevision(k Key, row store.VirtualKey) Key {
+	k.Revision = revision(row)
+	return k
+}
+
+// revision stands for what an update's policy and ttl_seconds replace: the
+// policy, in the version it is stored in, and the expiry.
+func revision(k store.VirtualKey) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%d %d %s", k.PolicyVersion, k.ExpiresAt.UnixNano(), k.PolicyJSON))
+	return hex.EncodeToString(sum[:8])
+}
+
 // UpdateKey changes what req gives. An update that changes nothing records
-// nothing. A revoked key is over, so it cannot be updated.
+// nothing. A revoked key is over, so it cannot be updated. With IfRevision, the
+// update is made only to the policy and expiry that revision stands for.
 func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 	if req.Name == nil && req.Note == nil && req.Tags == nil && req.TTLSeconds == nil && req.Policy == nil {
 		return Key{}, errorf(CodeInvalid, "the update changes nothing")
@@ -404,6 +513,10 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 		if err := refuseCanary(before); err != nil {
 			return nil, err
 		}
+		if req.IfRevision != "" && req.IfRevision != revision(before) {
+			return nil, errorf(CodeConflict, "nothing was changed: the policy or expiry of key %s changed since the revision given. "+
+				"Read the key again with kman key show %s, and make the update from what it holds now", req.ID, req.ID)
+		}
 		row := before
 		set(&row.Name, req.Name)
 		set(&row.Note, req.Note)
@@ -431,7 +544,7 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 			return nil, err
 		}
 		if row == before {
-			out = prior
+			out = withRevision(prior, before)
 			return nil, nil
 		}
 		k, err := tx.UpdateKey(row)
@@ -446,7 +559,9 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 		if out, err = keyDTO(k, now, names); err != nil {
 			return nil, err
 		}
-		return []audit{{action: "key.update", kind: "key", id: k.ID, before: prior, after: out}}, nil
+		recorded := []audit{{action: "key.update", kind: "key", id: k.ID, before: prior, after: out}}
+		out = withRevision(out, k)
+		return recorded, nil
 	})
 	if err != nil {
 		return Key{}, err

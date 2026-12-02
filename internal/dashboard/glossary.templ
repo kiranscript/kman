@@ -1,0 +1,15 @@
+package dashboard
+
+// hint is a glossary term with a button that explains it. term is a key of
+// glossary.
+templ hint(term string) {
+	{{ id := newHintID() }}
+	<span class="hint">
+		<button type="button" class="hint-term" popovertarget={ id } aria-label={ lower(term) + ": what does this mean?" }>
+			<span>{ lower(term) }</span><span class="hint-mark" aria-hidden="true">?</span>
+		</button><span id={ id } class="hint-body" popover>
+			<strong>{ term }.</strong>
+			{ glossary[term] }
+		</span>
+	</span>
+}

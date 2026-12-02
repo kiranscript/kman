@@ -81,7 +81,8 @@ type initRun struct {
 	save                       bool
 	opts                       vault.Options
 
-	created []string // in order of creation
+	created []string                // in order of creation
+	owner   admin.CreatedAdminToken // the owner admin token init made
 }
 
 func (in *initRun) run() error {
@@ -135,6 +136,7 @@ func (in *initRun) run() error {
 	if err != nil {
 		return err
 	}
+	in.owner = owner
 	yaml, err := cfg.marshal()
 	if err != nil {
 		return err

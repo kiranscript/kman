@@ -1,0 +1,175 @@
+package dashboard
+
+// What a page says when it cannot follow the server (ADR 0016). While one of
+// these is shown the page sends nothing that carries its session, but for live
+// updates off, where each request is preceded by a fresh proof.
+
+// linkState is the small sign in the rail.
+templ linkState(kind string) {
+	<p class="link-state" data-link-state={ kind }>
+		<span class="link-dot" aria-hidden="true"></span>
+		<span data-link-label>
+			switch kind {
+				case "live":
+					Live
+				case "off":
+					Live updates off
+				case "lost":
+					Reconnecting
+				case "ended":
+					Signed out
+				case "restarted":
+					Stopped
+				default:
+					Connecting
+			}
+		</span>
+	</p>
+}
+
+templ noticeLost() {
+	<div class="notice tone-info" data-notice="lost">
+		@icon(iconClock)
+		<div>
+			<p class="notice-title">Live updates lost</p>
+			<p>Checking the server before anything more is sent.</p>
+		</div>
+	</div>
+}
+
+templ noticeUnreachable() {
+	<div class="notice tone-warn" data-notice="unreachable">
+		@icon(iconOffline)
+		<div>
+			<p class="notice-title">Cannot reach kman</p>
+			<p>Nothing is sent until it answers and proves it is the same run. Check that <code>kman serve</code> is running. Trying again.</p>
+		</div>
+	</div>
+}
+
+templ noticeRestarted(signIn []string) {
+	<div class="notice tone-critical" data-notice="restarted">
+		@icon(iconCritical)
+		<div>
+			<p class="notice-title">kman restarted, or something else is answering</p>
+			<p>This page has stopped and sends nothing more. To sign in again, run:</p>
+			@command(signIn)
+		</div>
+	</div>
+}
+
+templ noticeOff() {
+	<div class="notice tone-warn" data-notice="off">
+		@icon(iconPause)
+		<div>
+			<p class="notice-title">Live updates are off</p>
+			<p>What you see may be out of date. kman is serving as many live pages as it will, or something cuts the stream. Trying again.</p>
+		</div>
+	</div>
+}
+
+templ noticeEnded(signIn []string) {
+	<div class="notice notice-ended tone-critical" data-notice="ended">
+		@icon(iconLock)
+		<div>
+			<p class="notice-title">Your session ended</p>
+			<p>What you typed is still on this page, and none of it was sent. To sign in again and come back here, run:</p>
+			@command(signIn)
+		</div>
+	</div>
+}
+
+// overlays are the parts of a signed-in page that lie over its frame: notices,
+// toasts, the secret modal's place and the shortcut sheet. The templates are
+// what the script shows; the script writes no HTML of its own.
+templ overlays(sections []section, signIn []string) {
+	<div id="link-notice" class="link-notice" role="status"></div>
+	<template id="notice-lost">
+		@noticeLost()
+	</template>
+	<template id="notice-unreachable">
+		@noticeUnreachable()
+	</template>
+	<template id="notice-restarted">
+		@noticeRestarted(signIn)
+	</template>
+	<template id="notice-off">
+		@noticeOff()
+	</template>
+	<template id="notice-ended">
+		@noticeEnded(signIn)
+	</template>
+	<div id="toasts" class="toasts" role="status"></div>
+	<template id="toast-resumed">
+		@toast(look{"good", iconCheckRing, "Live updates resumed."})
+	</template>
+	<template id="toast-settle">
+		@toast(look{"info", iconClock, "This page only just appeared, so nothing was changed. Try again."})
+	</template>
+	<template id="toast-blocked">
+		@toast(look{"warn", iconOffline, "Nothing was sent: this page cannot trust the server right now."})
+	</template>
+	<template id="toast-copy-failed">
+		@toast(look{"warn", iconHigh, "Could not copy. Select the text and copy it yourself."})
+	</template>
+	<template id="toast-blocked-answer">
+		@toast(look{"warn", iconOffline, "kman’s answer was not shown: the connection was lost while it was on the way."})
+	</template>
+	<template id="toast-unshown">
+		@toast(look{"warn", iconHigh, "kman’s answer was not shown, so check what changed before you try again."})
+	</template>
+	<template id="toast-error">
+		@toast(look{"warn", iconHigh, "kman could not answer that. Check what changed before you try again."})
+	</template>
+	<template id="skeleton-pane">
+		@skeletonPane()
+	</template>
+	<template id="skeleton-list">
+		@skeletonList()
+	</template>
+	<div id="modal"></div>
+	@shortcutSheet(sections)
+}
+
+templ shortcutSheet(sections []section) {
+	<div id="shortcuts" class="sheet" popover role="dialog" aria-labelledby="shortcuts-title">
+		@shortcutContent("shortcuts-title", sections)
+	</div>
+}
+
+templ shortcutContent(titleID string, sections []section) {
+	<div class="sheet-head">
+		<h2 id={ titleID }>Keyboard shortcuts</h2>
+		<button type="button" class="button" popovertarget="shortcuts" popovertargetaction="hide" autofocus>Close</button>
+	</div>
+	<dl class="keys">
+		@shortcut("Next row", "j", "↓")
+		@shortcut("Previous row", "k", "↑")
+		@shortcut("Open the row", "Enter")
+		for _, sec := range sections {
+			@shortcut("Go to "+sec.title, "g", "then", sec.shortcut)
+		}
+		@shortcut("Show new rows", ".")
+		@shortcut("Show this sheet", "?")
+		@shortcut("Close this sheet", "Esc")
+	</dl>
+	<label class="switch">
+		<input type="checkbox" data-shortcuts-on checked/>
+		<span>Single-key shortcuts</span>
+	</label>
+}
+
+templ shortcut(what string, keys ...string) {
+	<div>
+		<dt>
+			for _, k := range keys {
+				if k == "then" {
+					<span>then</span>
+				} else {
+					<kbd>{ k }</kbd>
+				}
+			}
+		</dt>
+		<dd>{ what }</dd>
+	</div>
+}

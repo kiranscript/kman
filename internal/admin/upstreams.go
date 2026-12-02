@@ -38,6 +38,7 @@ type Upstream struct {
 	SDKBasePath        string       `json:"sdk_base_path,omitempty" doc:"Appended to kman's proxy URL to make an SDK's base URL."`
 	PriceMultiplierPPM int64        `json:"price_multiplier_ppm" doc:"What built-in prices and install-wide overrides are multiplied by on this upstream, in parts per million: 1000000 is x1."`
 	Credentials        []Credential `json:"credentials,omitempty" doc:"Its credentials, by name. Never a secret."`
+	BaseURL            string       `json:"base_url,omitempty" doc:"In a read or a list: the base URL to give an app for this upstream, which is kman's proxy as reached from the server host plus sdk_base_path. Absent when the proxy is not listening."`
 	CreatedAt          time.Time    `json:"created_at"`
 	UpdatedAt          time.Time    `json:"updated_at"`
 }
@@ -93,6 +94,44 @@ func checkName(kind, name string) error {
 		return errorf(CodeInvalid, "%s name %q: use 1 to 63 of a-z, 0-9, '.', '_' and '-', starting with a letter or digit", kind, name)
 	}
 	return nil
+}
+
+// CheckUpstreamRequest says what is wrong with a new upstream's name, host,
+// port, SDK base path and path rules, in that order: the rules AddUpstream
+// keeps for them, for a form to show beside each field. Only what the request
+// gives is checked. It reads nothing, so a name already taken is not found here.
+func CheckUpstreamRequest(req AddUpstreamRequest) []FieldProblem {
+	var out []FieldProblem
+	report := func(field string, err error) {
+		if err != nil {
+			out = append(out, FieldProblem{Field: field, Message: err.Error()})
+		}
+	}
+	if req.Name != "" {
+		report("name", checkName("upstream", req.Name))
+	}
+	// alone validates one setting, on an upstream that is otherwise sound.
+	alone := func(field string, set UpstreamSettings) {
+		spec := registry.Spec{Profile: registry.ProfileGeneric, Host: "example.com", Port: 443, TLS: true, Paths: []string{"* /**"},
+			Auth: registry.Auth{Style: registry.AuthHeader, Header: "Authorization: Bearer {key}"}}
+		set.apply(&spec)
+		report(field, spec.Validate())
+	}
+	if req.Host != nil {
+		alone("host", UpstreamSettings{Host: req.Host})
+	}
+	if req.Port != nil {
+		alone("port", UpstreamSettings{Port: req.Port})
+	}
+	if req.SDKBasePath != nil {
+		alone("sdk_base_path", UpstreamSettings{SDKBasePath: req.SDKBasePath})
+	}
+	if req.Paths != nil {
+		for _, rule := range *req.Paths {
+			alone("path_allowlist", UpstreamSettings{Paths: &[]string{rule}})
+		}
+	}
+	return out
 }
 
 // apply sets on spec the settings that are given.
@@ -260,7 +299,7 @@ func (s *Service) ListUpstreams(ctx context.Context) (UpstreamList, error) {
 			if err != nil {
 				return err
 			}
-			out.Upstreams = append(out.Upstreams, dto)
+			out.Upstreams = append(out.Upstreams, s.withBaseURL(dto))
 		}
 		return nil
 	})
@@ -280,9 +319,21 @@ func (s *Service) GetUpstream(ctx context.Context, req UpstreamRef) (Upstream, e
 			return err
 		}
 		out, err = s.fullUpstream(u, creds)
+		out = s.withBaseURL(out)
 		return err
 	})
 	return out, err
+}
+
+// withBaseURL adds where an app reaches the upstream through kman. Like a key's
+// spend, it is for what the API shows and not for what it records.
+func (s *Service) withBaseURL(u Upstream) Upstream {
+	if s.proxyURL != nil && u.ID != "" {
+		if proxy := s.proxyURL(); proxy != "" {
+			u.BaseURL = proxy + u.SDKBasePath
+		}
+	}
+	return u
 }
 
 // UpdateUpstream changes what req gives. It never touches the preset's record:

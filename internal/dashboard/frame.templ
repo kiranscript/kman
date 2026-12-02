@@ -1,0 +1,155 @@
+package dashboard
+
+import "time"
+
+// document is every HTML page. signedIn is nil on a page that needs no session,
+// which loads none of the page script.
+templ document(assets, title string, signedIn *shell, scripts ...string) {
+	<!DOCTYPE html>
+	<html lang="en">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1"/>
+			<meta name="htmx-config" content={ htmxConfig }/>
+			if signedIn != nil {
+				<meta name="kman-page" content={ signedIn.page.id } data-key={ signedIn.page.key }/>
+				<meta name="kman-now" content={ signedIn.now.UTC().Format(time.RFC3339) }/>
+			}
+			<title>{ title }</title>
+			if assets != "" {
+				<link rel="icon" href={ assets + "icon.svg" } type="image/svg+xml"/>
+				<link rel="stylesheet" href={ assets + "dashboard.css" }/>
+			}
+			if signedIn != nil {
+				// htmx comes last: the page's script must hear of Back before it does.
+				<script src={ assets + "sha256.js" } defer></script>
+				<script src={ assets + "live.js" } defer></script>
+				<script src={ assets + "updates.js" } defer></script>
+				<script src={ assets + "kman.js" } defer></script>
+				<script src={ assets + "htmx.min.js" } defer></script>
+				<script src={ assets + "pages.js" } defer></script>
+			}
+			for _, name := range scripts {
+				<script src={ assets + name } defer></script>
+			}
+		</head>
+		<body
+			if signedIn != nil {
+				data-signed-in
+			}
+		>
+			if demoOf(ctx) != nil {
+				@demoBanner()
+			}
+			{ children... }
+		</body>
+	</html>
+}
+
+templ appPage(sh shell, f frame) {
+	@document(sh.assets, documentTitle(sh.title), &sh) {
+		<a class="skip" href="#pane">Skip to content</a>
+		<div class="app">
+			@rail(f.sections, f.section)
+			<div id="workspace" class="workspace">
+				@workspace(f)
+			</div>
+		</div>
+		@overlays(f.sections, f.command)
+	}
+}
+
+templ workspace(f frame) {
+	if f.list != nil {
+		@listPanel(*f.list, f.path)
+	}
+	<main id="pane" class="pane" tabindex="-1">
+		@paneBody(f)
+	</main>
+}
+
+templ paneBody(f frame) {
+	<div class="pane-body" data-section={ f.section } data-command={ f.commandLine(ctx) }>
+		@f.view.pane
+		@paneChanged()
+	</div>
+}
+
+// workspaceFragment is the list and the pane, for a choice in the rail. htmx
+// takes the document's title from it.
+templ workspaceFragment(f frame) {
+	<title>{ documentTitle(f.view.title) }</title>
+	@workspace(f)
+}
+
+// paneFragment is the pane alone, for an opened row.
+templ paneFragment(f frame) {
+	<title>{ documentTitle(f.view.title) }</title>
+	@paneBody(f)
+}
+
+templ rail(sections []section, current string) {
+	<header class="rail">
+		<p class="brand">
+			@brandMark()
+			<span>kman</span>
+		</p>
+		<nav aria-label="Sections">
+			<ul>
+				for _, sec := range sections {
+					@railItem(sec, sec.id == current, 0)
+				}
+			</ul>
+		</nav>
+		<div class="rail-foot">
+			@linkState("connecting")
+			<button type="button" class="rail-button" popovertarget="shortcuts">
+				@icon(iconKeyboard)
+				<span>Shortcuts</span>
+				<kbd aria-hidden="true">?</kbd>
+			</button>
+			<form action="/ui/logout" method="post">
+				<button type="submit" class="rail-button">
+					@icon(iconSignOut)
+					<span>Sign out</span>
+				</button>
+			</form>
+		</div>
+	</header>
+}
+
+templ brandMark() {
+	<svg class="brand-mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+		<rect width="24" height="24" rx="6"></rect>
+		<path d="M8 5.5v13M16.5 8 9 13M11.5 11.5 17 18.5"></path>
+	</svg>
+}
+
+// railItem is one section in the rail, with the count beside it. The count's
+// place is kept while it is nothing, so that it moves nothing when it arrives.
+templ railItem(sec section, current bool, count int) {
+	<li>
+		<a
+			class="rail-item"
+			href={ link(sec.path) }
+			hx-get={ link(sec.path) }
+			hx-target="#workspace"
+			hx-push-url="true"
+			data-section={ sec.id }
+			data-shortcut={ sec.shortcut }
+			if current {
+				aria-current="page"
+			}
+		>
+			@icon(sec.icon)
+			<span class="rail-label">{ sec.title }</span>
+			<span class="count" data-count={ sec.id } data-zero?={ count == 0 }>
+				<span data-count-value>
+					if count > 0 {
+						{ countText(count) }
+					}
+				</span>
+			</span>
+		</a>
+	</li>
+}

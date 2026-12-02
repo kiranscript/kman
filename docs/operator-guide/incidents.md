@@ -65,6 +65,24 @@ What each one silences depends on its kind ([known sources](#known-sources)): th
 
 Two limits are deliberate. A **network** is added only with `expose_client_addresses` on (kman says it skipped one), because adding it would show it to anyone who can list known sources. And a **canary's incident takes no known sources**: `this-was-me` still resolves it if you tested your own canary, but `--add-known-sources` is refused.
 
+## On the dashboard
+
+See [the dashboard](dashboard.md) for opening it and signing in; `kman demo` shows a leak found and answered on fake data.
+
+`kman dashboard` opens **Needs attention**: the incidents not yet resolved, most severe first, then the keys at risk, then what was resolved lately. It changes as incidents open, escalate and are resolved. An incident's page is `/ui/incidents/7`, the link an alert carries when `dashboard.url` is set.
+
+The page says what happened, in sentences with the recorded values beneath, and then walks you through the answer: seen it, was this you, contain it, replace the secret, did the real credential leak, close it. Each step says what it will do, what it will not touch and whether it can be undone before you confirm it, and shows the `kman` command that does the same. Revoking a key and replacing a credential also ask you to type its name. A new secret is shown once. A canary's page is shorter, and names where the canary was planted.
+
+Rotating or revoking resolves the incident. Its page keeps the checklist, so that you can still answer whether the real credential leaked.
+
+Under **Keys**, **Known sources** (`/ui/keys/known-sources`) lists every [known source](#known-sources), those "this was me" added among them, with who added it, and adds and removes them. Removing one does not make a place new that a key has already been used from. [Canaries](canaries.md#on-the-dashboard) are under Keys too.
+
+The **Live feed** shows each request as `kman events --follow` does, and marks those worth a look, with the reason: a canary key used, a request like what an unresolved incident saw (the same country, network operator and client; a new network only while client addresses are shown), and every refusal. A mark leads to the incident or the key. Pause holds new requests back and counts them. The page starts with the newest 100, keeps 500, and shows the command that lists older ones; if it falls behind it says how many it missed.
+
+The **Audit log** shows every change as `kman audit --follow` does, with who made it, what it changed and what was recorded of the change, and narrows by actor and by action.
+
+Needs attention also lists **models without a price**, those kman refused a key with a spend cap or a model list for, each with the [`kman price set`](../cli.md#kman-price-set) command to run (the dashboard sets no price), and says when kman's price data is more than 60 days old.
+
 ## Location rules
 
 A leaked key turns up somewhere it has never been. kman keeps the **places** each key is used from (`kman key places`), and once a key has been **learned**, the first use from a place it has never been used from is a detection on its incident:

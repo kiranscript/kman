@@ -26,6 +26,10 @@ _Avoid_: Allowlist, known source (a known source is for the baseline rules and n
 A virtual key's list of the networks (`allowed_cidrs`) and countries (`allowed_countries`) it may be used from. A request from anywhere else is refused before its body is read, and each lock that is set must hold. A key with neither is open to every address.
 _Avoid_: Allowlist (that word is for models and routes), IP restriction
 
+**Revision**:
+What stands for a virtual key's policy and expiry as they were read: it changes when either does, and with nothing else. An update given a revision is refused if either has changed since.
+_Avoid_: Version (a policy's version is the format it is written in), generation
+
 **Child key**:
 A short-lived virtual key minted from another virtual key, so a less-trusted client such as a browser can open a realtime session without holding the parent. It can only narrow its parent's policy, and its spend counts against the parent. Unlike other virtual keys, a child key is recognisable as one.
 _Avoid_: Ephemeral token (that is the provider's own concept)
@@ -63,8 +67,12 @@ Who made a change: an admin token, by name, or kman itself acting on a detection
 _Avoid_: User, admin (too vague)
 
 **Dashboard**:
-The web interface, served by kman itself, for watching keys and responding to leaks.
+The web interface, served by kman itself, for watching keys and responding to leaks. `kman dashboard` opens it; it is operated by one person on their own machine.
 _Avoid_: Web UI, console, TUI (the TUI is a separate client; see below)
+
+**Demo**:
+A throwaway install made by `kman demo` in a temporary directory, with a mock upstream and fake data, a week of traffic behind it and a few leaks to answer. It is never an install of the operator's: it reads and writes nothing of one, shows "DEMO" on every dashboard page and every command for it, and is deleted when it stops.
+_Avoid_: Sandbox, trial, test install
 
 **Login link**:
 The single-use address `kman dashboard` gives an operator to sign a browser in. It works once, for 60 seconds, and only its page's "Sign in" button uses it.
@@ -143,10 +151,10 @@ The install-wide limit on how long any virtual key may stay valid. No key can be
 _Avoid_: TTL (that is the default expiry, not the limit)
 
 **Key at risk**:
-A virtual key whose settings or state would make a leak more costly: open to any address, without a spend cap, close to its cap, or about to expire.
+A virtual key whose settings or state would make a leak more costly: open to any address, without a spend cap, close to its cap, or about to expire. Only a key that can be used is at risk, and one on an upstream kman does not meter is not without a cap, since a cap would refuse its every request.
 
 **Retired secret**:
-A virtual key's old secret after its grace period has ended. It no longer works, but kman still recognises it so that any later use raises an alert.
+A virtual key's old secret after its grace period has ended. It no longer works. kman keeps its hash for 30 days so that a later use can be recognised; the rule that would report one (SPEC §10, "Retired secret used") is not built yet.
 
 ### Detection
 
@@ -164,7 +172,10 @@ _Avoid_: Source (a known source is an operator's label for a place), location
 
 **Client**:
 What is calling a key: the request's `User-Agent` reduced to a product and its major version, such as `openai-python/3`, `anthropic-js/1`, `curl/8` or `python-requests/2`, or `none` when the request sent no `User-Agent`, or `unknown` when it holds no product kman keeps. It is the one header an event keeps, and only reduced (ADR 0012): the header itself is never stored, logged or sent in an alert, and anything in it that is not a product name and a number, such as a key, an address or an email, is cut. A client is a program, not a person, so it is always shown, unlike a client address. It is an app's own claim and no proof of who is calling. Do not confuse it with a client address, or with a client of the admin API.
-_Avoid_: User agent, UA, caller (the **client address** is the other half of "who is calling")
+_Avoid_: User agent, UA, caller for the program alone (a **caller** is the program together with where it called from)
+
+**Caller**:
+Who called a virtual key over the last 7 days, as one line of `kman key callers` and of the dashboard's key page: a **client** from a country and an autonomous system, and from a client address where those are shown. It counts the requests kman forwarded and refused. It comes from the events kept, so unlike a **place** it does not last.
 
 **Client address**:
 The IP address a request came from: the connection's, or `X-Forwarded-For` only through `trusted_proxies`. It is stored on each event, and it is personal data, so the admin API shows which addresses used a key, and the address of each event in the event feed, only when the `expose_client_addresses` setting is on.

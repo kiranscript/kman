@@ -1,0 +1,39 @@
+package dashboard
+
+import "strconv"
+
+templ checklist(steps ...step) {
+	<ol class="checklist">
+		for i, st := range steps {
+			<li
+				class={ "step", "step-" + string(st.state) }
+				if st.state == stepCurrent {
+					aria-current="step"
+				}
+			>
+				<span class="step-mark" aria-hidden="true">
+					switch st.state {
+						case stepDone:
+							@icon(iconCheck)
+						case stepBlocked:
+							@icon(iconBlocked)
+						default:
+							{ strconv.Itoa(i + 1) }
+					}
+				</span>
+				<div class="step-content">
+					<div class="step-head">
+						<h2>{ st.title }</h2>
+						<span class="step-state">{ stepStateWords[st.state] }</span>
+					</div>
+					if st.why != "" {
+						<p class="step-why">{ st.why }</p>
+					}
+					if st.body != nil {
+						@st.body
+					}
+				</div>
+			</li>
+		}
+	</ol>
+}

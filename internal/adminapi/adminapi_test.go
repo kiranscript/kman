@@ -2,6 +2,7 @@ package adminapi_test
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,6 +99,7 @@ func TestAdminErrorsMapToStatuses(t *testing.T) {
 		{"POST", "/admin/v1/admin-tokens", `{"name":"` + strings.Repeat("a", 2<<20) + `"}`, 400, "invalid"},
 		{"GET", "/admin/v1/audit?limit=many", "", 400, "invalid"},
 		{"GET", "/admin/v1/audit?latest=maybe", "", 400, "invalid"},
+		{"GET", "/admin/v1/audit?before=1&after=1", "", 400, "invalid"},
 		{"GET", "/admin/v1/audit?limit=5000", "", 400, "invalid"},
 		{"PATCH", "/admin/v1/settings", `{"spend_timezone":"Mars/Olympus"}`, 400, "invalid"},
 		{"GET", "/admin/v1/no-such-thing", "", 404, "not_found"},
@@ -149,5 +151,15 @@ func TestSettingsAndTheAuditLogOverHTTP(t *testing.T) {
 	s.do(t, s.owner, "GET", "/admin/v1/audit?after=1&limit=1", "").decode(t, http.StatusOK, &page)
 	if len(page.Entries) != 1 || page.Entries[0].ID != 2 || !page.More {
 		t.Errorf("after 1 = %+v, want entry 2 and more", page)
+	}
+	// Narrowed by actor and action, and paged back from an entry.
+	s.do(t, s.owner, "GET", "/admin/v1/audit?actor=owner&action=settings.set&before=3&limit=5", "").decode(t, http.StatusOK, &page)
+	if len(page.Entries) != 1 || page.Entries[0].ID != 2 || page.More {
+		t.Errorf("owner's settings.set before 3 = %+v, want entry 2 alone", page)
+	}
+	var names admin.AuditNames
+	s.do(t, s.owner, "GET", "/admin/v1/audit/names", "").decode(t, http.StatusOK, &names)
+	if !slices.Equal(names.Actors, []string{"owner", "system:init"}) || !slices.Equal(names.Actions, []string{"admin_token.create", "settings.set"}) {
+		t.Errorf("GET audit/names = %+v", names)
 	}
 }

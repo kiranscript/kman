@@ -49,6 +49,27 @@ func (c Config) planDashboard() (dashboardPlan, error) {
 }
 
 func appendDashboardListeners(ls []*listener, d dashboardPlan, handler http.Handler, log *slog.Logger) ([]*listener, error) {
+	_, port, _ := net.SplitHostPort(d.addr)
+	// A port the system chooses is free on the first address, and may not be on
+	// the second. Another is chosen then, a few times over.
+	attempts := 1
+	if port == "0" {
+		attempts = 10
+	}
+	for ; ; attempts-- {
+		bound, err := bindDashboardListeners(d, handler, log)
+		if err == nil {
+			return append(ls, bound...), nil
+		}
+		if attempts <= 1 || !errors.Is(err, syscall.EADDRINUSE) {
+			return ls, err
+		}
+	}
+}
+
+// bindDashboardListeners binds the dashboard's listeners, or closes what it
+// bound and fails.
+func bindDashboardListeners(d dashboardPlan, handler http.Handler, log *slog.Logger) (bound []*listener, err error) {
 	host, port, _ := net.SplitHostPort(d.addr)
 	hosts := []string{host}
 	if isLoopback(host) {
@@ -61,6 +82,14 @@ func appendDashboardListeners(ls []*listener, d dashboardPlan, handler http.Hand
 			}
 		}
 	}
+	defer func() {
+		if err != nil {
+			for _, l := range bound {
+				l.l.Close()
+			}
+			bound = nil
+		}
+	}()
 	for _, h := range hosts {
 		l, err := newListener(d.name(), net.JoinHostPort(h, port), d.tls, handler, log)
 		if err != nil {
@@ -68,10 +97,10 @@ func appendDashboardListeners(ls []*listener, d dashboardPlan, handler http.Hand
 				errors.Is(err, syscall.EPROTONOSUPPORT)) {
 				continue
 			}
-			return ls, err
+			return bound, err
 		}
-		ls = append(ls, l)
+		bound = append(bound, l)
 		_, port, _ = net.SplitHostPort(l.l.Addr().String())
 	}
-	return ls, nil
+	return bound, nil
 }

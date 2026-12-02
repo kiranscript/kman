@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
+	"github.com/kiranscript/kman/internal/store"
 )
 
 func shellForGate(t *testing.T) *Server {
@@ -29,40 +30,56 @@ func shellForGate(t *testing.T) *Server {
 	return New(o, admin.New(admin.Options{Now: now}), Options{})
 }
 
+// signInRoutes and publicRoutes are every route that needs no session (ADR
+// 0016): the sign-in pages, which also take a POST, the static files and the
+// aliveness route. A page's ticket adds to neither.
+var (
+	signInRoutes = []string{"/ui/login", "/ui/login/"}
+	publicRoutes = []string{"/ui/login", "/ui/login/", "/ui/static/", "/ui/alive"}
+)
+
+// TestDashboardRouteTable walks every route the dashboard serves, the sections'
+// included, so that a new one needs no entry here to be checked.
 func TestDashboardRouteTable(t *testing.T) {
-	s := shellForGate(t)
+	db := newGateInstall(t)
+	s := New(db.origin, db.svc, Options{})
 	h := s.Wrap(http.NotFoundHandler())
-	expected := map[string][]string{
-		"/ui/login": {"GET", "HEAD", "POST"}, "/ui/login/": {"GET", "HEAD", "POST"},
-		"/ui/static/": {"GET", "HEAD"}, "/ui/logout": {"POST"},
-		"/ui": {"GET", "HEAD"}, "/ui/": {"GET", "HEAD"},
-	}
-	exceptions := map[string]bool{"/ui/login": true, "/ui/login/": true, "/ui/static/": true}
-	readOnly := New(s.origin, readsOnly{t}, Options{}).Wrap(http.NotFoundHandler())
-	for _, rt := range routes {
+	// reader serves every GET and HEAD to a live session, and fails the test if
+	// one signs anybody in or out. Any command would also write to the audit log.
+	reader := New(db.origin, readsOnly{db.svc, t}, Options{}).Wrap(http.NotFoundHandler())
+	before := db.audited(t)
+	seen := map[string]bool{}
+	for _, rt := range s.routes {
 		t.Run(rt.path+"-"+strings.Join(rt.methods, "-"), func(t *testing.T) {
-			if !slices.Equal(rt.methods, expected[rt.path]) {
+			key := fmt.Sprint(rt.prefix, rt.path, rt.methods)
+			if seen[key] {
+				t.Errorf("registered twice")
+			}
+			seen[key] = true
+			// A change is taken by POST alone, and only a POST changes anything.
+			// The sign-in pages show a form at the address that takes it.
+			allowed := [][]string{{"GET", "HEAD"}, {"GET"}, {"POST"}}
+			if slices.Contains(signInRoutes, rt.path) {
+				allowed = [][]string{{"GET", "HEAD", "POST"}}
+			}
+			if !slices.ContainsFunc(allowed, func(m []string) bool { return slices.Equal(m, rt.methods) }) {
 				t.Errorf("unexpected methods %v", rt.methods)
 			}
-			if rt.public != exceptions[rt.path] {
+			if rt.public != slices.Contains(publicRoutes, rt.path) {
 				t.Errorf("unexpected session exemption: %v", rt.public)
 			}
 			path := rt.path
-			switch rt.path {
-			case "/ui/login/":
-				path += "unknown"
-			case "/ui/static/":
+			switch {
+			case rt.path == "/ui/static/":
 				path = s.static + "dashboard.css"
-			case "/ui/":
-				if rt.prefix {
-					path += "missing"
-				}
+			case rt.prefix:
+				path += "missing"
 			}
 			for _, method := range []string{"GET", "HEAD"} {
-				readOnly.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "http://kman.localhost:8081"+path, nil))
+				probe(reader, httptest.NewRequest(method, "http://kman.localhost:8081"+path, nil))
 			}
 			for _, method := range rt.methods {
-				for _, probe := range []struct {
+				for _, p := range []struct {
 					host, site, verb string
 					status           int
 				}{
@@ -73,14 +90,13 @@ func TestDashboardRouteTable(t *testing.T) {
 					{"kman.localhost:8081", "unexpected", "POST", 403},
 					{"kman.localhost:8081", "", method, 0},
 				} {
-					r := httptest.NewRequest(probe.verb, "http://"+probe.host+path, nil)
-					r.Header.Set("Sec-Fetch-Site", probe.site)
-					w := httptest.NewRecorder()
-					h.ServeHTTP(w, r)
+					r := httptest.NewRequest(p.verb, "http://"+p.host+path, nil)
+					r.Header.Set("Sec-Fetch-Site", p.site)
+					w := probe(h, r)
 					checkSecurityHeaders(t, w.Header())
-					if probe.status != 0 {
-						if w.Code != probe.status {
-							t.Errorf("%s %s: status %d, want %d", probe.verb, path, w.Code, probe.status)
+					if p.status != 0 {
+						if w.Code != p.status {
+							t.Errorf("%s %s: status %d, want %d", p.verb, path, w.Code, p.status)
 						}
 					} else if rt.public == (w.Header().Get("Kman-Session") == "ended") || (!rt.public && w.Code != 401) {
 						t.Errorf("%s %s: public %v, status %d, Kman-Session=%q", method, path, rt.public, w.Code, w.Header().Get("Kman-Session"))
@@ -89,15 +105,84 @@ func TestDashboardRouteTable(t *testing.T) {
 			}
 		})
 	}
+	for _, path := range append(slices.Clone(publicRoutes), "/ui/session", "/ui/stream", "/ui/logout", "/ui/") {
+		if !slices.ContainsFunc(s.routes, func(rt route) bool { return rt.path == path }) {
+			t.Errorf("no route %s", path)
+		}
+	}
+	if after := db.audited(t); after != before {
+		t.Errorf("reading changed something: %d audit entries, then %d", before, after)
+	}
 }
 
-// readsOnly permits a live session and link so every GET and HEAD reaches
-// its handler. Any attempt to change state fails the route-table gate.
-type readsOnly struct{ t *testing.T }
+// probe serves a request, leaving at the first flush: a live stream would
+// otherwise never finish.
+func probe(h http.Handler, r *http.Request) *httptest.ResponseRecorder {
+	ctx, leave := context.WithCancel(r.Context())
+	defer leave()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(leaving{w, leave}, r.WithContext(ctx))
+	return w
+}
+
+type leaving struct {
+	*httptest.ResponseRecorder
+	leave context.CancelFunc
+}
+
+func (l leaving) Flush() {
+	l.ResponseRecorder.Flush()
+	l.leave()
+}
+
+type gateInstall struct {
+	origin Origin
+	svc    *admin.Service
+	secret string // the admin token "owner"
+}
+
+func newGateInstall(t *testing.T) gateInstall {
+	t.Helper()
+	o, err := ParseOrigin("http://kman.localhost:8081", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := func() time.Time { return time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC) }
+	db, err := store.Open(t.Context(), store.Options{Dir: t.TempDir(), Now: now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	svc := admin.New(admin.Options{Store: db, Now: now, Prices: freshPrices(now)})
+	token, err := svc.CreateAdminToken(admin.WithCaller(t.Context(), admin.Caller{Actor: "system:test"}), admin.CreateAdminTokenRequest{Name: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return gateInstall{origin: o, svc: svc, secret: token.Secret}
+}
+
+func (g gateInstall) audited(t *testing.T) int {
+	t.Helper()
+	page, err := g.svc.Audit(admin.WithCaller(t.Context(), admin.Caller{Actor: "owner"}), admin.AuditQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(page.Entries)
+}
+
+// readsOnly is the real service with a session and a link that are always live,
+// so that every read reaches its handler.
+type readsOnly struct {
+	*admin.Service
+	t *testing.T
+}
 
 func (readsOnly) CheckDashboardLoginLink(string) bool { return true }
 func (readsOnly) CheckDashboardSession(context.Context, []string, string) (admin.DashboardSession, error) {
-	return admin.DashboardSession{}, nil
+	return admin.DashboardSession{Caller: admin.Caller{Actor: "owner"}}, nil
+}
+func (a readsOnly) PeekDashboardSession(ctx context.Context, cookies []string, ip string) (admin.DashboardSession, error) {
+	return a.CheckDashboardSession(ctx, cookies, ip)
 }
 func (a readsOnly) SignInWithDashboardLink(context.Context, string, []string, string) (string, error) {
 	a.t.Error("read request tried to spend a login link")
@@ -130,7 +215,7 @@ func TestDashboardSecurityHeaders(t *testing.T) {
 		s.Wrap(http.NotFoundHandler()).ServeHTTP(w, r)
 		checkSecurityHeaders(t, w.Header())
 		if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") {
-			for _, setting := range []string{"allowEval&#34;:false", "allowScriptTags&#34;:false", "selfRequestsOnly&#34;:true", "includeIndicatorStyles&#34;:false", "historyCacheSize&#34;:0", "refreshOnHistoryMiss&#34;:true"} {
+			for _, setting := range []string{"allowEval&#34;:false", "allowScriptTags&#34;:false", "selfRequestsOnly&#34;:true", "includeIndicatorStyles&#34;:false", "historyCacheSize&#34;:0", "refreshOnHistoryMiss&#34;:true", "defaultSettleDelay&#34;:0"} {
 				if !strings.Contains(w.Body.String(), setting) {
 					t.Errorf("%s: missing htmx setting %s", tc.path, setting)
 				}
@@ -159,13 +244,26 @@ func checkSecurityHeaders(t *testing.T, h http.Header) {
 	}
 }
 
+// allowedCommands is every admin method the dashboard may call, and
+// changingCommands those among them that change something, besides signing in
+// and out. A page's ticket appends what its section names to both from its own
+// gates_<section>_test.go, in an init function; two sections may name one
+// command.
+var allowedCommands = []string{
+	"CheckDashboardLoginLink", "CheckDashboardSession", "PeekDashboardSession",
+	"SignInWithAdminToken", "SignInWithDashboardLink", "SignOutDashboard",
+	"WatchChanges",
+}
+
+var changingCommands []string
+
 func TestDashboardCallsOnlyTheCommandsItIsAllowed(t *testing.T) {
-	auth := reflect.TypeFor[dashboardAuth]()
-	want := []string{"CheckDashboardLoginLink", "CheckDashboardSession", "SignInWithAdminToken", "SignInWithDashboardLink", "SignOutDashboard"}
+	admin := reflect.TypeFor[dashboardAdmin]()
 	var got []string
-	for i := range auth.NumMethod() {
-		got = append(got, auth.Method(i).Name)
+	for i := range admin.NumMethod() {
+		got = append(got, admin.Method(i).Name)
 	}
+	want := slices.Compact(slices.Sorted(slices.Values(allowedCommands)))
 	if !slices.Equal(got, want) {
 		t.Errorf("dashboard can call %v, want %v", got, want)
 	}
@@ -178,10 +276,16 @@ var dashboardUnsafe = map[string]*regexp.Regexp{
 	"inline handler":     regexp.MustCompile(`(?i)\s(?:data-)?hx-on\b|\son[a-z]+\s*=`),
 	"unsafe CSP":         regexp.MustCompile(`unsafe-[a-z-]+`),
 	"polling":            regexp.MustCompile(`(?i)hx-trigger\s*=\s*["'][^"']*\bevery\b|\bsetInterval\s*\(`),
-	// The shell has no live-event handlers or network fetches. A later page
-	// adding either must retain the rule against fetching on a live event.
-	"script fetch": regexp.MustCompile(`\bfetch\s*\(`),
+	// A page asks for nothing by itself but the two checks it makes before it
+	// trusts the server again (static/live.js), and never because of an event.
+	"script request": regexp.MustCompile(`\bfetch\s*\(|\bXMLHttpRequest\b|\bsendBeacon\b|\bhtmx\s*\.\s*(?:ajax|trigger)\b|\bnew\s+(?:Image|Worker|SharedWorker|WebSocket)\b|\bimport\(`),
+	"event stream":   regexp.MustCompile(`\bnew\s+EventSource\b|\bsse-(?:connect|swap)\b`),
 }
+
+// live.js alone opens the stream, and asks for exactly these.
+var liveRequests = regexp.MustCompile(`\bfetch\(\s*(?:ALIVE\b|SESSION\b)`)
+var liveConstants = regexp.MustCompile(`const ALIVE = '/ui/alive';\s*const SESSION = '/ui/session';`)
+var liveStream = regexp.MustCompile(`\bnew EventSource\(\s*STREAM\b`)
 var scriptOpening = regexp.MustCompile(`(?i)<script\b[^>]*>`)
 var scriptBlock = regexp.MustCompile(`(?is)<script\b[^>]*>(.*?)</script\s*>`)
 var templateImport = regexp.MustCompile(`(?m)(?:^|\bimport[ \t]+)[ \t]*(?:(\w+|\.)[ \t]+)?"github.com/a-h/templ"`)
@@ -195,16 +299,26 @@ func TestDashboardLint(t *testing.T) {
 			return err
 		}
 		name := filepath.ToSlash(path)
+		if entry.IsDir() && name == "testdata" {
+			return fs.SkipDir // test data is never served
+		}
 		if entry.IsDir() || !slices.Contains([]string{".go", ".templ", ".js"}, filepath.Ext(name)) ||
 			strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, "_templ.go") ||
-			name == "static/htmx.min.js" || name == "static/htmx-sse.js" {
+			name == "static/htmx.min.js" {
 			return nil
 		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		for _, problem := range lintDashboardSource(string(raw)) {
+		src := string(raw)
+		if name == "static/live.js" {
+			if !liveConstants.MatchString(src) {
+				t.Error("static/live.js must name the two addresses it asks for")
+			}
+			src = liveStream.ReplaceAllString(liveRequests.ReplaceAllString(src, "checked("), "opened(")
+		}
+		for _, problem := range lintDashboardSource(src) {
 			t.Errorf("%s: %s", name, problem)
 		}
 		return nil
@@ -250,6 +364,7 @@ func TestDashboardLintDetectsScriptBodiesAndAliasedTempl(t *testing.T) {
 		`<script src="shell.js">launch()</script>`,
 		"import view \"github.com/a-h/templ\"\nview.Raw(value)",
 		"import view \"github.com/a-h/templ\"\nview.SafeURL(value)",
+		"fetch('/ui/keys')", "new EventSource('/ui/stream')", "htmx.ajax('GET', path)", "<div sse-connect=\"/ui/stream\">",
 	} {
 		if len(lintDashboardSource(input)) == 0 {
 			t.Errorf("lint allowed %q", input)
@@ -260,7 +375,6 @@ func TestDashboardLintDetectsScriptBodiesAndAliasedTempl(t *testing.T) {
 func TestVendoredHtmxChecksums(t *testing.T) {
 	for name, want := range map[string]string{
 		"htmx.min.js": "d6fdc75f204e6bdefa99b69bf1e6d4ac69b8a364f77929f45c13476b4000f717", // htmx 2.0.11
-		"htmx-sse.js": "3b5992a541619babefc4c169505af474df5c3039da51e59b96ccf9241ecd61d2", // SSE 2.2.4
 	} {
 		raw, err := assets.ReadFile("static/" + name)
 		if err != nil {
@@ -269,5 +383,12 @@ func TestVendoredHtmxChecksums(t *testing.T) {
 		if got := fmt.Sprintf("%x", sha256.Sum256(raw)); got != want {
 			t.Errorf("%s SHA-256 = %s, want %s", name, got, want)
 		}
+	}
+}
+
+// freshPrices is a price table made now, which every install has.
+func freshPrices(now func() time.Time) func() admin.PriceTable {
+	return func() admin.PriceTable {
+		return admin.PriceTable{GeneratedAt: now(), StaleAfter: 60 * 24 * time.Hour}
 	}
 }
