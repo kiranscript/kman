@@ -81,7 +81,7 @@ func TestDashboardPrintsATunnelThatNeedsBothAddresses(t *testing.T) {
 		{map[string]string{"WSL_DISTRO_NAME": "Ubuntu"}, nil, true},
 	} {
 		code, output := dashboardCLI(t, t.TempDir(), tc.env, tc.args...)
-		for _, want := range []string{loginLink, "ExitOnForwardFailure=yes", "-L 127.0.0.1:8312:127.0.0.1:8312", `-L "[::1]:8312:127.0.0.1:8312"`, "only if your machine has no IPv6 loopback", "Safari before macOS 26"} {
+		for _, want := range []string{loginLink, "ExitOnForwardFailure=yes", "-L 127.0.0.1:8312:127.0.0.1:8312", `-L "[::1]:8312:127.0.0.1:8312"`, "only if your machine has no IPv6 loopback", "Safari before macOS 26", "such as http://localhost:8312."} {
 			if code != 0 || !strings.Contains(output, want) {
 				t.Errorf("exit %d, missing %q in %q", code, want, output)
 			}
