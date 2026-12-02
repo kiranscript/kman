@@ -7,11 +7,11 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-02
+## [0.3.1] - 2026-12-02
 
 The first release: put real API keys behind kman, see who uses each one and from where, and answer a leak, from the terminal or the dashboard. kman is a key manager and proxy for LLM API keys. You keep the real keys in kman, hand apps virtual keys that cap spend and expire, get an alert when a key turns up somewhere new or a decoy key is used, and turn one off the moment it leaks.
 
-This release holds what was drafted as 0.1.0 (M1 Contain), which was never tagged, and everything since: detection (M2) and the dashboard (M3).
+This release holds what was drafted as 0.1.0 (M1 Contain), which was never tagged, and everything since: detection (M2) and the dashboard (M3). It is the first published release: the `v0.3.0` tag before it has no release, because its release job built the wrong tag (fixed below).
 
 ### Added
 
@@ -97,6 +97,14 @@ This release holds what was drafted as 0.1.0 (M1 Contain), which was never tagge
 - The proxy no longer lets a request hold a connection or memory by sending its body slowly, or by promising a body it never sends: a body that stops arriving for 30 s, or takes over 5 minutes, ends the connection; request bodies held in memory are capped across all requests (512 MiB, then 429 `rate_limited`); a refused request no longer waits for the rest of its body; listeners close idle connections after 2 minutes and limit a request head to 64 KiB. Found by the v0.1.0 security review ([docs/security-review-v0.1.0.md](docs/security-review-v0.1.0.md)).
 - `kman rekey`'s report no longer points at a command this release does not ship.
 
+### Fixed
+
+- The release workflow tells GoReleaser which tag it is building (`GORELEASER_CURRENT_TAG`). With two tags on one commit, `v0.3.0-rc.1` and `v0.3.0`, `git describe` picked the release candidate, and `v0.3.0`'s release job tried to publish `v0.3.0-rc.1` again and failed.
+
+## [0.3.0] - 2026-12-02
+
+Tagged, never published: its release job failed before it published anything (see 0.3.1, Fixed). 0.3.1 is the same code with the release workflow fixed.
+
 ## [0.3.0-rc.1] - 2026-12-02
 
-The release candidate for 0.3.0, cut from the same commit to try the release pipeline. Its notes are those of 0.3.0.
+The release candidate for 0.3.0, cut from the same commit to try the release pipeline. Its notes are those of 0.3.1, the first published release.

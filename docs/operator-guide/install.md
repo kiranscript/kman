@@ -31,7 +31,7 @@ A failed check stops the install; it never falls through to the next verifier.
 
 | Variable | Meaning |
 |---|---|
-| `KMAN_VERSION` | Install this tag (such as `v0.3.0`) instead of the latest stable release. |
+| `KMAN_VERSION` | Install this tag (such as `v0.3.1`) instead of the latest stable release. |
 | `KMAN_INSTALL_DIR` | Install here. |
 | `KMAN_REQUIRE_SIGNATURE=1` | Refuse to install unless a signature verified. |
 
@@ -46,7 +46,7 @@ Download the archive for your machine from the [releases page](https://github.co
 kman is **not code-signed or notarized by Apple**. `install.sh` and Homebrew don't hit this, because `curl` and Homebrew don't mark what they download. A file you download **in a browser** is marked with the `com.apple.quarantine` attribute, and Gatekeeper then refuses to open it ("kman cannot be opened because the developer cannot be verified"). After you have verified the archive, remove the flag from the binary:
 
 ```sh
-tar -xzf kman_0.3.0_darwin_arm64.tar.gz
+tar -xzf kman_0.3.1_darwin_arm64.tar.gz
 xattr -d com.apple.quarantine kman
 ./kman version
 ```
@@ -58,8 +58,8 @@ If `xattr` says the attribute is not there, the file is not quarantined, and the
 kman is **not code-signed by Microsoft**, so Windows treats a downloaded `kman.exe` as an unknown publisher. After you have verified the zip, the cleanest way through is to unblock it before you unpack it, in PowerShell:
 
 ```powershell
-Unblock-File .\kman_0.3.0_windows_amd64.zip
-Expand-Archive .\kman_0.3.0_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\Programs\kman"
+Unblock-File .\kman_0.3.1_windows_amd64.zip
+Expand-Archive .\kman_0.3.1_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\Programs\kman"
 ```
 
 If you unpack it first, the first run shows **"Windows protected your PC"**: choose **More info**, then **Run anyway**. (Or right-click the zip or `kman.exe`, choose **Properties**, and tick **Unblock**.) Add the folder to your `PATH`:
@@ -70,7 +70,7 @@ If you unpack it first, the first run shows **"Windows protected your PC"**: cho
 
 then open a new terminal. Everything in the [quickstart](../quickstart.md) after the install line works in PowerShell. kman's files are under `%APPDATA%\kman` (config) and `%LOCALAPPDATA%\kman` (data), and `kman serve` runs in the foreground, so keep that window open or run it as a service of your own choosing. kman has no Windows service of its own.
 
-The `0600` and `0700` file modes kman sets are a Unix idea. On Windows kman creates its files in your profile, which only your account and administrators can normally read, but it does not set access lists itself. **The v0.3.0 security review ran on Linux** and did not cover Windows or macOS behaviour (file modes, the key sources); see [Threat model](../../THREAT-MODEL.md).
+The `0600` and `0700` file modes kman sets are a Unix idea. On Windows kman creates its files in your profile, which only your account and administrators can normally read, but it does not set access lists itself. **The v0.3.1 security review ran on Linux** and did not cover Windows or macOS behaviour (file modes, the key sources); see [Threat model](../../THREAT-MODEL.md).
 
 ## Homebrew
 
