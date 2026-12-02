@@ -69,7 +69,7 @@ $linux_amd64
   end
 
   test do
-    assert_equal "kman v#{version}", shell_output("#{bin}/kman version").strip
+    assert_equal "kman v#{version}", shell_output("#{bin}/kman version").lines.first.chomp
   end
 end
 FORMULA
