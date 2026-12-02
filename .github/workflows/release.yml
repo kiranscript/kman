@@ -89,6 +89,8 @@ jobs:
           args: release --clean --release-notes=${{ runner.temp }}/notes.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # git describe picks any tag on the commit; name the one pushed.
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
 
       # Provenance for every file in checksums.txt: the archives, the source
       # archive and the SBOMs.
@@ -232,6 +234,8 @@ jobs:
           distribution: goreleaser
           version: v2.19.0
           args: release --clean --skip=publish,sign,sbom,docker,announce,validate
+        env:
+          GORELEASER_CURRENT_TAG: ${{ github.ref_name }}
       - name: Compare checksums with the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

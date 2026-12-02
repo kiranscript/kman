@@ -16,7 +16,7 @@ A different identity, or a pattern in place of the tag, accepts a signature from
 You need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) v3 or [gh](https://cli.github.com/) 2.49 or later (for `gh attestation`). Set the release you are checking:
 
 ```sh
-TAG=v0.3.0   # the release you are checking
+TAG=v0.3.1   # the release you are checking
 V=${TAG#v}   # archive names use the version without the v
 ```
 
