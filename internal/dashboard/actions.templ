@@ -27,7 +27,7 @@ templ compromiseFields(incident int64, upstream, problem string) {
 	@forIncidentField(incident)
 	<div class="field">
 		<label for="compromise-secret">
-			@prose(own("New key from "), theirs(upstream), own(", made after you revoked the leaked one there"))
+			@prose(own("New key for "), theirs(upstream), own(" from the provider, made after you revoked the leaked one there"))
 		</label>
 		<input
 			id="compromise-secret"

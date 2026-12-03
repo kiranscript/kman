@@ -88,10 +88,20 @@ func (c *call) login() (login, error) {
 	if err != nil {
 		return login{}, err
 	}
+	if l.token == "" && c.notInitialised() {
+		return login{}, fmt.Errorf("kman is not initialised: there is no install in %s. Next: kman init to set it up here, or kman login --admin-url <url> to use a kman elsewhere", c.configDir)
+	}
 	if l.token == "" {
 		return login{}, fmt.Errorf("no admin token: run kman login --admin-url <url>, or set %s", TokenEnv)
 	}
 	return l, nil
+}
+
+// notInitialised reports that nothing says where kman is: no install on this
+// machine and no admin URL in the environment. With no token as well, kman
+// init is the likely next step, and kman login the other one.
+func (c *call) notInitialised() bool {
+	return c.env.Getenv(URLEnv) == "" && (c.env.Initialised == nil || !c.env.Initialised())
 }
 
 // loginOrNone is login, but with no token as an empty one.
