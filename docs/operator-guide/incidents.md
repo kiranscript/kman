@@ -71,7 +71,7 @@ See [the dashboard](dashboard.md) for opening it and signing in; `kman demo` sho
 
 `kman dashboard` opens **Needs attention**: the incidents not yet resolved, most severe first, then the keys at risk, then what was resolved lately. It changes as incidents open, escalate and are resolved. An incident's page is `/ui/incidents/7`, the link an alert carries when `dashboard.url` is set.
 
-The page says what happened, in sentences with the recorded values beneath, and then walks you through the answer: seen it, was this you, contain it, replace the secret, did the real credential leak, close it. Each step says what it will do, what it will not touch and whether it can be undone before you confirm it, and shows the `kman` command that does the same. Revoking a key and replacing a credential also ask you to type its name. A new secret is shown once. A canary's page is shorter, and names where the canary was planted.
+The page walks you through the answer first: seen it, was this you, contain it, replace the secret, did the real credential leak, close it. Below that it says what happened, in sentences with the recorded values beneath. Each step says what it will do, what it will not touch and whether it can be undone before you confirm it, and shows the `kman` command that does the same. Revoking a key and replacing a credential also ask you to type its name. A new secret is shown once. A canary's page is shorter, and names where the canary was planted.
 
 Rotating or revoking resolves the incident. Its page keeps the checklist, so that you can still answer whether the real credential leaked.
 
