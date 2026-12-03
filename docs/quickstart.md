@@ -82,5 +82,5 @@ More on keys, caps, allowlists and rate limits is in [Policy](policy.md).
 
 - [Install](operator-guide/install.md) for other platforms and package managers.
 - [Key sources](operator-guide/key-sources.md), [systemd](operator-guide/systemd.md) and [Docker](operator-guide/docker.md) for a real deployment, and [TLS behind a reverse proxy](operator-guide/tls.md).
-- [What v0.1.0 leaves out](v0.1.0-scope.md), and what to do about it.
+- [What the first milestone left out](v0.1.0-scope.md), as it stood before detection landed.
 - [CLI reference](cli.md) and [admin API reference](admin-api/README.md).

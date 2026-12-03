@@ -234,6 +234,25 @@ func TestThePaneOfNeedsAttentionSumsUp(t *testing.T) {
 	}
 }
 
+// A key at risk with an open incident is listed under its incident, not under
+// Keys at risk, but it is still at risk: the gauge counts it, as the Keys page
+// does. Found in the #164 usability walkthrough, where the demo's two keys at
+// risk read "None at risk" here and "At risk 2" on the Keys page.
+func TestTheGaugeCountsAKeyAtRiskWithAnOpenIncident(t *testing.T) {
+	d := serveDashboard(t)
+	d.upstream("openai")
+	a := d.key("a", "openai", `{}`)
+	d.fire(a.Key.ID, "new_country", store.SeverityHigh, time.Minute, newCountry("FR"))
+
+	said := readable(paneOf(d.operator().get("/ui/").body))
+	if strings.Contains(said, "None at risk") {
+		t.Errorf("a key at risk reads as none: %s", said)
+	}
+	if !strings.Contains(said, "Active keys 1 1 at risk") {
+		t.Errorf("the gauge does not count the key at risk: %s", said)
+	}
+}
+
 // Before there is an upstream, the home page welcomes instead (upstreams_test.go).
 func TestAnInstallWithNoKeySaysWhatToDoFirst(t *testing.T) {
 	d := serveDashboard(t)

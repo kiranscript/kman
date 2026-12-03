@@ -22,6 +22,6 @@ And elsewhere:
 
 - [Keys, policy and spend](../policy.md): caps, allowlists, rate limits, what is charged, the errors an app sees.
 - [Using kman from your code](../sdks.md).
-- [What v0.1.0 leaves out](../v0.1.0-scope.md), and what to do meanwhile: a leaked key (`kman key rotate`), a leaked credential (`kman credential compromise`).
+- [What the first milestone left out](../v0.1.0-scope.md), as it stood before detection landed, and what to do meanwhile: a leaked key (`kman key rotate`), a leaked credential (`kman credential compromise`).
 - [Price data](../price-data.md), [CLI reference](../cli.md), [admin API reference](../admin-api/README.md).
 - [Threat model](../../THREAT-MODEL.md), [security policy](../../SECURITY.md), [verify a release](../verify.md).

@@ -88,4 +88,4 @@ Point the CLI at a TLS admin listener with `KMAN_ADMIN_URL=https://…`; `kman l
 
 - **Limits.** kman refuses a request body over 32 MiB (`request_too_large`), gives up on a body that stops arriving for 30 seconds or takes over 5 minutes, caps the request bodies it holds in memory at 512 MiB across all requests (`rate_limited` past that), closes idle connections after 2 minutes, and limits a request head to 64 KiB. Set your proxy's limits at or above these, not below.
 - **Redirects.** kman never follows an upstream redirect; within the upstream it rewrites `Location` to a path so the app stays on kman.
-- **Health checks.** kman has no health endpoint in v0.1.0. A check that needs one can request any path and treat a kman error response (`invalid_key`, 401) as "up".
+- **Health checks.** kman's proxy has no health endpoint. A check that needs one can request any path and treat a kman error response (`invalid_key`, 401) as "up".

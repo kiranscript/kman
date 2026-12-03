@@ -88,7 +88,7 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 	if err != nil {
 		return stage{where: err.Error(), next: "kman login --admin-url <url>"}, nil
 	}
-	if l.token == "" && c.env.Getenv(URLEnv) == "" && (c.env.Initialised == nil || !c.env.Initialised()) {
+	if l.token == "" && c.notInitialised() {
 		return stage{where: fmt.Sprintf("kman is not initialised: there is no install in %s.", c.configDir), next: "kman init"}, nil
 	}
 	cl, err := newClient(l.url, l.token)
