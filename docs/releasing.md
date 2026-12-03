@@ -9,7 +9,7 @@ Everything in the repository is ready: the `v0.1.0` fixture (`internal/store/fix
 ### 0. Decisions only you can make
 
 - **Repository name.** The tree says `kiranscript/kman` everywhere. If the repository will move to another owner or name, decide before the tag: the signing identity (`https://github.com/<owner>/<name>/.github/workflows/release.yml@refs/tags/<tag>`) is the repository the release ran in, and installers pin it. Step 1 does the rename.
-- **A licence.** There is no `LICENSE` file. A public repository without one grants nobody any rights to the code. Archives pick up a `LICENSE*` file when one is committed, and the image has no licence label. Add one before step 3.
+- **A licence.** Done: Apache-2.0 (`LICENSE`), chosen on 2026-12-02. Archives carry it, and the packages, the image label and the Homebrew formula declare it.
 - **`last4`.** SPEC §1.3 and the stored credential `last4` disagree (`docs/security-review-v0.1.0.md`, "Open items decided"). Amend the spec, or take `last4` out of schema `0001`, before the tag: the fixture and the schema are frozen by it.
 - **Date.** The changelog heading says `## [0.1.0] - 2026-11-11`. Change the date if you tag on another day (the section is the release notes either way). If you do, nothing else changes.
 

@@ -151,7 +151,7 @@ func compromiseFields(incident int64, upstream, problem string) templ.Component 
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = prose(own("New key from "), theirs(upstream), own(", made after you revoked the leaked one there")).Render(ctx, templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = prose(own("New key for "), theirs(upstream), own(" from the provider, made after you revoked the leaked one there")).Render(ctx, templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
