@@ -9,9 +9,9 @@ Ticket [#165](https://github.com/kiranscript/kman/issues/165), under [#153](http
 | Critical | 0 | |
 | High | 0 | |
 | Medium | 1 (S-2) | fixed in this ticket, test-first |
-| Low / informational | 2 fixed (L-1, L-2); 5 open (L-3 to L-7) | open ones need issues |
+| Low / informational | 3 fixed (L-1, L-2, L-7); 4 open (L-3 to L-6) | open ones need issues |
 
-No one without a session, and no page of another site, acted as the operator or read a secret by any route tried. The dashboard did let its own operator be made to do something they had not read: **This was me** added every place an incident had seen when it ran, not the places its confirmation listed, so a thief using the key at the wrong moment had their place made known by the operator's click (S-2, fixed). A hint and `GLOSSARY.md` promised an alert on the use of a retired secret that no code raises (L-1, fixed), and a refused request carried `Clear-Site-Data`, which no browser tried acted on (L-2, hardened). What stays open is availability and housekeeping: a request body that stops holds its connection (L-3), a stream stuck in a write outlives its session's timeout (L-4), and three smaller things.
+No one without a session, and no page of another site, acted as the operator or read a secret by any route tried. The dashboard did let its own operator be made to do something they had not read: **This was me** added every place an incident had seen when it ran, not the places its confirmation listed, so a thief using the key at the wrong moment had their place made known by the operator's click (S-2, fixed). A hint and `GLOSSARY.md` promised an alert on the use of a retired secret that no code raises (L-1, fixed), and a refused request carried `Clear-Site-Data`, which no browser tried acted on (L-2, hardened). What stays open is availability and housekeeping: a request body that stops holds its connection (L-3), a stream stuck in a write outlives its session's timeout (L-4), and three smaller things (the audit's address for a dashboard change, L-7, is fixed).
 
 **What was not run.** Safari (any version): it needs macOS, opened normally, which this review had no way to do. Edge, Windows and macOS. A real `ssh -L`, a reverse proxy in front of an HTTPS dashboard, and a browser that `kman dashboard` opens itself on a desktop Linux (this machine is WSL, where it prints the link instead). See [what this review did not cover](#what-this-review-did-not-cover).
 
@@ -107,11 +107,11 @@ OWASP ZAP 2.17.1, the official image, reaching a kman that was started on loopba
 
 **Proposed fix.** Add it to `headers`, the ADR and the test, and run the browser suite (the page's own files are all same-origin, so none should break; not tried here).
 
-### L-7 Low, open: the audit's address for a dashboard change follows the proxy's `trusted_proxies`
+### L-7 Low, fixed: the audit's address for a dashboard change follows the proxy's `trusted_proxies`
 
 **Evidence.** `cmd/kman/serve.go` gives the dashboard `gateway.ClientIP(r, trustedProxies)`, the setting of the **proxy** listener. With `trusted_proxies` naming `127.0.0.1` (a reverse proxy on the same machine), any local process with a session can write whatever address it likes into the audit entries of its changes by sending `X-Forwarded-For`. The `kman demo` sets it so. The process already holds a session, and the actor is the token's name either way, so it hides nothing the session did not already do; it makes the address in the audit less than a fact.
 
-**Proposed fix.** A trusted-proxies setting of the dashboard's own listener, or documenting the address as "as the proxy settings read it".
+**Fix (#174).** `dashboard.trusted_proxies` is a setting of the dashboard's own, empty by default, so the dashboard records the connection's address and ignores `X-Forwarded-For`; the proxy listener's `trusted_proxies` no longer applies to it. An operator with a reverse proxy in front of the dashboard names it there. `kman demo` no longer trusts `127.0.0.1` for the dashboard. Tests: `TestDashboardAuditUsesForwardedBrowserAddressOnlyFromATrustedPeer`, `TestDashboardTrustedProxiesAreTheDashboardsOwn`.
 
 ### Carried over from the implementers' notes, not re-verified here
 
