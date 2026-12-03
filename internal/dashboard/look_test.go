@@ -116,7 +116,7 @@ func TestDashboardScreenshots(t *testing.T) {
 
 // opensOnItsNextStep lists the incident states whose first button of the
 // response checklist shows without scrolling, at every size.
-var opensOnItsNextStep = []string{"incident", "incident-canary"}
+var opensOnItsNextStep = []string{"incident", "incident-canary", "demo-incident"}
 
 const nextStepOutOfSight = `(() => {
   const button = document.querySelector('.checklist .step-current a.button');

@@ -7,6 +7,10 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- An incident's page in the dashboard puts the response checklist above "What happened", with the detections after it, so the next step's button shows without scrolling however much the incident saw.
+
 ## [0.3.1] - 2026-12-02
 
 The first release: put real API keys behind kman, see who uses each one and from where, and answer a leak, from the terminal or the dashboard. kman is a key manager and proxy for LLM API keys. You keep the real keys in kman, hand apps virtual keys that cap spend and expire, get an alert when a key turns up somewhere new or a decoy key is used, and turn one off the moment it leaks.
