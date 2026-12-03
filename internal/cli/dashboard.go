@@ -22,7 +22,7 @@ import (
 func cmdWebDashboard(ctx context.Context, c *call) error {
 	fs := c.flags("dashboard [--print-link] [--remote] [--next path] [--config-dir dir]", false)
 	printLink := fs.Bool("print-link", false, "print the sign-in link instead of opening a browser")
-	remote := fs.Bool("remote", false, "print the link, then the SSH tunnel commands and browser notes for reaching a dashboard from another machine; implies --print-link. Printed without this flag only when the admin listener is not on this machine's loopback")
+	remote := fs.Bool("remote", false, "print the link, then the SSH tunnel commands and browser notes for reaching a dashboard from another machine; implies --print-link. Printed without this flag only over SSH, or when the admin listener is not on this machine's loopback")
 	next := fs.String("next", "/ui/", "return to this dashboard `path` after signing in")
 	if _, err := c.parse(fs, 0, 0); err != nil {
 		return err
@@ -46,7 +46,9 @@ func cmdWebDashboard(ctx context.Context, c *call) error {
 	wsl := c.env.Getenv("WSL_DISTRO_NAME") != "" || c.env.Getenv("WSL_INTEROP") != "" || (c.env.OnWSL != nil && c.env.OnWSL())
 	// On this machine's loopback the link is all an operator needs; the tunnel
 	// and browser notes are for reaching a dashboard from elsewhere.
-	notes := *remote || !onThisMachine(login.url)
+	// An SSH session is elsewhere too: the browser is on the machine it came from.
+	ssh := c.env.Getenv("SSH_CONNECTION") != "" || c.env.Getenv("SSH_TTY") != ""
+	notes := *remote || ssh || !onThisMachine(login.url)
 	if *remote {
 		*printLink = true
 	}

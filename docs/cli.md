@@ -182,7 +182,7 @@ usage: kman dashboard [--print-link] [--remote] [--next path] [--config-dir dir]
   -print-link
     	print the sign-in link instead of opening a browser
   -remote
-    	print the link, then the SSH tunnel commands and browser notes for reaching a dashboard from another machine; implies --print-link. Printed without this flag only when the admin listener is not on this machine's loopback
+    	print the link, then the SSH tunnel commands and browser notes for reaching a dashboard from another machine; implies --print-link. Printed without this flag only over SSH, or when the admin listener is not on this machine's loopback
 ```
 
 ## `kman tui`

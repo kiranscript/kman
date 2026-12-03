@@ -135,6 +135,15 @@ func TestDashboardOnAnotherMachinePrintsTheTunnelWithoutBeingAsked(t *testing.T)
 	}
 }
 
+func TestDashboardOverSSHPrintsTheTunnelWithoutBeingAsked(t *testing.T) {
+	for _, name := range []string{"SSH_CONNECTION", "SSH_TTY"} {
+		code, output := dashboardCLI(t, t.TempDir(), map[string]string{name: "set"}, "--print-link")
+		if code != 0 || !strings.HasPrefix(output, loginLink+"\n") || !strings.Contains(output, "ExitOnForwardFailure=yes") {
+			t.Errorf("%s: exit %d, output %q", name, code, output)
+		}
+	}
+}
+
 // otherMachineAddress is an address of this machine that is not a loopback one,
 // which stands for a kman admin listener on another machine.
 func otherMachineAddress(t *testing.T) net.IP {

@@ -18,9 +18,9 @@ The dashboard is served on the admin listener, at `http://kman.localhost:8081` o
 
 ### Over SSH, under WSL, or with no browser
 
-When kman has no browser to open (no desktop session, WSL, `--print-link`), it prints the link, and only the link, if its admin listener is on your own machine's loopback. That is the one line to act on before the link expires.
+When kman has no browser to open (no desktop session, WSL, `--print-link`), it prints the link, and only the link, if its admin listener is on that machine's loopback and you are not in an SSH session. That is the one line to act on before the link expires.
 
-To reach a dashboard on another machine, run `kman dashboard --remote` (it implies `--print-link`). It prints the link and then the notes below, and prints them without the flag when the admin address kman uses is not a loopback one. The tunnel to open first:
+To reach a dashboard on another machine, run `kman dashboard --remote` (it implies `--print-link`). It prints the link and then the notes below, and prints them without the flag in an SSH session (`SSH_CONNECTION` or `SSH_TTY` is set) or when the admin address kman uses is not a loopback one. The tunnel to open first:
 
 ```sh
 ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:8081:127.0.0.1:8081 -L "[::1]:8081:127.0.0.1:8081" user@host
