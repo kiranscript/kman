@@ -93,6 +93,11 @@ func TestDashboardScreenshots(t *testing.T) {
 				if over := eval[int64](b, `document.documentElement.scrollWidth`) - size.width; over > 0 {
 					t.Errorf("at %d px the page is %d px too wide: %s", size.width, over, eval[string](b, widest))
 				}
+				if slices.Contains(opensOnItsNextStep, state.name) {
+					if got := eval[string](b, nextStepOutOfSight); got != "" {
+						t.Errorf("at %d x %d the incident's next step is out of sight: %s", size.width, size.height, got)
+					}
+				}
 				if directory == "" {
 					continue
 				}
@@ -108,5 +113,16 @@ func TestDashboardScreenshots(t *testing.T) {
 		})
 	}
 }
+
+// opensOnItsNextStep lists the incident states whose first button of the
+// response checklist shows without scrolling, at every size.
+var opensOnItsNextStep = []string{"incident", "incident-canary"}
+
+const nextStepOutOfSight = `(() => {
+  const button = document.querySelector('.checklist .step-current a.button');
+  if (!button) return 'there is no button on the current step';
+  const r = button.getBoundingClientRect();
+  return r.top >= 0 && r.bottom <= innerHeight ? '' : 'top ' + Math.round(r.top) + ', bottom ' + Math.round(r.bottom) + ' of ' + innerHeight;
+})()`
 
 const widest = `[...document.querySelectorAll('body *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).slice(0, 5).map((e) => e.tagName + '.' + e.getAttribute('class')).join(', ')`

@@ -219,6 +219,44 @@ func TestTheFirstStepIsInSightAsAnIncidentOpens(t *testing.T) {
 	}
 }
 
+// aLeakWithManyDetections is an install whose incident 1 saw several things: a
+// new country, network, ASN and client, then a spike.
+func aLeakWithManyDetections(d *live) {
+	d.upstream("openai")
+	k := d.key("support-bot", "openai", safePolicy)
+	d.key("worker", "openai", safePolicy)
+	for i, rule := range []string{"new_country", "new_network", "new_asn", "new_client", "rate_spike"} {
+		e := newCountry("SG")
+		e.Observed = rule + " seen"
+		d.fire(k.Key.ID, rule, store.SeverityHigh, time.Duration(10-i)*time.Minute, e)
+	}
+}
+
+// However much an incident saw, its response checklist comes before the
+// evidence, so the first step's button is in sight when the page opens, from an
+// alert's link, on a laptop and on a tablet.
+func TestTheChecklistIsInSightForAnIncidentWithSeveralDetections(t *testing.T) {
+	b, _ := signedInPage(t, "/ui/incidents/1", aLeakWithManyDetections)
+	b.settled()
+	for _, size := range []struct{ width, height int64 }{{1280, 800}, {768, 1024}} {
+		b.do(chromedp.EmulateViewport(size.width, size.height))
+		got := eval[string](b, `(() => {
+			const r = document.querySelector(`+quoteJS(offering("acknowledge"))+`).getBoundingClientRect();
+			return r.top >= 0 && r.bottom <= innerHeight ? '' : 'top ' + Math.round(r.top) + ', bottom ' + Math.round(r.bottom) + ' of ' + innerHeight
+		})()`)
+		if got != "" {
+			t.Errorf("at %d x %d the first step's button is out of sight: %s", size.width, size.height, got)
+		}
+	}
+	// The evidence follows the checklist, under a heading of its own.
+	if !eval[bool](b, `(() => {
+		const steps = document.querySelector('[data-live-region="incident-steps"]'), seen = document.querySelector('[data-live-region="incident-evidence"]');
+		return !!(steps.compareDocumentPosition(seen) & Node.DOCUMENT_POSITION_FOLLOWING)
+	})()`) {
+		t.Error("the evidence comes before the checklist")
+	}
+}
+
 // asSoonAs has the page act the moment it shows what selector finds, before it
 // does anything else: no click and no live update can come sooner, and either
 // may come that soon.

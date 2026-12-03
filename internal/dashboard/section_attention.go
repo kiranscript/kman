@@ -138,8 +138,8 @@ func (s *Server) incidentUpdates(ctx context.Context, path string) ([]update, er
 		id      string
 		content templ.Component
 	}{
-		{"incident-head", incidentHead(p)}, {"incident-evidence", incidentEvidence(p)},
-		{"incident-steps", incidentSteps(p)}, {"incident-timeline", incidentTimeline(p)},
+		{"incident-head", incidentHead(p)}, {"incident-steps", incidentSteps(p)},
+		{"incident-evidence", incidentEvidence(p)}, {"incident-timeline", incidentTimeline(p)},
 	} {
 		u, err := regionUpdate(ctx, region.id, region.content)
 		if err != nil {
