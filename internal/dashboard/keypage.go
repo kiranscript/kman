@@ -219,6 +219,10 @@ func (s *Server) keyUpdates(ctx context.Context, path string) ([]update, error) 
 	return updates, nil
 }
 
+// keyRecorded is the region of a canary's page that says what it recorded. It
+// holds nothing to click, so it follows a use even with the pointer on it.
+const keyRecorded = "key-recorded"
+
 type region struct {
 	id      string
 	content templ.Component
@@ -228,7 +232,8 @@ type region struct {
 func (p *keyPage) regions() []region {
 	head := region{"key-head", keyHead(p)}
 	if p.canary != nil {
-		return []region{head, {"key-incident", keyIncidentCallout(p)}, {"key-canary", canaryFacts(p)}, {"key-incidents", keyIncidents(p)}}
+		return []region{head, {"key-incident", keyIncidentCallout(p)}, {"key-canary", canaryPlanted(p)}, {keyRecorded, canaryRecorded(p)}, {"key-canary-more", canaryMore(p)},
+			{"key-incidents", keyIncidents(p)}}
 	}
 	return []region{head, {"key-incident", keyIncidentCallout(p)}, {"key-risks", keyRisks(p)}, {"key-used", keyPlaces(p)}, {"key-callers", keyCallers(p)},
 		{"key-incidents", keyIncidents(p)}, {"key-spend", keySpend(p)}, {"key-policy", keyPolicySection(p)},

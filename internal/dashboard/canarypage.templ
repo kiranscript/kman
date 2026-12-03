@@ -40,9 +40,19 @@ templ canaryStanding(p *keyPage) {
 	}
 }
 
-// canaryFacts is where a canary is planted and what it has recorded.
+// canaryFacts is all of what a canary's page says about it below its standing,
+// as one: where it is planted, what it has recorded and how to read more. The
+// page draws the three parts as live regions of their own.
 templ canaryFacts(p *keyPage) {
 	<div class="canary-facts">
+		@canaryPlanted(p)
+		@canaryRecorded(p)
+		@canaryMore(p)
+	</div>
+}
+
+// canaryPlanted is where a canary is planted.
+templ canaryPlanted(p *keyPage) {
 	<section class="section">
 		<h2>Planted at</h2>
 		<blockquote class="planted">
@@ -55,6 +65,12 @@ templ canaryFacts(p *keyPage) {
 			forwards nothing, and any use of it raises an alert.
 		</p>
 	</section>
+}
+
+// canaryRecorded is what a canary has recorded of its use. It holds nothing to
+// click, so that it never waits behind the pointer while the page's head says
+// the canary fired: a page that says Fired says what was counted (#180).
+templ canaryRecorded(p *keyPage) {
 	<section class="section">
 		<h2>What it recorded</h2>
 		<dl class="settings">
@@ -125,6 +141,12 @@ templ canaryFacts(p *keyPage) {
 				</dd>
 			</div>
 		</dl>
+	</section>
+}
+
+// canaryMore says what a canary's record leaves out, and where to read more.
+templ canaryMore(p *keyPage) {
+	<section class="section">
 		if p.canary.LastUse != nil && p.canary.LastUse.AddressWithheld {
 			<div class="withheld">
 				<p>The address of the last use is hidden: it is personal data. To show client addresses:</p>
@@ -134,5 +156,4 @@ templ canaryFacts(p *keyPage) {
 		<p class="footnote">Use from an address on the ignore list, such as your own scanner’s, does not set it off. To change that list, where it is planted or its tags, use kman canary update. See it whole from a terminal:</p>
 		@command(cmdShowCanary(p.canary.ID))
 	</section>
-	</div>
 }

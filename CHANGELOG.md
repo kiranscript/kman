@@ -7,6 +7,10 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.
+
 ### Security
 
 - `dashboard.trusted_proxies` in `kman.yaml`: reverse proxies in front of the dashboard whose `X-Forwarded-For` kman believes for the address an audit entry records. It is empty by default, and `trusted_proxies` no longer applies to the dashboard, so a local process holding a session cannot write any address into the audit (finding L-7 of the v0.3.0 review). Behind a reverse proxy, set it.

@@ -14,7 +14,11 @@ templ keyPane(p *keyPage) {
 			@inlineConfirm(*c)
 		}
 		for _, r := range regions[1:] {
-			@liveRegion(r.id, r.content)
+			if r.id == keyRecorded {
+				@statusRegion(r.id, r.content)
+			} else {
+				@liveRegion(r.id, r.content)
+			}
 		}
 	</div>
 }
