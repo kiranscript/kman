@@ -90,7 +90,7 @@ jobs:
         with:
           cache: test
       - name: Unit, gate and e2e tests
-        run: go test ./...
+        run: bash .github/scripts/test-go.sh
       - name: Tool tests
         if: runner.os == 'Linux'
         run: go -C tools test ./...
@@ -261,7 +261,7 @@ jobs:
       - name: go test -race
         env:
           CGO_ENABLED: "1" # -race needs cgo
-        run: go test -race ./...
+        run: bash .github/scripts/test-go.sh -race
       - uses: ./.github/actions/save-go-cache
 
   cross-compile:
