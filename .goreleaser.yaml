@@ -81,6 +81,7 @@ nfpms:
     homepage: https://github.com/kiranscript/kman
     maintainer: kiranscript <59312528+kiranscript@users.noreply.github.com>
     description: A key manager and proxy for LLM API keys.
+    license: Apache-2.0
     bindir: /usr/bin
     mtime: "{{ .CommitDate }}"
     section: net
@@ -139,6 +140,7 @@ dockers_v2:
     platforms: [linux/amd64, linux/arm64]
     labels:
       org.opencontainers.image.title: kman
+      org.opencontainers.image.licenses: Apache-2.0
       org.opencontainers.image.source: https://github.com/kiranscript/kman
       org.opencontainers.image.revision: "{{ .FullCommit }}"
       org.opencontainers.image.version: "{{ .Version }}"

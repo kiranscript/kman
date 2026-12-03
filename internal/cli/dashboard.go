@@ -55,7 +55,7 @@ func cmdWebDashboard(ctx context.Context, c *call) error {
 			if openDashboardPage(path, c.env.Getenv) == nil {
 				fmt.Fprintln(c.env.Stdout, "If the dashboard did not open, run "+printLinkAgain(login, c.configDir)+".")
 				if oldMacOS() {
-					printSafariNote(c.env.Stderr)
+					printSafariNote(c.env.Stderr, browserPort(u))
 				}
 				return nil
 			}
@@ -189,15 +189,22 @@ func oldMacOS() bool {
 	return err == nil && n < 26
 }
 
-func printSafariNote(w io.Writer) {
-	fmt.Fprintln(w, "Safari before macOS 26 cannot open kman.localhost. Use another browser or set dashboard.url to a localhost origin, such as http://localhost:8081.")
+// printSafariNote names the port the browser uses, not a default one: the demo
+// and a custom admin listener use others.
+func printSafariNote(w io.Writer, port string) {
+	fmt.Fprintf(w, "Safari before macOS 26 cannot open kman.localhost. Use another browser or set dashboard.url to a localhost origin, such as http://localhost:%s.\n", port)
+}
+
+// browserPort is the port in the dashboard's URL, or its scheme's default.
+func browserPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	return admin.DefaultPort(u.Scheme)
 }
 
 func printDashboardLink(w io.Writer, u *url.URL, listenPort string) error {
-	port := u.Port()
-	if port == "" {
-		port = admin.DefaultPort(u.Scheme)
-	}
+	port := browserPort(u)
 	if !admin.ValidPort(port) {
 		return errors.New("the dashboard URL has an invalid port")
 	}
@@ -208,7 +215,7 @@ func printDashboardLink(w io.Writer, u *url.URL, listenPort string) error {
 		"  ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:%[2]s:127.0.0.1:%[3]s -L \"[::1]:%[2]s:127.0.0.1:%[3]s\" user@host\n"+
 		"Use this command only if your machine has no IPv6 loopback.\n"+
 		"  ssh -o ExitOnForwardFailure=yes -L 127.0.0.1:%[2]s:127.0.0.1:%[3]s user@host\n", u, port, listenPort)
-	printSafariNote(w)
+	printSafariNote(w, port)
 	return err
 }
 
