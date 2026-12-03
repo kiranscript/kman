@@ -22,12 +22,12 @@ type migrationEnv struct {
 
 // SchemaVersion is the schema this kman migrates every database to: the
 // number of migrations.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // migrations are applied in order: migrations[i] takes user_version from i to
 // i+1. Once a release is tagged, its migrations never change; the schema
 // moves on only by appending a migration.
-var migrations = []migration{migrate0001, migrate0002}
+var migrations = []migration{migrate0001, migrate0002, migrate0003}
 
 // schemaPart is something a migration creates: a table, an index (named in
 // table, with no column), or one column of a table that an earlier migration
@@ -99,6 +99,11 @@ func (s *Store) migrate(ctx context.Context, now time.Time, ms []migration) erro
 		}
 	}
 	env := migrationEnv{now: now, rand: s.rand}
+	// A migration that reads the stored events can take minutes on a large
+	// database, so say that startup is busy and not stuck.
+	if v > 0 {
+		s.log.Info("migrating the database; a large one can take minutes", "from", v, "to", len(ms))
+	}
 	for i := v; i < len(ms); i++ {
 		if err := s.apply(ctx, i+1, ms[i], env); err != nil {
 			return err
