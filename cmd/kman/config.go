@@ -70,8 +70,9 @@ type Config struct {
 	MetricsListen string `yaml:"metrics_listen,omitempty"`
 
 	// TrustedProxies are the addresses or networks (CIDR) of reverse proxies in
-	// front of the proxy listener or dashboard, whose X-Forwarded-For kman believes. With none,
-	// a request's address is its connection's.
+	// front of the proxy listener, whose X-Forwarded-For kman believes. With none,
+	// a request's address is its connection's. The dashboard has its own list
+	// (dashboard.trusted_proxies).
 	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
 
 	// Retention is "default" (or absent): events 30 days, hourly usage 400 days,
@@ -95,8 +96,13 @@ type DashboardConfig struct {
 	// URL is the address operators use for the dashboard, such as
 	// https://kman.example.com. Only when it is set do alerts carry a link to
 	// their incident's page.
-	URL      string `yaml:"url,omitempty"`
-	Disabled bool   `yaml:"-"`
+	URL string `yaml:"url,omitempty"`
+	// TrustedProxies are the reverse proxies in front of the dashboard whose
+	// X-Forwarded-For is believed for the address an audit entry records. It is
+	// not the proxy listener's trusted_proxies: with none, the address is the
+	// connection's, so a local process cannot write its own into the audit.
+	TrustedProxies []string `yaml:"trusted_proxies,omitempty"`
+	Disabled       bool     `yaml:"-"`
 }
 
 func (c *DashboardConfig) UnmarshalYAML(n *yaml.Node) error {
@@ -112,14 +118,14 @@ func (c *DashboardConfig) UnmarshalYAML(n *yaml.Node) error {
 		}
 	case yaml.MappingNode:
 		for i := 0; i < len(n.Content); i += 2 {
-			if n.Content[i].Value != "url" {
+			if k := n.Content[i].Value; k != "url" && k != "trusted_proxies" {
 				return fmt.Errorf("unknown dashboard setting %q", n.Content[i].Value)
 			}
 		}
 		type fields DashboardConfig
 		return n.Decode((*fields)(c))
 	}
-	return errors.New("dashboard must be true, false or a mapping with url")
+	return errors.New("dashboard must be true, false or a mapping with url or trusted_proxies")
 }
 
 func (c DashboardConfig) MarshalYAML() (any, error) {
@@ -144,22 +150,32 @@ func (c Config) retention() (r admin.Retention, prune bool) {
 // trustedProxies is TrustedProxies as networks. A bare address is a network of
 // one. check has already refused one that isn't either.
 func (c Config) trustedProxies() []netip.Prefix {
-	out := make([]netip.Prefix, 0, len(c.TrustedProxies))
-	for _, s := range c.TrustedProxies {
-		if p, err := parseProxy(s); err == nil {
+	return proxyNetworks("trusted_proxies", c.TrustedProxies)
+}
+
+// dashboardTrustedProxies is dashboard.trusted_proxies as networks: none unless
+// the operator sets it, whatever trusted_proxies says.
+func (c Config) dashboardTrustedProxies() []netip.Prefix {
+	return proxyNetworks("dashboard.trusted_proxies", c.Dashboard.TrustedProxies)
+}
+
+func proxyNetworks(setting string, list []string) []netip.Prefix {
+	out := make([]netip.Prefix, 0, len(list))
+	for _, s := range list {
+		if p, err := parseProxy(setting, s); err == nil {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-func parseProxy(s string) (netip.Prefix, error) {
+func parseProxy(setting, s string) (netip.Prefix, error) {
 	if p, err := netip.ParsePrefix(s); err == nil {
 		return p.Masked(), nil
 	}
 	a, err := netip.ParseAddr(s)
 	if err != nil {
-		return netip.Prefix{}, fmt.Errorf("trusted_proxies %q: use an address or a network such as 10.0.0.0/8", s)
+		return netip.Prefix{}, fmt.Errorf("%s %q: use an address or a network such as 10.0.0.0/8", setting, s)
 	}
 	a = a.Unmap()
 	return netip.PrefixFrom(a, a.BitLen()), nil
@@ -227,7 +243,12 @@ func (c Config) check() error {
 		return fmt.Errorf("key_source %q is not one of file, systemd-creds, passphrase, env", c.KeySource)
 	}
 	for _, s := range c.TrustedProxies {
-		if _, err := parseProxy(s); err != nil {
+		if _, err := parseProxy("trusted_proxies", s); err != nil {
+			return err
+		}
+	}
+	for _, s := range c.Dashboard.TrustedProxies {
+		if _, err := parseProxy("dashboard.trusted_proxies", s); err != nil {
 			return err
 		}
 	}
