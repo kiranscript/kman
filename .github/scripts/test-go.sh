@@ -1,20 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-e2e=$(go list ./e2e)
+module=$(go list -m)
 packages=$(go list ./...)
 unit=()
 while IFS= read -r pkg; do
-  if [ "$pkg" != "$e2e" ]; then
-    unit+=("$pkg")
-  fi
+  case "$pkg" in
+    "$module/e2e"|"$module/gates") ;;
+    *) unit+=("$pkg") ;;
+  esac
 done <<< "$packages"
 
-# The e2e test binary launches a separately built kman. Go's test result
-# cache doesn't track changes to the sources of that subprocess.
+# The e2e tests build kman in a subprocess and the gates inspect the repo's
+# package tree. Go's test result cache can miss changes to those inputs.
 go test "$@" "${unit[@]}" &
 unit_pid=$!
 status=0
-go test "$@" -count=1 ./e2e || status=$?
+go test "$@" -count=1 ./gates ./e2e || status=$?
 wait "$unit_pid" || status=$?
 exit "$status"
