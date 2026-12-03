@@ -222,7 +222,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 - Only a POST changes anything. `http.CrossOriginProtection` refuses a POST that a browser marks `same-site` or `cross-site`, which covers another port, and the sign-in forms are behind it too.
 - Any other request from another site or port is refused unless it is a top-level navigation.
 - The `Host` header must be the dashboard's own, so a rebound name is refused before anything else happens.
-- `frame-ancestors 'none'` and `X-Frame-Options: DENY`; `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` `same-origin`; no CORS header.
+- `frame-ancestors 'none'` and `X-Frame-Options: DENY`; `Cross-Origin-Opener-Policy` and `Cross-Origin-Resource-Policy` `same-origin`, `Cross-Origin-Embedder-Policy: require-corp`; no CORS header.
 - For one second after a page appears or regains focus, a control that changes something does nothing, so that the second click or key press of a pair begun elsewhere cannot land on it. Nothing else is asked of the input, so a keyboard, touch and assistive technology are not shut out.
 - A path to return to after sign-in (`next`) is accepted, followed and printed in a command only if it is made of letters, digits, `.`, `_`, `-` and `/` under `/ui/`, with no `.` or `..` segment.
 - The cookie is `HttpOnly` and `SameSite=Strict`, and the admin API and `/metrics` never accept it.
