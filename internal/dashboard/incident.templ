@@ -7,8 +7,8 @@ templ incidentPane(p *incidentPage) {
 		@refusal(*p.refused)
 	}
 	@liveRegion("incident-head", incidentHead(p))
-	@liveRegion("incident-evidence", incidentEvidence(p))
 	@liveRegion("incident-steps", incidentSteps(p))
+	@liveRegion("incident-evidence", incidentEvidence(p))
 	@liveRegion("incident-timeline", incidentTimeline(p))
 }
 
