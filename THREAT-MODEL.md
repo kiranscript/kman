@@ -464,4 +464,4 @@ Kept as tests or scripts so they can be rerun:
 - the **regression tests** for the body and listener limits (`internal/gateway/bodyhold_test.go`, `cmd/kman/listener_test.go`);
 - the test that fails if the docs or the program's output name a command this release does not ship (`cmd/kman/unshipped_test.go`).
 
-The open findings of v0.1.0 (7 medium, 7 low) are listed in full, with suggested mitigations, in [its review](docs/security-review-v0.1.0.md#findings). [The review of v0.3.0](docs/security-review-v0.3.0.md#findings) covers the dashboard: no critical or high finding, one medium and two low fixed, five low open.
+The open findings of v0.1.0 (7 medium, 7 low) are listed in full, with suggested mitigations, in [its review](docs/security-review-v0.1.0.md#findings). [The review of v0.3.0](docs/security-review-v0.3.0.md#findings) covers the dashboard: no critical or high finding, one medium and four low fixed, three low open.
