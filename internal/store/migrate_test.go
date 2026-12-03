@@ -17,6 +17,9 @@ var m1Tables = []string{
 // m2Tables are the tables migration 0002 adds so far (#83).
 var m2Tables = []string{"baseline_places", "canaries", "detections", "incidents", "key_learning", "known_sources"}
 
+// m3Tables are the tables migration 0003 adds (#175).
+var m3Tables = []string{"caller_buckets"}
+
 func TestEveryMigrationCreatesStrictTables(t *testing.T) {
 	s := openTest(t, t.TempDir())
 	rows, err := s.db.QueryContext(context.Background(),
@@ -40,7 +43,7 @@ func TestEveryMigrationCreatesStrictTables(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	want := slices.Sorted(slices.Values(slices.Concat(m1Tables, m2Tables)))
+	want := slices.Sorted(slices.Values(slices.Concat(m1Tables, m2Tables, m3Tables)))
 	if !slices.Equal(got, want) {
 		t.Errorf("tables = %v\nwant     %v", got, want)
 	}
@@ -48,8 +51,8 @@ func TestEveryMigrationCreatesStrictTables(t *testing.T) {
 
 func TestOpenRecordsTheSchemaVersion(t *testing.T) {
 	s := openTest(t, t.TempDir())
-	if got := userVersion(t, s); got != 2 || SchemaVersion != 2 || len(migrations) != SchemaVersion {
-		t.Errorf("user_version = %d, SchemaVersion = %d, %d migrations; want 2 each", got, SchemaVersion, len(migrations))
+	if got := userVersion(t, s); got != 3 || SchemaVersion != 3 || len(migrations) != SchemaVersion {
+		t.Errorf("user_version = %d, SchemaVersion = %d, %d migrations; want 3 each", got, SchemaVersion, len(migrations))
 	}
 }
 

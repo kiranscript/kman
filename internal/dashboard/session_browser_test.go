@@ -628,6 +628,18 @@ func TestAChangeWaitsForThePageToSettle(t *testing.T) {
 	made(5)
 }
 
+// The browser acts on the opener and embedder policies together: a page, static
+// files and live updates included, is cross-origin isolated.
+func TestAPageIsCrossOriginIsolated(t *testing.T) {
+	b := openBrowser(t)
+	d := serveDashboard(t)
+	b.signIn(d)
+	b.open(d, "/ui/")
+	if !eval[bool](b, `crossOriginIsolated`) {
+		t.Error("the page is not cross-origin isolated")
+	}
+}
+
 // A worker another server of this port left behind, which passes pages through,
 // is gone once a page loads.
 func TestAPageUnregistersWorkers(t *testing.T) {

@@ -375,7 +375,8 @@ func TestKeyPlacesSaysWhereAKeyWasUsedFromByNameOrKeyId(t *testing.T) {
 	}
 }
 
-// sawKey records requests by the key from addresses, straight into the events table.
+// sawKey records requests by the key from addresses, straight into the events
+// table and, as AddEvents would, the buckets of callers they belong to.
 func (in *install) sawKey(t *testing.T, keyID, ip, kind string, tsMilli int64, costMicro int64) {
 	t.Helper()
 	cost := any(costMicro)
@@ -384,6 +385,12 @@ func (in *install) sawKey(t *testing.T, keyID, ip, kind string, tsMilli int64, c
 	}
 	in.sqlExec(t, `INSERT INTO events (ts, key_id, kind, client_ip, country, asn, status, latency_ms, req_bytes, resp_bytes, tokens_in, tokens_out, tokens_cached, tokens_cache_write, tokens_audio_in, tokens_audio_out, cost_micro, cost_estimated)
 		VALUES (?, ?, ?, ?, 'DE', 3320, 200, 1, 1, 1, 0, 0, 0, 0, 0, 0, ?, 0)`, tsMilli, keyID, kind, ip, cost)
+	for _, span := range []int64{3600000, 86400000} {
+		in.sqlExec(t, `INSERT INTO caller_buckets (key_id, span, start, client, country, asn, requests, blocked, first_seen, last_seen)
+			VALUES (?1, ?4, ?2 / ?4 * ?4, '', 'DE', 3320, ?3 != 'blocked', ?3 = 'blocked', ?2, ?2)
+			ON CONFLICT (key_id, span, start, client, country, asn) DO UPDATE SET requests = requests + excluded.requests, blocked = blocked + excluded.blocked,
+				first_seen = MIN(first_seen, excluded.first_seen), last_seen = MAX(last_seen, excluded.last_seen)`, keyID, tsMilli, kind, span)
+	}
 }
 
 func TestKeyClientsIsRefusedUntilClientAddressesAreOnAndThenListsThemByAddress(t *testing.T) {

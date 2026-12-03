@@ -145,6 +145,15 @@ type openedStream struct {
 	stalled  bool
 	deadline time.Time
 	moved    chan struct{} // closed when the deadline changes
+	// readSet is each read deadline the stream set on its connection.
+	readSet []time.Time
+}
+
+func (s *openedStream) SetReadDeadline(d time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.readSet = append(s.readSet, d)
+	return nil
 }
 
 // stopReading has the browser read nothing more.
@@ -327,6 +336,23 @@ func TestStreamsCloseWithTheirSession(t *testing.T) {
 				t.Error("still open after the session timed out")
 			}
 		})
+	})
+}
+
+// The listener gives every request a read deadline (#170), and a stream is a
+// request that lasts as long as its browser stays: it lifts the deadline.
+func TestAStreamLiftsTheListenersReadDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in := newBubbleInstall(t)
+		s := in.open(t, in.signIn(t), pageNumber(1))
+		if _, body := s.sent(); !strings.Contains(body, "event: ready") {
+			t.Fatalf("an open stream: %q", body)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if n := len(s.readSet); n == 0 || !s.readSet[n-1].IsZero() {
+			t.Errorf("read deadlines set while the stream ran: %v, want the last to be none", s.readSet)
+		}
 	})
 }
 
