@@ -165,3 +165,28 @@ func TestTheSummaryAlwaysShowsHowOldTheBinaryIs(t *testing.T) {
 		t.Errorf("a caller that can't say gets no line:\n%s", out)
 	}
 }
+
+// A command that needs the server, run before kman init, names kman init, as
+// plain kman does: the #164 walkthrough started at kman dashboard on a fresh
+// machine and was sent to kman login --admin-url <url>, for a URL that did
+// not exist yet.
+func TestACommandBeforeInitNamesInit(t *testing.T) {
+	for _, args := range [][]string{{"dashboard", "--print-link"}, {"key", "list"}} {
+		t.Run(args[0], func(t *testing.T) {
+			in := newInstall(t)
+			var stdout, stderr bytes.Buffer
+			code := cli.Run(context.Background(), args, cli.Env{
+				Stdout: &stdout, Stderr: &stderr, Stdin: strings.NewReader(""),
+				Getenv:      func(string) string { return "" },
+				ConfigDir:   in.configDir,
+				Initialised: func() bool { return false },
+			})
+			if code == cli.ExitOK {
+				t.Fatal("it ran with no install")
+			}
+			if out := stderr.String(); !strings.Contains(out, "not initialised") || !strings.Contains(out, "Next: kman init") {
+				t.Errorf("before kman init, it says:\n%s", out)
+			}
+		})
+	}
+}

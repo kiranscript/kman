@@ -60,7 +60,9 @@ func TestTheFormulaPinsEachArchiveByItsChecksum(t *testing.T) {
 	}
 	for _, want := range []string{
 		"class Kman < Formula", `version "1.2.3"`, `bin.install "kman"`,
-		`assert_equal "kman v#{version}", shell_output("#{bin}/kman version").strip`,
+		// kman version prints the version, then the commit and build time:
+		// the test reads the first line (v0.3.1's brew job failed on .strip).
+		`assert_equal "kman v#{version}", shell_output("#{bin}/kman version").lines.first.chomp`,
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the formula lacks %q:\n%s", want, out)

@@ -187,3 +187,24 @@ func TestThePostReleaseJobsCheckThePublishedRelease(t *testing.T) {
 		t.Error("job install must run install.sh once with gh only, then again after installing cosign")
 	}
 }
+
+// GoReleaser takes the version from git describe, which picks one tag at
+// random when several point at the same commit. v0.3.0 was tagged on the
+// commit v0.3.0-rc.1 had proved, and its release job tried to publish
+// v0.3.0-rc.1 again (immutable, so it failed). Every GoReleaser run in the
+// release workflow is told which tag it is building.
+func TestEveryGoreleaserRunBuildsThePushedTag(t *testing.T) {
+	w := loadWorkflow(t, "release.yml")
+	runs := 0
+	for name, j := range w.Jobs {
+		for _, s := range stepsUsing(j, "goreleaser/goreleaser-action") {
+			runs++
+			if got := s.Env["GORELEASER_CURRENT_TAG"]; got != "${{ github.ref_name }}" {
+				t.Errorf("job %s: GoReleaser's GORELEASER_CURRENT_TAG = %q, want ${{ github.ref_name }}", name, got)
+			}
+		}
+	}
+	if runs < 2 {
+		t.Errorf("found %d GoReleaser runs, want the release and the rebuild", runs)
+	}
+}
