@@ -425,7 +425,9 @@ func TestDashboardDisabledKeepsTheAdminAPIAvailable(t *testing.T) {
 func TestDashboardAuditUsesForwardedBrowserAddressOnlyFromATrustedPeer(t *testing.T) {
 	for _, tc := range []struct{ config, want string }{
 		{"", "127.0.0.1"},
-		{"trusted_proxies:\n  - 127.0.0.1\n", "198.51.100.2"},
+		// The proxy listener's trusted_proxies is not the dashboard's (L-7).
+		{"trusted_proxies:\n  - 127.0.0.1\n", "127.0.0.1"},
+		{"dashboard:\n  trusted_proxies:\n    - 127.0.0.1\n", "198.51.100.2"},
 	} {
 		h := installed(t)
 		h.appendConfig(t, tc.config)

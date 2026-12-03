@@ -9,6 +9,8 @@ All notable changes to kman are recorded here. The format follows
 
 ### Security
 
+- `dashboard.trusted_proxies` in `kman.yaml`: reverse proxies in front of the dashboard whose `X-Forwarded-For` kman believes for the address an audit entry records. It is empty by default, and `trusted_proxies` no longer applies to the dashboard, so a local process holding a session cannot write any address into the audit (finding L-7 of the v0.3.0 review). Behind a reverse proxy, set it.
+- The admin and dashboard listener gives a request 30 seconds to arrive, head and body. A connection that sent a head and then stopped, such as to `POST /ui/login` (which needs no session) or `POST /admin/v1/keys`, was held for ever; it is now closed. The live streams (`kman events --follow`, the dashboard's page updates) lift the deadline for their connection. The proxy listener already bounded its bodies (v0.3.0 review, L-3).
 - The dashboard sends `Cross-Origin-Embedder-Policy: require-corp` on every response. With the opener policy it already sent, a browser that treats the origin as secure puts the page in a cross-origin isolated process, a Spectre mitigation (v0.3.0 review, L-6).
 
 ## [0.3.1] - 2026-12-02

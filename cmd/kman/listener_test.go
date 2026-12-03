@@ -25,6 +25,10 @@ func TestBothListenersBoundASlowOrIdleConnection(t *testing.T) {
 		if l.srv.ReadHeaderTimeout <= 0 || l.srv.IdleTimeout <= 0 {
 			t.Errorf("%s listener: ReadHeaderTimeout %v, IdleTimeout %v: want both set", l.name, l.srv.ReadHeaderTimeout, l.srv.IdleTimeout)
 		}
+		// The admin and dashboard listener bounds a body too (#170); the proxy's bodies have their own bounds.
+		if (l.name != "proxy") != (l.srv.ReadTimeout > 0) {
+			t.Errorf("%s listener: ReadTimeout %v", l.name, l.srv.ReadTimeout)
+		}
 		if l.srv.MaxHeaderBytes <= 0 || l.srv.MaxHeaderBytes > 1<<20 {
 			t.Errorf("%s listener: MaxHeaderBytes %d", l.name, l.srv.MaxHeaderBytes)
 		}

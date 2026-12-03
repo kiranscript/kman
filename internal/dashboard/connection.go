@@ -184,6 +184,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, session admin.Da
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("X-Accel-Buffering", "no") // nginx would hold the events back
 	control := http.NewResponseController(w)
+	// The listener bounds how long a request may take to arrive, and a stream
+	// is a request that lasts as long as its browser stays (#170).
+	control.SetReadDeadline(time.Time{})
 	// An ended stream must not wait for a client that stopped reading: a
 	// deadline in the past fails the write it is blocked in.
 	unblocked := make(chan struct{})
