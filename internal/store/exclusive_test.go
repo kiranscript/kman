@@ -3,7 +3,9 @@ package store_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/kiranscript/kman/internal/store"
@@ -98,4 +100,32 @@ func TestOpenExclusiveLeavesNoSideFilesOnceClosed(t *testing.T) {
 		}
 		return err
 	})
+}
+
+func TestCloseWaitsForACanceledTransaction(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = s.Do(ctx, func(tx *store.Tx) error {
+		if _, err := tx.Generation(); err != nil {
+			return err
+		}
+		cancel()
+		runtime.Gosched() // let database/sql start the rollback before Do returns
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Do returned %v, want context canceled", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, store.FileName+"-wal")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat WAL after Close: %v, want file absent", err)
+	}
 }

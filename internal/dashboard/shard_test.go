@@ -8,9 +8,9 @@ import (
 	"testing"
 )
 
-// The browser gate takes about 18 minutes in one job, nearly all of it
-// in the page-state walks (accessibility, screenshots, hostile data), where
-// each state is a subtest with a browser of its own. CI runs it as several
+// The browser gate spends most of its time in the page-state walks
+// (accessibility, screenshots, hostile data), where each state is a subtest
+// with its own browser context. CI runs it as several
 // jobs: KMAN_BROWSER_SHARD=i/n has a job run only the browser tests whose
 // name hashes to i, so every test runs in exactly one job, a new one included,
 // and nothing lists them.

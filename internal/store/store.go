@@ -246,5 +246,13 @@ func (s *Store) Dir() string { return filepath.Dir(s.path) }
 // Close closes the database. SQLite checkpoints the WAL into the database
 // file as the last connection closes.
 func (s *Store) Close() error {
+	// database/sql can roll back a canceled transaction in the background,
+	// after Do returns. Wait for the store's single connection to be returned
+	// before closing the pool so SQLite finishes the checkpoint before we exit.
+	if s.db.Stats().InUse != 0 {
+		if conn, err := s.db.Conn(context.Background()); err == nil {
+			conn.Close()
+		}
+	}
 	return s.db.Close()
 }

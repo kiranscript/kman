@@ -240,7 +240,7 @@ func TestARowIsMarkedOnceItsIncidentOpens(t *testing.T) {
 	// The operator's focus is on the key's link of that row.
 	b.run(`document.querySelector('[data-stream-rows] a').focus()`)
 	place := b.place(`[data-stream-rows] tr`)
-	d.fire(key, "new_country", store.SeverityHigh, time.Since(e.Time), newCountry("FR"))
+	d.fireAt(key, "new_country", store.SeverityHigh, e.Time, newCountry("FR"))
 	b.until("the mark", `document.querySelector('[data-stream-rows] .mark a')?.textContent.trim() === 'Like incident 1: new country'`)
 	if !eval[bool](b, `document.querySelector('[data-stream-rows] tr').classList.contains('is-critical')`) {
 		t.Error("the row is not marked out")

@@ -12,7 +12,7 @@
 # job below, and also runs with go test. The secret-leak sweep joins after
 # v0.1.0.
 #
-# Speed: every job starts at once, so a run takes as long as its slowest job.
+# Independent jobs start together, so the slowest gates set the pace.
 # Go's build and test caches come from the last push to main
 # (.github/actions/setup-go); the jobs that run only on pull requests, or
 # build much what the test job builds, read the Linux test job's. go test
@@ -126,21 +126,27 @@ jobs:
         run: |
           browser=true
           if [ "$EVENT" = pull_request ]; then
-            files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" --jq '.[].filename')
-            count=$(printf '%s\n' "$files" | grep -c . || true)
-            # The API lists at most 3000 files: a bigger change runs the gate.
-            if [ "$count" -gt 0 ] && [ "$count" -lt 3000 ]; then
-              browser=false
-              while IFS= read -r f; do
-                case "$f" in
-                  internal/*|cmd/*|e2e/*|gates/*) browser=true ;;
-                  docs/*|*.md|tools/*|tui/*|scripts/*|examples/*|packaging/*) ;;
-                  .github/rulesets/*|.github/workflows/release*.yml|install.sh|Dockerfile|.goreleaser.yaml|LICENSE) ;;
-                  *) browser=true ;;
-                esac
-              done <<< "$files"
+            if files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
+                --jq '.[] | .filename, (.previous_filename // empty)'); then
+              count=$(printf '%s\n' "$files" | grep -c . || true)
+              # The API lists at most 3000 files. Count both ends of a rename
+              # so moving a source file out of a watched directory runs the gate.
+              if [ "$count" -gt 0 ] && [ "$count" -lt 3000 ]; then
+                browser=false
+                while IFS= read -r f; do
+                  case "$f" in
+                    internal/*|cmd/*|e2e/*|gates/*) browser=true ;;
+                    docs/*|*.md|tools/*|tui/*|scripts/*|examples/*|packaging/*) ;;
+                    .github/rulesets/*|.github/workflows/release*.yml|install.sh|Dockerfile|.goreleaser.yaml|LICENSE) ;;
+                    *) browser=true ;;
+                  esac
+                  if [ "$browser" = true ]; then break; fi
+                done <<< "$files"
+              fi
+              printf 'Changed files:\n%s\n' "$files"
+            else
+              echo "::warning::Could not list the changed files; running the dashboard browser gate."
             fi
-            printf 'Changed files:\n%s\n' "$files"
           fi
           echo "dashboard-browser runs: $browser"
           echo "browser=$browser" >> "$GITHUB_OUTPUT"
@@ -149,7 +155,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.browser == 'true'
     # The gate took 18 minutes as one job, nearly all of it in the page-state
-    # walks, where each state is a subtest with its own browser. Five jobs each
+    # walks. Each walk reuses Chrome across isolated page states, with up to
+    # two states running at once. Five jobs each
     # run the internal/dashboard browser tests whose name hashes to their part
     # (KMAN_BROWSER_SHARD, internal/dashboard/shard_test.go), so each test runs
     # in exactly one; a sixth runs the browser tests of ./e2e.
@@ -178,7 +185,7 @@ jobs:
           if [ "$PART" = e2e ]; then
             go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
           else
-            KMAN_BROWSER_SHARD="$PART" go test -count=1 -timeout 15m ./internal/dashboard
+            KMAN_BROWSER_SHARD="$PART" go test -count=1 -parallel 2 -timeout 15m ./internal/dashboard
           fi
       - name: Keep the screenshots
         if: always() && matrix.part != 'e2e'
@@ -206,9 +213,13 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "24"
+          cache: npm
+          cache-dependency-path: e2e/testdata/sdk/node/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/testdata/sdk/python/requirements.txt
       - name: Install the pinned SDKs
         run: e2e/testdata/sdk/install.sh
       - name: SDKs through kman
@@ -288,15 +299,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: ./.github/actions/setup-go
         with:
           cache: test
       - name: Benchmark the base and the head
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          set -o pipefail
+          BASE_SHA=$(git rev-parse HEAD^1) # first parent of the PR merge commit
           : > "$RUNNER_TEMP/base.txt"
           : > "$RUNNER_TEMP/head.txt"
           # Only the benchmarks the change can move: a package's run when the
@@ -304,13 +313,15 @@ jobs:
           # imports, go.mod or go.sum, or the gate itself (this file, tools).
           # The others would time the same code twice.
           pkgs=()
+          packages=$(go list -f '{{.ImportPath}} {{.Dir}}' ./...)
           while read -r pkg dir; do
             grep -qsE '^func Benchmark' "$dir"/*_test.go || continue
-            mapfile -t deps < <(go list -deps -test -f '{{.Dir}}' "$pkg" | awk -v root="$PWD/" 'index($0, root) == 1')
+            dirs=$(go list -deps -test -f '{{.Dir}}' "$pkg" | awk -v root="$PWD/" 'index($0, root) == 1')
+            mapfile -t deps <<< "$dirs"
             if ! git diff --quiet "$BASE_SHA" HEAD -- go.mod go.sum tools .github/workflows/ci.yml "${deps[@]}"; then
               pkgs+=("$pkg")
             fi
-          done < <(go list -f '{{.ImportPath}} {{.Dir}}' ./...)
+          done <<< "$packages"
           if [ "${#pkgs[@]}" -eq 0 ]; then
             echo "The change reaches no package with benchmarks."
             exit 0
@@ -320,11 +331,12 @@ jobs:
           # iterations of the slowest benchmark per run, and a quarter of the
           # time the default second takes.
           bench() { go test -run '^$' -bench . -benchmem -benchtime 250ms -count 10 "$@"; }
-          git worktree add "$RUNNER_TEMP/base" "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
           if [ -f "$RUNNER_TEMP/base/go.mod" ]; then
             # The packages the base has; a new one is compared against nothing.
-            mapfile -t basepkgs < <(cd "$RUNNER_TEMP/base" && go list -e -f '{{if not .Error}}{{.ImportPath}}{{end}}' "${pkgs[@]}" | grep .)
-            if [ "${#basepkgs[@]}" -gt 0 ]; then
+            base_packages=$(cd "$RUNNER_TEMP/base" && go list -e -f '{{if not .Error}}{{.ImportPath}}{{end}}' "${pkgs[@]}" | sed '/^$/d')
+            if [ -n "$base_packages" ]; then
+              mapfile -t basepkgs <<< "$base_packages"
               (cd "$RUNNER_TEMP/base" && bench "${basepkgs[@]}") | tee "$RUNNER_TEMP/base.txt"
             fi
           else
@@ -350,14 +362,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
+          fetch-depth: 2
       - uses: ./.github/actions/setup-go
         with:
           cache: test
       - name: Flag price data for review
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
+          BASE_SHA=$(git rev-parse HEAD^1)
           base="$RUNNER_TEMP/base-table.json"
           git show "$BASE_SHA:internal/pricing/table.json" > "$base" 2>/dev/null ||
             cp internal/pricing/table.json "$base" # a base from before the table
@@ -482,7 +493,7 @@ jobs:
         if: steps.changed.outputs.tui == 'true'
         working-directory: tui
         run: |
-          npm ci
+          npm ci --prefer-offline
           npm run typecheck
           npm run build
           npm test
@@ -490,7 +501,8 @@ jobs:
         if: steps.changed.outputs.tui == 'true'
         working-directory: tui
         run: |
-          go build -o "$RUNNER_TEMP/kman" ../cmd/kman
+          # Match the e2e build so this job can reuse the Linux test cache.
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/kman" ../cmd/kman
           cfg="$RUNNER_TEMP/cfg"; data="$RUNNER_TEMP/data"
           "$RUNNER_TEMP/kman" init --config-dir "$cfg" --data-dir "$data" \
             --admin-listen 127.0.0.1:18081 --proxy-listen 127.0.0.1:18080 --no-save-token > "$RUNNER_TEMP/init.out"
