@@ -15,7 +15,7 @@ trusted_proxies:
   - 127.0.0.1
 ```
 
-(An address, or a network such as `10.0.0.0/8`.) Restart kman after editing `kman.yaml`; it reads the file only at startup. kman believes `X-Forwarded-For` only on a connection from a trusted proxy, and reads the list **from the right**: the first address no trusted proxy added. Entries may carry ports, and several header lines count as one list. With no `trusted_proxies`, a request's address is its connection's, and the invalid-key throttle (see [Keys, policy and spend](../policy.md#rate-limits)) would count your whole fleet as one address. `trusted_proxies` applies to the proxy listener, not the admin one.
+(An address, or a network such as `10.0.0.0/8`.) Restart kman after editing `kman.yaml`; it reads the file only at startup. kman believes `X-Forwarded-For` only on a connection from a trusted proxy, and reads the list **from the right**: the first address no trusted proxy added. Entries may carry ports, and several header lines count as one list. With no `trusted_proxies`, a request's address is its connection's, and the invalid-key throttle (see [Keys, policy and spend](../policy.md#rate-limits)) would count your whole fleet as one address. `trusted_proxies` applies to the proxy listener only. The dashboard, on the admin listener, has its own `dashboard.trusted_proxies` and, with none, records the connection's address ([the dashboard guide](dashboard.md#turning-it-off-or-moving-it)).
 
 kman strips `X-Forwarded-*`, `Forwarded`, `Via` and `X-Real-Ip` from what an app sends before it forwards to the upstream, so a proxy in front of kman doesn't tell the provider the app's real address.
 
