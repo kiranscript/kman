@@ -10,7 +10,7 @@ name: kman
 
 services:
   kman:
-    # Set KMAN_VERSION (such as 0.1.0) to pin a release.
+    # Set KMAN_VERSION (such as 0.3.1) to pin a release.
     image: ghcr.io/kiranscript/kman:${KMAN_VERSION:-latest}
     command: ["serve"]
     environment:

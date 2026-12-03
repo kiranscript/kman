@@ -37,13 +37,13 @@ export OPENAI_BASE_URL=http://127.0.0.1:8080/v1
 
 Then paste the `export OPENAI_API_KEY=kmn_…` line `kman key create` printed, and your app is talking to OpenAI through kman. Plain `kman` says where the install stands and what to run next. `kman dashboard` opens the [dashboard](docs/operator-guide/dashboard.md), and `kman demo` shows a leak found and answered on a throwaway install before you trust kman with a real key.
 
-## What v0.1.0 is, and is not
+## What v0.3.1 is, and is not
 
-Run `kman tui` to browse keys, exposure, audit activity, and upstreams in a terminal. The terminal view is read-only; use the CLI commands to make changes.
+v0.3.1 is kman's first release. (Versions 0.1 and 0.2 were milestones, never tagged, and the v0.3.0 tag has no release.) It holds **Contain**: virtual keys, spend caps, address locks, allowlists, rate limits, expiry and a kill switch, in front of sealed credentials. It holds **the watching**: key places, the live event feed, the calling client, canary keys, incidents with their response loop, the location rules, Slack and webhook alerts (with soft-budget and expiry warnings), `kman scan`, and backup and restore. And it has **the dashboard**: `kman dashboard` opens it, and [`kman demo`](docs/operator-guide/dashboard.md#try-it-first-kman-demo) shows it on fake data. `kman tui` browses keys, exposure, audit activity and upstreams in a terminal, read-only. The [changelog](CHANGELOG.md) lists everything.
 
-v0.1.0 is **Contain**: virtual keys, spend caps, allowlists, rate limits, and a kill switch, in front of sealed credentials. It is a command-line tool and an admin API. It had **no dashboard, no alerts, no leak detection, no address locks, and no realtime support.** Since then the watching has landed (see the [changelog](CHANGELOG.md) for each): key places, the live event feed, the calling client, canary keys, incidents with the response loop, and the location rules, along with Slack and webhook alerts (including soft-budget and expiry warnings), address locks, `kman scan`, backup and restore. Still to come are the rate and spend baselines and their spike rules, auto-disable and dry-run, `kman detection test`, Discord and ntfy alerts, a kman rule among the default rules of gitleaks or trufflehog (today each needs [a config](docs/operator-guide/scan.md#other-secret-scanners)), and realtime support. The browser dashboard has landed in the unreleased work: `kman dashboard` opens it, and [`kman demo`](docs/operator-guide/dashboard.md#try-it-first-kman-demo) shows it on fake data. [What v0.1.0 leaves out](docs/v0.1.0-scope.md) lists each as it stood at the release.
+Still to come: the rate and spend baselines and their spike rules, auto-disable and dry-run, `kman detection test`, Discord and ntfy alerts, a kman rule among the default rules of gitleaks or trufflehog (today each needs [a config](docs/operator-guide/scan.md#other-secret-scanners)), and realtime support.
 
-kman is for people who run their own apps against LLM providers: a solo developer, a small team. It is **not** a hosted service, a multi-user system, or a defence against someone who already controls the machine it runs on. [The threat model](THREAT-MODEL.md) is explicit about what it protects and what it doesn't, and it draws on [a security review](docs/security-review-v0.1.0.md) of this release.
+kman is for people who run their own apps against LLM providers: a solo developer, a small team. It is **not** a hosted service, a multi-user system, or a defence against someone who already controls the machine it runs on. [The threat model](THREAT-MODEL.md) is explicit about what it protects and what it doesn't, and it draws on two security reviews: [of the core](docs/security-review-v0.1.0.md) and [of the dashboard](docs/security-review-v0.3.0.md).
 
 ## Documentation
 
@@ -54,7 +54,7 @@ kman is for people who run their own apps against LLM providers: a solo develope
 | [Keys, policy and spend](docs/policy.md) | Caps, allowlists, rate limits, expiry, what is charged, the errors an app sees. |
 | [The dashboard](docs/operator-guide/dashboard.md) | Opening it, signing in over SSH, turning it off, what it can and cannot do, and `kman demo`. |
 | [Operator guide](docs/operator-guide/README.md) | Install per platform, key sources, systemd, Docker and Compose, TLS behind a reverse proxy, upgrade. |
-| [What v0.1.0 leaves out](docs/v0.1.0-scope.md) | And what to do meanwhile. |
+| [What the first milestone left out](docs/v0.1.0-scope.md) | As it stood before detection landed, and what to do meanwhile. |
 | [CLI reference](docs/cli.md), [admin API reference](docs/admin-api/README.md) | Generated; CI fails if they are stale. |
 | [Price data](docs/price-data.md) | Where prices come from, overrides, staleness. |
 | [Threat model](THREAT-MODEL.md), [Security policy](SECURITY.md), [Verify a release](docs/verify.md) | |
