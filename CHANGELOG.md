@@ -7,6 +7,10 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- `kman dashboard` prints the sign-in link alone when kman's admin listener is on this machine's loopback; the SSH tunnel, Safari and WSL notes follow only with the new `--remote` flag (which implies `--print-link`), in an SSH session, or when the admin address is not a loopback one. `kman init`'s Next list names `kman dashboard`, and `kman serve` logs `dashboard: run kman dashboard`.
+
 ### Fixed
 
 - A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.

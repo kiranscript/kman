@@ -193,7 +193,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 - A link works **once** and for **60 seconds**, holds 256 random bits, is kept only as a hash in memory, and dies with a restart or with the rotation of the admin token that made it.
 - **Fetching it uses nothing.** The page has a "Sign in" button that POSTs, and nothing submits by itself.
-- The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), and is never a program's argument: the browser is opened on a `0600` file that forwards to it, kept in a directory of its own under the config directory. kman then says how to get a printed link if no dashboard appeared.
+- The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), alone when the admin listener is on this machine's loopback, and is never a program's argument: the browser is opened on a `0600` file that forwards to it, kept in a directory of its own under the config directory. kman then says how to get a printed link if no dashboard appeared.
 - `Referrer-Policy: same-origin` sends it to no other origin, the sign-in page loads only kman's own files, and kman logs neither the link nor the `Referer`.
 - By the time it is in browser history, it is used.
 - Minting and signing in are audited, and the "used or expired" page tells an operator who did not use it what to do.
@@ -302,7 +302,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 - **The login is the defence, not the address.** Without a session, kman serves nothing that holds data: the sign-in pages, static files, the aliveness proof, the page that reloads a link, the page for another loopback name, and the script that unregisters a worker.
 - No login link in any process's arguments. The forwarding file is `0600`.
-- On a loopback address kman holds **both** `127.0.0.1` and `[::1]`, and does not start if it cannot, so nobody sits on the one a browser tries first. The printed `ssh` tunnel fails unless it gets both.
+- On a loopback address kman holds **both** `127.0.0.1` and `[::1]`, and does not start if it cannot, so nobody sits on the one a browser tries first. The `ssh` tunnel `kman dashboard --remote` prints fails unless it gets both.
 - No lockout on wrong tokens, so another user cannot lock the operator out.
 - **Sessions end when kman stops,** so a cookie sent to whatever takes the port while kman is down is worthless afterwards.
 - An open page that loses its server sends no cookie and shows nothing new until the server proves, with a key of that page's own, that it is the same run.
