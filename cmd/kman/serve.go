@@ -466,6 +466,10 @@ func adminHandler(svc *admin.Service, log *slog.Logger, metrics http.Handler) ht
 	return mux
 }
 
+// adminReadTimeout is how long the admin and dashboard listeners give a request,
+// head and body, to arrive.
+var adminReadTimeout = 30 * time.Second
+
 func newListener(name, addr string, t ListenerTLS, h http.Handler, log *slog.Logger) (*listener, error) {
 	var tc *tls.Config
 	if t.enabled() {
@@ -499,6 +503,12 @@ func newListener(name, addr string, t ListenerTLS, h http.Handler, log *slog.Log
 		IdleTimeout:    2 * time.Minute,
 		MaxHeaderBytes: 64 << 10,
 		ErrorLog:       slog.NewLogLogger(log.Handler(), slog.LevelWarn),
+	}
+	if name != "proxy" {
+		// The proxy bounds its bodies itself, with a stall and a total time, because
+		// they can be large. Here a request is a head and a form or a small JSON
+		// document, and a stream's handler lifts the deadline for itself.
+		srv.ReadTimeout = adminReadTimeout
 	}
 	return &listener{name: name, l: l, srv: srv, tls: tc != nil}, nil
 }

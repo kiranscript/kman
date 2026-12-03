@@ -124,12 +124,14 @@ X-Content-Type-Options: nosniff
 Referrer-Policy: same-origin
 Cross-Origin-Opener-Policy: same-origin
 Cross-Origin-Resource-Policy: same-origin
+Cross-Origin-Embedder-Policy: require-corp
 Permissions-Policy: camera=(), geolocation=(), microphone=(), payment=(), usb=()
 Cache-Control: no-store
 ```
 
 - No `unsafe-inline`, `unsafe-eval`, `data:` or other origin. There are no web fonts; adding one means adding `font-src 'self'` here. `worker-src` is named because scripts' `'self'` would otherwise allow a worker; the browser checks ran without it, and it only adds a refusal.
 - `same-origin`, and not the `no-referrer` that #6 proposed: no other origin learns anything either way, and `no-referrer` sends `Origin: null` on the dashboard's own forms, which `CrossOriginProtection` refuses from a browser that sends no `Sec-Fetch-Site`.
+- `require-corp` costs nothing: the policy loads nothing from another origin and every response carries `Cross-Origin-Resource-Policy: same-origin`, so the page is cross-origin isolated (a Spectre mitigation) and a future cross-origin subresource has to opt in.
 - No `Access-Control-*` header, ever. No `Strict-Transport-Security`: it covers every port of a host name, so it is the TLS proxy's to set.
 
 ## htmx
