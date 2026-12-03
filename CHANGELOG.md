@@ -9,11 +9,18 @@ All notable changes to kman are recorded here. The format follows
 
 ### Changed
 
+- `kman dashboard` prints the sign-in link alone when kman's admin listener is on this machine's loopback; the SSH tunnel, Safari and WSL notes follow only with the new `--remote` flag (which implies `--print-link`), in an SSH session, or when the admin address is not a loopback one. `kman init`'s Next list names `kman dashboard`, and `kman serve` logs `dashboard: run kman dashboard`.
 - A key's page and `kman key callers` stay fast for a key with hundreds of thousands of requests in a week (about 1.2 s down to under 50 ms with 200,000 on a slow machine). Who called a key is kept in a small table with the events and read from it, and a migration (0003) builds it from the events you have, so the first start after upgrading takes a moment longer on a large database. Turning on `expose_client_addresses` still reads the events, and is slower for such a key. ([ADR 0017](docs/adr/0017-a-keys-callers-are-read-from-buckets-kept-with-the-events.md))
+
+### Fixed
+
+- A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.
 
 ### Security
 
 - `dashboard.trusted_proxies` in `kman.yaml`: reverse proxies in front of the dashboard whose `X-Forwarded-For` kman believes for the address an audit entry records. It is empty by default, and `trusted_proxies` no longer applies to the dashboard, so a local process holding a session cannot write any address into the audit (finding L-7 of the v0.3.0 review). Behind a reverse proxy, set it.
+- The admin and dashboard listener gives a request 30 seconds to arrive, head and body. A connection that sent a head and then stopped, such as to `POST /ui/login` (which needs no session) or `POST /admin/v1/keys`, was held for ever; it is now closed. The live streams (`kman events --follow`, the dashboard's page updates) lift the deadline for their connection. The proxy listener already bounded its bodies (v0.3.0 review, L-3).
+- The dashboard sends `Cross-Origin-Embedder-Policy: require-corp` on every response. With the opener policy it already sent, a browser that treats the origin as secure puts the page in a cross-origin isolated process, a Spectre mitigation (v0.3.0 review, L-6).
 
 ## [0.3.1] - 2026-12-02
 

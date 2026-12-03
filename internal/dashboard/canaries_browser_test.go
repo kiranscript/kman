@@ -111,3 +111,42 @@ func TestKnownSourcesAreAddedAndRemovedFromTheKeyList(t *testing.T) {
 		t.Errorf("left %v", got)
 	}
 }
+
+// A canary's page that says it fired never says it was not used (#180): what it
+// recorded follows the use even with the pointer on it, without being asked
+// for, and still shows it once the operator asks for what was held back.
+func TestACanarysPageNeverSaysFiredWithNoUseCounted(t *testing.T) {
+	const (
+		head     = `document.querySelector('[data-live-region="key-head"]').textContent`
+		recorded = `document.querySelector('[data-live-region="key-recorded"]').innerText.replace(/\s+/g, ' ')`
+		used     = `['Uses counted 1', 'NL · python-requests/2'].every((words) => (` + recorded + `).includes(words)) && !(` + recorded + `).includes('Never')`
+		pill     = `!!document.querySelector('[data-pane-changed]:not([hidden])')`
+	)
+	for _, c := range []struct {
+		name, pointer string
+		held          bool // the head waits behind the pill
+	}{
+		{name: "left alone"},
+		{name: "pointer on what it recorded", pointer: `[data-live-region="key-recorded"] .settings`},
+		{name: "pointer on the head's button", pointer: `[data-live-region="key-head"] .actions a`, held: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var id string
+			b, d := signedInPage(t, canariesPath, func(d *live) { id = d.canary("decoy", "a wiki page").Canary.ID })
+			b.follow(`.canary-list a[href="`+keyPath(id)+`"]`, keyPath(id))
+			b.liveUpdates()
+			b.settled()
+			if c.pointer != "" {
+				b.point(c.pointer)
+			}
+			d.useCanary(id, store.Evidence{Country: "NL", Client: "python-requests/2"})
+			b.until("what it recorded", used)
+			if c.held {
+				b.until("the pill", pill)
+				b.click(`[data-pane-changed]`)
+			}
+			b.until("it to be fired", head+`.includes('Fired')`)
+			b.until("what it recorded still", used)
+		})
+	}
+}

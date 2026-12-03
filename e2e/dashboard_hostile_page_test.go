@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -74,34 +73,16 @@ func TestDashboardBrowserHostilePagesChangeAndReadNothing(t *testing.T) {
 		"http://127.0.0.1:" + port,
 	}
 
-	var mu sync.Mutex
-	var seen []*network.Response
-	if _, err := chromedp.Call(ctx, network.Enable, network.EnableParams{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := chromedp.Listen(ctx, func(ev any) {
-		if r, ok := ev.(*network.EventResponseReceived); ok {
-			mu.Lock()
-			seen = append(seen, r.Response)
-			mu.Unlock()
-		}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	// refusedSince says every answer the dashboard gave since start was a refusal.
+	seen := watchAnswers(t, ctx, origin)
+	// refusedSince says every answer the dashboard gave since start, to a
+	// request an attacker's page made, was a refusal.
 	refusedSince := func(label string, start int) {
 		t.Helper()
-		mu.Lock()
-		defer mu.Unlock()
-		for _, r := range seen[start:] {
-			// A header a page may not send without asking first is asked for by
-			// OPTIONS, which carries no cookie and which kman does not answer.
-			if strings.HasPrefix(r.URL, origin+"/ui/") && r.Status != http.StatusForbidden && r.Status != http.StatusMethodNotAllowed {
-				t.Errorf("%s: %s was answered %d, not refused", label, r.URL, r.Status)
-			}
+		for _, r := range seen.unrefusedSince(start) {
+			t.Errorf("%s: %s was answered %d, not refused", label, r.URL, r.Status)
 		}
 	}
-	mark := func() int { mu.Lock(); defer mu.Unlock(); return len(seen) }
+	mark := seen.mark
 	unharmed := func(label string) {
 		t.Helper()
 		status, _, ended := dashboardRequest(t, s.admin, link.Host, "GET", "/ui/", session)
