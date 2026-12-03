@@ -38,7 +38,7 @@ Hand over the wording, not the commands. Stop a task at **10 minutes** (task 1: 
 **1. Connect and get a request through.** *Fresh install, throwaway home.* "You have installed kman and nothing else. Starting from `kman dashboard`, connect OpenAI with the key I give you, and get this app's request through kman. [The app: a one-line script that makes one request.] Tell me when you see it work."
 - Done when: the request returns through kman **and** is in the live feed or the key's page.
 - Pass: under 5 minutes, no help. Record the first wrong turn.
-- Moderator: the participant meets `kman init` and `kman serve` themselves. The key you give them is pasted into a terminal prompt, never into the browser; if they paste it somewhere else, note it and tell them after the session.
+- Moderator: the participant meets `kman init` and `kman serve` themselves. The key you give them goes into the dashboard's "Provider's key" field (step 2 of Connect a provider), or into the prompt of `kman credential add` if they work from the terminal. If they paste it anywhere else (a chat, the app's code, a command line), note it and tell them after the session.
 
 **2. Where has this key been used?** *Demo.* "Find every place the key `support-bot` has been used from, and by what program."
 - Done when they name the countries or addresses and the programs the dashboard shows for that key, not guessed.

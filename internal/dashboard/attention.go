@@ -16,8 +16,10 @@ import (
 const recentlyResolved = 5
 
 type attention struct {
-	open     []admin.Incident // unresolved, most severe first
-	atRisk   []keyAtRisk      // without those that have an unresolved incident
+	open   []admin.Incident // unresolved, most severe first
+	atRisk []keyAtRisk      // without those that have an unresolved incident
+	// risky is every key at risk, those with an unresolved incident too.
+	risky    int
 	resolved []admin.Incident // newest resolution first
 	unpriced []unpricedModel  // refused for want of a price, newest first
 	prices   admin.PriceDataStatus
@@ -87,6 +89,7 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if err != nil {
 		return a, err
 	}
+	a.risky = len(risky)
 	for _, k := range risky {
 		if !slices.ContainsFunc(a.open, func(i admin.Incident) bool { return i.KeyID == k.key.ID }) {
 			a.atRisk = append(a.atRisk, k)
@@ -237,8 +240,8 @@ func (a attention) summaryGauges() []gauge {
 		incidents.status = &look{worst.tone, worst.icon, "Most severe: " + worst.label}
 	}
 	keys := gauge{label: "Active keys", value: strconv.Itoa(a.keys), status: &look{"good", iconCheckRing, "None at risk"}}
-	if len(a.atRisk) > 0 {
-		keys.status = &look{"warn", iconHigh, strconv.Itoa(len(a.atRisk)) + " at risk"}
+	if a.risky > 0 {
+		keys.status = &look{"warn", iconHigh, strconv.Itoa(a.risky) + " at risk"}
 	}
 	spend := gauge{label: "Spend today", value: money(a.spentToday), status: &look{"neutral", iconRing, "Metered requests"}, note: "Requests to OpenAI and Anthropic upstreams."}
 	if !a.metered && a.keys > 0 {
