@@ -412,7 +412,8 @@ func TestIncidentsFollowPrintsRecentOnesThenEachChange(t *testing.T) {
 func TestIncidentsFollowPrintsAQuietIncidentFiringAgainButNotARepeat(t *testing.T) {
 	in, k := withIncident(t)
 	ctx, cancel := context.WithCancel(context.Background())
-	stdout, stderr := &syncBuffer{}, &syncBuffer{}
+	resume := make(chan struct{})
+	stdout, stderr := &incidentStartupOutput{resume: resume, stop: ctx.Done()}, &syncBuffer{}
 	env := in.env(nil, "", stdout, stderr)
 	env.FollowEvery = time.Millisecond
 	done := make(chan int)
@@ -439,6 +440,7 @@ func TestIncidentsFollowPrintsAQuietIncidentFiringAgainButNotARepeat(t *testing.
 	var other admin.CreatedKey
 	in.kmanJSON(t, &other, "key", "create", "other-app", "--upstream", "openai")
 	in.detectAt(t, t0.Add(10*time.Minute), other.Key.ID, "new_country", store.SeverityMedium, ev)
+	close(resume)
 	if out := wait("#2", 1); strings.Contains(out, "(2 detections)") {
 		t.Errorf("a repeat was printed:\n%s", out)
 	}
@@ -448,6 +450,22 @@ func TestIncidentsFollowPrintsAQuietIncidentFiringAgainButNotARepeat(t *testing.
 	if out := wait("#1", 2); !strings.Contains(out, "(3 detections)") {
 		t.Errorf("follow printed:\n%s", out)
 	}
+}
+
+// incidentStartupOutput holds the first print until the test has changed the
+// incidents, so those changes happen while --follow is starting.
+type incidentStartupOutput struct {
+	syncBuffer
+	resume, stop <-chan struct{}
+}
+
+func (out *incidentStartupOutput) Write(p []byte) (int, error) {
+	n, err := out.syncBuffer.Write(p)
+	select {
+	case <-out.resume:
+	case <-out.stop:
+	}
+	return n, err
 }
 
 func TestIncidentsFollowWithOpenStillTellsWhenOneIsResolved(t *testing.T) {

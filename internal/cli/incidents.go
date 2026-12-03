@@ -151,13 +151,22 @@ func incidentsFollow(ctx context.Context, c *call, cl *client, l login, req admi
 			incidentRules(i), i.DetectionCount, plural(i.DetectionCount, "detection", "detections"))
 		return err
 	}
-	first, err := cl.ListIncidents(ctx, req)
+	watch := req
+	watch.Limit = followWindow
+	initial := req
+	initial.Limit = max(req.Limit, watch.Limit)
+	// Use the same snapshot to print the initial lines and seed the watched
+	// window. An incident that opens during printing is news on the next poll.
+	base, err := cl.ListIncidents(ctx, initial)
 	if err != nil {
 		return c.explain(err, l)
 	}
-	seen := map[int64]admin.Incident{}
-	for _, i := range slices.Backward(first.Incidents) {
+	seen := make(map[int64]admin.Incident, len(base.Incidents))
+	for _, i := range base.Incidents {
 		seen[i.ID] = i
+	}
+	first := base.Incidents[:min(req.Limit, len(base.Incidents))]
+	for _, i := range slices.Backward(first) {
 		if err := print(i); err != nil {
 			return err
 		}
@@ -165,18 +174,6 @@ func incidentsFollow(ctx context.Context, c *call, cl *client, l login, req admi
 	every := c.env.FollowEvery
 	if every <= 0 {
 		every = defaultFollowEvery
-	}
-	watch := req
-	watch.Limit = followWindow
-	// What the wider window already holds is not news: only a change from here on is.
-	base, err := cl.ListIncidents(ctx, watch)
-	if err != nil {
-		return c.explain(err, l)
-	}
-	for _, i := range base.Incidents {
-		if _, ok := seen[i.ID]; !ok {
-			seen[i.ID] = i
-		}
 	}
 	// report prints i if it is news: not seen before, or changed since.
 	report := func(i admin.Incident) error {
