@@ -7,6 +7,10 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.
+
 ## [0.3.1] - 2026-12-02
 
 The first release: put real API keys behind kman, see who uses each one and from where, and answer a leak, from the terminal or the dashboard. kman is a key manager and proxy for LLM API keys. You keep the real keys in kman, hand apps virtual keys that cap spend and expire, get an alert when a key turns up somewhere new or a decoy key is used, and turn one off the moment it leaks.
