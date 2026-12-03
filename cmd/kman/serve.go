@@ -244,6 +244,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	metrics := pipe.handler(s.now, priceDataGenerated(), more...)
 	trustedProxies := cfg.trustedProxies()
+	dashboardProxies := cfg.dashboardTrustedProxies()
 	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus, TrustedProxies: trustedProxies}
 	switch {
 	case geo != nil: // a nil *geoip.DB in the interface would be a database that knows nothing
@@ -281,8 +282,9 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			Log:  log,
 			Now:  s.now,
 			Demo: extras.demo,
+			// Not the proxy listener's trusted_proxies: see DashboardConfig.
 			ClientIP: func(r *http.Request) string {
-				if ip := gateway.ClientIP(r, trustedProxies); ip.IsValid() {
+				if ip := gateway.ClientIP(r, dashboardProxies); ip.IsValid() {
 					return ip.String()
 				}
 				return ""

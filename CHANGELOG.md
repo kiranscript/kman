@@ -7,6 +7,10 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- `dashboard.trusted_proxies` in `kman.yaml`: reverse proxies in front of the dashboard whose `X-Forwarded-For` kman believes for the address an audit entry records. It is empty by default, and `trusted_proxies` no longer applies to the dashboard, so a local process holding a session cannot write any address into the audit (finding L-7 of the v0.3.0 review). Behind a reverse proxy, set it.
+
 ## [0.3.1] - 2026-12-02
 
 The first release: put real API keys behind kman, see who uses each one and from where, and answer a leak, from the terminal or the dashboard. kman is a key manager and proxy for LLM API keys. You keep the real keys in kman, hand apps virtual keys that cap spend and expire, get an alert when a key turns up somewhere new or a decoy key is used, and turn one off the moment it leaks.
