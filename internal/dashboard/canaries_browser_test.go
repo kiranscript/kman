@@ -3,6 +3,7 @@ package dashboard
 // Canaries and known sources worked in a browser, from the key list.
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -109,5 +110,43 @@ func TestKnownSourcesAreAddedAndRemovedFromTheKeyList(t *testing.T) {
 	b.until("it to go", `location.pathname === `+quoteJS(sourcesPath)+` && !(`+sourceRows+`).includes('Health check')`)
 	if got := d.knownSources(); len(got) != 1 {
 		t.Errorf("left %v", got)
+	}
+}
+
+// A canary's page that says it fired never says it was not used (#180): what it
+// recorded follows the use with it, even with the pointer on it, and shows the
+// use whether the page was changed by itself or by asking.
+func TestACanarysPageNeverSaysFiredWithNoUseCounted(t *testing.T) {
+	const recorded = `document.querySelector('[data-live-region="key-recorded"]').innerText.replace(/\s+/g, ' ')`
+	for _, c := range []struct{ name, pointer string }{
+		{"left alone", ""},
+		{"pointer on what it recorded", `[data-live-region="key-recorded"] .settings`},
+		{"pointer on the buttons, then asking to see it", `[data-live-region="key-head"] .actions a`},
+	} {
+		for _, link := range []bool{false, true} {
+			t.Run(c.name+fmt.Sprint(" arrived by a link: ", link), func(t *testing.T) {
+				var id string
+				b, d := signedInPage(t, "/ui/", func(d *live) { id = d.canary("decoy", "a wiki page").Canary.ID })
+				if link {
+					b.open(d, canariesPath)
+					b.follow(`.canary-list a[href="`+keyPath(id)+`"]`, keyPath(id))
+				} else {
+					b.open(d, keyPath(id))
+				}
+				b.until("it to be armed", `document.querySelector('[data-live-region="key-head"]').textContent.includes('Armed')`)
+				b.liveUpdates()
+				if c.pointer != "" {
+					b.point(c.pointer)
+				}
+				d.useCanary(id, store.Evidence{Country: "NL", Client: "python-requests/2"})
+				b.until("what it recorded", `(`+recorded+`).includes('Uses counted 1') && (`+recorded+`).includes('NL · python-requests/2') && !(`+recorded+`).includes('Never')`)
+				b.until("it to be fired", `document.querySelector('[data-live-region="key-head"]').textContent.includes('Fired') || !!document.querySelector('[data-pane-changed]:not([hidden])')`)
+				if eval[bool](b, `!!document.querySelector('[data-pane-changed]:not([hidden])')`) {
+					b.click(`[data-pane-changed]`)
+				}
+				b.until("it to be fired", `document.querySelector('[data-live-region="key-head"]').textContent.includes('Fired')`)
+				b.until("what it recorded", `(`+recorded+`).includes('Uses counted 1') && (`+recorded+`).includes('NL · python-requests/2')`)
+			})
+		}
 	}
 }
