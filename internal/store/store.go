@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"modernc.org/sqlite" // also registers the "sqlite" driver; pure Go, so CGO_ENABLED=0 holds
@@ -55,6 +56,7 @@ type Store struct {
 	rand io.Reader
 	log  *slog.Logger
 
+	closeMu  sync.Mutex
 	watchers watchers
 }
 
@@ -246,5 +248,15 @@ func (s *Store) Dir() string { return filepath.Dir(s.path) }
 // Close closes the database. SQLite checkpoints the WAL into the database
 // file as the last connection closes.
 func (s *Store) Close() error {
+	s.closeMu.Lock()
+	defer s.closeMu.Unlock()
+
+	// database/sql can roll back a canceled transaction in the background,
+	// after Do returns. Take the sole connection once any rollback finishes
+	// and hold it until the pool closes, so a queued writer cannot take it.
+	// Returning the connection to the closed pool runs SQLite's checkpoint.
+	if conn, err := s.db.Conn(context.Background()); err == nil {
+		defer conn.Close()
+	}
 	return s.db.Close()
 }

@@ -34,21 +34,23 @@ func TestAccessibilityIsReadAtTabletWidthOfEveryPage(t *testing.T) {
 // main state of every page, and fails on any violation of WCAG 2.2 AA, or of
 // the rules for landmarks and headings.
 func TestDashboardAccessibility(t *testing.T) {
+	open := browserCases(t)
 	axe, err := os.ReadFile("testdata/axe/axe.min.js")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, state := range pageStates {
 		t.Run(state.name, func(t *testing.T) {
-			b := openBrowser(t)
+			b := open(t)
+			b.do(chromedp.EmulateViewport(1440, 900))
 			state.reach(b)
+			b.run(string(axe))
 			widths := []int64{1440, 768}
 			if slices.Contains(atTabletWidth, state.name) {
 				widths = append(widths, 1024)
 			}
 			for _, width := range widths {
 				b.do(chromedp.EmulateViewport(width, 900))
-				b.run(string(axe))
 				// A pass needs at least some rules to have run.
 				report := eval[struct {
 					Passes     int
@@ -76,6 +78,7 @@ const auditScript = `(async () => {
 // into the directory KMAN_SCREENSHOTS names, and fails on a page wider than its
 // window.
 func TestDashboardScreenshots(t *testing.T) {
+	open := browserCases(t)
 	directory := os.Getenv("KMAN_SCREENSHOTS")
 	if directory != "" {
 		if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -85,7 +88,7 @@ func TestDashboardScreenshots(t *testing.T) {
 	sizes := []struct{ width, height int64 }{{1440, 900}, {1024, 768}, {768, 1024}}
 	for _, state := range pageStates {
 		t.Run(state.name, func(t *testing.T) {
-			b := openBrowser(t)
+			b := open(t)
 			b.do(chromedp.EmulateViewport(sizes[0].width, sizes[0].height))
 			state.reach(b)
 			for _, size := range sizes {

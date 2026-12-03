@@ -3,8 +3,11 @@ package store_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+	"testing/synctest"
 
 	"github.com/kiranscript/kman/internal/store"
 )
@@ -97,5 +100,90 @@ func TestOpenExclusiveLeavesNoSideFilesOnceClosed(t *testing.T) {
 			t.Errorf("generation = %d, want 1", m.Generation)
 		}
 		return err
+	})
+}
+
+func TestCloseWaitsForACanceledTransaction(t *testing.T) {
+	dir := t.TempDir()
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = s.Do(ctx, func(tx *store.Tx) error {
+		if _, err := tx.Generation(); err != nil {
+			return err
+		}
+		cancel()
+		runtime.Gosched() // let database/sql start the rollback before Do returns
+		return ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("Do returned %v, want context canceled", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, store.FileName+"-wal")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stat WAL after Close: %v, want file absent", err)
+	}
+}
+
+func TestCloseCheckpointsTheWALWithAQueuedWriter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		s, err := store.Open(t.Context(), store.Options{Dir: dir, Now: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, next := make(chan struct{}), make(chan struct{})
+		write := func(release <-chan struct{}) <-chan error {
+			done := make(chan error, 1)
+			go func() {
+				done <- s.Do(t.Context(), func(tx *store.Tx) error {
+					if _, err := tx.Generation(); err != nil {
+						return err
+					}
+					<-release
+					return nil
+				})
+			}()
+			return done
+		}
+		written := write(first)
+		synctest.Wait()
+		closed := make(chan error, 1)
+		go func() { closed <- s.Close() }()
+		synctest.Wait()
+		queued := write(next)
+		synctest.Wait()
+		close(first)
+		synctest.Wait()
+
+		// Capture the WAL state when Close returns. If the queued writer won
+		// the connection first, let it finish before waiting for Close.
+		checkClosed := func(err error) {
+			t.Helper()
+			if err != nil {
+				t.Error(err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, store.FileName+"-wal")); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("stat WAL after Close: %v, want file absent", err)
+			}
+		}
+		select {
+		case err := <-closed:
+			checkClosed(err)
+			close(next)
+		default:
+			close(next)
+			checkClosed(<-closed)
+		}
+		if err := <-written; err != nil {
+			t.Errorf("first writer: %v", err)
+		}
+		<-queued
 	})
 }

@@ -214,7 +214,7 @@ func TestAKeyIsCreatedFromTheList(t *testing.T) {
 		t.Error("the secret is still in the page")
 	}
 	b.do(chromedp.Evaluate[chromedp.Void](`history.back()`))
-	b.until("the page before", `document.documentElement.dataset.link === 'live'`)
+	b.until("the key list again", `location.pathname === '/ui/keys' && document.documentElement.dataset.link === 'live' && !!document.querySelector('[data-live-region="keys-summary"]')`)
 	if strings.Contains(eval[string](b, everywhere), secret) {
 		t.Error("Back brought the secret back")
 	}

@@ -229,6 +229,7 @@ const overflows = `[document.documentElement, ...document.querySelectorAll('.rai
 func TestDashboardHostileDataRunsNoScript(t *testing.T) {
 	for _, page := range hostilePages {
 		t.Run(page.name, func(t *testing.T) {
+			t.Parallel()
 			b := openBrowser(t)
 			d := serveDashboard(t)
 			h := seedHostile(t, d)

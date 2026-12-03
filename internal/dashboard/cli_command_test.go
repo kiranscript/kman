@@ -146,6 +146,7 @@ func (d *live) auditSince(t *testing.T, from int) []string {
 func TestEveryActionShowsTheCommandThatDoesIt(t *testing.T) {
 	for _, c := range commandCases {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			byPage, byCommand := serveDashboard(t), serveDashboard(t)
 			// opens seeds an install and returns what shows it the confirmation.
 			opens := func(d *live) (string, func(*signedIn) answer) {

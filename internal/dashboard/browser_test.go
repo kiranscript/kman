@@ -182,29 +182,71 @@ type browser struct {
 // its content security policy refuses something.
 func openBrowser(t *testing.T) *browser {
 	t.Helper()
+	binary := browserBinary(t)
+	requireBrowserShard(t)
+	ctx, err := startBrowser(t, binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return watchBrowser(t, ctx)
+}
+
+// browserCases shares Chrome's process across a page-state walk. Each state
+// gets a fresh browser context with its own cookies, cache and storage.
+func browserCases(t *testing.T) func(*testing.T) *browser {
+	t.Helper()
+	binary := browserBinary(t)
+	shared := sync.OnceValues(func() (context.Context, error) { return startBrowser(t, binary) })
+	return func(t *testing.T) *browser {
+		t.Helper()
+		requireBrowserShard(t)
+		t.Parallel()
+		parent, err := shared()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, closeTab := chromedp.NewContext(parent, chromedp.WithNewBrowserContext())
+		t.Cleanup(closeTab)
+		return watchBrowser(t, ctx)
+	}
+}
+
+func browserBinary(t *testing.T) string {
+	t.Helper()
 	if runtime.GOOS != "linux" || os.Getenv("KMAN_E2E_BROWSER") == "" {
 		t.Skip("set KMAN_E2E_BROWSER to the Chromium executable to run the Linux browser gate")
 	}
+	binary, err := exec.LookPath(os.Getenv("KMAN_E2E_BROWSER"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return binary
+}
+
+func requireBrowserShard(t *testing.T) {
+	t.Helper()
 	switch mine, err := inShard(os.Getenv(shardEnv), t.Name()); {
 	case err != nil:
 		t.Fatal(err)
 	case !mine:
 		t.Skip("another shard of the browser gate runs this test (" + shardEnv + ")")
 	}
-	binary, err := exec.LookPath(os.Getenv("KMAN_E2E_BROWSER"))
-	if err != nil {
-		t.Fatal(err)
-	}
+}
+
+func startBrowser(t *testing.T, binary string) (context.Context, error) {
+	t.Helper()
 	options := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(binary),
 		chromedp.Flag("no-proxy-server", true), chromedp.WindowSize(1440, 900))
 	allocator, release := chromedp.NewExecAllocator(t.Context(), options...)
 	t.Cleanup(release)
 	first, closeBrowser := chromedp.NewContext(allocator)
 	t.Cleanup(closeBrowser)
-	if err := chromedp.Do(first); err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(first, 4*time.Minute)
+	return first, chromedp.Do(first)
+}
+
+func watchBrowser(t *testing.T, tab context.Context) *browser {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(tab, 4*time.Minute)
 	t.Cleanup(cancel)
 	return watch(t, ctx)
 }

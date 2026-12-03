@@ -138,7 +138,12 @@ func (d *live) canary(name, planted string) admin.CreatedCanary {
 // fire raises a detection for a key, as a rule does, and returns its incident.
 func (d *live) fire(keyID, rule string, severity store.Severity, ago time.Duration, evidence store.Evidence) store.Incident {
 	d.t.Helper()
-	out, err := d.engine.RaiseNow(context.WithoutCancel(d.t.Context()), detect.Detection{KeyID: keyID, Rule: rule, Severity: severity, At: time.Now().Add(-ago), Evidence: evidence})
+	return d.fireAt(keyID, rule, severity, time.Now().Add(-ago), evidence)
+}
+
+func (d *live) fireAt(keyID, rule string, severity store.Severity, at time.Time, evidence store.Evidence) store.Incident {
+	d.t.Helper()
+	out, err := d.engine.RaiseNow(context.WithoutCancel(d.t.Context()), detect.Detection{KeyID: keyID, Rule: rule, Severity: severity, At: at, Evidence: evidence})
 	if err != nil {
 		d.t.Fatal(err)
 	}
