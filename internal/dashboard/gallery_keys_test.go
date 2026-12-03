@@ -138,6 +138,11 @@ func init() {
 		if _, err := d.svc.RevokeKey(d.asOwner(b.t.Context()), containRequest(ids["support-bot"])); err != nil {
 			b.t.Fatal(err)
 		}
+		// The page hears of it through a live update that redraws the key's
+		// head, which now says it is revoked and pushes the confirmation below
+		// it down. A click aimed before that lands on whatever moved under it,
+		// so wait for the update, not for a time.
+		b.until("the page to hear of the revocation", `document.querySelector('.key-head .callout')?.textContent.includes('Revoked')`)
 		b.click(submitButton)
 		b.until("why", `document.querySelector('.refusal')`)
 	})
