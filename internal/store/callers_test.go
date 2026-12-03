@@ -107,7 +107,7 @@ func TestMigration0003FillsTheCallerBucketsFromTheEventsAlreadyStored(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	// AddEvents at schema 2 has no caller_hourly to add to: write the events as v0.3 did.
+	// AddEvents at schema 2 has no caller_buckets to add to: write the events as v0.3 did.
 	rng := rand.New(rand.NewPCG(3, 4))
 	for i := range 500 {
 		if _, err := old.db.ExecContext(ctx, `INSERT INTO events (ts, key_id, kind, client, country, asn, status) VALUES (?, 'kkkk1111', ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, 0), 200)`,

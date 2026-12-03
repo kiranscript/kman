@@ -99,6 +99,11 @@ func (s *Store) migrate(ctx context.Context, now time.Time, ms []migration) erro
 		}
 	}
 	env := migrationEnv{now: now, rand: s.rand}
+	// A migration that reads the stored events can take minutes on a large
+	// database, so say that startup is busy and not stuck.
+	if v > 0 {
+		s.log.Info("migrating the database; a large one can take minutes", "from", v, "to", len(ms))
+	}
 	for i := v; i < len(ms); i++ {
 		if err := s.apply(ctx, i+1, ms[i], env); err != nil {
 			return err

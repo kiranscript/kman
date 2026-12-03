@@ -167,15 +167,19 @@ func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 			return nil, typed(err, "add usage of key "+k.key)
 		}
 	}
+	addCallers, err := tx.tx.PrepareContext(tx.ctx, `INSERT INTO caller_buckets (key_id, span, start, client, country, asn, requests, blocked, first_seen, last_seen)
+		VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+		ON CONFLICT (key_id, span, start, client, country, asn) DO UPDATE SET
+			requests = requests + excluded.requests,
+			blocked = blocked + excluded.blocked,
+			first_seen = MIN(first_seen, excluded.first_seen),
+			last_seen = MAX(last_seen, excluded.last_seen)`)
+	if err != nil {
+		return nil, typed(err, "add callers")
+	}
+	defer addCallers.Close()
 	for ck, c := range callers {
-		if _, err := tx.tx.ExecContext(tx.ctx, `INSERT INTO caller_buckets (key_id, span, start, client, country, asn, requests, blocked, first_seen, last_seen)
-			VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
-			ON CONFLICT (key_id, span, start, client, country, asn) DO UPDATE SET
-				requests = requests + excluded.requests,
-				blocked = blocked + excluded.blocked,
-				first_seen = MIN(first_seen, excluded.first_seen),
-				last_seen = MAX(last_seen, excluded.last_seen)`,
-			ck.key, ck.span, ck.start, ck.client, ck.country, ck.asn, c.requests, c.blocked, c.first, c.last); err != nil {
+		if _, err := addCallers.ExecContext(tx.ctx, ck.key, ck.span, ck.start, ck.client, ck.country, ck.asn, c.requests, c.blocked, c.first, c.last); err != nil {
 			return nil, typed(err, "add callers of key "+ck.key)
 		}
 	}
