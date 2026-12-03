@@ -7,6 +7,10 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Security
+
+- The dashboard sends `Cross-Origin-Embedder-Policy: require-corp` on every response. With the opener policy it already sent, a browser that treats the origin as secure puts the page in a cross-origin isolated process, a Spectre mitigation (v0.3.0 review, L-6).
+
 ## [0.3.1] - 2026-12-02
 
 The first release: put real API keys behind kman, see who uses each one and from where, and answer a leak, from the terminal or the dashboard. kman is a key manager and proxy for LLM API keys. You keep the real keys in kman, hand apps virtual keys that cap spend and expire, get an alert when a key turns up somewhere new or a decoy key is used, and turn one off the moment it leaks.

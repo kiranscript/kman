@@ -9,9 +9,9 @@ Ticket [#165](https://github.com/kiranscript/kman/issues/165), under [#153](http
 | Critical | 0 | |
 | High | 0 | |
 | Medium | 1 (S-2) | fixed in this ticket, test-first |
-| Low / informational | 2 fixed (L-1, L-2); 5 open (L-3 to L-7) | open ones need issues |
+| Low / informational | 3 fixed (L-1, L-2, L-6); 4 open (L-3 to L-5, L-7) | open ones need issues |
 
-No one without a session, and no page of another site, acted as the operator or read a secret by any route tried. The dashboard did let its own operator be made to do something they had not read: **This was me** added every place an incident had seen when it ran, not the places its confirmation listed, so a thief using the key at the wrong moment had their place made known by the operator's click (S-2, fixed). A hint and `GLOSSARY.md` promised an alert on the use of a retired secret that no code raises (L-1, fixed), and a refused request carried `Clear-Site-Data`, which no browser tried acted on (L-2, hardened). What stays open is availability and housekeeping: a request body that stops holds its connection (L-3), a stream stuck in a write outlives its session's timeout (L-4), and three smaller things.
+No one without a session, and no page of another site, acted as the operator or read a secret by any route tried. The dashboard did let its own operator be made to do something they had not read: **This was me** added every place an incident had seen when it ran, not the places its confirmation listed, so a thief using the key at the wrong moment had their place made known by the operator's click (S-2, fixed). A hint and `GLOSSARY.md` promised an alert on the use of a retired secret that no code raises (L-1, fixed), and a refused request carried `Clear-Site-Data`, which no browser tried acted on (L-2, hardened). What stays open is availability and housekeeping: a request body that stops holds its connection (L-3), a stream stuck in a write outlives its session's timeout (L-4), and two smaller things.
 
 **What was not run.** Safari (any version): it needs macOS, opened normally, which this review had no way to do. Edge, Windows and macOS. A real `ssh -L`, a reverse proxy in front of an HTTPS dashboard, and a browser that `kman dashboard` opens itself on a desktop Linux (this machine is WSL, where it prints the link instead). See [what this review did not cover](#what-this-review-did-not-cover).
 
@@ -58,7 +58,7 @@ OWASP ZAP 2.17.1, the official image, reaching a kman that was started on loopba
 | Scan | Result |
 |---|---|
 | Baseline, no session | 67 rules passed, 0 failed, 1 warning (non-storable content: `no-store`, by design). |
-| Baseline, signed in | 63 passed, 0 failed, 5 warnings: suspicious comments (in `kman.js`), absence of anti-CSRF tokens (by design, [ADR 0016](adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#considered-options): `Sec-Fetch-Site` and `Origin` are what refuse a cross-site POST, which the browser test proves), non-storable content (`no-store`), `eval(` in `htmx.min.js` (htmx is configured with `allowEval: false` and the policy has no `unsafe-eval`), and `Cross-Origin-Embedder-Policy` missing ([L-6](#l-6-low-open-no-cross-origin-embedder-policy)). |
+| Baseline, signed in | 63 passed, 0 failed, 5 warnings: suspicious comments (in `kman.js`), absence of anti-CSRF tokens (by design, [ADR 0016](adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md#considered-options): `Sec-Fetch-Site` and `Origin` are what refuse a cross-site POST, which the browser test proves), non-storable content (`no-store`), `eval(` in `htmx.min.js` (htmx is configured with `allowEval: false` and the policy has no `unsafe-eval`), and `Cross-Origin-Embedder-Policy` missing ([L-6](#l-6-low-fixed-no-cross-origin-embedder-policy)). |
 | Active, signed in | 97 addresses (37 found by crawling the pages and 60 by ZAP's spider), the default active policy, 6 min 29 s, against a seeded install with two keys, a canary with an incident, an upstream and traffic. **0 high, 0 medium that is not the anti-CSRF warning above, no XSS, injection, traversal or redirect**; the rest informational (a comment in `kman.js` that mentions htmx, user-agent fuzzing). Its 97 are the 43 addresses it was given by crawling the pages and what its spider then found. It pushed the plain forms, which work with a cookie and no `HX-Request`: the audit log shows 57 key disables and enables, a canary reset and an incident resolved, and the session survived. |
 
 ## Findings
@@ -101,11 +101,11 @@ OWASP ZAP 2.17.1, the official image, reaching a kman that was started on loopba
 
 **Proposed fix.** Split `internal/dashboard`'s browser tests across two jobs, or give the walk of page states at three widths its own `-run` and `-timeout`.
 
-### L-6 Low, open: no `Cross-Origin-Embedder-Policy`
+### L-6 Low, fixed: no `Cross-Origin-Embedder-Policy`
 
 **Evidence.** ZAP rule 90004 on every page. The dashboard sets `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`, and loads nothing from another origin, so `Cross-Origin-Embedder-Policy: require-corp` would cost nothing and would put the page in a cross-origin isolated process (a Spectre mitigation). It is not in ADR 0016's header list and `TestDashboardSecurityHeaders` does not expect it.
 
-**Proposed fix.** Add it to `headers`, the ADR and the test, and run the browser suite (the page's own files are all same-origin, so none should break; not tried here).
+**Fix** (#173, after this review; `dashboard.go`; tests `TestDashboardSecurityHeaders` and `TestAPageIsCrossOriginIsolated`). The header is in `headers`, ADR 0016 and the threat model.
 
 ### L-7 Low, open: the audit's address for a dashboard change follows the proxy's `trusted_proxies`
 
