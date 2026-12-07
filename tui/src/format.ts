@@ -87,11 +87,6 @@ export function dateTime(iso: string): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 2026-11-17 */
-export function dateOnly(iso: string): string {
-  return dateTime(iso).slice(0, 10);
-}
-
 /** 12:13:07, or the date alone for something from another day. */
 export function clock(iso: string, now: number): string {
   const d = new Date(iso);

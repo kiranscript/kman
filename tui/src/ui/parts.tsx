@@ -1,7 +1,7 @@
 import { Box, Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { KeyStatus, SpendPeriod } from '../api.js';
-import { bar, capMoney, money, padEnd, wrapLines } from '../format.js';
+import { bar, wrapLines } from '../format.js';
 import { capRatio } from '../risk.js';
 import type { Risk } from '../risk.js';
 import { Frame } from './frame.js';
@@ -39,12 +39,6 @@ export function Meter({ period, width, muted }: { period: SpendPeriod | undefine
       <Text dimColor>{empty}</Text>
     </Text>
   );
-}
-
-/** "$0.108 / $5", or "$0.108" with no cap. */
-export function spendText(p: SpendPeriod | undefined): string {
-  if (!p) return '—';
-  return p.cap_micro ? `${money(p.cost_micro)} / ${capMoney(p.cap_micro)}` : money(p.cost_micro);
 }
 
 /** A bordered box with its title set into the top edge, as the panels have theirs. */
@@ -148,12 +142,6 @@ export function scrollHint(start: number, shown: number, count: number, short = 
   const below = Math.max(0, count - start - shown);
   const word = short ? '' : ' more';
   return [above > 0 ? `↑${short ? '' : ' '}${above}${word}` : '', below > 0 ? `↓${short ? '' : ' '}${below}${word}` : ''].filter(Boolean).join(' · ');
-}
-
-/** The scroll hint in full when it fits in `room` columns, else in its short form ("↑8 · ↓79"). */
-export function fittingScrollHint(start: number, shown: number, count: number, room: number): string {
-  const full = scrollHint(start, shown, count);
-  return [...full].length <= room ? full : scrollHint(start, shown, count, true);
 }
 
 /** Setup instructions shared by the empty install, the upstream panel and the key form. */

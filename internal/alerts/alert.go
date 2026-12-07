@@ -38,9 +38,6 @@ func ParseSeverity(name string) (Severity, error) {
 	return 0, fmt.Errorf("unknown severity %q: use low, medium, high or critical", name)
 }
 
-// Severities are the names a channel's min_severity takes, lowest first.
-func Severities() []string { return []string{"low", "medium", "high", "critical"} }
-
 // MarshalText and UnmarshalText keep a severity readable in the outbox.
 func (s Severity) MarshalText() ([]byte, error) { return []byte(s.String()), nil }
 
