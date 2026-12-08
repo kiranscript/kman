@@ -132,6 +132,72 @@ func TestWhatIsNotAKeyOfThisInstallIsAnInvalidKey(t *testing.T) {
 	up.none(t)
 }
 
+// A request that carries no kman key at all is told what to send. Every request
+// that does carry one, whatever is wrong with it, gets the one usual message, so
+// the answer never says whether a key id exists or a secret was rotated out.
+func TestOnlyARequestWithoutAKmanKeyIsToldMoreThanThatTheKeyIsNotValid(t *testing.T) {
+	up := newRecording()
+	s, secret := behind(t, up)
+	stranger, err := token.MintVirtualKey(token.NewKeyID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, err := token.Parse(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameIDOtherSecret, err := token.MintVirtualKey(real.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	child, err := token.MintChildKey(real.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		usual    = "This is not a valid kman virtual key."
+		noKey    = "No key was sent. Send the kmn_ key that kman key create printed, as a Bearer token."
+		notOurs  = "This is not a kman key. kman takes the kmn_ key that kman key create printed, not the provider's own key."
+		provider = "sk-not-a-kman-key"
+	)
+	basic := func(userAndPassword string) string {
+		return "Basic " + base64.StdEncoding.EncodeToString([]byte(userAndPassword))
+	}
+	one := func(name, value string) http.Header { return http.Header{name: {value}} }
+	for name, tc := range map[string]struct {
+		header http.Header
+		want   string
+	}{
+		"no key at all":                    {nil, noKey},
+		"an empty bearer":                  {withBearer(""), noKey},
+		"a provider key as a bearer":       {withBearer(provider), notOurs},
+		"a provider key in x-api-key":      {one("X-Api-Key", provider), notOurs},
+		"a provider key in api-key":        {one("Api-Key", provider), notOurs},
+		"a provider key in Postmark's":     {one("X-Postmark-Server-Token", provider), notOurs},
+		"a provider key as a Basic user":   {one("Authorization", basic(provider+":")), notOurs},
+		"a Basic value that is not base64": {one("Authorization", "Basic !!!"), notOurs},
+		"an admin token":                   {withBearer(token.MintAdminToken().Reveal()), notOurs},
+		"an unknown key id":                {withBearer(stranger.Reveal()), usual},
+		"the right id, wrong secret":       {withBearer(sameIDOtherSecret.Reveal()), usual},
+		"a mistyped key":                   {withBearer(tamper(secret)), usual},
+		"a key cut short":                  {withBearer(secret[:20]), usual},
+		"a key in quotes":                  {withBearer(`"` + secret + `"`), usual},
+		"a child key":                      {withBearer(child.Reveal()), usual},
+		"a cut key in x-api-key":           {one("X-Api-Key", secret[:20]), usual},
+	} {
+		t.Run(name, func(t *testing.T) {
+			resp, body := s.send("GET", "/v1/things", "", tc.header)
+			wantRefusal(t, resp, body, 401, "invalid_key")
+			var e openAIError
+			json.Unmarshal([]byte(body), &e)
+			if e.Error.Message != tc.want {
+				t.Errorf("message = %q, want %q", e.Error.Message, tc.want)
+			}
+		})
+	}
+	up.none(t)
+}
+
 func TestAKeysStateRefusesIt(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

@@ -132,7 +132,7 @@ Every error from kman is OpenAI-shaped JSON, with an `X-Kman-Error` header carry
 
 | Status | Code | When |
 |---|---|---|
-| 401 | `invalid_key` | Not a kman key, a bad checksum or secret, an unknown id. |
+| 401 | `invalid_key` | No key, not a kman key, a bad checksum or secret, an unknown id. The message tells the first two apart; every `kmn_` key that does not work gets one message, whatever is wrong with it. |
 | 401 | `key_expired` | The key's expiry has passed. |
 | 401 | `key_revoked` | The key was revoked. |
 | 403 | `key_disabled` | The key was disabled. |

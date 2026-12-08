@@ -74,7 +74,7 @@ More on keys, caps, allowlists and rate limits is in [Policy](policy.md).
 |---|---|
 | `kman is not running` | `kman serve` is not running. Start it in another terminal. |
 | `kman: command not found` | `install.sh` told you where it put `kman`; add that directory to your `PATH`. |
-| `invalid_key` (401) | The app is not sending the virtual key `kman key create` printed, or the key is mistyped. |
+| `invalid_key` (401) | The app is not sending the virtual key `kman key create` printed, or the key is mistyped. The message says if no key arrived, or if it was not a kman key at all: often the provider's own key, left in `OPENAI_API_KEY` when only the base URL was changed. |
 | `upstream_unavailable` (502) | kman could not reach the upstream. Check the machine's network. |
 | An error from OpenAI itself | The real key you entered is wrong. Replace it with `kman credential update openai`. |
 
