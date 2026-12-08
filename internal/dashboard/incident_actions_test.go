@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/kiranscript/kman/internal/admin"
+	"github.com/kiranscript/kman/internal/store"
 	"github.com/kiranscript/kman/internal/token"
 )
 
@@ -368,4 +369,50 @@ func (a breaking) GetIncident(ctx context.Context, req admin.IncidentRef) (admin
 		return admin.IncidentDetail{}, errors.New("the disk is gone")
 	}
 	return a.dashboardAdmin.GetIncident(ctx, req)
+}
+
+// A canary refuses every request and its alert is its own, throttled by use and
+// not by the incident (ADR 0013): acknowledging it must not read as a key that
+// carries on working, or as an alert gone quiet.
+func TestAcknowledgingACanaryIncidentSpeaksOfACanary(t *testing.T) {
+	d := serveDashboard(t)
+	c := d.canary("decoy", "the deploy repo's .env")
+	d.useCanary(c.Canary.ID, store.Evidence{Country: "FR", Client: "curl/8"})
+	o := d.operator()
+	const path = "/ui/incidents/1"
+	const still = "Its further uses still alert, at most once every 10 minutes."
+	not := func(fragment string, claims ...string) {
+		t.Helper()
+		for _, claim := range claims {
+			if strings.Contains(readable(fragment), claim) {
+				t.Errorf("says %q of a canary: %s", claim, readable(fragment))
+			}
+		}
+	}
+	step := stepNamed(t, o.get(path).body, "Seen it")
+	checkReads(t, step, "Say you are on it.", still)
+	not(step, "Repeats stop alerting")
+	confirm := confirmationOn(o.get(path + "/acknowledge").body)
+	checkReads(t, confirm, "The canary still refuses every request.", still, "The incident stays open.", "nothing about the canary changes")
+	not(confirm, "keeps working", "stop alerting", "about the key")
+	resolve := confirmationOn(o.get(path + "/resolve").body)
+	checkReads(t, resolve, "it was real")
+	not(resolve, "baseline")
+	body := changed(t, act(t, o, path+"/acknowledge"), path, "Acknowledged. "+still)
+	not(body, "Repeats stop alerting")
+}
+
+// A revoked canary raises nothing more, so nothing is left to alert.
+func TestAcknowledgingTheIncidentOfARevokedCanaryPromisesNoMoreAlerts(t *testing.T) {
+	d := serveDashboard(t)
+	c := d.canary("decoy", "the deploy repo's .env")
+	d.useCanary(c.Canary.ID, store.Evidence{Client: "curl/8"})
+	if _, err := d.svc.RevokeKey(d.asOwner(t.Context()), admin.ContainKeyRequest{ID: c.Canary.ID}); err != nil {
+		t.Fatal(err)
+	}
+	confirm := confirmationOn(d.operator().get("/ui/incidents/1/acknowledge").body)
+	checkReads(t, confirm, "The canary is revoked, so it alerts no more.")
+	if strings.Contains(readable(confirm), "still alert") {
+		t.Errorf("a revoked canary does not alert: %s", readable(confirm))
+	}
 }

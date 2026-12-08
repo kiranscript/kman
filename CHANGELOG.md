@@ -16,6 +16,7 @@ All notable changes to kman are recorded here. The format follows
 ### Fixed
 
 - An incident's evidence read "The request came from from a program" when the program was all kman knew of where a request came from, as on a new install with no GeoIP database.
+- Acknowledging a canary's incident in the dashboard said "The key keeps working" and "Repeats stop alerting". A canary refuses every request, and its further uses still alert, at most once every 10 minutes; the confirmation, the checklist step and the toast now say so, as do `kman incident ack --help` and the operator guide.
 - A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.
 
 ### Security

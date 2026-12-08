@@ -42,7 +42,11 @@ func init() {
 			confirm: acknowledgeConfirmation,
 			do: func(s *Server, ctx context.Context, p *incidentPage, _ url.Values, _ int64) (outcome, error) {
 				_, err := s.auth.AckIncident(ctx, admin.IncidentRef{ID: p.id()})
-				return outcome{toast: "Acknowledged. Repeats stop alerting."}, err
+				toast := "Acknowledged. Repeats stop alerting."
+				if p.canary != nil {
+					toast = "Acknowledged. " + p.canaryAlerts()
+				}
+				return outcome{toast: toast}, err
 			},
 		},
 		"this-was-me": {options: []string{"every-key", "only"}, confirm: thisWasMeConfirmation, do: (*Server).thisWasMe},
@@ -126,11 +130,27 @@ func (p *incidentPage) openConfirmation(r response) *confirmation {
 }
 
 func acknowledgeConfirmation(p *incidentPage, t keyTarget) confirmation {
-	return confirmation{id: "acknowledge", title: "Acknowledge incident " + strconv.FormatInt(p.id(), 10) + "?", action: t.path, cancel: t.back,
+	c := confirmation{id: "acknowledge", title: "Acknowledge incident " + strconv.FormatInt(p.id(), 10) + "?", action: t.path, cancel: t.back,
 		does:    []string{"Marks the incident as seen. Repeats of it stop alerting; a higher severity or a new rule still alerts.", "An acknowledged incident never expires."},
 		spares:  []string{"The key keeps working: nothing is blocked.", "The incident stays open."},
 		undo:    "An incident cannot be un-acknowledged, but nothing about the key changes.",
 		command: cmdAckIncident(p.id()), submit: "Acknowledge"}
+	if p.canary != nil {
+		c.does = []string{"Marks the incident as seen."}
+		c.spares = []string{"The canary still refuses every request.", p.canaryAlerts(), "The incident stays open."}
+		c.undo = "An incident cannot be un-acknowledged, but nothing about the canary changes."
+	}
+	return c
+}
+
+// canaryAlerts is what acknowledging a canary's incident leaves of its alerts. A
+// canary's alert is its own, held to one in ten minutes whatever the incident's
+// state (ADR 0013), and a revoked canary raises none.
+func (p *incidentPage) canaryAlerts() string {
+	if p.canary.State == admin.CanaryRevoked {
+		return "The canary is revoked, so it alerts no more."
+	}
+	return "Its further uses still alert, at most once every 10 minutes."
 }
 
 // candidateWords names a place an incident saw.
@@ -244,7 +264,11 @@ func resolveConfirmation(p *incidentPage, t keyTarget) confirmation {
 			{label: "False positive", path: p.path() + "/resolve/false-positive", chosen: as != "confirmed"},
 		})}
 	if as == "confirmed" {
-		c.does = []string{"Ends the incident as confirmed: it was real.", "What it held out of the key’s baseline is dropped."}
+		c.does = []string{"Ends the incident as confirmed: it was real."}
+		// A canary has no baseline to hold anything out of.
+		if p.canary == nil {
+			c.does = append(c.does, "What it held out of the key’s baseline is dropped.")
+		}
 	} else {
 		c.does = []string{"Ends the incident as a false positive: it was not a problem."}
 		c.submit = "Resolve as false positive"

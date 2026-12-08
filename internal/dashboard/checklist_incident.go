@@ -56,6 +56,9 @@ func (p *incidentPage) seen() response {
 		r.closed, r.says = true, line("Resolved without being acknowledged.")
 	default:
 		r.says = line("Say you are on it. Repeats stop alerting; a higher severity or a new rule still alerts.")
+		if p.canary != nil {
+			r.says = line("Say you are on it. " + p.canaryAlerts())
+		}
 		r.offers = []offer{{action: "acknowledge", label: "Acknowledge"}}
 	}
 	return r

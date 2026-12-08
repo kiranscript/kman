@@ -461,7 +461,8 @@ func candidateText(cs []admin.KnownSourceCandidate) string {
 }
 
 func incidentAck(ctx context.Context, c *call) error {
-	fs := c.flags("incident ack <id> [--json]\n\nAcknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does.", true)
+	fs := c.flags("incident ack <id> [--json]\n\nAcknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does. "+
+		"A canary is different: acknowledging does not quiet it, and its further uses still alert, at most once every 10 minutes.", true)
 	pos, err := c.parse(fs, 1, 1)
 	if err != nil {
 		return err

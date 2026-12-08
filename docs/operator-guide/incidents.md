@@ -36,7 +36,7 @@ ID  KEY              STATE         SEVERITY  RULES   DETECTIONS  OPENED         
 
 | You want to | Run |
 |---|---|
-| Say you have seen it | `kman incident ack 7`: repeats already do not alert, and acknowledging stops it expiring. An escalation still alerts. |
+| Say you have seen it | `kman incident ack 7`: repeats already do not alert, and acknowledging stops it expiring. An escalation still alerts. A canary is different: its further uses still alert, at most once every 10 minutes, acknowledged or not. |
 | Stop the key for now | `kman key disable <key> --incident 7`: the incident stays open, with the disable on its timeline. |
 | Replace the key's secret | `kman key rotate <key> --incident 7`: resolves it as confirmed. |
 | End the key | `kman key revoke <key> --incident 7`: resolves it as confirmed. |

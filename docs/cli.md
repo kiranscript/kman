@@ -373,7 +373,7 @@ Shows an incident: its key, state, severity and rules, each detection with what 
 ```
 usage: kman incident ack <id> [--json]
 
-Acknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does.
+Acknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does. A canary is different: acknowledging does not quiet it, and its further uses still alert, at most once every 10 minutes.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -json
