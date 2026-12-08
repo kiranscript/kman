@@ -18,6 +18,8 @@ type stage struct {
 	where string
 	next  string
 	notes []string
+	// ready says nothing is missing before an app can use kman.
+	ready bool
 }
 
 // Status prints the status summary (plain kman): where the install stands, the
@@ -115,6 +117,13 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 		return stage{where: fmt.Sprintf("kman at %s did not answer: %v.", l.url, err), next: "kman serve"}, nil
 	}
 	st := runningStage(upstreams.Upstreams, keys.Keys)
+	if st.ready {
+		// A key can be watched, and with no channel nobody would hear of it.
+		if channels, err := cl.ListChannels(ctx); err == nil && len(channels.Channels) == 0 {
+			st.where += "\nNo alert channel: kman will not tell you about a leak."
+			st.next = "kman channel add ops --kind slack"
+		}
+	}
 	for _, u := range upstreams.Upstreams {
 		if u.UpdateAvailable {
 			st.notes = append(st.notes, fmt.Sprintf("A newer preset is available for upstream %s: kman upstream sync %s", u.Name, u.Name))
@@ -149,7 +158,7 @@ func runningStage(upstreams []admin.Upstream, keys []admin.Key) stage {
 		return stage{where: "kman is running, with no key that works.", next: "kman key create my-app --upstream " + withCredential}
 	}
 	return stage{where: fmt.Sprintf("kman is ready: %s on %s.", count(usable, "working key"), count(len(upstreams), "upstream")),
-		next: "kman key list"}
+		next: "kman key list", ready: true}
 }
 
 // count is n and a noun, plural if it needs to be.

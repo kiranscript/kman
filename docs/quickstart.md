@@ -30,7 +30,22 @@ What each line does:
 5. **`kman key create my-app --upstream openai`** makes a virtual key for an app. It prints the key once, with a ready-made `export OPENAI_API_KEY=kmn_…` line. **Copy it now**: kman stores only a hash and cannot show it again. The key expires in 90 days by default (`--ttl` changes that).
 6. **`export OPENAI_BASE_URL=…`** points the OpenAI SDK at kman. Paste the `export OPENAI_API_KEY=…` line from the previous step too. Any code that uses the official OpenAI SDKs now talks to kman, with the virtual key in place of the real one and no other change. [SDKs](sdks.md) has snippets for curl, Python and Node, and for Anthropic.
 
-Plain `kman`, with no arguments, says where the install stands and names the next command at every stage. After the last step it says `kman is ready`.
+Plain `kman`, with no arguments, says where the install stands and names the next command at every stage. After the last step it says `kman is ready`, and that no alert channel exists yet.
+
+## Get told
+
+kman records a leak, but with no [alert channel](operator-guide/alerts.md) it **tells nobody**. Add one now. For Slack, [make an incoming webhook](https://api.slack.com/messaging/webhooks) and paste its address when asked:
+
+<!-- quickstart-told:begin -->
+
+```sh
+kman channel add ops --kind slack
+kman channel test ops
+```
+
+<!-- quickstart-told:end -->
+
+The address is a secret: it is not echoed, kman seals it, and nothing shows it again. `channel test` sends one test alert, so you know it arrives. No Slack? `--kind webhook` posts signed JSON to any `https` address of yours, which can pass it on. The same can be done in the dashboard, under **Needs attention → Alert channels**.
 
 ## Use it
 

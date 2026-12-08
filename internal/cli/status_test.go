@@ -88,7 +88,16 @@ func TestTheSummaryWalksTheStagesOfARunningInstall(t *testing.T) {
 	wantNext(t, in.summaryOf(t, nil, true), "no key that works", "kman key create my-app --upstream openai")
 
 	in.kman(t, "key", "create", "my-app", "--upstream", "openai")
-	wantNext(t, in.summaryOf(t, nil, true), "kman is ready: 1 working key on 1 upstream.", "kman key list")
+	// Ready, and still telling nobody: the next command is a channel.
+	wantNext(t, in.summaryOf(t, nil, true), "kman is ready: 1 working key on 1 upstream.\nNo alert channel: kman will not tell you about a leak.",
+		"kman channel add ops --kind slack")
+
+	in.kmanIn(t, "https://hooks.slack.test/services/T000\n", "channel", "add", "ops", "--kind", "slack")
+	out := in.summaryOf(t, nil, true)
+	wantNext(t, out, "kman is ready: 1 working key on 1 upstream.", "kman key list")
+	if strings.Contains(out, "No alert channel") {
+		t.Errorf("a channel exists:\n%s", out)
+	}
 }
 
 func TestOnlyAWorkingKeyMakesAnInstallReady(t *testing.T) {
