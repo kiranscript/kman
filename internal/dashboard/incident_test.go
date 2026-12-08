@@ -244,3 +244,22 @@ func TestAResolvedIncidentSaysWhatCanStillBeDone(t *testing.T) {
 		}
 	}
 }
+
+// With no GeoIP database and addresses withheld, as on a fresh install, the
+// program is all that is known of where a request came from.
+func TestAnIncidentPaneNamesTheProgramWhenItIsAllThatIsKnownOfTheOrigin(t *testing.T) {
+	for client, want := range map[string]string{
+		"python-requests/2": "The request came from a program calling itself python-requests/2.",
+		"none":              "The request came from a program that did not name itself.",
+	} {
+		d := serveDashboard(t)
+		d.upstream("openai")
+		k := d.key("web", "openai", safePolicy)
+		d.fire(k.Key.ID, "new_client", store.SeverityMedium, time.Minute, store.Evidence{Client: client, Observed: "new client " + client})
+		pane := paneOf(d.operator().get("/ui/incidents/1").body)
+		checkReads(t, pane, want)
+		if strings.Contains(readable(pane), "from from") {
+			t.Errorf("client %q: %s", client, readable(pane))
+		}
+	}
+}

@@ -242,10 +242,15 @@ func (g sighting) sentences() [][]said {
 	if e.ASN != 0 {
 		add(theirs(asText(e.ASN, e.ASOrg)))
 	}
+	// The sentence already says "from", unless a place comes before the program.
+	program := "a program"
+	if len(from) > 0 {
+		program = "from a program"
+	}
 	if e.Client == "none" {
-		add(own("from a program that did not name itself"))
+		add(own(program + " that did not name itself"))
 	} else if e.Client != "" {
-		add(own("from a program calling itself "), theirs(e.Client))
+		add(own(program+" calling itself "), theirs(e.Client))
 	}
 	if len(from) > 0 {
 		out = append(out, append(append([]said{own("The request came from ")}, from...), own(".")))
