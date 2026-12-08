@@ -87,7 +87,7 @@ It looks at the keys that work now (not disabled, revoked or expired), and lists
 
 | Finding | It means | The fix it prints |
 |---|---|---|
-| **open to every address** | The policy has no `allowed_cidrs` and no `allowed_countries`, so a stolen key works from anywhere ([Address locks and GeoIP](geoip.md)). | `kman key update <key> --policy '…'`: the key's own policy with `allowed_cidrs` added. Replace the `<network/bits>` placeholder with where the key is used from; the command is refused until you do. |
+| **open to every address** | The policy has no `allowed_cidrs` and no `allowed_countries`, so a stolen key works from anywhere ([Address locks and GeoIP](geoip.md)). | `kman key update <key> --policy '…'`: the key's own policy with `allowed_cidrs` added. Replace the `<network/bits>` placeholder with where the key is used from; the command is refused until you do. With `expose_client_addresses` on, it names the networks kman has forwarded the key's requests from instead, when there are at most 16: check that each is yours before you run it. |
 | **never expires** | The key has no expiry. kman refuses to make one (`never` is not a TTL), so a key like this did not come from kman's own commands. | `kman key update <key> --ttl <duration>`: the default key TTL, or what is left of the maximum key lifetime. If none is left, `kman key revoke <key>`: create a replacement with `kman key create`. |
 | **unused for 30 days** | The key forwarded no request for 30 days, or it has never been used and is older than 30 days (once kman has been recording usage for 30 days; see below). A request kman refused is not a use. | `kman key disable <key>`, which you can undo with `kman key enable`. |
 

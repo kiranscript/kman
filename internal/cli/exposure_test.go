@@ -21,6 +21,9 @@ func TestExposureListsAnOpenKeyWithItsFixAndExitsZeroWithoutStrict(t *testing.T)
 			t.Errorf("output lacks %q:\n%s", want, r.stdout)
 		}
 	}
+	if !strings.Contains(r.stdout, "  open to every address: Its policy has no allowed_cidrs") || !strings.Contains(r.stdout, `["<network/bits>"]}'`) {
+		t.Errorf("the rule is said twice, or the command is escaped:\n%s", r.stdout)
+	}
 	if strings.Contains(r.stdout, "locked") {
 		t.Errorf("a locked key is listed:\n%s", r.stdout)
 	}

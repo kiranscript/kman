@@ -1019,7 +1019,7 @@ Response 200: [Whoami](#whoami).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `fix` | string | yes | The kman command that fixes it, ready to run. An open key's has a placeholder to replace with the network the key is used from. |
+| `fix` | string | yes | The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them. |
 | `key_id` | string | yes |  |
 | `last_used_at` | string | no | For unused: the start of the last hour in which the key forwarded a request. Absent if it never has. |
 | `message` | string | yes |  |
