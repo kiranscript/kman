@@ -64,6 +64,12 @@ func cmdCompromise(credential string, incident int64) []string {
 	return forIncident([]string{"kman", "credential", "compromise", credential}, incident)
 }
 
+// cmdAddChannel adds an alert channel. The operator names it; the command asks
+// for the address, which is never part of it.
+func cmdAddChannel() []string {
+	return []string{"kman", "channel", "add", "<name>", "--kind", "slack"}
+}
+
 func cmdResetCanary(id string) []string { return []string{"kman", "canary", "reset", id} }
 
 func cmdExposeAddresses() []string {

@@ -25,6 +25,7 @@ type attentionAdmin interface {
 	compromiseAdmin
 	ListPrices(context.Context, admin.PriceQuery) (admin.PriceList, error)
 	PriceDataStatus(context.Context) (admin.PriceDataStatus, error)
+	ListChannels(context.Context) (admin.ChannelList, error)
 }
 
 // attentionSection is Needs attention, the home page, and the incidents under

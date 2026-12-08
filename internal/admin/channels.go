@@ -90,6 +90,11 @@ type ChannelTestResult struct {
 	Error   string `json:"error,omitempty" doc:"Why the test alert did not arrive. Never the address."`
 }
 
+// Takes reports whether an alert of this severity is sent to the channel.
+func (c Channel) Takes(severity string) bool {
+	return store.AlertChannel{MinSeverity: c.MinSeverity}.Takes(store.Severity(severity))
+}
+
 func channelDTO(c store.AlertChannel, n store.OutboxCount) Channel {
 	return Channel{ID: c.ID, Name: c.Name, Kind: c.Kind, Host: c.DisplayHost, MinSeverity: c.MinSeverity,
 		LifecycleAlerts: c.LifecycleAlerts, CreatedAt: c.CreatedAt,

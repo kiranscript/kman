@@ -38,13 +38,33 @@ templ incidentHead(p *incidentPage) {
 				}
 			}
 		</p>
-		<div class="cli stable-link">
-			<span class="stable-link-label" title="Alerts carry this link when dashboard.url is set.">Link used in alerts</span>
-			<bdi hx-disable class="cli-text"><code data-copy-source>{ p.link }</code></bdi>
-			<button type="button" class="copy" data-copy aria-label="Copy the link to this incident" hidden>
-				@icon(iconCopy)
-				<span data-copy-label>Copy</span>
-			</button>
+		if p.heard {
+			<div class="cli stable-link">
+				<span class="stable-link-label" title="Alerts carry this link when dashboard.url is set.">Link used in alerts</span>
+				<bdi hx-disable class="cli-text"><code data-copy-source>{ p.link }</code></bdi>
+				<button type="button" class="copy" data-copy aria-label="Copy the link to this incident" hidden>
+					@icon(iconCopy)
+					<span data-copy-label>Copy</span>
+				</button>
+			</div>
+		} else {
+			@nobodyTold(p.addedSince)
+		}
+	</div>
+}
+
+// nobodyTold stands where the link alerts carry would, when no alert was sent.
+templ nobodyTold(addedSince bool) {
+	<div class="callout tone-warn nobody-told">
+		@icon(iconHigh)
+		<div>
+			<p><strong>No alert channel took this: nobody was told.</strong></p>
+			if addedSince {
+				<p>The channel was added since this last fired. It hears of the incident if it escalates, or fires again after an hour’s quiet.</p>
+			} else {
+				<p>Add a channel that takes this severity, so that you hear of it next time:</p>
+				@command(cmdAddChannel())
+			}
 		</div>
 	</div>
 }

@@ -80,6 +80,7 @@ func TestAnInstallWithoutCanariesSaysWhereToPlantOne(t *testing.T) {
 
 func TestNeedsAttentionNamesWhereAUsedCanaryWasPlanted(t *testing.T) {
 	d, o, _, incident := firedCanary(t)
+	d.channel("ops", "")
 	row := []string{"incident-" + strconv.FormatInt(incident, 10), "decoy", "Critical", "Canary planted at the deploy repo's .env", "1 detection"}
 	checkRows(t, o.get("/ui/").body, []string{"group-incidents"}, row)
 	// It still says so once it is resolved.

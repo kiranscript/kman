@@ -38,6 +38,7 @@ const setPrice = "kman price set gpt-9-turbo --upstream openai --input '<dollars
 
 func TestNeedsAttentionListsModelsWithoutAPrice(t *testing.T) {
 	d := serveDashboard(t)
+	d.channel("ops", "")
 	web, worker := someUnpriced(d)
 	risky := d.key("open", "openai", `{}`).Key.ID
 	d.fire(web, "new_country", store.SeverityHigh, time.Minute, newCountry("FR"))
@@ -92,6 +93,7 @@ func TestNeedsAttentionListsModelsWithoutAPrice(t *testing.T) {
 
 func TestAModelNameKmanDoesNotRepeatHasNoCommand(t *testing.T) {
 	d := serveDashboard(t)
+	d.channel("ops", "")
 	d.upstream("openai")
 	k := d.key("web", "openai", safePolicy).Key.ID
 	d.record(unpricedRequest(k, "", time.Minute))
@@ -112,6 +114,7 @@ func TestOldPriceDataIsNoted(t *testing.T) {
 	d.priceAge = 73 * 24 * time.Hour
 	d.upstream("openai")
 	d.key("web", "openai", safePolicy)
+	d.channel("ops", "")
 	o := d.operator()
 	page := o.get("/ui/").body
 	checkRows(t, page,

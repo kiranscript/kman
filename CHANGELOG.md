@@ -7,6 +7,10 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The dashboard says when nobody was told of a leak. An incident no alert channel took (there is none, every channel's `--min-severity` is above it, or the channel was added after it last fired) shows "No alert channel took this: nobody was told" where "Link used in alerts" was, and Needs attention keeps an "Alerts are off" item while there is no channel.
+
 ### Changed
 
 - `kman dashboard` prints the sign-in link alone when kman's admin listener is on this machine's loopback; the SSH tunnel, Safari and WSL notes follow only with the new `--remote` flag (which implies `--print-link`), in an SSH session, or when the admin address is not a loopback one. `kman init`'s Next list names `kman dashboard`, and `kman serve` logs `dashboard: run kman dashboard`.
