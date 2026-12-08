@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 	"github.com/kiranscript/kman/internal/store"
@@ -65,6 +66,24 @@ func init() {
 	at("key-edit", form("web-chat-prod"))
 	at("key-edit-open-key", form("notebook-experiments"))
 	at("key-edit-unmetered", form("repo-bot"))
+	// The networks the key was forwarded from, offered under Allowed networks,
+	// and with client addresses off, what turning them on would do.
+	suggesting := func(on bool) func(b *browser) {
+		return func(b *browser) {
+			d := serveDashboard(b.t)
+			ids := aKeyring(d)
+			id := ids["notebook-experiments"]
+			d.from(id, "request", "45.33.7.7", 412, 12*24*time.Hour)
+			d.from(id, "request", "2001:db8:85a3:8d3:1319:8a2e:370:7348", 1, time.Hour)
+			if _, err := d.svc.UpdateSettings(d.asOwner(b.t.Context()), admin.SettingsUpdate{ExposeClientAddresses: &on}); err != nil {
+				b.t.Fatal(err)
+			}
+			b.signIn(d)
+			b.open(d, "/ui/keys/"+id+"/edit/cidrs")
+		}
+	}
+	at("key-edit-networks", suggesting(true))
+	at("key-edit-networks-withheld", suggesting(false))
 	at("key-edit-disabled", form("old-importer"))
 	at("key-edit-expired", form("demo-day"))
 	at("key-edit-invalid", reviewed("web-chat-prod", url.Values{"daily_cap": {"ten"}, "cidrs": {"203.0.113.5/24"}, "rpm": {"0"}},

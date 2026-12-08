@@ -27,11 +27,20 @@ const maxPolicyForm = 512 << 10
 
 func editKeyPath(id string) string { return keyPath(id) + "/edit" }
 
-// editPath reads /ui/keys/<id>/edit.
-func editPath(path string) (id string, ok bool) {
+// editPath reads /ui/keys/<id>/edit, and /ui/keys/<id>/edit/<field>, which
+// opens the form at a field.
+func editPath(path string) (id, field string, ok bool) {
 	rest, ok := strings.CutPrefix(path, "/ui/keys/")
-	id, found := strings.CutSuffix(rest, "/edit")
-	return id, ok && found && id != "" && !strings.Contains(id, "/")
+	parts := strings.Split(rest, "/")
+	if !ok || len(parts) < 2 || len(parts) > 3 || parts[0] == "" || parts[1] != "edit" {
+		return "", "", false
+	}
+	if len(parts) == 3 {
+		if field = parts[2]; !slices.Contains(editFocus, field) {
+			return "", "", false
+		}
+	}
+	return parts[0], field, true
 }
 
 // newExpiries are the expiries the form offers; the first keeps the key's.
@@ -78,6 +87,10 @@ type editPage struct {
 	unchanged bool
 	// confirm, when set, is the review, shown in place of the form.
 	confirm *confirmation
+	// focus is the field the form was opened at, if at one.
+	focus string
+	// networks are those the form offers to lock the key to.
+	networks networkOffers
 }
 
 func (p *editPage) label() string { return keyLabel(p.key.Name, p.key.ID) }
@@ -101,6 +114,9 @@ func (s *Server) readEditPage(ctx context.Context, id string) (*editPage, error)
 			p.upstream = u
 		}
 	}
+	if p.networks, err = s.readNetworkOffers(ctx, id, p.policy.AllowedCIDRs); err != nil {
+		return nil, err
+	}
 	return p, nil
 }
 
@@ -123,7 +139,7 @@ func (s *Server) keyInstead(ctx context.Context, id string, refused *failure) (v
 	return p.view(), nil
 }
 
-func (s *Server) editView(r *http.Request, id string) (view, error) {
+func (s *Server) editView(r *http.Request, id, focus string) (view, error) {
 	p, err := s.readEditPage(r.Context(), id)
 	if isNotFound(err) {
 		return missingKey(), nil
@@ -134,6 +150,7 @@ func (s *Server) editView(r *http.Request, id string) (view, error) {
 		return s.keyInstead(r.Context(), id, nil)
 	}
 	p.fill()
+	p.focus = focus
 	return p.view(), nil
 }
 

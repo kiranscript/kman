@@ -10,6 +10,7 @@ All notable changes to kman are recorded here. The format follows
 ### Added
 
 - Before a change of policy is saved, kman says which of the key's requests of the last 7 days it would refuse, such as `GET /v1/models` or a model with no price once a spend cap is on, with the command that prices the model. The dashboard shows it in the review, and `kman key update --policy` prints it as a warning. The proxy's own rules judge the requests. `POST /admin/v1/keys/{id}/policy-preview` answers the same.
+- A key page's at-risk callout links each reason to the field that fixes it. With `expose_client_addresses` on, the policy form's **Allowed networks** suggests the networks the key's requests were forwarded from, leaving out any an incident saw.
 
 ### Changed
 
