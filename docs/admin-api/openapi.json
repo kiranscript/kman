@@ -3658,7 +3658,7 @@
             "description": "An error"
           }
         },
-        "summary": "Remove an alert channel and give up the alerts still waiting for it"
+        "summary": "Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it"
       }
     },
     "/admin/v1/channels/{ref}/test": {

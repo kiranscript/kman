@@ -6,6 +6,8 @@ kman sends nothing until you add a channel, and then only to the address you gav
 
 ## Add a channel
 
+In the [dashboard](dashboard.md), open **Needs attention → Alert channels**: add a channel, send it a test alert or remove it there. From a terminal:
+
 ```sh
 kman channel add ops --kind slack
 kman channel add pager --kind webhook --min-severity high
@@ -26,7 +28,9 @@ kman channel test ops      # send one test alert now, whatever its minimum sever
 kman channel rm ops        # remove it, wipe its address, give up what still waits for it
 ```
 
-`channel test` tells you why a channel did not answer ("the channel answered 404 Not Found", "no answer within 10s") and never quotes the address. Adding and removing a channel is audited, and it is itself alerted on, so the channels you keep hear that one was added or removed.
+`channel test` tells you why a channel did not answer ("the channel answered 404 Not Found", "no answer within 10s") and never quotes the address. Adding and removing a channel is audited, and it is itself alerted on at high severity, so the channels you keep hear that one was added or removed. The one being removed is told first, in one last alert that names who is removing it and from where; one that does not answer within 5 seconds is removed all the same.
+
+With no channel, kman records a leak and **tells nobody**. Plain `kman` and Needs attention say so while that is the case, and an incident's page says when no channel was told of it.
 
 ## What raises an alert
 
@@ -44,8 +48,8 @@ The two key-use rows go beyond the producers SPEC §9 lists for the first releas
 
 The audit log is a producer, so the change and its alert commit in one transaction: an alert is never lost with a change that went through. The severity of an audit entry follows its action:
 
-- **high:** `admin_token.create|rotate|revoke`, `credential.compromise`, `key.revoke`
-- **medium:** `key.disable`, `key.enable`, `key.rotate`, `canary.reset`, `incident.resolve`, `incident.this_was_me`, `known_source.create`, `credential.create|update|delete`, `alert_channel.create|delete`, `backup.create`, `data.prune`
+- **high:** `admin_token.create|rotate|revoke`, `credential.compromise`, `key.revoke`, `alert_channel.create|delete`
+- **medium:** `key.disable`, `key.enable`, `key.rotate`, `canary.reset`, `incident.resolve`, `incident.this_was_me`, `known_source.create`, `credential.create|update|delete`, `backup.create`, `data.prune`
 - **low:** `key.create`, `key.update`, `canary.create`, `canary.update`, `incident.acknowledge`, `known_source.delete`, `upstream.*`, `settings.set`, `price_override.*`, and any action this kman does not know
 
 With the default `--min-severity medium`, a channel hears about the first two groups. A key that is used again and again alerts once per 10 minutes, and the next alert says how many uses it held back.

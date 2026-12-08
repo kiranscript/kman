@@ -94,7 +94,7 @@ func testChannelConfirmation(c channel) confirmation {
 }
 
 func removeChannelConfirmation(c channel, only bool) confirmation {
-	does := []string{"Removes the channel to " + c.Host + " and wipes its address. Alerts still waiting for it are given up, and it is not told that it was removed."}
+	does := []string{"Sends the channel to " + c.Host + " one last alert saying it is being removed, then removes it and wipes its address. Alerts still waiting for it are given up."}
 	if only {
 		does = append(does, "It is your only channel: from then on kman tells nobody about a leak.")
 	} else {

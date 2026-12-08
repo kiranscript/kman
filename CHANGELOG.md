@@ -10,6 +10,7 @@ All notable changes to kman are recorded here. The format follows
 ### Added
 
 - The dashboard says when nobody was told of a leak. An incident no alert channel took (there is none, every channel's `--min-severity` is above it, or the channel was added after it last fired) shows "No alert channel took this: nobody was told" where "Link used in alerts" was, and Needs attention keeps an "Alerts are off" item while there is no channel.
+- Alert channels in the dashboard (**Needs attention → Alert channels**): add a Slack or signed-webhook channel, send it a test alert, remove it. The address is typed without echo and never shown again, and a removal needs the channel's name typed. Plain `kman` and `kman init` now point at `kman channel add`, and the quickstart has a "Get told" step.
 
 ### Changed
 
@@ -22,6 +23,9 @@ All notable changes to kman are recorded here. The format follows
 - A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.
 
 ### Security
+
+- A dashboard session can now add, test and remove alert channels, which it could not (ADR 0018). A stolen one can add a channel that keeps receiving alerts, client addresses included, after the session ends, or remove yours. Check `kman channel list` after any suspected theft.
+- Adding and removing an alert channel now alert at **high** severity (they were medium), and a channel being removed is sent one last alert first, from the CLI and the admin API too.
 
 - `dashboard.trusted_proxies` in `kman.yaml`: reverse proxies in front of the dashboard whose `X-Forwarded-For` kman believes for the address an audit entry records. It is empty by default, and `trusted_proxies` no longer applies to the dashboard, so a local process holding a session cannot write any address into the audit (finding L-7 of the v0.3.0 review). Behind a reverse proxy, set it.
 - The admin and dashboard listener gives a request 30 seconds to arrive, head and body. A connection that sent a head and then stopped, such as to `POST /ui/login` (which needs no session) or `POST /admin/v1/keys`, was held for ever; it is now closed. The live streams (`kman events --follow`, the dashboard's page updates) lift the deadline for their connection. The proxy listener already bounded its bodies (v0.3.0 review, L-3).

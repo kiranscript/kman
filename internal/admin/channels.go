@@ -28,7 +28,14 @@ type Alerter interface {
 	Wake()
 	// Test sends one test alert to a channel at once and says why it failed.
 	Test(ctx context.Context, channelID string) error
+	// Removing tells a channel at once that actor, from the address from, is
+	// removing it: afterwards its address is gone, and it could not be told.
+	Removing(ctx context.Context, channelID, actor, from string) error
 }
+
+// farewellTimeout bounds the last word to a channel being removed, which must
+// not hold up the removal of one that does not answer.
+const farewellTimeout = 5 * time.Second
 
 // The kinds of alert channel (SPEC §9; Discord and ntfy join in M2).
 const (
@@ -245,8 +252,12 @@ func (s *Service) ListChannels(ctx context.Context) (ChannelList, error) {
 }
 
 // RemoveChannel removes a channel, wipes its address, and gives up the alerts
-// still waiting for it.
+// still waiting for it. The channel is told first, as far as it answers: a
+// removal must not silence kman without a word of it leaving (ADR 0018).
 func (s *Service) RemoveChannel(ctx context.Context, req ChannelRef) (Channel, error) {
+	if err := s.sayFarewell(ctx, req.Ref); err != nil {
+		return Channel{}, err
+	}
 	var out Channel
 	fx := &effects{}
 	err := s.commandWith(ctx, fx, func(tx *store.Tx, now time.Time) ([]audit, error) {
@@ -262,6 +273,23 @@ func (s *Service) RemoveChannel(ctx context.Context, req ChannelRef) (Channel, e
 		return []audit{{action: "alert_channel.delete", kind: "alert_channel", id: c.ID, before: out}}, nil
 	})
 	return out, err
+}
+
+// sayFarewell tells the channel ref that the caller is removing it. That it does
+// not answer is no reason to keep it.
+func (s *Service) sayFarewell(ctx context.Context, ref string) error {
+	by, err := caller(ctx)
+	if err != nil || s.alerts == nil {
+		return err
+	}
+	var c store.AlertChannel
+	if err := s.read(ctx, func(tx *store.Tx) (err error) { c, err = channelByRef(tx, ref); return }); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, farewellTimeout)
+	defer cancel()
+	_ = s.alerts.Removing(ctx, c.ID, by.Actor, by.ClientIP)
+	return nil
 }
 
 // TestChannel sends a test alert to a channel at once. It changes nothing, so

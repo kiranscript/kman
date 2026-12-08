@@ -272,7 +272,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 **What kman does.**
 
-- A show-once secret is only in the response to an htmx POST: never in a GET, a URL, a redirect, a cookie or a live event. A credential or an admin token goes one way and is never rendered back, not even after a validation error.
+- A show-once secret is only in the response to an htmx POST: never in a GET, a URL, a redirect, a cookie or a live event. A credential, an alert channel's address or an admin token goes one way and is never rendered back, not even after a validation error.
 - A user name, a password, a query or a fragment typed into a provider’s base URL is not rendered back either.
 - `Cache-Control: no-store` on every response. htmx keeps no history (`historyCacheSize` 0).
 - `no-store` does not stop the back/forward cache in Chrome, Edge or Safari, so kman's script removes the secret when its dialog closes and on `pagehide`, clears secret fields, and reloads a restored page, which shows the sign-in page after a sign-out.
@@ -288,7 +288,8 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestAPresetProviderIsConnectedInThreeStepsEachSavedOnItsOwn`, `TestWhatIsWrongWithACredentialIsSaidNextToItsFieldAndItIsNeverShown`, `TestAPasswordInABaseURLIsNotShownAgain`, `TestACredentialLeakIsAnsweredFromItsUpstream` | A credential typed into a step or a compromise is in no answer, refused or not, and not in the log; a plain form without the page’s script saves none; a first key and rotated ones are only in the modal | #159 |
 | `TestDashboardBrowserConnectsAProviderAndSeesItsFirstRequest`, `TestDashboardBrowserAnswersALeakedCredentialFromItsUpstream` | Through the real binary, the credential and each new secret are gone from the page once saved or closed, after Back and a reload too | #159 |
 | `TestCreatingACanaryIsReviewedThenShownOnceAsTheLinesToPlant`, `TestACanaryIsPlantedFromTheKeyList` | A canary's key is only in the modal of the answer to the confirmed form, within the lines to plant, which say nothing of what they are; a plain form without the page's script makes none | #161 |
-| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages, connecting a provider and credential compromise from the upstream pages, creating, using, arming again and revoking a canary, adding a known source, and the live feed and audit log while keys are used and admin tokens made, so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #160, #161 |
+| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages, connecting a provider and credential compromise from the upstream pages, creating, using, arming again and revoking a canary, adding a known source, and the live feed and audit log while keys are used and admin tokens made, so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #160, #161, #218 |
+| `TestAddingAChannelIsReviewedAndItsAddressIsNeverShown`, `TestAWebhooksSigningSecretIsShownOnce` | A channel's address is in no answer, refused or not, a plain form without the page's script adds none, and a webhook's signing secret is only in the modal of the answer that added it | #218 |
 
 **What is left.** The clipboard and its history, browser extensions, a password manager's offer to save what you pasted, the screen, and the browser's memory. A page restored from the back/forward cache is visible for the moment before it reloads (without secrets). `TestDashboardBackShowsNoSecret` runs this on the finished dialog in Chrome; the checks of Edge, Firefox and Safari were run on one script-inserted node.
 
@@ -409,15 +410,18 @@ A page that reads nothing holds one of its session’s 6 streams, and no event q
 
 - **Read** keys, spend, upstreams, incidents, events and the audit log, with client addresses only if `expose_client_addresses` is on.
 - **Add** upstreams and credentials, which carry no traffic until a key is made on them.
+- **Listen:** add an alert channel to an address of its own, and from then on receive what kman reports, among it key names, incident evidence with **client addresses** (even while `expose_client_addresses` is off), where canaries are planted and who changed what from where. The channel **stays after the session ends** ([ADR 0018](docs/adr/0018-the-dashboard-manages-alert-channels.md)).
+- **Silence:** remove your alert channels, so that nobody is told of anything that follows.
+- **Send:** make kman post a test alert to a channel, as often as it likes; and, having added a channel for it, to any `https` address or any `http` port of kman's own machine, learning how it answered.
 - **Spend your money:** create a key on an existing upstream, with no cap, and use it through the proxy; loosen any key's policy.
 - **Take over traffic:** rotate keys and see the new secrets; disable or revoke keys; run credential compromise with a credential of their own, so your apps' requests go to their account at the provider.
 - **Hide:** add known sources, answer "this was me", resolve incidents, reset or revoke a canary, or widen its ignore list.
 
-It cannot read a credential or an existing secret, change where an existing upstream sends requests, touch admin tokens, settings or alert channels, take a backup, prune, use the admin API or `/metrics`, or make another login link.
+It cannot read a credential, an existing secret or a channel's address, change where an existing upstream or channel sends, touch admin tokens or settings, take a backup, prune, use the admin API or `/metrics`, or make another login link.
 
 **How long.** Until 12 hours with no request, and never more than 7 days. A thief who keeps using it is stopped only by the 7 days, or by you.
 
-**How you end it.** `kman admin-token rotate <name>` (or `revoke`) ends every session and unused link of that token at once, live streams included. Restarting kman ends every session. Signing out ends only the session in that browser, which is the thief's too only if they copied your cookie. Then read `kman audit`: every change is there under the token's name, and undo what you did not do. **Ending the session undoes nothing**: a key the thief created works until it expires (up to the maximum key lifetime) or you revoke it, and a secret they saw by rotating a key works until you rotate that key again.
+**How you end it.** `kman admin-token rotate <name>` (or `revoke`) ends every session and unused link of that token at once, live streams included. Restarting kman ends every session. Signing out ends only the session in that browser, which is the thief's too only if they copied your cookie. Then read `kman audit`: every change is there under the token's name, and undo what you did not do, and run `kman channel list`: remove a channel you did not add, and add again any that is gone. **Ending the session undoes nothing**: a key the thief created works until it expires (up to the maximum key lifetime) or you revoke it, and a secret they saw by rotating a key works until you rotate that key again.
 
 **Evidence.**
 
@@ -427,6 +431,8 @@ It cannot read a credential or an existing secret, change where an existing upst
 | `TestEveryActionShowsTheCommandThatDoesIt`, `TestEveryChangeTheDashboardMakesHasACommandCase` | Confirming an action and running the command its confirmation shows leave the same audit log, so a session does nothing the command does not say | #157, extended by each page ticket |
 | `TestDashboardBrowserLeakResponse` | Through the real binary, a leak is answered from the incident's page, and every change is audited under the signed-in token's name | #157 |
 | `TestRevokeAndCompromiseNeedTheNameTyped` | Revoking and credential compromise change nothing without the name typed, checked by the server | #157 |
+| `TestRemovingAChannelNeedsItsNameTyped`, `TestAChannelIsToldBeforeItIsRemoved` | Removing a channel needs its name typed, checked by the server; it is told who is removing it before its address is wiped, and one that does not answer is removed all the same | #218 |
+| `TestAChangeOfAlertChannelsIsHigh` | Adding and removing a channel alert at high severity | #218 |
 | `TestSessionEndsWhenIdleOrOld` | 12 hours idle, 7 days old, on the test's clock | #155 |
 | `TestSignOutEndsTheSession` | The old cookie is refused | #155 |
 | `TestRotatingAnAdminTokenEndsItsSessionsAndLinks` | Rotation and revocation end them, and no other token's | #155 |
@@ -438,7 +444,7 @@ It cannot read a credential or an existing secret, change where an existing upst
 | `TestTheStreamsAreCapped` | 6 streams a session and 64 in all; a page's new stream replaces its old one; none while kman stops | #156 |
 | `TestAnAnswerOfAnEndedSessionIsShownOverThePage` | An ordinary request's 401 does the same as a stream's | #156 |
 
-**What is left.** A replayed cookie makes no new `dashboard.sign_in` entry, and its changes are audited under the same name, and often from the same loopback address, as yours. Some of what it can do alerts only at low severity: creating a key or a canary, changing a key's policy, **widening a canary's ignore list**, adding an upstream and acknowledging an incident. Set a channel's `min_severity` to low to hear of those.
+**What is left.** A change of channels is only as loud as the channels you had: a thief who adds one is heard by those that take high severity, and one who removes the only one is heard by its last alert, and not at all if it could not be delivered just then. A test alert is not audited. A replayed cookie makes no new `dashboard.sign_in` entry, and its changes are audited under the same name, and often from the same loopback address, as yours. Some of what it can do alerts only at low severity: creating a key or a canary, changing a key's policy, **widening a canary's ignore list**, adding an upstream and acknowledging an incident. Set a channel's `min_severity` to low to hear of those.
 
 ## Assumptions
 

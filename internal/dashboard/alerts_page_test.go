@@ -201,3 +201,32 @@ func TestRemovingAChannelNeedsItsNameTyped(t *testing.T) {
 		t.Errorf("the removal is not audited under the session's name: %v", d.actions())
 	}
 }
+
+// A removal could otherwise silence kman without a word leaving the machine, so
+// the channel hears of it first, while its address is still there.
+func TestAChannelIsToldBeforeItIsRemoved(t *testing.T) {
+	d := serveDashboard(t)
+	rec := newReceiver(t)
+	c := d.channelTo("ops", rec.url)
+	o := d.operator()
+	if got := o.post("/ui/alerts/"+c.ID+"/remove", url.Values{"confirm_name": {"op"}}); got.status != 400 || len(rec.received()) != 0 {
+		t.Fatalf("a refused removal said %d things (%d)", len(rec.received()), got.status)
+	}
+	o.post("/ui/alerts/"+c.ID+"/remove", url.Values{"confirm_name": {"ops"}})
+	said := rec.received()
+	if len(said) != 1 {
+		t.Fatalf("the removed channel heard %d things, want 1", len(said))
+	}
+	for _, want := range []string{"HIGH", "being removed", "ops", "owner", "127.0.0.1", "kman channel list"} {
+		if !strings.Contains(said[0], want) {
+			t.Errorf("the last word lacks %q:\n%s", want, said[0])
+		}
+	}
+
+	// A channel that does not answer is removed all the same.
+	rec.answers(http.StatusInternalServerError)
+	c = d.channelTo("broken", rec.url)
+	if got := o.post("/ui/alerts/"+c.ID+"/remove", url.Values{"confirm_name": {"broken"}}); got.status != 200 || len(d.channels()) != 0 {
+		t.Fatalf("remove: %d, %+v", got.status, d.channels())
+	}
+}

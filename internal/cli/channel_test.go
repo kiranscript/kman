@@ -21,6 +21,9 @@ type alerter struct{ err error }
 func (alerter) AlertAudit(*store.Tx, store.AuditEntry) error { return nil }
 func (alerter) Wake()                                        {}
 func (a alerter) Test(context.Context, string) error         { return a.err }
+func (alerter) Removing(context.Context, string, string, string) error {
+	return nil
+}
 
 func TestChannelAddAsksForTheAddressWithoutEchoAndNeverPrintsIt(t *testing.T) {
 	in := newInstall(t).loggedIn(t)

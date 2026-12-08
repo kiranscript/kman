@@ -206,7 +206,7 @@ _Avoid_: Notification, detection
 An alert about lifecycle news rather than a change or a use: a soft budget crossed, a month on course to pass its limit, a key about to expire, or an upstream that refused kman's credential. A channel takes warnings only if its lifecycle toggle is on.
 
 **Channel**:
-Where alerts are sent: a Slack address or a signed webhook, with the lowest severity it takes. Its address is sealed like a credential and never shown again.
+Where alerts are sent: a Slack address or a signed webhook, with the lowest severity it takes. Its address is sealed like a credential and never shown again. The dashboard calls it an alert channel.
 _Avoid_: Destination, integration, sink
 
 **Alert outbox**:
