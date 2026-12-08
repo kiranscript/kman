@@ -372,6 +372,11 @@ func (c *client) keyAction(ctx context.Context, id, action string, body any) (ad
 	return out, c.do(ctx, "POST", "/keys/"+url.PathEscape(id)+"/"+action, nil, body, &out)
 }
 
+func (c *client) PreviewKeyPolicy(ctx context.Context, req admin.PolicyPreviewRequest) (admin.PolicyPreview, error) {
+	var out admin.PolicyPreview
+	return out, c.do(ctx, "POST", "/keys/"+url.PathEscape(req.ID)+"/policy-preview", nil, req, &out)
+}
+
 func (c *client) UpdateKey(ctx context.Context, req admin.KeyUpdate) (admin.Key, error) {
 	var out admin.Key
 	return out, c.do(ctx, "PATCH", "/keys/"+url.PathEscape(req.ID), nil, req, &out)

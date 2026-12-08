@@ -25,6 +25,7 @@ type keyPageAdmin interface {
 	ListIncidents(context.Context, admin.IncidentQuery) (admin.IncidentList, error)
 	GetKey(context.Context, admin.KeyRef) (admin.Key, error)
 	UpdateKey(context.Context, admin.KeyUpdate) (admin.Key, error)
+	policyPreviewer
 	GetCanary(context.Context, admin.CanaryRef) (admin.Canary, error)
 	Places(context.Context, admin.PlaceQuery) (admin.KeyPlaces, error)
 	KeyCallers(context.Context, admin.KeyRef) (admin.KeyCallers, error)

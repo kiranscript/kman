@@ -180,7 +180,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	var updates *updateChecker
 	var proxyURL, dashboardURL, dashboardPort string // assigned after binding, before the first admin request
 	adminOpts := admin.Options{ProxyURL: func() string { return proxyURL }, DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
-		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo),
+		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo), TryPolicy: tryPolicy(reg, prices, s.now),
 		Spend: func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) }}
 	if cfg.UpdateCheck {
 		current, _, _, _ := stamp()

@@ -119,7 +119,24 @@ templ editReview(rows []changedSetting, warnings []editWarning, note string) {
 					for _, line := range w.lines {
 						<li>{ line }</li>
 					}
+					for _, r := range w.refused {
+						<li>
+							<strong>{ r.requests }</strong>
+							{ " " }
+							if r.before != "" {
+								{ r.before + " " }
+							}
+							@untrusted(r.name)
+							· { r.why }
+							if r.command != nil {
+								@command(r.command)
+							}
+						</li>
+					}
 				</ul>
+				if w.after != "" {
+					<p>{ w.after }</p>
+				}
 			</div>
 		</div>
 	}

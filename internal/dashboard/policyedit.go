@@ -233,7 +233,7 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, id string) {
 	case form.Get("step") == "save":
 		s.saveKey(w, r, p, form.Get("if_revision"))
 	default:
-		status, err := p.review()
+		status, err := p.review(r.Context(), s.auth)
 		if err != nil {
 			failed(err)
 			return
@@ -242,9 +242,14 @@ func (s *Server) editChange(w http.ResponseWriter, r *http.Request, id string) {
 	}
 }
 
+// A policyPreviewer says what a policy would refuse of what a key sends.
+type policyPreviewer interface {
+	PreviewKeyPolicy(context.Context, admin.PolicyPreviewRequest) (admin.PolicyPreview, error)
+}
+
 // review draws what the form comes to against the key as it stands: what changed
 // elsewhere, what is wrong, or what saving would change.
-func (p *editPage) review() (status int, err error) {
+func (p *editPage) review(ctx context.Context, previews policyPreviewer) (status int, err error) {
 	was, err := readPolicy(p.base.policy)
 	if err != nil {
 		return 0, err
@@ -272,7 +277,16 @@ func (p *editPage) review() (status int, err error) {
 		p.unchanged = true
 		return http.StatusOK, nil
 	}
-	c, err := p.confirmation(next, rows, expiry)
+	var preview admin.PolicyPreview
+	if len(rows) > 0 {
+		// A policy kman will not take is refused when it is saved, with why.
+		var ae *admin.Error
+		preview, err = previews.PreviewKeyPolicy(ctx, admin.PolicyPreviewRequest{ID: p.key.ID, Policy: next})
+		if err != nil && !(errors.As(err, &ae) && ae.Code == admin.CodeInvalid) {
+			return 0, err
+		}
+	}
+	c, err := p.confirmation(next, rows, expiry, preview)
 	if err != nil {
 		return 0, err
 	}
@@ -339,7 +353,7 @@ func (p *editPage) compare(was keyPolicy) bool {
 }
 
 // confirmation is the review of what saving would do.
-func (p *editPage) confirmation(next json.RawMessage, rows []changedSetting, expiry lifetime) (confirmation, error) {
+func (p *editPage) confirmation(next json.RawMessage, rows []changedSetting, expiry lifetime, preview admin.PolicyPreview) (confirmation, error) {
 	policy, ttl := "", expiry.flag
 	if len(rows) > 0 {
 		policy = string(next)
@@ -349,7 +363,7 @@ func (p *editPage) confirmation(next json.RawMessage, rows []changedSetting, exp
 		expires = p.now.Add(time.Duration(expiry.seconds) * time.Second)
 		rows = append(rows, changedSetting{"Expiry", exactTime(p.key.ExpiresAt), exactTime(expires) + ", " + expiry.words + " from when you save"})
 	}
-	warnings, risky, err := p.warnings(next, expires)
+	warnings, risky, err := p.warnings(next, expires, preview)
 	if err != nil {
 		return confirmation{}, err
 	}
@@ -381,6 +395,9 @@ type editWarning struct {
 	// term is a word of the glossary the warning uses, to explain beside it.
 	term  string
 	lines []string
+	// refused are requests that would be refused, and after what follows them.
+	refused []refusedLine
+	after   string
 }
 
 // riskAfterEdit says what a reason to be at risk means for the key being saved.
@@ -393,7 +410,7 @@ func riskAfterEdit(r admin.KeyRisk) string {
 
 // warnings are what to think about before saving next and expires. risky says the
 // save adds a reason for the key to be at risk.
-func (p *editPage) warnings(next json.RawMessage, expires time.Time) (out []editWarning, risky bool, err error) {
+func (p *editPage) warnings(next json.RawMessage, expires time.Time, preview admin.PolicyPreview) (out []editWarning, risky bool, err error) {
 	before, err := p.risksWith(p.key.Policy, p.key.ExpiresAt)
 	if err != nil {
 		return nil, false, err
@@ -416,7 +433,7 @@ func (p *editPage) warnings(next json.RawMessage, expires time.Time) (out []edit
 		if len(before) > 0 {
 			title = "Saving adds to why this is a"
 		}
-		out = append(out, editWarning{title, "Key at risk", added})
+		out = append(out, editWarning{title: title, term: "Key at risk", lines: added})
 	}
 	policy, err := readPolicy(next)
 	if err != nil {
@@ -424,6 +441,8 @@ func (p *editPage) warnings(next json.RawMessage, expires time.Time) (out []edit
 	}
 	if !p.metered() && (policy.DailyCapMicro > 0 || policy.MonthlyCapMicro > 0 || len(policy.AllowedModels) > 0) {
 		out = append(out, editWarning{title: "Every request will be refused", lines: []string{unmeteredWarning}})
+	} else if w, ok := refusedWarning(preview, p.upstream.Name); ok {
+		out = append(out, w)
 	}
 	return out, len(out) > 0, nil
 }
@@ -498,7 +517,7 @@ func (s *Server) saveKey(w http.ResponseWriter, r *http.Request, p *editPage, re
 		s.respond(w, r, "keys", v)
 	case errors.As(err, &ae) && ae.Code == admin.CodeConflict && readErr == nil && editable(p.key) && p.key.Revision != reviewed:
 		p.base.revision = reviewed
-		if _, err := p.review(); err != nil {
+		if _, err := p.review(r.Context(), s.auth); err != nil {
 			s.respond(w, r, "keys", s.errorView(r, err))
 			return
 		}

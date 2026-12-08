@@ -7,7 +7,13 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Before a change of policy is saved, kman says which of the key's requests of the last 7 days it would refuse, such as `GET /v1/models` or a model with no price once a spend cap is on, with the command that prices the model. The dashboard shows it in the review, and `kman key update --policy` prints it as a warning. The proxy's own rules judge the requests. `POST /admin/v1/keys/{id}/policy-preview` answers the same.
+
 ### Changed
+
+- An event's model is the one the request asked for, not the one the provider answered with (often a dated snapshot of it). A request that named none, such as `GET /v1/responses/<id>`, now has none.
 
 - `kman dashboard` prints the sign-in link alone when kman's admin listener is on this machine's loopback; the SSH tunnel, Safari and WSL notes follow only with the new `--remote` flag (which implies `--print-link`), in an SSH session, or when the admin address is not a loopback one. `kman init`'s Next list names `kman dashboard`, and `kman serve` logs `dashboard: run kman dashboard`.
 - A key's page and `kman key callers` stay fast for a key with hundreds of thousands of requests in a week (about 1.2 s down to under 50 ms with 200,000 on a slow machine). Who called a key is kept in a small table with the events and read from it, and a migration (0003) builds it from the events you have, so the first start after upgrading takes a moment longer on a large database. Turning on `expose_client_addresses` still reads the events, and is slower for such a key. ([ADR 0017](docs/adr/0017-a-keys-callers-are-read-from-buckets-kept-with-the-events.md))

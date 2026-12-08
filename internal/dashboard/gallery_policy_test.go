@@ -6,6 +6,7 @@ package dashboard
 import (
 	"encoding/json"
 	"net/url"
+	"strconv"
 
 	"github.com/kiranscript/kman/internal/admin"
 	"github.com/kiranscript/kman/internal/store"
@@ -70,6 +71,21 @@ func init() {
 		`!!document.querySelector('.pane-body .field-error')`))
 	at("key-edit-unchanged", reviewed("web-chat-prod", nil, `!!document.querySelector('.pane-body .form-problem')`))
 	at("key-edit-review", reviewed("support-bot", url.Values{"daily_cap": {"25"}, "monthly_cap": {"400"}, "models": {"gpt-5.4*"}, "ttl": {"90d"}}, policyReview))
+	at("key-edit-review-refuses", func(b *browser) {
+		d := serveInstall(b.t, proxyRules)
+		id := aKeyring(d)["support-bot"]
+		d.update(id, admin.KeyUpdate{Policy: json.RawMessage(`{}`)})
+		d.sent(id, 9, "GET /v1/models", "")
+		d.sent(id, 5, "POST /v1/chat/completions", "ft:gpt-4o-mini:acme-corporation:support-triage:9xQ2LmNz")
+		for i := range refusedShown {
+			d.sent(id, 1, "GET /v1/files/file-"+strconv.Itoa(i), "")
+		}
+		d.sent(id, 4, "POST /v1/chat/completions", "my-finetune-xyz")
+		b.signIn(d)
+		b.open(d, "/ui/keys/"+id+"/edit")
+		b.fill(url.Values{"daily_cap": {"5"}})
+		b.reviewPolicy(policyReview)
+	})
 	at("key-edit-review-at-risk", reviewed("support-bot", url.Values{"daily_cap": {""}, "cidrs": {""}}, policyReview))
 	at("key-edit-review-unmetered", reviewed("repo-bot", url.Values{"daily_cap": {"5"}}, policyReview))
 	at("key-edit-changed-elsewhere", func(b *browser) { changedUnder(b) })

@@ -20,6 +20,19 @@ func init() {
 				b.fill(url.Values{"models": {""}, "cidrs": {""}, "rpm": {"5"}})
 				b.reviewPolicy(policyReview)
 			}},
+		// The paths and models of what the key sent are the app's to choose.
+		hostilePage{name: "policy review, requests it would refuse", path: func(h hostileInstall) string { return page(h, "/edit") },
+			shows: []hostileField{hostileKeyName, hostileMethod, hostilePath},
+			reach: func(b *browser, _ hostileInstall) {
+				b.fill(url.Values{"paths": {"POST /v1/chat/completions"}})
+				b.reviewPolicy(policyReview)
+			}},
+		hostilePage{name: "policy review, models it would refuse", path: func(h hostileInstall) string { return page(h, "/edit") },
+			shows: []hostileField{hostileKeyName, hostileModel},
+			reach: func(b *browser, _ hostileInstall) {
+				b.fill(url.Values{"daily_cap": {"5"}})
+				b.reviewPolicy(policyReview)
+			}},
 		hostilePage{name: "policy form, payloads typed into it", path: func(h hostileInstall) string { return page(h, "/edit") },
 			shows: []hostileField{hostileKeyName},
 			reach: func(b *browser, _ hostileInstall) {

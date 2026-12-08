@@ -231,7 +231,7 @@ func TestDashboardHostileDataRunsNoScript(t *testing.T) {
 		t.Run(page.name, func(t *testing.T) {
 			t.Parallel()
 			b := openBrowser(t)
-			d := serveDashboard(t)
+			d := serveInstall(t, proxyRules)
 			h := seedHostile(t, d)
 			b.signIn(d)
 			asked := b.requests()

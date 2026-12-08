@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -689,13 +690,53 @@ func keyUpdate(ctx context.Context, c *call) error {
 		return c.explain(err, l)
 	}
 	req.ID = k.ID
+	// Judged before the change, against the policy the key has now.
+	var preview admin.PolicyPreview
+	var unchecked error
+	if req.Policy != nil {
+		preview, unchecked = cl.PreviewKeyPolicy(ctx, admin.PolicyPreviewRequest{ID: k.ID, Policy: req.Policy})
+	}
 	updated, err := cl.UpdateKey(ctx, req)
 	if err != nil {
 		return c.explain(err, l)
 	}
+	// On stderr, so that what a script reads is the answer alone.
+	if unchecked != nil {
+		fmt.Fprintf(c.env.Stderr, "kman could not check which of the key's requests its new policy refuses: %s\n", cleanDashboard(unchecked.Error()))
+	}
+	defer warnRefused(c.env.Stderr, preview, updated.Upstream)
 	if c.json {
 		return c.printJSON(updated)
 	}
 	fmt.Fprintf(c.env.Stdout, "Updated key %s. It expires %s.\n", keyLabel(updated), when(&updated.ExpiresAt))
 	return nil
+}
+
+// warnRefused says what the key has been sending that its new policy refuses.
+// The paths and models are the app's to choose.
+func warnRefused(w io.Writer, preview admin.PolicyPreview, upstream string) {
+	if preview.Requests == 0 {
+		return
+	}
+	made := fmt.Sprintf("%d requests", preview.Requests)
+	if preview.Requests == 1 {
+		made = "1 request"
+	}
+	if preview.Partial {
+		made = "at least " + made
+	}
+	fmt.Fprintf(w, "Warning: this key made %s in the last 7 days that its new policy refuses:\n", made)
+	for _, r := range preview.Refused {
+		what := cleanDashboard(r.Operation)
+		if r.Model != "" {
+			what = "model " + cleanDashboard(r.Model)
+		}
+		if what == "" {
+			what = "requests naming a model kman does not keep"
+		}
+		fmt.Fprintf(w, "  %d × %s: %s\n", r.Requests, what, r.Code)
+		if r.Code == "unknown_model_price" && r.Model != "" && !strings.HasPrefix(r.Model, "-") {
+			fmt.Fprintf(w, "      kman price set %s --upstream %s --input <dollars> --output <dollars> --max-output <tokens>\n", cleanDashboard(r.Model), upstream)
+		}
+	}
 }

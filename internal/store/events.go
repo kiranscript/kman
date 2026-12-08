@@ -544,3 +544,35 @@ func listEventsQuery(f EventFilter, limit int) (string, []any) {
 	}
 	return query + " ORDER BY e.id DESC LIMIT ?", append(args, limit)
 }
+
+// A RequestShape is what a number of a key's requests had in common: the method
+// and path, and the model asked for.
+type RequestShape struct {
+	Operation, Model string
+	Requests         int64
+}
+
+// ForwardedShapes are what the key's requests forwarded since then asked for,
+// from the newest most of them. partial says there were more.
+func (tx *Tx) ForwardedShapes(keyID string, since time.Time, most int) (shapes []RequestShape, partial bool, err error) {
+	res, err := tx.tx.QueryContext(tx.ctx, `SELECT COALESCE(operation, ''), COALESCE(model, ''), COUNT(*)
+		FROM (SELECT operation, model FROM events WHERE key_id = ?1 AND ts >= ?2 AND kind = 'request' ORDER BY ts DESC LIMIT ?3)
+		GROUP BY 1, 2`, keyID, toMilli(since), most+1)
+	if err != nil {
+		return nil, false, typed(err, "read what a key asked for")
+	}
+	defer res.Close()
+	var read int64
+	for res.Next() {
+		var s RequestShape
+		if err := res.Scan(&s.Operation, &s.Model, &s.Requests); err != nil {
+			return nil, false, typed(err, "read what a key asked for")
+		}
+		read += s.Requests
+		shapes = append(shapes, s)
+	}
+	if err := res.Err(); err != nil {
+		return nil, false, typed(err, "read what a key asked for")
+	}
+	return shapes, read > int64(most), nil
+}
