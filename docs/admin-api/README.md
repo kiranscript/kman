@@ -1072,7 +1072,7 @@ Response 200: [Whoami](#whoami).
 | `id` | integer | yes | A plain integer, as alerts and commands name it. |
 | `key_id` | string | yes |  |
 | `key_name` | string | no |  |
-| `known_source_candidates` | list of [KnownSourceCandidate](#knownsourcecandidate) | yes | The places the detections saw, which this was me can add as known sources. None for a canary. |
+| `known_source_candidates` | list of [KnownSourceCandidate](#knownsourcecandidate) | yes | The places the detections saw, which this was me can add as known sources. None for a canary, and none from a retired_secret detection. |
 | `last_fired_at` | string | yes |  |
 | `opened_at` | string | yes |  |
 | `quiet` | boolean | no | Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again. |
@@ -1296,6 +1296,7 @@ Response 200: [Whoami](#whoami).
 | `refused` | integer | yes | Requests kman refused from here. |
 | `requests` | integer | yes | Requests kman forwarded from here, and realtime sessions. |
 | `value` | string | yes | An ISO 3166-1 alpha-2 country code, an AS number, an IPv4 /24 or IPv6 /64 network, or a client: the User-Agent reduced to a product and major version, such as openai-python/3, or none. Empty for the other row. |
+| `without_secret` | integer | no | How many of the refused requests named the key without a working secret. Anyone who knows the key id can send those, so they show nothing about where the key is used from. |
 
 ### `PolicyPreview`
 

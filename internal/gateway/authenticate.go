@@ -12,6 +12,8 @@ import (
 
 // authenticate finds the request's key. A token's checksum is checked before
 // anything looks it up, and a key's state is told only to who holds its secret.
+// Whether a key id exists, and whether a secret was rotated out, is told to
+// nobody: only the event knows.
 func (g *Gateway) authenticate(x *exchange) *refusal {
 	tok, err := token.Parse(presentedKey(x.r.Header))
 	if err != nil || tok.Kind != token.VirtualKey {
@@ -23,7 +25,8 @@ func (g *Gateway) authenticate(x *exchange) *refusal {
 	}
 	now := g.opts.Now()
 	if !secretWorks(route.Key.Secrets, tok.Hash, now) {
-		return &refusal{code: codeInvalidKey}
+		attribute(x, route.Key, tok.Hash, now)
+		return &refusal{code: codeInvalidKey} // the same answer as for no such key
 	}
 	x.keyID = route.Key.ID // the secret is right, so the key is the one to name
 	switch {
@@ -44,6 +47,31 @@ func (g *Gateway) authenticate(x *exchange) *refusal {
 	}
 	x.route = route
 	return nil
+}
+
+// attribute records a refused secret against the key whose id it came with. The
+// id proves nothing, so the request is marked unproven, and nothing about the
+// answer changes. A canary is left out: its events say it was used, which takes
+// its secret.
+func attribute(x *exchange, k *registry.Key, hash token.Hash, now time.Time) {
+	if k.CredentialID == "" {
+		return
+	}
+	x.keyID, x.unproven = k.ID, true
+	x.rotatedAt = rotatedOut(k.Retired, hash, now)
+}
+
+// rotatedOut is when the secret of this hash was replaced, if it is one the key
+// has retired, and else zero. Like secretWorks it looks at every secret.
+func rotatedOut(retired []registry.RetiredSecret, hash token.Hash, now time.Time) time.Time {
+	var at time.Time
+	for i := range retired {
+		s := &retired[i]
+		if s.Hash.Equal(hash) && !now.Before(s.From) && now.Before(s.Until) {
+			at = s.ReplacedAt
+		}
+	}
+	return at
 }
 
 // secretWorks reports whether hash is a secret of the key, still in its

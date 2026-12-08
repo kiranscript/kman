@@ -163,6 +163,9 @@ templ keyPlaces(p *keyPage) {
 				@hint("Client")
 				calls itself.
 			</p>
+			if p.refusedWithoutSecret() {
+				<p class="footnote">Anyone who knows the key’s id, which is not a secret, can send a request without the secret. kman refuses it, and does not count the place as one the key is used from.</p>
+			}
 			for _, group := range placeKinds {
 				if shown, more := p.placesOf(group.kind); len(shown) > 0 {
 					@placeTable(p, group.title, group.column, shown, more)
@@ -223,7 +226,12 @@ templ placeTable(p *keyPage, title, column string, shown []placeSeen, more int) 
 							@relTime(place.LastSeen)
 						</td>
 						<td class="number">{ strconv.FormatInt(place.Requests, 10) }</td>
-						<td class={ "number", templ.KV("is-refused", place.Refused > 0) }>{ strconv.FormatInt(place.Refused, 10) }</td>
+						<td class={ "number", templ.KV("is-refused", place.Refused > 0) }>
+							{ strconv.FormatInt(place.Refused, 10) }
+							if place.WithoutSecret > 0 {
+								<span class="footnote">{ strconv.FormatInt(place.WithoutSecret, 10) } without the secret</span>
+							}
+						</td>
 					</tr>
 				}
 			</tbody>

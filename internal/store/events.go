@@ -14,7 +14,16 @@ type EventRow struct {
 	Time time.Time
 	Kind string // request, blocked or session
 	// KeyID is empty when the request presented no key kman could identify.
-	KeyID    string
+	KeyID string
+	// Unproven says the request named the key without a working secret, which
+	// anyone who knows the key's id can do. It is not kept in the events table:
+	// it keeps the request's places apart from those the key was used from, so
+	// that they are never taken for them (PlaceRow.Unproven).
+	Unproven bool
+	// SecretRotatedAt is set for a request that used a rotated-out secret: when
+	// it was replaced. It is not stored; the retired_secret rule reads it.
+	SecretRotatedAt time.Time
+
 	ClientIP string
 	Country  string
 	ASN      int64
@@ -534,11 +543,12 @@ func listEventsQuery(f EventFilter, limit int) (string, []any) {
 		add("e.id < ?", f.BeforeID)
 	}
 	query := `SELECT e.id, e.ts, COALESCE(e.key_id, ''), COALESCE(k.name, ''), e.kind, COALESCE(e.client_ip, ''), COALESCE(e.country, ''),
-			COALESCE(e.asn, 0), COALESCE(p.label, ''), COALESCE(e.upstream_id, ''), COALESCE(e.model, ''), COALESCE(e.operation, ''),
+			COALESCE(e.asn, 0), COALESCE(p.label, u.label, ''), COALESCE(e.upstream_id, ''), COALESCE(e.model, ''), COALESCE(e.operation, ''),
 			COALESCE(e.status, 0), COALESCE(e.blocked_code, ''), COALESCE(e.client, '')
 		FROM events e
 		LEFT JOIN virtual_keys k ON k.key_id = e.key_id
-		LEFT JOIN baseline_places p ON p.key_id = e.key_id AND p.kind = 'asn' AND p.value = CAST(e.asn AS TEXT)`
+		LEFT JOIN baseline_places p ON p.key_id = e.key_id AND p.kind = 'asn' AND p.value = CAST(e.asn AS TEXT)
+		LEFT JOIN baseline_places u ON u.key_id = e.key_id AND u.kind = 'asn' AND u.value = char(1) || CAST(e.asn AS TEXT)`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}

@@ -93,6 +93,7 @@ export function matches(d: Detection, e: RequestEvent): boolean {
   if (rule === 'new_country' && !seen.country) return false;
   if (rule === 'new_asn' && !seen.asn) return false;
   if (rule === 'new_client' && !seen.client) return false;
+  if (rule === 'retired_secret') return e.kind === 'refused' && e.refusal_code === 'invalid_key';
   if (rule === 'new_network') return inNetwork(e, d);
   if (!seen.country && !seen.asn) return rule === 'new_client';
   return true;

@@ -175,7 +175,10 @@ func (s *Server) apps(ctx context.Context, key admin.Key, sdkEnv string, seen []
 		// The secret must be shown whatever else fails.
 		s.log.Error("dashboard could not read the programs a key was used by")
 	}
-	for _, p := range places.Places[:min(len(places.Places), shownPrograms)] {
+	// A program that only ever came without a working secret is not one of the
+	// key's: anyone who knows the key's id can send one.
+	used := slices.DeleteFunc(places.Places, func(p admin.Place) bool { return p.Requests == 0 && p.Refused == p.WithoutSecret })
+	for _, p := range used[:min(len(used), shownPrograms)] {
 		name := p.Value
 		if slices.Contains(seen, name) {
 			name += " (seen in this incident)"

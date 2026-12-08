@@ -210,7 +210,7 @@ export interface Incident {
   /** Nothing has fired for an hour. */
   quiet?: boolean;
   severity: IncidentSeverity;
-  /** new_country, new_asn, new_network, new_client or canary, in the order they first fired. */
+  /** new_country, new_asn, new_network, new_client, retired_secret or canary, in the order they first fired. */
   rules: string[];
   detection_count: number;
   opened_at: string;
