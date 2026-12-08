@@ -12,7 +12,6 @@ import (
 func TestARotatedOutSecretUsedAgainOpensAnIncident(t *testing.T) {
 	t.Parallel()
 	p := behindKman(t, "generic-json-thrice")
-	id := p.h.showKey(t, "my-app").ID
 	old := p.secret
 	p.wantThing(old, "the secret before the rotation")
 
