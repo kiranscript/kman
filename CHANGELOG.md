@@ -7,6 +7,11 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **A rotated-out secret used again raises an incident.** The new detection rule `retired_secret` fires when a secret a rotation replaced is used while kman keeps its hash (30 days): high, and critical when the rotation answered an incident. The incident page, the alert and the terminal client say that the secret is refused already, and do not suggest rotating, which would end the secret in use. A key's policy turns it off with `"detect": {"retired_secret": false}`.
+- A refused request that names a real key id is recorded against that key in events and places, where it used to be `(no key)`; places say how many came **without the secret** (`without_secret` in the admin API). The caller is answered `invalid_key` as before. Since a key id is not a secret, these requests raise no location rule, make no place known, and do not change when a key was last seen. A canary's id with a wrong secret is still recorded against no key.
+
 ### Changed
 
 - `kman dashboard` prints the sign-in link alone when kman's admin listener is on this machine's loopback; the SSH tunnel, Safari and WSL notes follow only with the new `--remote` flag (which implies `--print-link`), in an SSH session, or when the admin address is not a loopback one. `kman init`'s Next list names `kman dashboard`, and `kman serve` logs `dashboard: run kman dashboard`.

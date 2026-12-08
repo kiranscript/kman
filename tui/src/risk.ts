@@ -66,6 +66,7 @@ const ruleWords: Record<string, string> = {
   new_network: 'new network',
   new_client: 'new client',
   canary: 'canary used',
+  retired_secret: 'retired secret used',
 };
 
 /** "new country", or the rule's own name for one this client does not know. */

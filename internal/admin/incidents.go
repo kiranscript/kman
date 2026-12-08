@@ -89,7 +89,7 @@ type IncidentDetail struct {
 	Incident
 	Detections []IncidentDetection    `json:"detections" doc:"What fired, oldest first, at most 100: the detections that escalated the incident (the first and the newest, if there are more), then the oldest and the newest of the rest. detection_count says how many there were."`
 	Actions    []AuditEntry           `json:"actions" doc:"The audit entries that carry the incident's id: its opening and escalations by system:detect, and what operators did about it. With the detections, the timeline."`
-	Candidates []KnownSourceCandidate `json:"known_source_candidates" doc:"The places the detections saw, which this was me can add as known sources. None for a canary."`
+	Candidates []KnownSourceCandidate `json:"known_source_candidates" doc:"The places the detections saw, which this was me can add as known sources. None for a canary, and none from a retired_secret detection."`
 	// AddressesWithheld says an address or network was left out.
 	AddressesWithheld bool `json:"addresses_withheld,omitempty" doc:"A client address or network was left out of the evidence because expose_client_addresses is off."`
 }
@@ -389,6 +389,11 @@ func candidates(ds []store.Detection, expose bool) []KnownSourceCandidate {
 		}
 	}
 	for _, d := range ds {
+		// Where a rotated-out secret came from is never somewhere to trust: its
+		// holder should not have it.
+		if d.Rule == RuleRetiredSecret {
+			continue
+		}
 		var ev store.Evidence
 		if json.Unmarshal([]byte(d.EvidenceJSON), &ev) != nil {
 			continue

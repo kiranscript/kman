@@ -39,6 +39,14 @@ func (p *incidentPage) responses() []response {
 	return []response{p.seen(), p.wasThisYou(), p.contain(), p.replace(), p.leaked(), p.close()}
 }
 
+// oldSecretOnly says all the incident saw is the use of secrets already rotated
+// out. kman refuses those, and the secret in use is another: containing and
+// replacing are not what answers it, and rotating would end the secret the apps
+// hold.
+func (p *incidentPage) oldSecretOnly() bool {
+	return len(p.detail.Rules) == 1 && p.detail.Rules[0] == admin.RuleRetiredSecret
+}
+
 // falsePositive says the operator has said nothing was wrong.
 func (p *incidentPage) falsePositive() bool {
 	return p.detail.Resolution == "false_positive"
@@ -74,6 +82,9 @@ func (p *incidentPage) wasThisYou() response {
 		r.done, r.says = true, line("No: resolved as confirmed.")
 	case p.resolved():
 		r.closed, r.says = true, line("The incident expired without an answer.")
+	case p.oldSecretOnly():
+		r.says = line("An app or machine of yours that still has the old secret? Give it the new one, and say so. If it is not yours, someone has a copy: find where they could have read it.")
+		r.offers = []offer{{action: "this-was-me", label: "Yes, this was me"}}
 	default:
 		r.says = line("A new office, server, VPN or program of yours? If so, say so. If not, contain the key.")
 		r.offers = []offer{{action: "this-was-me", label: "Yes, this was me"}}
@@ -112,6 +123,9 @@ func (p *incidentPage) contain() response {
 		r.done, r.says = true, line("The old secret was replaced, and no longer works.")
 	case p.falsePositive():
 		r.closed, r.says = true, line(nothingToDo)
+	case p.oldSecretOnly():
+		r.closed, r.says = true, line("Nothing to stop: kman already refuses the old secret. Disable the key only if you think the secret your apps use now leaked too.")
+		r.offers = []offer{disable}
 	case p.resolved():
 		r.says = line("The key can still be used. Disable it if it should not be: you can enable it again.")
 		r.offers = []offer{disable}
@@ -140,7 +154,9 @@ func (p *incidentPage) replace() response {
 		r.closed, r.says = true, line(nothingToDo)
 		return r
 	}
-	if p.resolved() {
+	if p.oldSecretOnly() {
+		r.closed, r.says = true, line("It has been replaced. Rotating again would end the secret your apps use now: do it only if that one leaked too. Revoke to end the key.")
+	} else if p.resolved() {
 		r.says = line("The key can still be used. Rotate it to give your app a new secret and keep the key and its history, or revoke it to end the key.")
 	} else {
 		r.says = line("Rotate to give your app a new secret and keep the key and its history. Revoke to end the key. Either resolves the incident as confirmed.")

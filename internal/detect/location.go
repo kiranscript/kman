@@ -56,7 +56,9 @@ const maxText = 64
 
 // ObservePlaces is the event writer's observer (events.Observer): it runs in the
 // transaction that stored a batch of events, with the places the batch gave
-// their keys for the first time, and raises the location rules for them. A
+// their keys for the first time. It raises retired_secret for the batch's uses of
+// rotated-out secrets, and the location rules for the new places. A request
+// without a working secret gives no key a new place (store.PlaceRow.Unproven). A
 // place is new exactly once, in the transaction that records it, so the
 // detection commits with the place or neither does.
 //
@@ -83,6 +85,9 @@ const maxText = 64
 // a rule that none of its key's earlier ones raised, or when it fires on an
 // incident gone quiet. The rest are counted on the incident.
 func (e *Engine) ObservePlaces(tx *store.Tx, rows []store.EventRow, fresh []store.NewPlace) error {
+	if err := e.observeRetired(tx, rows); err != nil {
+		return err
+	}
 	var keys []string
 	byKey := map[string][]store.NewPlace{}
 	freshOf := map[string][]store.NewPlace{} // every new place of a key, watched or not

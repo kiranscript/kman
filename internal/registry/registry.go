@@ -45,11 +45,15 @@ const (
 
 // Key is one virtual key as the request path reads it.
 type Key struct {
-	ID            string
-	Name          string
-	CredentialID  string // "" for a canary
-	Status        string
-	Secrets       []KeySecret // those that can authenticate: never a retired one
+	ID           string
+	Name         string
+	CredentialID string // "" for a canary
+	Status       string
+	Secrets      []KeySecret // those that can authenticate: never a retired one
+	// Retired are the secrets that were rotated out and whose hashes are still
+	// kept. None of them authenticates: they are here so that the use of one can
+	// be told apart from any other bad secret.
+	Retired       []RetiredSecret
 	ExpiresAt     time.Time
 	Policy        string // the policy as JSON, in the form policy.Normalize gives
 	PolicyVersion int
@@ -65,6 +69,16 @@ type Key struct {
 type KeySecret struct {
 	Hash       token.Hash
 	ValidUntil time.Time // when a grace period ends; zero for no limit
+}
+
+// RetiredSecret is the hash of a secret a rotation replaced.
+type RetiredSecret struct {
+	Hash token.Hash
+	// ReplacedAt is when the rotation that replaced it was made.
+	ReplacedAt time.Time
+	// It is retired from From, when it stopped working, until Until, when kman
+	// forgets it.
+	From, Until time.Time
 }
 
 // Route is what the request path needs to serve a key. Its pointers lead into

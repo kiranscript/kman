@@ -64,6 +64,10 @@ type Policy struct {
 // off.
 var LocationRules = []string{"new_country", "new_asn", "new_network", "new_client"}
 
+// KeyRules are the detection rules a key's detect may turn off: the location
+// rules, and retired_secret, the use of a rotated-out secret (#220).
+var KeyRules = append(slices.Clone(LocationRules), "retired_secret")
+
 // RuleEnabled reports whether the detection rule is on for this key: it is, unless
 // the policy turns it off.
 func (p Policy) RuleEnabled(rule string) bool {
@@ -193,8 +197,8 @@ func (p Policy) checkDetection() error {
 		if rule == "canary" {
 			return errors.New("detect: the canary rule cannot be turned off")
 		}
-		if !slices.Contains(LocationRules, rule) {
-			return fmt.Errorf("detect: no rule %q; the rules a key can turn off are %s", rule, strings.Join(LocationRules, ", "))
+		if !slices.Contains(KeyRules, rule) {
+			return fmt.Errorf("detect: no rule %q; the rules a key can turn off are %s", rule, strings.Join(KeyRules, ", "))
 		}
 	}
 	return nil
@@ -305,10 +309,10 @@ func decode(raw []byte) (Policy, error) {
 				p.Detect = map[string]bool{}
 			}
 			p.Detect[rule] = false
-		} else if rule != "canary" && !slices.Contains(LocationRules, rule) {
+		} else if rule != "canary" && !slices.Contains(KeyRules, rule) {
 			// A rule that is on is the default and is not kept, but it must exist
 			// (the canary rule is on, and always is).
-			return Policy{}, fmt.Errorf("the policy: detect: no rule %q; the rules a key can turn off are %s", rule, strings.Join(LocationRules, ", "))
+			return Policy{}, fmt.Errorf("the policy: detect: no rule %q; the rules a key can turn off are %s", rule, strings.Join(KeyRules, ", "))
 		}
 	}
 	if p.AllowedCIDRs, p.AllowedCountries, err = normalizeLocks(w.AllowedCIDRs, w.AllowedCountries); err != nil {

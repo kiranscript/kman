@@ -46,6 +46,13 @@ describe('flagOf', () => {
     for (const rule of ['new_country', 'new_asn', 'new_network', 'spike']) expect(matches(detection(1, rule, only), alike()), rule).toBe(false);
   });
 
+  it('matches a retired secret only to a refused invalid_key request from the same place', () => {
+    const old = detection(1, 'retired_secret', seen);
+    expect(matches(old, alike({ id: 1, kind: 'refused', refusal_code: 'invalid_key' }))).toBe(true);
+    expect(matches(old, alike({ id: 1, kind: 'forwarded', status: 200 }))).toBe(false);
+    expect(matches(old, alike({ id: 1, kind: 'refused', refusal_code: 'invalid_key', country: 'US' }))).toBe(false);
+  });
+
   it('never matches a detection that lacks what was new, or records nothing', () => {
     expect(matches(detection(1, 'new_country', { asn: 60729 }), alike())).toBe(false);
     expect(matches(detection(1, 'new_asn', { country: 'NL' }), alike())).toBe(false);

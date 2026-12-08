@@ -371,3 +371,9 @@ func (s *Server) keyChange(w http.ResponseWriter, r *http.Request, _ admin.Dashb
 		},
 	})
 }
+
+// refusedWithoutSecret says that some place has refusals of requests that named
+// the key without a working secret.
+func (p *keyPage) refusedWithoutSecret() bool {
+	return slices.ContainsFunc(p.places.Places, func(s admin.Place) bool { return s.WithoutSecret > 0 })
+}

@@ -65,7 +65,13 @@ func init() {
 			},
 		},
 		"rotate": {options: []string{"1h", "24h", "7d"}, secret: true,
-			confirm: func(p *incidentPage, t keyTarget) confirmation { return rotateConfirmation(t, p.option) },
+			confirm: func(p *incidentPage, t keyTarget) confirmation {
+				c := rotateConfirmation(t, p.option)
+				if p.oldSecretOnly() {
+					c.does = append([]string{"The old secret this incident saw is refused already. This replaces the secret your apps use now."}, c.does...)
+				}
+				return c
+			},
 			do: func(s *Server, ctx context.Context, p *incidentPage, _ url.Values, incident int64) (outcome, error) {
 				secrets, err := s.rotate(ctx, p.key, p.option, incident, p.programs())
 				return outcome{secrets: secrets}, err
@@ -185,6 +191,8 @@ func thisWasMeConfirmation(p *incidentPage, t keyTarget) confirmation {
 		seen = append(seen, candidateWords(candidate))
 	}
 	switch {
+	case p.oldSecretOnly():
+		c.does = append(c.does, "Adds no known source: another use of an old secret raises an incident again.")
 	case !add:
 		c.does = append(c.does, "Adds no known source: the same places can raise a detection again.")
 		if len(p.detail.Candidates) > 0 {

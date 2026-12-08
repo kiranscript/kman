@@ -64,11 +64,12 @@ func sentence(s string) string {
 // ruleWords are the detection rules in plain words, as the terminal client has
 // them (tui/src/risk.ts). A rule kman learns later goes by its own name.
 var ruleWords = map[string]string{
-	admin.RuleNewCountry: "new country",
-	admin.RuleNewASN:     "new network operator",
-	admin.RuleNewNetwork: "new network",
-	admin.RuleNewClient:  "new client",
-	admin.RuleCanary:     "canary used",
+	admin.RuleNewCountry:    "new country",
+	admin.RuleNewASN:        "new network operator",
+	admin.RuleNewNetwork:    "new network",
+	admin.RuleNewClient:     "new client",
+	admin.RuleCanary:        "canary used",
+	admin.RuleRetiredSecret: "retired secret used",
 }
 
 func ruleText(rule string) string {
