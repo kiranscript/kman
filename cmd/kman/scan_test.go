@@ -44,7 +44,7 @@ type scanOutput struct {
 	} `json:"findings"`
 }
 
-func TestScanFindsAKeyInADirectoryOfflineAndNamesTheKeyToRevoke(t *testing.T) {
+func TestScanFindsAKeyInADirectoryOfflineAndSaysWhichKeyItIs(t *testing.T) {
 	dir := t.TempDir()
 	secret, id := mintKey(t, false)
 	write(t, filepath.Join(dir, "app", ".env"), "# keys\nOPENAI_API_KEY="+secret+"\n")
@@ -63,6 +63,47 @@ func TestScanFindsAKeyInADirectoryOfflineAndNamesTheKeyToRevoke(t *testing.T) {
 	}
 	if strings.Contains(out+stderr.String(), secret[len("kmn_")+9:][:12]) {
 		t.Errorf("scan printed the secret:\n%s", out)
+	}
+}
+
+// A secret scan finds may be one a rotation already replaced. Revoking the key,
+// or rotating it again, would stop the secret the app uses now.
+func TestScanAdvisesCheckingForARotationBeforeRotatingAndRevokingOnlyAnUnneededKey(t *testing.T) {
+	secret, id := mintKey(t, false)
+	s, stdout, _ := testSys(t, nil)
+	s.stdin = strings.NewReader(secret)
+	run(t.Context(), []string{"scan", "-"}, s)
+	out := stdout.String()
+	for _, want := range []string{
+		"  kman key show " + id + "\n  kman key rotations " + id + "\n",
+		"do not rotate it again",
+		"kman key rotate <key id>",
+		"--grace",
+		"kman key revoke <key id> only if the key is no longer needed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if check, act := strings.Index(out, "kman key rotations <key id>"), strings.Index(out, "kman key rotate <key id>"); check < 0 || check > act {
+		t.Errorf("the check does not come before the rotation:\n%s", out)
+	}
+}
+
+// A child key expires by itself, and its key id is nothing to rotate or revoke.
+func TestScanTellsNobodyToEndAChildKey(t *testing.T) {
+	secret, id := mintKey(t, true)
+	s, stdout, _ := testSys(t, nil)
+	s.stdin = strings.NewReader(secret)
+	run(t.Context(), []string{"scan", "-"}, s)
+	out := stdout.String()
+	if !strings.Contains(out, "expires by itself") {
+		t.Errorf("output does not say a child key expires:\n%s", out)
+	}
+	for _, no := range []string{"kman key rotate", "kman key revoke", "kman key show " + id} {
+		if strings.Contains(out, no) {
+			t.Errorf("output says %q of a child key:\n%s", no, out)
+		}
 	}
 }
 

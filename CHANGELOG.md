@@ -20,6 +20,7 @@ All notable changes to kman are recorded here. The format follows
 
 ### Fixed
 
+- `kman scan` told you to revoke each key it found, which took down an app already moved to a new secret. It now says to check `kman key show` and `kman key rotations` first, to rotate only a key not rotated since the secret got out, and to revoke only a key nothing needs. It gives no command for a child key, which expires by itself.
 - A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.
 
 ### Security

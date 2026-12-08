@@ -72,10 +72,12 @@ func TestScanNamesTheRealKeyAndRevokingItEndsIt(t *testing.T) {
 	os.WriteFile(file, []byte("Authorization: Bearer "+p.secret+"\n"), 0o600)
 
 	stdout, _, code := p.h.run(t, "scan", file)
-	if code != 3 || !strings.Contains(stdout, "kman key show "+id) {
+	if code != 3 || !strings.Contains(stdout, "kman key show "+id) || !strings.Contains(stdout, "kman key rotations "+id) {
 		t.Fatalf("scan: exit %d:\n%s", code, stdout)
 	}
 	// The id the scan printed is the one to act on.
+	p.h.mustRun(t, "key", "show", id)
+	p.h.mustRun(t, "key", "rotations", id)
 	p.h.mustRun(t, "key", "revoke", id)
 	resp, body := p.send("POST", "/v1/things", strings.NewReader("{}"))
 	wantError(t, resp, body, 401, "key_revoked")

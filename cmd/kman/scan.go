@@ -148,11 +148,26 @@ func (sc *scanner) fail(err error) {
 	fmt.Fprintln(sc.stderr, "kman scan:", err)
 }
 
+// scanAdvice is what to do about a virtual key that was found. Scan is offline, so
+// it cannot say whether the secret still works. It sends the operator to check
+// before acting: rotating a key a second time ends the secret its apps use now,
+// and revoking it cannot be undone.
+const scanAdvice = `Check each key before changing it: kman key show <key id> says whether it is already revoked or expired,
+and kman key rotations <key id> lists its rotations, with when each old secret stops working.
+  - Rotated since the secret got to where it was found: it is replaced already, so do not rotate it again.
+    That would stop the secret your app uses now.
+  - Otherwise: kman key rotate <key id> gives the key a new secret and ends the old one at once. Give
+    --grace 1h to move your app over first; the old secret keeps working until the grace ends.
+  - Run kman key revoke <key id> only if the key is no longer needed: it cannot be undone.`
+
 func (sc *scanner) print() {
-	var ids []string
+	var ids []string // of virtual keys
+	child := false
 	for _, f := range sc.report.Findings {
 		fmt.Fprintf(sc.stdout, "%s:%d:%d: %s %s\n", f.Source, f.Line, f.Column, f.Label, f.Redacted)
-		if !slices.Contains(ids, f.KeyID) {
+		if f.Severity == detect.Low {
+			child = true
+		} else if !slices.Contains(ids, f.KeyID) {
 			ids = append(ids, f.KeyID)
 		}
 	}
@@ -165,9 +180,15 @@ func (sc *scanner) print() {
 		return
 	}
 	fmt.Fprintf(sc.stdout, "\n%d kman %s found in %d %s.\n", len(sc.report.Findings), plural(len(sc.report.Findings), "key", "keys"), sc.report.Scanned, files)
-	fmt.Fprintln(sc.stdout, "Each key id above names a key. For each, run kman key show <key id> to see it, and kman key revoke <key id> to end it.")
+	if child {
+		fmt.Fprintln(sc.stdout, "A child key is short-lived and expires by itself: there is nothing to end.")
+	}
+	if len(ids) == 0 {
+		return
+	}
+	fmt.Fprintln(sc.stdout, scanAdvice)
 	for _, id := range ids {
-		fmt.Fprintf(sc.stdout, "  kman key show %s\n", id)
+		fmt.Fprintf(sc.stdout, "  kman key show %s\n  kman key rotations %s\n", id, id)
 	}
 }
 

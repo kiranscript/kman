@@ -16,14 +16,21 @@ path/to/repo/deploy/.env:3:16: virtual key kmn_Ab3dE6gH_…
 path/to/repo/web/app.js:9:22: child key (short-lived) ek_kmn_Zy9xW8vU_…
 
 2 kman keys found in 214 files.
-Each key id above names a key. For each, run kman key show <key id> to see it, and kman key revoke <key id> to end it.
+A child key is short-lived and expires by itself: there is nothing to end.
+Check each key before changing it: kman key show <key id> says whether it is already revoked or expired,
+and kman key rotations <key id> lists its rotations, with when each old secret stops working.
+  - Rotated since the secret got to where it was found: it is replaced already, so do not rotate it again.
+    That would stop the secret your app uses now.
+  - Otherwise: kman key rotate <key id> gives the key a new secret and ends the old one at once. Give
+    --grace 1h to move your app over first; the old secret keeps working until the grace ends.
+  - Run kman key revoke <key id> only if the key is no longer needed: it cannot be undone.
   kman key show Ab3dE6gH
-  kman key show Zy9xW8vU
+  kman key rotations Ab3dE6gH
 ```
 
 - **It works offline.** There is no server to ask and no login: it runs on a laptop or a CI runner that never had kman installed. It cannot say whether a key is still live; the key id it prints is what you look up on the machine that runs kman.
 - **A match is confirmed by its checksum.** The [published pattern](../v0.1.0-scope.md#looking-for-leaked-keys) finds anything shaped like a key, and the checksum inside every key (ADR 0001) decides whether it is one. A string that only looks like a key is not reported, and nothing a key's secret could be mistaken for is either.
-- **It never prints a secret.** A finding is the file, the line and column, the kind, and the key's prefix and id. The id is not secret: it names the key to revoke. A finding in `--json` holds the same.
+- **It never prints a secret.** A finding is the file, the line and column, the kind, and the key's prefix and id. The id is not secret: it names the key. A finding in `--json` holds the same.
 - **A child key is lower severity.** A child key (`ek_kmn_…`) lives 60 seconds and one session, so it is reported at `low` severity as "child key (short-lived)"; a virtual key is `high`. Both count as a finding.
 - **Admin tokens (`kma_…`) are not matched.** The pattern is for keys an app holds. Look for a leaked admin token with `grep -r kma_`, and rotate it with `kman admin-token rotate`.
 - **What it reads.** Every regular file, binary files included (the checksum keeps false matches away). It does not follow symlinks. A file it cannot read is named on standard error, and then the exit code is 1 unless it also found a key: a scan that missed a file did not find nothing. To search history, pipe it in: `git log -p --all | kman scan -`.
@@ -38,7 +45,16 @@ Run it in CI to stop a key reaching a repository:
 kman scan . || { echo "a kman key is in this tree"; exit 1; }
 ```
 
-If it finds a key that was ever live, treat it as leaked: `kman key rotate <key id> --grace 0` (or `kman key revoke <key id>`) ends the old secret, as [Rotating keys](rotation.md) explains.
+### What to do with a finding
+
+A secret that got into a file or a history it should not be in has leaked. Scan cannot tell whether that secret still works, so look before you change anything:
+
+1. `kman key show <key id>`. A revoked or expired key needs nothing. A [canary](canaries.md) you planted is meant to be where you put it.
+2. `kman key rotations <key id>`. If the key was rotated **after** the secret got to where scan found it, that secret is replaced: **do not rotate again**. A second rotation ends the secret your app uses now. The old secret stops at the time under `OLD SECRET WORKS UNTIL`, and a use of it after that [raises an incident](incidents.md#an-old-secret-used-again).
+3. Otherwise, `kman key rotate <key id>`. The key keeps its id, policy, spend and history, and gets a new secret. The old one stops at the next request, so your app fails until it has the new one; `--grace 1h` keeps both working while you move it, and keeps the leaked one working that long too ([Rotating keys](rotation.md)).
+4. `kman key revoke <key id>` only if nothing needs the key any more. It cannot be undone.
+
+If the leaked thing was a real provider key, not a kman key, see [Replace a leaked credential](rotation.md#replace-a-leaked-credential).
 
 ## Other secret scanners
 
