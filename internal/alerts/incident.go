@@ -37,9 +37,12 @@ func (s *Service) AlertIncident(tx *store.Tx, change string, inc store.Incident,
 	}
 	var ev store.Evidence
 	if err := json.Unmarshal([]byte(det.EvidenceJSON), &ev); err == nil {
-		if strings.HasPrefix(det.Rule, "new_") {
+		switch {
+		case strings.HasPrefix(det.Rule, "new_"):
 			a.Evidence = locationFacts(ev)
-		} else {
+		case det.Rule == ruleRetiredSecret:
+			a.Evidence = retiredFacts(ev)
+		default:
 			a.Evidence = evidenceFacts(ev)
 		}
 	}
@@ -51,7 +54,27 @@ func (s *Service) AlertIncident(tx *store.Tx, change string, inc store.Incident,
 		"kman key rotate " + inc.KeyID + " --incident " + id,
 		"kman incident this-was-me " + id,
 	}
+	// All it saw is a secret that is refused already, and rotating would end the
+	// one in use now.
+	if rules := inc.Rules(); len(rules) == 1 && rules[0] == ruleRetiredSecret {
+		a.Commands = []string{
+			"kman incident show " + id,
+			"kman incident ack " + id,
+			"kman key rotations " + inc.KeyID,
+		}
+	}
 	return s.NotifyTx(tx, a)
+}
+
+// ruleRetiredSecret is detect's rule for the use of a rotated-out secret.
+const ruleRetiredSecret = "retired_secret"
+
+// retiredFacts lays out the use of a rotated-out secret: which, then where the
+// request came from.
+func retiredFacts(ev store.Evidence) []Fact {
+	rest := ev
+	rest.Observed = ""
+	return append(appendLong(nil, "Old secret", ev.Observed), evidenceFacts(rest)...)
 }
 
 // locationFacts lays out a location rule's detection (#89): the new place first,

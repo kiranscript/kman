@@ -127,6 +127,8 @@ func looksLike(e admin.Event, d admin.IncidentDetection) bool {
 		d.Rule == admin.RuleNewASN && seen.ASN == 0,
 		d.Rule == admin.RuleNewClient && seen.Client == "":
 		return false
+	case d.Rule == admin.RuleRetiredSecret:
+		return e.Kind == admin.EventRefused && e.RefusalCode == "invalid_key"
 	case d.Rule == admin.RuleNewNetwork:
 		return inNetwork(e.ClientAddress, seen.Network)
 	case seen.Country == "" && seen.ASN == 0:

@@ -131,6 +131,21 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 - **The `User-Agent` is still forwarded to the upstream as the app sent it,** as before: kman's header stripping removes a key at the start of a header's value (see above), not one inside a longer one. That is the app's own header going to the provider it chose, and not something kman records.
 - **A request with no key costs a little more.** Its client is reduced, in about 60 nanoseconds for a real `User-Agent` (`BenchmarkClientOf`; `BenchmarkBadKey` builds its gateway without an event bus, so it does not reach the reduction); the made-up key itself still costs nothing further (`BenchmarkBadKey`).
 
+### A key id without its secret
+
+A key id is in every token, in events, alerts, metrics labels and commands, and is not a secret. Since #220 a refused request that names one is recorded against that key, so that a rotated-out secret used again is seen as the key's. What someone who holds only an id must not be able to do, and how it is stopped:
+
+| Attempt | What kman does | Test |
+|---|---|---|
+| Learn from the answer whether the id exists, or whether a secret was rotated out | The same `invalid_key`, headers included; only the event differs | `TestARefusedSecretIsAttributedToItsKeyAndAnsweredLikeAnyBadKey` |
+| Raise `new_country` and the other location rules, to bury a real alert | The places of these requests are rows of their own and are never new | `TestARequestWithoutTheSecretNeitherRaisesALocationRuleNorTeachesAPlace` |
+| Visit from a place first, so that a later theft from it is quiet | A place seen without the secret is still new when the secret is used from it, and is never usual | the same test |
+| Fill the 1,000 places a key keeps, past which none is new | They are counted apart | `TestPlacesWithoutTheSecretDoNotUseUpTheKeysPlaces` |
+| Fire a canary | A wrong secret for a canary is recorded against no key | `TestAWrongSecretForACanaryIsNobodysEvent` |
+| Be offered as a known source | They raise no detection, and a `retired_secret` detection offers none | `TestWhatAUseWithoutTheSecretShows` |
+
+**What is left.** Someone who knows an id can add refused entries to that key's events, places and callers, with any program name they like, from any address they have. The pages and `kman key places` say how many came without the secret; the callers table of the last 7 days does not, and 50 such callers push older ones off its first page. The limit on invalid keys from one address (30 a minute) bounds the rate. The request does not change **last seen**. A known id's refusal is looked up in the GeoIP database and compared with the retired hashes, which an unknown id's is not: a difference of microseconds that a network's jitter hides, and which a wrong secret for a real id already had in part.
+
 ### What the location rules reveal and miss
 
 **What kman does.** After a key's learning period (7 days from its first forwarded request, by default), the first use from a country, ASN, network or client the key has never been used from raises a detection on its incident and an alert ([ADR 0015](docs/adr/0015-the-location-rules-run-in-the-transaction-that-records-a-new-place.md)). A refused request counts. The detection runs in the event writer's transaction, off the request path.
@@ -389,16 +404,15 @@ A page that reads nothing holds one of its session’s 6 streams, and no event q
 - Every action is a confirmation that says what it does, what it spares, whether it can be undone, and the command that does the same. A test runs each beside its command and compares what they leave in the audit log ([A stolen session](#a-stolen-session)).
 - A confirmation that adds known sources (**This was me**) carries what it listed, and the change is refused, with nothing done and the incident open, if the incident has seen another place since. Without that the command added every place the incident had seen when it ran: a thief using the key from somewhere new while the operator read it had that place made known, for one key or for every key, by the operator’s click (the review’s S-2).
 - A policy edit is held to the revision it was reviewed at, revoking and credential compromise need the name typed, and the server checks it.
-- A hint says what kman does and not what it will: **Retired secret** said that any use of one raises an alert, which no code does, and no longer does (the review’s L-1).
+- A hint says what kman does and not what it will: **Retired secret** said that any use of one raises an alert before any code did (the review’s L-1). The rule `retired_secret` now does ([a key id without its secret](#a-key-id-without-its-secret)).
 
 **Evidence.**
 
 | Test | Proves | Ticket |
 |---|---|---|
 | `TestThisWasMeAddsOnlyWhatItsConfirmationListed` | A place the incident sees after the confirmation is drawn is refused, with no known source added and the incident open; opened again, the confirmation lists it and adds it | v0.3.0 review |
-| `TestNothingPromisesAnAlertForARetiredSecretUntilTheRuleExists` | Neither the hint nor `GLOSSARY.md` promises it. Take the test out when the rule “Retired secret used” (SPEC §10) is built | v0.3.0 review |
 
-**What is left.** The admin command and `kman incident this-was-me` still add every place the incident has seen when they run: a terminal asks about the places it listed, and a thief’s detection in between is added with them. The hold is the dashboard’s, and between its last read and the command’s transaction there are milliseconds, not the minutes a person takes. Other confirmations act on the state at the time of the POST: a credential compromise rotates every key then on the credential, and says which in the modal that shows the new secrets. Five claims the pages make about alerts, repeats, expiry, canaries and known sources were checked against the code (the 10-minute throttle of a canary’s alerts, that acknowledging stops repeats, that an acknowledged incident never expires, that a known source never silences a canary, the retired secret); only the last did not hold. The rest of the pages’ sentences were not.
+**What is left.** The admin command and `kman incident this-was-me` still add every place the incident has seen when they run: a terminal asks about the places it listed, and a thief’s detection in between is added with them. The hold is the dashboard’s, and between its last read and the command’s transaction there are milliseconds, not the minutes a person takes. Other confirmations act on the state at the time of the POST: a credential compromise rotates every key then on the credential, and says which in the modal that shows the new secrets. Five claims the pages make about alerts, repeats, expiry, canaries and known sources were checked against the code (the 10-minute throttle of a canary’s alerts, that acknowledging stops repeats, that an acknowledged incident never expires, that a known source never silences a canary, the retired secret); only the last did not hold, until `retired_secret` was built. The rest of the pages’ sentences were not.
 
 ### A stolen session
 

@@ -1191,7 +1191,7 @@
             "type": "string"
           },
           "known_source_candidates": {
-            "description": "The places the detections saw, which this was me can add as known sources. None for a canary.",
+            "description": "The places the detections saw, which this was me can add as known sources. None for a canary, and none from a retired_secret detection.",
             "items": {
               "$ref": "#/components/schemas/KnownSourceCandidate"
             },
@@ -1952,6 +1952,11 @@
           "value": {
             "description": "An ISO 3166-1 alpha-2 country code, an AS number, an IPv4 /24 or IPv6 /64 network, or a client: the User-Agent reduced to a product and major version, such as openai-python/3, or none. Empty for the other row.",
             "type": "string"
+          },
+          "without_secret": {
+            "description": "How many of the refused requests named the key without a working secret. Anyone who knows the key id can send those, so they show nothing about where the key is used from.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [

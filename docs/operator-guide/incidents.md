@@ -83,6 +83,24 @@ The **Audit log** shows every change as `kman audit --follow` does, with who mad
 
 Needs attention also lists **models without a price**, those kman refused a key with a spend cap or a model list for, each with the [`kman price set`](../cli.md#kman-price-set) command to run (the dashboard sets no price), and says when kman's price data is more than 60 days old.
 
+## An old secret used again
+
+After a [rotation](rotation.md), kman keeps the replaced secret's hash for 30 days. A request that uses it is refused with `invalid_key`, as any bad key is, and raises `retired_secret` on the key's incident, once the grace period (if any) is over:
+
+| Rule | Fires on | Severity |
+|---|---|---|
+| `retired_secret` | a rotated-out secret, while kman keeps its hash | high, or critical when the rotation answered an incident |
+
+It means someone still holds the old secret. It also shows the rotation worked: the secret opens nothing.
+
+- **If it is yours** (an app, a cron job or a laptop you forgot), give it the new secret and run `kman incident this-was-me <id>`. No known source is added: another use raises an incident again.
+- **If it is not,** someone has a copy. Find where they could have read it, and what else was kept there.
+- **Do not rotate for this alone.** The old secret is refused already; `kman key rotate` would end the secret your apps use now. Rotate (or disable) only if you think that one leaked too. `kman key rotations <key>` shows when the old secret was replaced.
+
+No learning period and no known source silences it. A key's policy can turn it off: `kman key update my-app --policy '{"detect":{"retired_secret":false}}'`.
+
+A request that names a key's id with any other wrong secret is also recorded against the key (`kman events --key my-app`, `kman key places my-app`), but raises nothing. A key id is not a secret, so where such a request came from is not counted as somewhere the key is used from.
+
 ## Location rules
 
 A leaked key turns up somewhere it has never been. kman keeps the **places** each key is used from (`kman key places`), and once a key has been **learned**, the first use from a place it has never been used from is a detection on its incident:
@@ -100,7 +118,7 @@ Severities are fixed. They compare against the key's places, not against rate or
 - **A refused request counts.** A request an address lock refused, from a place the key has never been used from, raises the rule too, and the detection says it was refused and why. A lock that stops a leak still tells you the key turned up.
 - **The first place of a kind counts too, once learned.** A key used only on a private network has no country, so a thief abroad is its first, and that is raised. The places of the request that started learning, and anything seen while learning, are the baseline. It follows that **adding a GeoIP database after your keys have finished learning raises one incident per key, with the new country and new ASN rules,** at its next request, and upgrading from a build that recorded no [clients](../../GLOSSARY.md) raises one new client per key. Resolve each with `kman incident this-was-me <id>`, and [install GeoIP before you create keys](geoip.md#geoip-and-the-location-rules).
 - **Known sources silence what they name.** A [known source](#known-sources) that is a CIDR containing the request's address silences everything new about the request. A country silences only a new country, an ASN only a new ASN, and a client only a new client: a known country does not hide a new ASN or client from the same request, and only a CIDR hides a new network. The request's places are still recorded, so they are not new the next time either.
-- **Turn a rule off for one key** in its policy: `kman key update my-app --policy '{"detect":{"new_client":false}}'` (`new_country`, `new_asn`, `new_network`, `new_client`). A canary has no rules to turn off and is not watched by these: its use is its own critical rule.
+- **Turn a rule off for one key** in its policy: `kman key update my-app --policy '{"detect":{"new_client":false}}'` (`new_country`, `new_asn`, `new_network`, `new_client`, and `retired_secret` [above](#an-old-secret-used-again)). A canary has no rules to turn off and is not watched by these: its use is its own critical rule.
 - **One alert for one request.** A request that is new in several ways at once (a thief's first request usually is) is one alert for the highest severity, and its incident lists every rule that fired. A flood of new places at one key (rotating proxies) is bounded: past 100 requests of a key in one batch of events as they are written (500, or up to 10,000 after a failed write), only a rule not yet raised in the batch is raised again, and every place is still recorded.
 
 The alert says which key, what is new with its label (an AS's organisation), the places the key normally uses (its busiest three of that kind and how many more), where the request came from, and how to contain it:

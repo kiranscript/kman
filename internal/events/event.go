@@ -26,10 +26,19 @@ type Event struct {
 	Kind Kind
 	// KeyID is the virtual key's id, or empty when the request presented no key
 	// that kman could identify.
-	KeyID    string
-	ClientIP netip.Addr // the zero Addr for a Unix socket
-	Country  string     // ISO 3166-1 alpha-2, empty until a GeoIP database is configured
-	ASN      int64      // 0 when unknown
+	KeyID string
+	// Unproven says the request named KeyID with a secret that is not one of its
+	// working ones. A key id is not a secret, so such a request is recorded as
+	// the key's and shows nothing about who uses it.
+	Unproven bool
+	// SecretRotatedAt is when the rotation that replaced the secret the request
+	// presented was made. It is zero unless that secret was rotated out and its
+	// hash is still kept, and then the request is Unproven too. Neither field is
+	// stored with the event.
+	SecretRotatedAt time.Time
+	ClientIP        netip.Addr // the zero Addr for a Unix socket
+	Country         string     // ISO 3166-1 alpha-2, empty until a GeoIP database is configured
+	ASN             int64      // 0 when unknown
 	// Client is what called: the User-Agent reduced by ClientOf to a product and
 	// its major version, such as openai-python/3, or none. It is the one header an
 	// event keeps, and only as that reduction (ADR 0012): the header itself is

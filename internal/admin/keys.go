@@ -630,22 +630,39 @@ func keyDTO(k store.VirtualKey, now time.Time, names keyNames) (Key, error) {
 
 // publishedKey is the row as the request path reads it, with the hashes of the
 // secrets that can authenticate it, so a request needs no store read. A retired
-// secret never authenticates, so it stays in the store.
+// secret never authenticates: its hash goes apart, only so that the use of one
+// can be recognised.
 func publishedKey(tx *store.Tx, k store.VirtualKey) (registry.Key, error) {
 	stored, err := tx.KeySecrets(k.ID)
 	if err != nil {
 		return registry.Key{}, err
 	}
-	secrets := make([]registry.KeySecret, 0, len(stored))
+	secrets := make([]registry.KeySecret, 0, 2)
+	var retired []registry.RetiredSecret
+	var newer time.Time // when the secret after this one was made: they come newest first
 	for _, s := range stored {
-		if s.State == store.SecretRetired {
-			continue
-		}
 		if len(s.Hash) != len(token.Hash{}) {
 			return registry.Key{}, fmt.Errorf("key %s: a secret hash of %d bytes", k.ID, len(s.Hash))
 		}
-		secrets = append(secrets, registry.KeySecret{Hash: token.Hash(s.Hash), ValidUntil: s.ValidUntil})
+		hash := token.Hash(s.Hash)
+		if s.State != store.SecretRetired {
+			secrets = append(secrets, registry.KeySecret{Hash: hash, ValidUntil: s.ValidUntil})
+		}
+		// A previous secret is retired by time alone, when its grace ends, and
+		// nothing is published then: its times are given now.
+		if s.State != store.SecretCurrent && !s.ValidUntil.IsZero() {
+			until := s.ForgetAt
+			if until.IsZero() {
+				until = s.ValidUntil.Add(retiredFor)
+			}
+			replaced := newer
+			if replaced.IsZero() {
+				replaced = s.CreatedAt
+			}
+			retired = append(retired, registry.RetiredSecret{Hash: hash, ReplacedAt: replaced, From: s.ValidUntil, Until: until})
+		}
+		newer = s.CreatedAt
 	}
-	return registry.Key{ID: k.ID, Name: k.Name, CredentialID: k.CredentialID, Status: k.Status, Secrets: secrets, ExpiresAt: k.ExpiresAt,
+	return registry.Key{ID: k.ID, Name: k.Name, CredentialID: k.CredentialID, Status: k.Status, Secrets: secrets, Retired: retired, ExpiresAt: k.ExpiresAt,
 		Policy: k.PolicyJSON, PolicyVersion: k.PolicyVersion, Generation: k.Generation}, nil
 }

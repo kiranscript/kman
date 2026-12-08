@@ -344,8 +344,12 @@ func keyPlaces(ctx context.Context, c *call) error {
 	w := tabwriter.NewWriter(c.env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "KIND\tVALUE\tLABEL\tFIRST SEEN\tLAST SEEN\tFORWARDED\tREFUSED\tKNOWN AS")
 	for _, p := range got.Places {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n", p.Kind, placeValue(p), orDash(cleanDashboard(p.Label)),
-			when(&p.FirstSeen), when(&p.LastSeen), p.Requests, p.Refused, knownAs(p.Known))
+		refused := strconv.FormatInt(p.Refused, 10)
+		if p.WithoutSecret > 0 {
+			refused += fmt.Sprintf(" (%d without the secret)", p.WithoutSecret)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", p.Kind, placeValue(p), orDash(cleanDashboard(p.Label)),
+			when(&p.FirstSeen), when(&p.LastSeen), p.Requests, refused, knownAs(p.Known))
 	}
 	if err := w.Flush(); err != nil {
 		return err
