@@ -52,7 +52,7 @@ var refusalAdvice = map[string]string{
 	"key_revoked":          "The key is revoked. Create a new one.",
 	"unknown_model_price":  "kman has no price for that model, and the key has a cap on spend or models. Needs attention shows how to set one.",
 	"unmetered_request":    "kman cannot count what that request costs, and the key has a cap on spend.",
-	"spend_cap_reached":    "The key has reached its spend cap.",
+	"spend_cap_reached":    "That request would take the key over its spend cap. Its page shows the cap and what is spent.",
 	"rate_limited":         "Your app sends requests faster than the key allows. Wait, and send one again.",
 	"request_too_large":    "The request is larger than kman accepts.",
 	"upstream_unavailable": "kman could not reach the provider. Check the upstream’s base URL, and that the provider is up.",

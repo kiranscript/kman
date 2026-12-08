@@ -54,7 +54,7 @@ var meanings = map[code]meaning{
 	codeAddressNotAllowed:   {http.StatusForbidden, kindPermission, "This virtual key may not be used from this address."},
 	codeUnmeteredRequest:    {http.StatusForbidden, kindPermission, "This virtual key may send only requests kman can meter."},
 	codeUnknownModelPrice:   {http.StatusForbidden, kindPermission, "kman has no price for this model."},
-	codeSpendCapReached:     {http.StatusForbidden, kindPermission, "This virtual key has reached its spend cap."},
+	codeSpendCapReached:     {http.StatusForbidden, kindPermission, "This request would take the virtual key over its spend cap."},
 	codeRequestTooLarge:     {http.StatusRequestEntityTooLarge, kindInvalidRequest, "The request body is over kman's limit."},
 	codeRateLimited:         {http.StatusTooManyRequests, kindRateLimit, "This virtual key is over its rate limit."},
 	codeUpstreamUnavailable: {http.StatusBadGateway, kindServer, "kman could not get an answer from the upstream."},

@@ -155,7 +155,7 @@ var refusalWords = map[string]string{
 	"address_not_allowed":  "The key may not be used from this address",
 	"unmetered_request":    "kman cannot meter this request, and the key allows no other kind",
 	"unknown_model_price":  "kman has no price for this model",
-	"spend_cap_reached":    "The key has reached its spend cap",
+	"spend_cap_reached":    "The request would take the key over its spend cap",
 	"request_too_large":    "The request is over the size limit",
 	"rate_limited":         "The key is over its rate limit",
 	"upstream_unavailable": "The upstream did not answer",
