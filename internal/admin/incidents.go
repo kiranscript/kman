@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,6 +154,12 @@ type ThisWasMeResult struct {
 	Added            []KnownSource `json:"added" doc:"The known sources added."`
 	AlreadyKnown     int           `json:"already_known,omitempty" doc:"Places that were already known sources in that scope, so none was added."`
 	WithheldNetworks int           `json:"withheld_networks,omitempty" doc:"Networks that were not added, because adding one would give it out while expose_client_addresses is off."`
+}
+
+// ByUrgency orders incidents as they ask to be answered: the most severe first,
+// then the one that fired last.
+func ByUrgency(a, b Incident) int {
+	return cmp.Or(slices.Index(severities, b.Severity)-slices.Index(severities, a.Severity), b.LastFiredAt.Compare(a.LastFiredAt), cmp.Compare(b.ID, a.ID))
 }
 
 func incidentDTO(tx *store.Tx, inc store.Incident, now time.Time) (Incident, error) {

@@ -95,7 +95,8 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 	if err != nil {
 		return stage{where: err.Error(), next: "kman login --admin-url <url>"}, nil
 	}
-	if _, err := cl.Whoami(ctx); err != nil {
+	who, err := cl.Whoami(ctx)
+	if err != nil {
 		var ae *admin.Error
 		if errors.As(err, &ae) && ae.Code == admin.CodeUnauthorized {
 			where := fmt.Sprintf("kman is running at %s, but this CLI has no admin token.", l.url)
@@ -115,6 +116,10 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 		return stage{where: fmt.Sprintf("kman at %s did not answer: %v.", l.url, err), next: "kman serve"}, nil
 	}
 	st := runningStage(upstreams.Upstreams, keys.Keys)
+	// An incident to answer comes before the next step of setting up.
+	if lead, ok := openIncidentStage(ctx, cl, who.DashboardServed); ok {
+		st = lead
+	}
 	for _, u := range upstreams.Upstreams {
 		if u.UpdateAvailable {
 			st.notes = append(st.notes, fmt.Sprintf("A newer preset is available for upstream %s: kman upstream sync %s", u.Name, u.Name))

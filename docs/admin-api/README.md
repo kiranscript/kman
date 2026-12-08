@@ -1609,3 +1609,4 @@ Response 200: [Whoami](#whoami).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `actor` | string | yes | The name of the admin token the request was made with. |
+| `dashboard_served` | boolean | no | This server also serves the dashboard, so kman dashboard can sign in to it. |
