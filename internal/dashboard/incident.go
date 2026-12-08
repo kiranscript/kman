@@ -221,6 +221,9 @@ func (g sighting) sentences() [][]said {
 	case admin.RuleCanary:
 		location = false
 		out = append(out, []said{own("Someone used this canary. Nothing legitimate does.")})
+	case admin.RuleRetiredSecret:
+		location = false
+		was("Someone used an old secret of this key", e.Observed)
 	default:
 		location = false
 		out = append(out, []said{own("The rule "), theirs(g.rule), own(" fired.")})

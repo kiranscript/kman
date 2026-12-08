@@ -1,10 +1,15 @@
 package admin_test
 
 import (
+	"context"
+	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
+	"github.com/kiranscript/kman/internal/detect"
+	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/registry"
 )
 
@@ -64,5 +69,66 @@ func TestTheRequestPathIsToldOfTheRetiredSecrets(t *testing.T) {
 		if in.works(t, id, c.secret) {
 			t.Errorf("%s secret works", c.what)
 		}
+	}
+}
+
+// The whole of what the admin API says of a rotated-out secret used again and of
+// a request that held only the key's id.
+func TestWhatAUseWithoutTheSecretShows(t *testing.T) {
+	in, created := rotatable(t)
+	id := created.Key.ID
+	engine := detect.New(detect.Options{Store: in.store, Now: func() time.Time { return in.now }})
+	write := func(e events.Event) {
+		t.Helper()
+		e.Time, e.KeyID = in.now, id
+		if err := events.SQLite(in.store, engine).AddEvents(context.Background(), []events.Event{e}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(events.Event{Kind: events.KindRequest, Status: 200, Country: "US", Client: "openai-python/3"})
+	used := in.now
+	in.now = in.now.Add(hour)
+	in.rotate(t, id, 0)
+	in.now = in.now.Add(hour)
+	write(events.Event{Kind: events.KindBlocked, Status: 401, BlockedCode: "invalid_key", Unproven: true,
+		SecretRotatedAt: used.Add(hour), Country: "DE", ASN: 64999, ASOrg: "Elsewhere Net", Client: "curl/8",
+		ClientIP: netip.MustParseAddr("203.0.113.9")})
+
+	k, err := in.svc.GetKey(as("owner"), admin.KeyRef{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k.LastSeen == nil || !k.LastSeen.At.Equal(used) || k.LastSeen.Country != "US" {
+		t.Errorf("last seen = %+v, want the last use with a working secret", k.LastSeen)
+	}
+	places, err := in.svc.Places(as("owner"), admin.PlaceQuery{ID: id, Kind: "country"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(places.Places) != 2 || places.Places[0].Value != "DE" || places.Places[0].Refused != 1 || places.Places[0].WithoutSecret != 1 || places.Places[1].WithoutSecret != 0 {
+		t.Errorf("places = %+v", places.Places)
+	}
+	log, err := in.svc.Events(as("owner"), admin.EventQuery{Key: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := log.Events[0]; e.KeyName != "my-app" || e.ASNLabel != "Elsewhere Net" || e.RefusalCode != "invalid_key" {
+		t.Errorf("event = %+v, want it recorded against my-app", e)
+	}
+
+	list, err := in.svc.ListIncidents(as("owner"), admin.IncidentQuery{})
+	if err != nil || len(list.Incidents) != 1 {
+		t.Fatalf("incidents = %+v, %v", list, err)
+	}
+	got, err := in.svc.GetIncident(as("owner"), admin.IncidentRef{ID: list.Incidents[0].ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(got.Rules, []string{admin.RuleRetiredSecret}) || got.Severity != "high" || got.KeyID != id {
+		t.Errorf("incident = %+v", got.Incident)
+	}
+	// Saying it was you must not tell kman to trust where an old secret came from.
+	if len(got.Candidates) != 0 {
+		t.Errorf("known source candidates = %+v, want none", got.Candidates)
 	}
 }

@@ -146,12 +146,19 @@ func init() {
 	aCanary.detail.ID, aCanary.canary = 13, &admin.Canary{ID: "k7Qm2xPa", Planted: "the wiki page “Deploying”", State: admin.CanaryFired}
 	fired := made("resolved", "")
 	fired.detail.Resolution, fired.canary = "confirmed", aCanary.canary
+	oldSecret := made("open", "")
+	oldSecret.detail.Rules, oldSecret.detail.Candidates = []string{admin.RuleRetiredSecret}, nil
+	oldSecret.detail.Detections = []admin.IncidentDetection{{Rule: admin.RuleRetiredSecret, Severity: "critical", Time: time.Now().Add(-time.Minute),
+		Evidence: admin.IncidentEvidence{Country: "SG", Client: "curl/8", AddressWithheld: true,
+			Observed: "a secret rotated out on 2026-11-30, by the rotation that answered incident 11", Detail: "the request was refused (invalid_key)"}}}
 	exhibitOf("Incident",
 		part("head", incidentHead(made("open", ""))),
 		part("a canary’s head", incidentHead(aCanary)),
 		part("what happened, with more folded away and addresses hidden", incidentEvidence(made("open", ""))),
 		part("checklist: contained, with a step passed over", incidentSteps(made("acknowledged", ""))),
 		part("checklist: nothing was wrong", incidentSteps(made("resolved", ""))),
+		part("a retired secret used: what happened", incidentEvidence(oldSecret)),
+		part("a retired secret used: checklist", incidentSteps(oldSecret)),
 		part("a canary’s checklist", incidentSteps(aCanary)),
 		part("a canary’s checklist, resolved", incidentSteps(fired)),
 		part("timeline", incidentTimeline(made("open", ""))),

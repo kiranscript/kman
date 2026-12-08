@@ -44,6 +44,7 @@ func (s *Server) readFirstRequest(ctx context.Context, keyID string) (firstReque
 
 // refusalAdvice is what to do about a request kman refused, by its code.
 var refusalAdvice = map[string]string{
+	"invalid_key":          "kman did not accept the secret. Check that your app has the whole key, and the new one if you have rotated it.",
 	"path_not_allowed":     "The upstream does not allow that request. Check that your app uses the base URL above.",
 	"model_not_allowed":    "The key does not allow that model. Its page shows what it allows.",
 	"address_not_allowed":  "The key does not allow the address your app called from.",
