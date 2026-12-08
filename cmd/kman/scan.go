@@ -14,10 +14,11 @@ import (
 	"github.com/kiranscript/kman/internal/detect"
 )
 
-const scanUsage = "usage: kman scan [--json] <path>...\n" +
+const scanUsage = "usage: kman scan [--json] [<path>...]\n" +
 	"\n" +
-	"Looks for kman keys in files, and in a directory's files and subdirectories. A path of - reads standard input,\n" +
-	"so `git log -p | kman scan -` searches history. It works offline, with no server and no login.\n" +
+	"Looks for kman keys in files, and in a directory's files and subdirectories: the current directory if no path\n" +
+	"is given. A path of - reads standard input, so `git log -p | kman scan -` searches history. It works offline,\n" +
+	"with no server and no login.\n" +
 	"\n" +
 	"A match is confirmed by its checksum, and a secret is never printed: a finding is the file, the line and the key id.\n" +
 	"Exit codes: 0 nothing found, 3 a key was found, 1 an error or a file it could not read."
@@ -45,12 +46,14 @@ func cmdScan(args []string, s *sys) int {
 		}
 		return 1
 	}
-	if fs.NArg() == 0 {
-		fs.Usage()
-		return 1
+	paths := fs.Args()
+	if len(paths) == 0 {
+		// On stderr, so that --json's standard output is the report alone.
+		fmt.Fprintln(s.stderr, "Scanning the current directory…")
+		paths = []string{"."}
 	}
 	sc := scanner{sys: s, report: scanReport{Findings: []detect.Finding{}}}
-	for _, p := range fs.Args() {
+	for _, p := range paths {
 		sc.path(p)
 	}
 	if *asJSON {

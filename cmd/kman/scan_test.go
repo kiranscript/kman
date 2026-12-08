@@ -218,12 +218,39 @@ func TestScanScansEveryRegularFileAndFollowsNoSymlink(t *testing.T) {
 	}
 }
 
+func TestScanWithNoPathScansTheCurrentDirectoryAndSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	secret, id := mintKey(t, false)
+	write(t, filepath.Join(dir, "app", ".env"), "K="+secret)
+	t.Chdir(dir)
+
+	s, stdout, stderr := testSys(t, nil)
+	code := run(t.Context(), []string{"scan"}, s)
+	out := stdout.String()
+	if code != 3 || !strings.Contains(out, filepath.Join("app", ".env")+":1:3") || !strings.Contains(out, id) {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+	if stderr.String() != "Scanning the current directory…\n" {
+		t.Errorf("stderr = %q, want it to say what is scanned", stderr)
+	}
+
+	// --json's standard output is the report alone.
+	s, stdout, _ = testSys(t, nil)
+	run(t.Context(), []string{"scan", "--json"}, s)
+	var got scanOutput
+	if err := json.Unmarshal([]byte(stdout.String()), &got); err != nil || got.Scanned != 1 || len(got.Findings) != 1 {
+		t.Errorf("--json: %v, %s", err, stdout)
+	}
+	// A path that is named is scanned, with nothing said of the current directory.
+	s, stdout, stderr = testSys(t, nil)
+	run(t.Context(), []string{"scan", "app"}, s)
+	if strings.Contains(stdout.String()+stderr.String(), "current directory") {
+		t.Errorf("a named path: %s%s", stdout, stderr)
+	}
+}
+
 func TestScanUsageAndErrors(t *testing.T) {
 	s, _, stderr := testSys(t, nil)
-	if code := run(t.Context(), []string{"scan"}, s); code != 1 || !strings.Contains(stderr.String(), "usage: kman scan") {
-		t.Errorf("no path: exit %d, stderr %q; want a usage error", code, stderr)
-	}
-	s, _, stderr = testSys(t, nil)
 	if code := run(t.Context(), []string{"scan", filepath.Join(t.TempDir(), "missing")}, s); code != 1 || stderr.String() == "" {
 		t.Errorf("a missing path: exit %d, stderr %q; want an error", code, stderr)
 	}

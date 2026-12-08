@@ -146,10 +146,11 @@ usage: kman geoip update [--config-dir dir] [--source url]
 Find kman keys in files, offline, and say which key each is.
 
 ```
-usage: kman scan [--json] <path>...
+usage: kman scan [--json] [<path>...]
 
-Looks for kman keys in files, and in a directory's files and subdirectories. A path of - reads standard input,
-so `git log -p | kman scan -` searches history. It works offline, with no server and no login.
+Looks for kman keys in files, and in a directory's files and subdirectories: the current directory if no path
+is given. A path of - reads standard input, so `git log -p | kman scan -` searches history. It works offline,
+with no server and no login.
 
 A match is confirmed by its checksum, and a secret is never printed: a finding is the file, the line and the key id.
 Exit codes: 0 nothing found, 3 a key was found, 1 an error or a file it could not read.

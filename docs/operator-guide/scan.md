@@ -5,11 +5,12 @@ Two commands help before a leak and after one. `kman scan` searches files for km
 ## `kman scan`
 
 ```sh
+kman scan                    # the current directory
 kman scan path/to/repo ~/.config /var/log/myapp
 git log -p | kman scan -
 ```
 
-It reads every regular file under each path you name (a path of `-` is standard input), and reports each kman key it finds:
+It reads every regular file under each path you name, or under the current directory if you name none (a path of `-` is standard input), and reports each kman key it finds:
 
 ```
 path/to/repo/deploy/.env:3:16: virtual key kmn_Ab3dE6gH_…
