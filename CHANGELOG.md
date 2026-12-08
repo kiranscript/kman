@@ -13,6 +13,7 @@ All notable changes to kman are recorded here. The format follows
 
 ### Changed
 
+- The dashboard's **Create a key** form starts with a daily spend cap of $5, which you can change or clear; the review says what a capped key refuses. On an upstream kman cannot price, no cap is set. `kman key create` still sets none, so scripts behave as before.
 - An event's model is the one the request asked for, not the one the provider answered with (often a dated snapshot of it). A request that named none, such as `GET /v1/responses/<id>`, now has none.
 
 - `kman dashboard` prints the sign-in link alone when kman's admin listener is on this machine's loopback; the SSH tunnel, Safari and WSL notes follow only with the new `--remote` flag (which implies `--print-link`), in an SSH session, or when the admin address is not a loopback one. `kman init`'s Next list names `kman dashboard`, and `kman serve` logs `dashboard: run kman dashboard`.

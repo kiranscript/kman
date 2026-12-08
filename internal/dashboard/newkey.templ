@@ -21,7 +21,7 @@ templ keyFormBody(f *keyForm) {
 			</div>
 		</div>
 	} else {
-		<form class="key-form" hx-post={ link(f.flow.path) } hx-target="#pane" method="post" action={ link(f.flow.path) } novalidate>
+		<form class="key-form" id="new-key-form" hx-post={ link(f.flow.path) } hx-target="#pane" method="post" action={ link(f.flow.path) } novalidate>
 			<input type="hidden" name="step" value="review"/>
 			if len(f.problems) > 0 {
 				<p class="form-problem" role="alert" data-form-problem tabindex="-1">Nothing was created. Correct what is marked below.</p>
@@ -65,6 +65,27 @@ templ keyFormBody(f *keyForm) {
 				</select>
 				@fieldProblem("new-key-credential", f.problems["credential"])
 			</div>
+			if f.offersCap() {
+				<div class="field">
+					<label for="new-key-daily-cap">Daily cap (dollars)</label>
+					<p class="field-help" id="new-key-daily-cap-help">
+						Past this much spent in a day, the key’s requests are refused. Empty is no cap. { cappedNote }
+					</p>
+					<input
+						id="new-key-daily-cap"
+						name="daily_cap"
+						type="text"
+						inputmode="decimal"
+						value={ f.typed.typedCap }
+						autocomplete="off"
+						aria-describedby={ describedBy("new-key-daily-cap", f.problems["daily_cap"], true) }
+						if f.problems["daily_cap"] != "" {
+							aria-invalid="true"
+						}
+					/>
+					@fieldProblem("new-key-daily-cap", f.problems["daily_cap"])
+				</div>
+			}
 			<div class="field">
 				<label for="new-key-ttl">Expires</label>
 				<p class="field-help" id="new-key-ttl-help">Every key stops working in the end.</p>
@@ -143,6 +164,7 @@ templ keyFormFields(k newKey) {
 	<input type="hidden" name="ttl" value={ k.ttl }/>
 	<input type="hidden" name="note" value={ k.note }/>
 	<input type="hidden" name="tags" value={ k.typedTags }/>
+	<input type="hidden" name="daily_cap" value={ k.typedCap }/>
 }
 
 // changeButton goes back to the form as it was filled.

@@ -271,7 +271,7 @@ templ policyIntro(group string) {
 				{ " " }
 				@hint("Soft budget")
 				{ " " }
-				only warns. A key with a cap may send only requests kman can price: any other, such as GET /v1/models, is refused with 403 unmetered_request, and a model kman has no price for with 403 unknown_model_price.
+				only warns. { cappedNote }
 			</p>
 		case "Where it may be used from":
 			<p class="field-help">

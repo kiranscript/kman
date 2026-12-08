@@ -188,7 +188,7 @@ func TestAKeyIsCreatedFromTheList(t *testing.T) {
 	b.settled()
 	b.press(kb.Enter)
 	b.confirming()
-	b.until("the command", `document.querySelector('.pane-body [data-confirm] code[data-copy-source]').textContent === 'kman key create my-app --upstream openai'`)
+	b.until("the command", `document.querySelector('.pane-body [data-confirm] code[data-copy-source]').textContent === 'kman key create my-app --upstream openai --policy \'{"daily_cap_micro":5000000}\''`)
 	// Changing something goes back to the form as it was filled.
 	b.settled()
 	b.click(`.pane-body [data-confirm] button[name="change"]`)

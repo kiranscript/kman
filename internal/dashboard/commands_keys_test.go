@@ -66,7 +66,7 @@ func init() {
 		commandCase{name: "create a key", calls: "CreateKey",
 			review: reviewing(url.Values{"name": {"web"}, "credential": {"anthropic-prod"}})},
 		commandCase{name: "create a key with everything", calls: "CreateKey",
-			review: reviewing(url.Values{"name": {"ci"}, "credential": {"openai-eu"}, "ttl": {"7d"}, "note": {"Sam's CI; rm -rf $HOME"}, "tags": {"team:ci prod"}})},
+			review: reviewing(url.Values{"name": {"ci"}, "credential": {"openai-eu"}, "ttl": {"7d"}, "note": {"Sam's CI; rm -rf $HOME"}, "tags": {"team:ci prod"}, "daily_cap": {"7.5"}})},
 		commandCase{name: "create a key without a name", calls: "CreateKey",
 			review: reviewing(url.Values{"credential": {"openai-prod"}, "ttl": {"365d"}})},
 	)
