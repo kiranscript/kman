@@ -962,6 +962,10 @@
             "description": "The request's method and path, such as POST /v1/chat/completions. Never a query string.",
             "type": "string"
           },
+          "planted": {
+            "description": "For a canary's request, where the canary was planted, in the operator's words. A canary with no name is shown by it.",
+            "type": "string"
+          },
           "refusal_code": {
             "description": "The error code of a refusal, such as key_disabled or invalid_key.",
             "type": "string"
@@ -1102,6 +1106,10 @@
             "format": "date-time",
             "type": "string"
           },
+          "planted": {
+            "description": "For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it.",
+            "type": "string"
+          },
           "quiet": {
             "description": "Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again.",
             "type": "boolean"
@@ -1203,6 +1211,10 @@
           },
           "opened_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "planted": {
+            "description": "For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it.",
             "type": "string"
           },
           "quiet": {

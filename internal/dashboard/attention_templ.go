@@ -320,7 +320,7 @@ func attentionSummary(a attention) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = prose(theirs(keyLabel(a.open[0].KeyName, a.open[0].KeyID)), own(": "+lower(rulesText(a.open[0].Rules))+".")).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = prose(theirs(a.open[0].KeyLabel()), own(": "+lower(rulesText(a.open[0].Rules))+".")).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

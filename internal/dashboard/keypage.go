@@ -58,8 +58,16 @@ type keyPage struct {
 const shownIncidents = 10
 
 func (p *keyPage) path() string  { return keyPath(p.key.ID) }
-func (p *keyPage) label() string { return keyLabel(p.key.Name, p.key.ID) }
-func (p *keyPage) state() state  { return keyState(p.key) }
+func (p *keyPage) label() string { return admin.KeyLabel(p.key.Name, p.planted(), p.key.ID) }
+
+// planted is where a canary's page says it was planted, empty for another key.
+func (p *keyPage) planted() string {
+	if p.canary == nil {
+		return ""
+	}
+	return p.canary.Planted
+}
+func (p *keyPage) state() state { return keyState(p.key) }
 
 // metered says kman knows what the key's requests cost.
 func (p *keyPage) metered() bool { return p.upstream.ID == "" || p.upstream.Metered() }
@@ -290,7 +298,7 @@ func init() {
 		"revoke": {label: "Revoke", danger: true,
 			confirm: func(t keyTarget, _ string) confirmation { return revokeConfirmation(t) },
 			do: func(s *Server, ctx context.Context, p *keyPage, form url.Values, incident int64) (outcome, error) {
-				if err := typedName(form, p.label()); err != nil {
+				if err := typedName(form, keyLabel(p.key.Name, p.key.ID)); err != nil {
 					return outcome{}, err
 				}
 				_, err := s.auth.RevokeKey(ctx, admin.ContainKeyRequest{ID: p.key.ID, IncidentID: incident})
@@ -330,7 +338,7 @@ func (p *keyPage) confirmation() *confirmation {
 		return nil
 	}
 	// A rotation names its grace period itself.
-	c := keyActions[p.open].confirm(keyTarget{key: p.key, incident: p.forIncident(), path: p.path() + "/" + p.open, back: p.path()}, p.option)
+	c := keyActions[p.open].confirm(keyTarget{key: p.key, planted: p.planted(), incident: p.forIncident(), path: p.path() + "/" + p.open, back: p.path()}, p.option)
 	return &c
 }
 

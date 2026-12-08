@@ -32,7 +32,8 @@ func counted[N int | int64](n N, one string) string {
 }
 
 // keyLabel is what a key is called on a page: its name, or its id when it has
-// none. Either may be text someone else chose.
+// none. Either may be text someone else chose. Where it may be a canary, a page
+// uses admin.KeyLabel instead.
 func keyLabel(name, id string) string {
 	if name != "" {
 		return name

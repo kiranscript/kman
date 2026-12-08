@@ -15,7 +15,7 @@ The non-secret handle inside a virtual key, used to look it up and to refer to i
 _Avoid_: Key name (a name is a separate, operator-chosen label)
 
 **Canary key**:
-A virtual key whose only purpose is to raise an alert when anyone uses it. Nothing in the key itself distinguishes it from a standard virtual key. It has no credential, so it forwards nothing, and it never expires. An operator plants it where a leak would find it and records where, and it is **armed** until it is used and **fired** after, until it is reset.
+A virtual key whose only purpose is to raise an alert when anyone uses it. Nothing in the key itself distinguishes it from a standard virtual key. It has no credential, so it forwards nothing, and it never expires. An operator plants it where a leak would find it and records where, and it is **armed** until it is used and **fired** after, until it is reset. A name is optional: a canary with none is called by where it was planted.
 _Avoid_: Honeytoken, decoy key, canary token
 
 **Ignore list**:

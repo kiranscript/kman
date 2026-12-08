@@ -36,7 +36,7 @@ type incidentPage struct {
 
 func (p *incidentPage) id() int64       { return p.detail.ID }
 func (p *incidentPage) path() string    { return incidentPath(p.detail.ID) }
-func (p *incidentPage) keyName() string { return keyLabel(p.detail.KeyName, p.detail.KeyID) }
+func (p *incidentPage) keyName() string { return p.detail.KeyLabel() }
 func (p *incidentPage) resolved() bool  { return p.detail.State == admin.IncidentResolved }
 
 // forThis is the incident a command is done for: this one until it is resolved,

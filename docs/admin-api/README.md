@@ -994,6 +994,7 @@ Response 200: [Whoami](#whoami).
 | `kind` | string | yes | forwarded: kman sent the request to an upstream, or it was a realtime session. refused: kman answered it itself, with a refusal code. |
 | `model` | string | no |  |
 | `operation` | string | no | The request's method and path, such as POST /v1/chat/completions. Never a query string. |
+| `planted` | string | no | For a canary's request, where the canary was planted, in the operator's words. A canary with no name is shown by it. |
 | `refusal_code` | string | no | The error code of a refusal, such as key_disabled or invalid_key. |
 | `status` | integer | no | The status the app was sent. |
 | `time` | string | yes |  |
@@ -1038,6 +1039,7 @@ Response 200: [Whoami](#whoami).
 | `key_name` | string | no |  |
 | `last_fired_at` | string | yes |  |
 | `opened_at` | string | yes |  |
+| `planted` | string | no | For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it. |
 | `quiet` | boolean | no | Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again. |
 | `resolution` | string | no | confirmed, false_positive or expired. |
 | `resolved_at` | string | no |  |
@@ -1062,6 +1064,7 @@ Response 200: [Whoami](#whoami).
 | `known_source_candidates` | list of [KnownSourceCandidate](#knownsourcecandidate) | yes | The places the detections saw, which this was me can add as known sources. None for a canary. |
 | `last_fired_at` | string | yes |  |
 | `opened_at` | string | yes |  |
+| `planted` | string | no | For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it. |
 | `quiet` | boolean | no | Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again. |
 | `resolution` | string | no | confirmed, false_positive or expired. |
 | `resolved_at` | string | no |  |

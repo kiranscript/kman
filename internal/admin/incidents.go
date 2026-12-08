@@ -50,6 +50,7 @@ type Incident struct {
 	ID             int64      `json:"id" doc:"A plain integer, as alerts and commands name it."`
 	KeyID          string     `json:"key_id"`
 	KeyName        string     `json:"key_name,omitempty"`
+	Planted        string     `json:"planted,omitempty" doc:"For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it."`
 	State          string     `json:"state" doc:"open, acknowledged or resolved."`
 	Quiet          bool       `json:"quiet,omitempty" doc:"Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again."`
 	Severity       string     `json:"severity" doc:"low, medium, high or critical: the highest of its detections."`
@@ -168,6 +169,13 @@ func incidentDTO(tx *store.Tx, inc store.Incident, now time.Time) (Incident, err
 	switch {
 	case err == nil:
 		out.KeyName = k.Name
+	case !errors.Is(err, store.ErrNotFound):
+		return Incident{}, err
+	}
+	c, err := tx.Canary(inc.KeyID)
+	switch {
+	case err == nil:
+		out.Planted = c.Planted
 	case !errors.Is(err, store.ErrNotFound):
 		return Incident{}, err
 	}

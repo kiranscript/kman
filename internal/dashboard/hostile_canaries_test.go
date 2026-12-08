@@ -99,3 +99,40 @@ func init() {
 			}},
 	)
 }
+
+// With no name a canary is called by where it was planted, so that text heads
+// rows and pages it did not head before (#215). A label is the start of it, and
+// the whole of it is read where the place itself is shown.
+func init() {
+	attention := func(hostileInstall) string { return "/ui/" }
+	incident := func(h hostileInstall) string { return incidentPath(h.canaryIncident) }
+	feed := func(hostileInstall) string { return "/ui/feed" }
+	itsPage := func(h hostileInstall) string { return keyPath(h.canary) }
+	revoking := func(h hostileInstall) string { return keyPath(h.canary) + "/revoke" }
+	unnamed := func(path func(h hostileInstall) string) func(*browser, hostileInstall) {
+		return func(b *browser, h hostileInstall) {
+			if err := h.d.db.Do(b.t.Context(), func(tx *store.Tx) error {
+				k, err := tx.Key(h.canary)
+				if err != nil {
+					return err
+				}
+				k.Name = ""
+				if _, err := tx.UpdateKey(k); err != nil {
+					return err
+				}
+				return tx.AddEvents([]store.EventRow{{Time: time.Now(), Kind: "blocked", KeyID: h.canary, Status: 401, BlockedCode: "invalid_key"}})
+			}); err != nil {
+				b.t.Fatal(err)
+			}
+			b.open(h.d, path(h))
+		}
+	}
+	planted := []hostileField{hostilePlanted}
+	hostilePages = append(hostilePages,
+		hostilePage{name: "needs attention, a canary with no name", path: attention, reach: unnamed(attention)},
+		hostilePage{name: "incident, a canary with no name", path: incident, shows: planted, reach: unnamed(incident)},
+		hostilePage{name: "live feed, a canary with no name", path: feed, reach: unnamed(feed)},
+		hostilePage{name: "canary key with no name", path: itsPage, shows: planted, reach: unnamed(itsPage)},
+		hostilePage{name: "canary with no name, confirming to revoke it", path: revoking, reach: unnamed(revoking)},
+	)
+}

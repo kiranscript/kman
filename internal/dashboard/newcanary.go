@@ -176,7 +176,12 @@ func (s *Server) newCanaryView(r *http.Request) (view, error) {
 func canarySecret(c admin.CreatedCanary) *secretView {
 	f := canaryForm{typed: newCanary{format: c.Format}}
 	format, _ := f.format()
-	return &secretView{title: "Plant the canary " + keyLabel(c.Canary.Name, c.Canary.ID),
+	// With no name there is nothing to add: the note says where it goes.
+	title := "Plant the canary"
+	if c.Canary.Name != "" {
+		title += " " + c.Canary.Name
+	}
+	return &secretView{title: title,
 		note: "Put this where you said you would: " + c.Canary.Planted,
 		secrets: []shownSecret{{name: "What to plant", copyLabel: "Copy what to plant", value: c.Snippet,
 			about: plantingAdvice(format)}}}

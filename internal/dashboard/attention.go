@@ -150,7 +150,7 @@ func incidentPath(id int64) string { return "/ui/incidents/" + strconv.FormatInt
 
 func incidentListRow(i admin.Incident) listRow {
 	row := listRow{
-		ID: "incident-" + strconv.FormatInt(i.ID, 10), Href: incidentPath(i.ID), Title: keyLabel(i.KeyName, i.KeyID),
+		ID: "incident-" + strconv.FormatInt(i.ID, 10), Href: incidentPath(i.ID), Title: i.KeyLabel(),
 		Sub:   rulesText(i.Rules) + " · " + counted(i.DetectionCount, "detection"),
 		Badge: severityBadge(severity(i.Severity)), Tag: stateBadge(stateOf(i)), Unread: i.State == "open",
 		Meta: relTime(i.LastFiredAt),
@@ -165,10 +165,11 @@ func incidentListRow(i admin.Incident) listRow {
 }
 
 // incidentRow is an incident's row. A canary's says where it was planted, which
-// is where to look for the leak, in place of the rule's name.
+// is where to look for the leak, in place of the rule's name, unless it has no
+// name and the place already heads the row.
 func (a attention) incidentRow(i admin.Incident) listRow {
 	row := incidentListRow(i)
-	if place, ok := a.planted[i.KeyID]; ok {
+	if place, ok := a.planted[i.KeyID]; ok && i.KeyName != "" {
 		row.Sub = "Canary planted at " + place + " · " + counted(i.DetectionCount, "detection")
 		if i.Quiet {
 			row.Sub += " · quiet"

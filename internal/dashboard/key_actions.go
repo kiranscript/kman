@@ -26,6 +26,8 @@ type keyActionsAdmin interface {
 // A keyTarget is a key an action is confirmed for, and where.
 type keyTarget struct {
 	key admin.Key
+	// planted is where a canary was planted, empty for another key.
+	planted string
 	// incident is what the action is done for, 0 for none.
 	incident int64
 	// path opens the confirmation and takes it by POST; back is the pane it is
@@ -33,7 +35,12 @@ type keyTarget struct {
 	path, back string
 }
 
-func (t keyTarget) label() string { return keyLabel(t.key.Name, t.key.ID) }
+func (t keyTarget) label() string { return admin.KeyLabel(t.key.Name, t.planted, t.key.ID) }
+
+// canaryName follows the word canary in a sentence that names one.
+func (t keyTarget) canaryName() string {
+	return admin.NameAfterCanary(t.key.Name, t.planted, t.key.ID)
+}
 
 // confirmation is a confirmation of an action on the key.
 func (t keyTarget) confirmation(id string) confirmation {

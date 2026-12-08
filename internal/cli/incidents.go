@@ -94,12 +94,18 @@ func cmdIncidents(ctx context.Context, c *call) error {
 	return nil
 }
 
-// incidentKey is an incident's key, by name and id.
+// incidentKey is an incident's key, by what it is called and its id.
 func incidentKey(i admin.Incident) string {
-	if i.KeyName == "" {
-		return cleanDashboard(i.KeyID)
+	return calledAndID(i.KeyLabel(), i.KeyID)
+}
+
+// calledAndID is what a key is called (admin.KeyLabel) with its id, which a
+// command takes, or the id alone when that is all it is called.
+func calledAndID(label, id string) string {
+	if label == id {
+		return cleanDashboard(id)
 	}
-	return cleanDashboard(i.KeyName) + " (" + cleanDashboard(i.KeyID) + ")"
+	return cleanDashboard(label) + " (" + cleanDashboard(id) + ")"
 }
 
 // incidentState is an incident's state: a resolved one with how it ended, and an

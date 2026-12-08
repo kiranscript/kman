@@ -389,7 +389,7 @@ func feedRow(l eventLine) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = untrusted(keyLabel(l.event.KeyName, l.event.KeyID)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = untrusted(l.event.KeyLabel()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -398,7 +398,7 @@ func feedRow(l eventLine) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		} else {
-			templ_7745c5c3_Err = untrusted(keyLabel(l.event.KeyName, l.event.KeyID)).Render(ctx, templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = untrusted(l.event.KeyLabel()).Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}

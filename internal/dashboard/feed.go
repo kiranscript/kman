@@ -165,7 +165,7 @@ func (s *Server) keyOptions(ctx context.Context) ([]keyOption, error) {
 			return
 		}
 		label := id
-		if name != "" {
+		if name != "" && name != id {
 			label = visible(name) + " (" + id + kind + ")"
 		} else if kind != "" {
 			label = id + " (" + strings.TrimPrefix(kind, ", ") + ")"
@@ -175,7 +175,7 @@ func (s *Server) keyOptions(ctx context.Context) ([]keyOption, error) {
 	isCanary := map[string]bool{}
 	for _, c := range canaries.Canaries {
 		isCanary[c.ID] = true
-		option(c.ID, c.Name, ", canary")
+		option(c.ID, c.Label(), ", canary")
 	}
 	keys, err := s.auth.ListKeys(ctx, admin.KeyQuery{})
 	if err != nil {
