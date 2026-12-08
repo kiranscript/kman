@@ -66,9 +66,10 @@ func TestDashboardBrowserCatchesACanaryAtThePlaceItWasPlanted(t *testing.T) {
 		http.Header{"Authorization": {"Bearer " + env["OPENAI_API_KEY"]}, "User-Agent": {"curl/8.5.0"}})
 	wantError(t, resp, body, 401, "invalid_key")
 
-	// The row arrives by itself, by the priority lane.
+	// The row arrives by itself, by the priority lane. A canary with no name is
+	// called by where it was planted.
 	until(t, ctx, `[...document.querySelectorAll('[data-live-list="attention"] a.row')].some((row) =>
-		['Critical', "Canary planted at `+strings.ReplaceAll(planted, "'", `'`)+`"].every((words) => row.textContent.includes(words)))`)
+		['Critical', 'Canary used', "`+planted+`"].every((words) => row.textContent.includes(words)))`)
 	click(`[data-live-list="attention"] a.row[href^="/ui/incidents/"]`)
 	until(t, ctx, `document.querySelector('.pane .planted')?.textContent.trim() === "`+planted+`"`)
 }
