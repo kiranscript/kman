@@ -90,6 +90,24 @@ func TestScanAdvisesCheckingForARotationBeforeRotatingAndRevokingOnlyAnUnneededK
 	}
 }
 
+func TestScanCountsAKeyOnceAndItsMatchesApart(t *testing.T) {
+	one, _ := mintKey(t, false)
+	two, _ := mintKey(t, false)
+	for _, c := range []struct{ input, want string }{
+		{one, "\n1 kman key found in 1 file.\n"},
+		{one + "\n" + one, "\n1 kman key found (2 matches) in 1 file.\n"},
+		{one + "\n" + two, "\n2 kman keys found in 1 file.\n"},
+		{one + "\n" + two + "\n" + one, "\n2 kman keys found (3 matches) in 1 file.\n"},
+	} {
+		s, stdout, _ := testSys(t, nil)
+		s.stdin = strings.NewReader(c.input)
+		run(t.Context(), []string{"scan", "-"}, s)
+		if !strings.Contains(stdout.String(), c.want) {
+			t.Errorf("output lacks %q:\n%s", c.want, stdout)
+		}
+	}
+}
+
 // A child key expires by itself, and its key id is nothing to rotate or revoke.
 func TestScanTellsNobodyToEndAChildKey(t *testing.T) {
 	secret, id := mintKey(t, true)

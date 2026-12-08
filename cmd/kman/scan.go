@@ -161,10 +161,13 @@ and kman key rotations <key id> lists its rotations, with when each old secret s
   - Run kman key revoke <key id> only if the key is no longer needed: it cannot be undone.`
 
 func (sc *scanner) print() {
-	var ids []string // of virtual keys
+	var found, ids []string // the keys, and the ids of the virtual keys
 	child := false
 	for _, f := range sc.report.Findings {
 		fmt.Fprintf(sc.stdout, "%s:%d:%d: %s %s\n", f.Source, f.Line, f.Column, f.Label, f.Redacted)
+		if !slices.Contains(found, f.Redacted) { // a key may match many times
+			found = append(found, f.Redacted)
+		}
 		if f.Severity == detect.Low {
 			child = true
 		} else if !slices.Contains(ids, f.KeyID) {
@@ -179,7 +182,11 @@ func (sc *scanner) print() {
 		fmt.Fprintf(sc.stdout, "No kman keys found in %d %s.\n", sc.report.Scanned, files)
 		return
 	}
-	fmt.Fprintf(sc.stdout, "\n%d kman %s found in %d %s.\n", len(sc.report.Findings), plural(len(sc.report.Findings), "key", "keys"), sc.report.Scanned, files)
+	matches := ""
+	if n := len(sc.report.Findings); n > len(found) {
+		matches = fmt.Sprintf(" (%d matches)", n)
+	}
+	fmt.Fprintf(sc.stdout, "\n%d kman %s found%s in %d %s.\n", len(found), plural(len(found), "key", "keys"), matches, sc.report.Scanned, files)
 	if child {
 		fmt.Fprintln(sc.stdout, "A child key is short-lived and expires by itself: there is nothing to end.")
 	}
