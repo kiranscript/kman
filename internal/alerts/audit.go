@@ -42,8 +42,8 @@ var auditActions = map[string]auditAction{
 	"known_source.delete":   {Low, "Known source removed"},
 	"data.prune":            {Medium, "Data pruned"},
 	"backup.create":         {Medium, "Backup taken"},
-	"alert_channel.create":  {Medium, "Alert channel added"},
-	"alert_channel.delete":  {Medium, "Alert channel removed"},
+	"alert_channel.create":  {High, "Alert channel added"},
+	"alert_channel.delete":  {High, "Alert channel removed"},
 	"upstream.create":       {Low, "Upstream added"},
 	"upstream.update":       {Low, "Upstream changed"},
 	"upstream.sync":         {Low, "Upstream synced"},
@@ -90,6 +90,8 @@ func (s *Service) AlertAudit(tx *store.Tx, e store.AuditEntry) error {
 		a.Commands = append(a.Commands, "kman canary list")
 	case "incident":
 		a.Commands = append(a.Commands, "kman incident show "+e.TargetID)
+	case "alert_channel":
+		a.Commands = append(a.Commands, "kman channel list")
 	case "known_source":
 		a.Commands = append(a.Commands, "kman known-source list")
 	case "admin_token":

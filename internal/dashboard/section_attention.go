@@ -25,7 +25,7 @@ type attentionAdmin interface {
 	compromiseAdmin
 	ListPrices(context.Context, admin.PriceQuery) (admin.PriceList, error)
 	PriceDataStatus(context.Context) (admin.PriceDataStatus, error)
-	ListChannels(context.Context) (admin.ChannelList, error)
+	alertsAdmin
 }
 
 // attentionSection is Needs attention, the home page, and the incidents under
@@ -45,12 +45,16 @@ func (s *Server) attentionSection() section {
 			if err != nil {
 				return listView{}, err
 			}
-			return listView{id: "attention", title: "Needs attention", note: "Most severe first", rows: a.rows(ctx)}, nil
+			return listView{id: "attention", title: "Needs attention", note: "Most severe first", actions: alertsButton(), rows: a.rows(ctx)}, nil
 		},
 		pages: []pageRoute{{path: "/ui", render: home}, {path: "/ui/", render: home}, {path: "/ui/incidents/", prefix: true, render: s.incidentView},
-			{path: pricesPath, render: s.pricesView}},
-		routes: []route{{path: "/ui/incidents/", prefix: true, methods: []string{"POST"}, handle: (*Server).incidentChange}},
-		live:   s.onChange(s.attentionUpdates),
+			{path: pricesPath, render: s.pricesView},
+			{path: alertsPath, render: s.alertsView}, {path: newChannelPath, render: s.newChannelView},
+			{path: alertsPath + "/", prefix: true, render: s.alertsView}},
+		routes: []route{{path: "/ui/incidents/", prefix: true, methods: []string{"POST"}, handle: (*Server).incidentChange},
+			{path: newChannelPath, methods: []string{"POST"}, handle: (*Server).addChannel},
+			{path: alertsPath + "/", prefix: true, methods: []string{"POST"}, handle: (*Server).channelChange}},
+		live: s.onChange(s.attentionUpdates),
 	}
 }
 
@@ -76,6 +80,17 @@ func (s *Server) attentionUpdates(ctx context.Context, path string) ([]update, e
 	}
 	if path == pricesPath {
 		region, err := regionUpdate(ctx, "prices", pricesBody(a.unpriced))
+		if err != nil {
+			return nil, err
+		}
+		updates = append(updates, region)
+	}
+	if path == alertsPath || strings.HasPrefix(path, alertsPath+"/") && path != newChannelPath {
+		p, err := s.readAlerts(ctx)
+		if err != nil {
+			return nil, err
+		}
+		region, err := regionUpdate(ctx, "channels", channelList(p.channels))
 		if err != nil {
 			return nil, err
 		}

@@ -146,21 +146,36 @@ func newSigningSecret(r io.Reader) (string, error) {
 	return "kmwhsec_" + hex.EncodeToString(b[:]), nil
 }
 
+// CheckChannelRequest says what is wrong with a new channel's name, kind and
+// minimum severity, in that order: the rules AddChannel keeps for them, for a
+// form to show beside each field. It does not read the address, and it reads
+// nothing, so a name already taken is not found here.
+func CheckChannelRequest(req AddChannelRequest) []FieldProblem {
+	var out []FieldProblem
+	check := func(field string, err error) {
+		if err != nil {
+			out = append(out, FieldProblem{Field: field, Message: err.Error()})
+		}
+	}
+	check("name", checkName("channel", req.Name))
+	if req.Kind != channelSlack && req.Kind != channelWebhook {
+		check("kind", errorf(CodeInvalid, "channel kind %q: use slack or webhook", req.Kind))
+	}
+	if req.MinSeverity != "" && !slices.Contains(severities, req.MinSeverity) {
+		check("min_severity", errorf(CodeInvalid, "min_severity %q: use %s", req.MinSeverity, strings.Join(severities, ", ")))
+	}
+	return out
+}
+
 // AddChannel seals a channel's address and adds the channel. A webhook gets a
 // signing secret, returned only here.
 func (s *Service) AddChannel(ctx context.Context, req AddChannelRequest) (CreatedChannel, error) {
-	if err := checkName("channel", req.Name); err != nil {
-		return CreatedChannel{}, err
-	}
-	if req.Kind != channelSlack && req.Kind != channelWebhook {
-		return CreatedChannel{}, errorf(CodeInvalid, "channel kind %q: use slack or webhook", req.Kind)
+	if problems := CheckChannelRequest(req); len(problems) > 0 {
+		return CreatedChannel{}, errorf(CodeInvalid, "%s", problems[0].Message)
 	}
 	minSeverity := req.MinSeverity
 	if minSeverity == "" {
 		minSeverity = "medium"
-	}
-	if !slices.Contains(severities, minSeverity) {
-		return CreatedChannel{}, errorf(CodeInvalid, "min_severity %q: use %s", minSeverity, strings.Join(severities, ", "))
 	}
 	host, err := checkChannelURL(string(req.URL))
 	if err != nil {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
+	"github.com/kiranscript/kman/internal/alerts"
 	"github.com/kiranscript/kman/internal/detect"
 	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/policy"
@@ -61,6 +62,7 @@ func (d *live) furnish(o admin.Options) {
 	d.bus = runBus(t)
 	o.Events = d.bus
 	o.ProxyURL = func() string { return "http://127.0.0.1:8080" }
+	o.Alerts = alerts.New(alerts.Options{Store: o.Store, Secret: keys.Credential, Now: o.Now})
 	d.engine = detect.New(detect.Options{Store: o.Store, Now: o.Now})
 	d.svc = admin.New(o)
 }

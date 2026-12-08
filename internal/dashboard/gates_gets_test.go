@@ -34,6 +34,8 @@ func TestGetsOfRealIdsChangeNothing(t *testing.T) {
 			paths = append(paths, "/ui/keys/"+key.ID+"/"+action+"/"+option)
 		}
 	}
+	added := d.channel("ops", "")
+	paths = append(paths, newChannelPath, channelPath(added.ID, testAction), channelPath(added.ID, removeAction))
 	for action := range incidentActions {
 		paths = append(paths, "/ui/incidents/"+incident+"/"+action)
 	}

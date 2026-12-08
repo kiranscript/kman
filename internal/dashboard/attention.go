@@ -204,7 +204,8 @@ func (a attention) rows(ctx context.Context) []listRow {
 		}
 	}
 	if a.alertsOff {
-		rows = append(rows, listRow{ID: "alerts-off", block: alertsOff()})
+		rows = append(rows, listRow{ID: "alerts-off", Href: alertsPath, Title: "Alerts are off: no channel",
+			Sub: "kman will tell nobody about a leak.", Tag: stateBadge(stateAtRisk)})
 	}
 	if len(a.atRisk) > 0 {
 		group("risk", "Keys at risk")

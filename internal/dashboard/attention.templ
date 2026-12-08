@@ -114,8 +114,9 @@ templ attentionSummary(a attention) {
 			<div class="next-step tone-warn">
 				@icon(iconHigh)
 				<div>
-					<p><strong>Alerts are off: no channel.</strong> kman records a leak here, and tells nobody. Add a channel, so that you hear of it:</p>
+					<p><strong>Alerts are off: no channel.</strong> kman records a leak here, and tells nobody. Add a channel, so that you hear of it.</p>
 					@command(cmdAddChannel())
+					@addChannelButton(false)
 				</div>
 			</div>
 		}
@@ -143,17 +144,6 @@ templ attentionSummary(a attention) {
 				</div>
 			</div>
 		}
-	</div>
-}
-
-// alertsOff stands among what is at risk while there is no alert channel.
-templ alertsOff() {
-	<div class="row-note">
-		<span class="row-note-icon">
-			@icon(iconHigh)
-		</span>
-		<p class="row-note-title">Alerts are off: no channel</p>
-		<p>kman will tell nobody about a leak.</p>
 	</div>
 }
 
