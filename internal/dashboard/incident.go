@@ -51,16 +51,6 @@ func (p *incidentPage) forThis() int64 {
 	return p.detail.ID
 }
 
-// action is the entry the timeline holds of action, if any.
-func (p *incidentPage) action(actions ...string) (admin.AuditEntry, bool) {
-	for i := len(p.detail.Actions) - 1; i >= 0; i-- {
-		if slices.Contains(actions, p.detail.Actions[i].Action) {
-			return p.detail.Actions[i], true
-		}
-	}
-	return admin.AuditEntry{}, false
-}
-
 // parseIncidentPath reads /ui/incidents/<id>[/<action>[/<option>]].
 func parseIncidentPath(path string) (id int64, action, option string, ok bool) {
 	rest, ok := strings.CutPrefix(path, "/ui/incidents/")

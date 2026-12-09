@@ -44,11 +44,6 @@ func (p *incidentPage) stepStates() []admin.ResponseStep { return admin.Response
 // hold.
 func (p *incidentPage) oldSecretOnly() bool { return p.input().OldSecretOnly() }
 
-// falsePositive says the operator has said nothing was wrong.
-func (p *incidentPage) falsePositive() bool {
-	return p.detail.Resolution == "false_positive"
-}
-
 const nothingToDo = "You said this was you, so there is nothing to do here."
 
 // offerLabels are the buttons of the actions a step offers.

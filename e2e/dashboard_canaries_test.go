@@ -18,6 +18,9 @@ func TestDashboardBrowserCatchesACanaryAtThePlaceItWasPlanted(t *testing.T) {
 	h := installed(t)
 	s := h.serve(t)
 	h.login(t, s)
+	// With no channel the list holds a row that says alerts are off, which the
+	// incident would push down, and the list then waits to be asked.
+	h.addWebhook(t, "pager", newSink(t, 200))
 
 	link := dashboardLink(t, h)
 	origin := link.Scheme + "://" + link.Host
