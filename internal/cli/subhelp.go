@@ -48,11 +48,11 @@ var subHelp = map[string][]subGroup{
 			{"update", "change an upstream's settings"},
 			{"rm", "remove an upstream"},
 			{"sync", "bring an upstream up to the newer preset this kman holds"},
-			{"presets", "list the providers kman has presets for"},
+			{"presets", "list the upstreams kman has presets for"},
 		}},
 	},
 	"credential": {{"", []subEntry{
-		{"add", "store a provider credential, sealed"},
+		{"add", "store an upstream credential, sealed"},
 		{"update", "change a credential's name, or replace its secret"},
 		{"rm", "remove a credential"},
 		{"compromise", "answer a leaked credential: replace it and rotate every key on it"},

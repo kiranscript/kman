@@ -58,7 +58,7 @@ func (p *alertsPage) channel(id string) (channel, bool) {
 }
 
 func (p *alertsPage) view() view {
-	return view{title: "Alerts", pane: alertsPane(p), path: alertsPath}
+	return view{title: "Alert channels", pane: alertsPane(p), path: alertsPath}
 }
 
 // The actions on a channel, as its paths name them.
@@ -186,16 +186,19 @@ type channelForm struct {
 // channelKinds and channelSeverities are what the form offers, the default
 // first.
 var (
-	channelKinds      = []struct{ value, label string }{{"slack", "Slack incoming webhook"}, {"webhook", "Signed webhook"}}
+	channelKinds      = []struct{ value, label, name string }{{"slack", "Slack incoming webhook", "Slack"}, {"webhook", "Signed webhook", "Signed webhook"}}
 	channelSeverities = []struct{ value, label string }{{"medium", "Medium and above"}, {"low", "Low and above: everything"},
 		{"high", "High and above"}, {"critical", "Critical only"}}
 )
 
+// kindName is what a channel's kind is called beside its name.
 func kindName(kind string) string {
-	if kind == "slack" {
-		return "Slack"
+	for _, k := range channelKinds {
+		if k.value == kind {
+			return k.name
+		}
 	}
-	return "Signed webhook"
+	return kind
 }
 
 func takesWords(minSeverity string) string {
