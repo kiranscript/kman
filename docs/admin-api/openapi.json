@@ -1002,6 +1002,14 @@
             },
             "type": "array"
           },
+          "geoip": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GeoIP"
+              }
+            ],
+            "description": "Which GeoIP databases kman has. An event has no country or AS when it has none, or when no database holds the address."
+          },
           "more": {
             "description": "Whether there are older events that match.",
             "type": "boolean"
@@ -1014,7 +1022,8 @@
         },
         "required": [
           "events",
-          "more"
+          "more",
+          "geoip"
         ],
         "type": "object"
       },
@@ -1069,6 +1078,24 @@
           "rule",
           "message",
           "fix"
+        ],
+        "type": "object"
+      },
+      "GeoIP": {
+        "additionalProperties": false,
+        "properties": {
+          "asn": {
+            "description": "An ASN database is loaded: requests are given an autonomous system number and its organisation.",
+            "type": "boolean"
+          },
+          "country": {
+            "description": "A country database is loaded: requests are given a country.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "country",
+          "asn"
         ],
         "type": "object"
       },
@@ -1529,6 +1556,14 @@
             },
             "type": "array"
           },
+          "geoip": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GeoIP"
+              }
+            ],
+            "description": "Which GeoIP databases kman has. A caller has no country or AS when it has none, or when no database holds the address."
+          },
           "key_id": {
             "type": "string"
           },
@@ -1546,7 +1581,8 @@
           "key_id",
           "since",
           "callers",
-          "total"
+          "total",
+          "geoip"
         ],
         "type": "object"
       },
@@ -1677,6 +1713,14 @@
       "KeyPlaces": {
         "additionalProperties": false,
         "properties": {
+          "geoip": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GeoIP"
+              }
+            ],
+            "description": "Which GeoIP databases kman has. Without one, a key has no country or AS places."
+          },
           "key_id": {
             "type": "string"
           },
@@ -1694,7 +1738,8 @@
         },
         "required": [
           "key_id",
-          "places"
+          "places",
+          "geoip"
         ],
         "type": "object"
       },

@@ -1019,6 +1019,7 @@ Response 200: [Whoami](#whoami).
 |---|---|---|---|
 | `client_addresses_withheld` | boolean | no | Client addresses were left out because expose_client_addresses is off. |
 | `events` | list of [Event](#event) | yes |  |
+| `geoip` | [GeoIP](#geoip) | yes | Which GeoIP databases kman has. An event has no country or AS when it has none, or when no database holds the address. |
 | `more` | boolean | yes | Whether there are older events that match. |
 | `next_before` | integer | no | The id to send as before for the next, older page. Set when more is true. |
 
@@ -1039,6 +1040,13 @@ Response 200: [Whoami](#whoami).
 | `message` | string | yes |  |
 | `name` | string | no |  |
 | `rule` | string | yes | open_to_every_address, never_expires or unused. |
+
+### `GeoIP`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `asn` | boolean | yes | An ASN database is loaded: requests are given an autonomous system number and its organisation. |
+| `country` | boolean | yes | A country database is loaded: requests are given a country. |
 
 ### `Incident`
 
@@ -1163,6 +1171,7 @@ Response 200: [Whoami](#whoami).
 |---|---|---|---|
 | `addresses_withheld` | boolean | no | Client addresses were left out, and no CIDR known source was matched, because expose_client_addresses is off. |
 | `callers` | list of [KeyCaller](#keycaller) | yes | The most recently seen first, at most 50. A caller is the events that show the same client, country and AS, and the same client address when expose_client_addresses is on. |
+| `geoip` | [GeoIP](#geoip) | yes | Which GeoIP databases kman has. A caller has no country or AS when it has none, or when no database holds the address. |
 | `key_id` | string | yes |  |
 | `since` | string | yes | The start of the 7 days. Events older than the retention setting are gone, so a shorter retention shows less. |
 | `total` | integer | yes | How many callers there are. More than the length of callers when the list was cut. |
@@ -1209,6 +1218,7 @@ Response 200: [Whoami](#whoami).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `geoip` | [GeoIP](#geoip) | yes | Which GeoIP databases kman has. Without one, a key has no country or AS places. |
 | `key_id` | string | yes |  |
 | `networks_withheld` | boolean | no | Network places were left out because expose_client_addresses is off. |
 | `places` | list of [Place](#place) | yes | Most recently seen first. |

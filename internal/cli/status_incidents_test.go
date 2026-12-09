@@ -26,6 +26,7 @@ func TestTheSummaryLeadsWithAnOpenIncident(t *testing.T) {
 		t.Errorf("an acknowledged incident is still open:\n%s", out)
 	}
 	in.kman(t, "incident", "resolve", "1")
+	in.kmanIn(t, hookURL+"\n", "channel", "add", "ops", "--kind", "slack")
 	wantNext(t, in.summaryOf(t, nil, true), "kman is ready", "kman key list")
 }
 

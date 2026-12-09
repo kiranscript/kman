@@ -24,7 +24,7 @@ func printIncidentNext(ctx context.Context, w io.Writer, cl *client, d admin.Inc
 	id := strconv.FormatInt(d.ID, 10)
 	var lines []string
 	for _, st := range admin.ResponseChecklist(in) {
-		if st.Done || st.Closed {
+		if st.Done || st.Closed || st.State == admin.StateSkipped {
 			continue
 		}
 		if text := stepText(st, in, planted, id); text != "" {
