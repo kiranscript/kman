@@ -99,7 +99,7 @@ func TestIncidentShowForAnOldSecretDoesNotAdviseRotating(t *testing.T) {
 func TestIncidentShowOfAResolvedIncidentKeepsTheCredentialQuestion(t *testing.T) {
 	in, _ := withIncident(t)
 	in.kman(t, "incident", "resolve", "1", "--as", "confirmed")
-	want := "Next:\n  1. If the real credential leaked: kman credential compromise openai --incident 1\n"
+	want := "Next:\n  [x] Was this you? No, resolved as confirmed\n  [x] Closed\n  1. If the real credential leaked: kman credential compromise openai --incident 1\n"
 	if got := nextOf(t, in.kman(t, "incident", "show", "1")); got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
