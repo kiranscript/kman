@@ -53,6 +53,9 @@ type install struct {
 	tryPolicy func(upstreamID string, version int, policy string) func(method, path, model string) string
 	// now is the CLI's clock, for what takes a time from it. Nil is none.
 	now func() time.Time
+	// dashboard is the origin and port of a served dashboard, for a service made
+	// after it is set. Nil is a dashboard that is off.
+	dashboard func() (string, string)
 }
 
 // withUpdate restarts the API over an update check that says what update gives.
@@ -66,6 +69,13 @@ func (in *install) withUpdate(t *testing.T, update func() admin.UpdateStatus) {
 func (in *install) withSpend(t *testing.T, spend func(keyID, policy string) admin.KeySpend) {
 	t.Helper()
 	in.spend = spend
+	in.upgrade(t, profiles.Presets())
+}
+
+// withDashboard restarts the API as one that also serves the dashboard.
+func (in *install) withDashboard(t *testing.T) {
+	t.Helper()
+	in.dashboard = func() (string, string) { return "http://kman.localhost:8082", "8082" }
 	in.upgrade(t, profiles.Presets())
 }
 
@@ -153,6 +163,7 @@ func newInstallWith(t *testing.T, presets []registry.Preset, opts ...func(*admin
 			o.Update = in.update
 			o.Events = in.events
 			o.TryPolicy = in.tryPolicy
+			o.DashboardOrigin = in.dashboard
 		}
 		return admin.New(o)
 	}

@@ -97,7 +97,8 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 	if err != nil {
 		return stage{where: err.Error(), next: "kman login --admin-url <url>"}, nil
 	}
-	if _, err := cl.Whoami(ctx); err != nil {
+	who, err := cl.Whoami(ctx)
+	if err != nil {
 		var ae *admin.Error
 		if errors.As(err, &ae) && ae.Code == admin.CodeUnauthorized {
 			where := fmt.Sprintf("kman is running at %s, but this CLI has no admin token.", l.url)
@@ -123,6 +124,10 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 			st.where += "\nNo alert channel: kman will not tell you about a leak."
 			st.next = "kman channel add ops --kind slack"
 		}
+	}
+	// An incident to answer comes before the next step of setting up.
+	if lead, ok := openIncidentStage(ctx, cl, who.DashboardServed); ok {
+		st = lead
 	}
 	for _, u := range upstreams.Upstreams {
 		if u.UpdateAvailable {

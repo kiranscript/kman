@@ -4,7 +4,6 @@ package dashboard
 // first; then keys at risk; then what was resolved lately.
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -63,9 +62,7 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if a.open, err = s.openIncidents(ctx); err != nil {
 		return a, err
 	}
-	slices.SortStableFunc(a.open, func(x, y admin.Incident) int {
-		return cmp.Or(severityRank[severity(y.Severity)]-severityRank[severity(x.Severity)], y.LastFiredAt.Compare(x.LastFiredAt), cmp.Compare(y.ID, x.ID))
-	})
+	slices.SortStableFunc(a.open, admin.ByUrgency)
 	newest, err := s.auth.ListIncidents(ctx, admin.IncidentQuery{Limit: 100})
 	if err != nil {
 		return a, err

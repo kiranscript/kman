@@ -3152,6 +3152,10 @@
           "actor": {
             "description": "The name of the admin token the request was made with.",
             "type": "string"
+          },
+          "dashboard_served": {
+            "description": "This server also serves the dashboard, so kman dashboard can sign in to it.",
+            "type": "boolean"
           }
         },
         "required": [
