@@ -21,9 +21,9 @@ func tryPolicy(reg *registry.Registry, prices *pricing.Prices, now func() time.T
 		}
 		compiled, _ := policy.Compile(version, stored) // one that cannot be read allows nothing, as in the proxy
 		route := registry.Route{Key: &registry.Key{Policy: stored, PolicyVersion: version, Compiled: compiled}, Upstream: upstream}
-		spent := meter.New(meter.Options{Prices: prices}) // the trial's own: nothing is spent
+		trialMeter := meter.New(meter.Options{Prices: prices}) // the trial's own: nothing is spent
 		return func(method, path, model string) string {
-			return gateway.WouldRefuse(route, spent, now(), method, path, model)
+			return gateway.WouldRefuse(route, trialMeter, now(), method, path, model)
 		}
 	}
 }

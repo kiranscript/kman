@@ -81,12 +81,12 @@ func (s *Service) PreviewKeyPolicy(ctx context.Context, req PolicyPreviewRequest
 	if err != nil || s.tryPolicy == nil || len(sent) == 0 {
 		return out, err
 	}
-	now, then := s.tryPolicy(upstream, key.PolicyVersion, key.PolicyJSON), s.tryPolicy(upstream, version, next)
+	refusedNow, refusedAfter := s.tryPolicy(upstream, key.PolicyVersion, key.PolicyJSON), s.tryPolicy(upstream, version, next)
 	counts := map[RefusedRequests]int64{}
 	for _, shape := range sent {
 		method, path, _ := strings.Cut(shape.Operation, " ")
-		code := then(method, path, shape.Model)
-		if code == "" || now(method, path, shape.Model) != "" {
+		code := refusedAfter(method, path, shape.Model)
+		if code == "" || refusedNow(method, path, shape.Model) != "" {
 			continue
 		}
 		group := RefusedRequests{Code: code}
