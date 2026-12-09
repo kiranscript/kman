@@ -21,7 +21,8 @@ type KeyPlaces struct {
 	// NetworksWithheld says network places were left out: a network is a
 	// client's /24 or /64, which identifies a person or an office, so the admin
 	// API gives them out only with expose_client_addresses on.
-	NetworksWithheld bool `json:"networks_withheld,omitempty" doc:"Network places were left out because expose_client_addresses is off."`
+	NetworksWithheld bool  `json:"networks_withheld,omitempty" doc:"Network places were left out because expose_client_addresses is off."`
+	GeoIP            GeoIP `json:"geoip" doc:"Which GeoIP databases kman has. Without one, a key has no country or AS places."`
 }
 
 // Place is one place a key has been used from: a country, an autonomous system,
@@ -53,7 +54,7 @@ func (s *Service) Places(ctx context.Context, req PlaceQuery) (KeyPlaces, error)
 	default:
 		return KeyPlaces{}, errorf(CodeInvalid, "kind %q is not one of country, asn, network or client", req.Kind)
 	}
-	out := KeyPlaces{KeyID: req.ID, Places: []Place{}}
+	out := KeyPlaces{KeyID: req.ID, Places: []Place{}, GeoIP: s.geoIP()}
 	err := s.read(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {

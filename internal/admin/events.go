@@ -61,7 +61,8 @@ type EventPage struct {
 	// ClientAddressesWithheld says a client address was left out of an event: a
 	// client address is personal data, so the admin API gives it out only with
 	// expose_client_addresses on (ADR 0010).
-	ClientAddressesWithheld bool `json:"client_addresses_withheld,omitempty" doc:"Client addresses were left out because expose_client_addresses is off."`
+	ClientAddressesWithheld bool  `json:"client_addresses_withheld,omitempty" doc:"Client addresses were left out because expose_client_addresses is off."`
+	GeoIP                   GeoIP `json:"geoip" doc:"Which GeoIP databases kman has. An event has no country or AS when it has none, or when no database holds the address."`
 }
 
 // EventStreamQuery picks the events of a live stream: the filters of EventQuery
@@ -167,7 +168,7 @@ func (s *Service) Events(ctx context.Context, q EventQuery) (EventPage, error) {
 	if q.Limit == 0 {
 		q.Limit = defaultEventLimit
 	}
-	out := EventPage{Events: []Event{}}
+	out := EventPage{Events: []Event{}, GeoIP: s.geoIP()}
 	err = s.read(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {

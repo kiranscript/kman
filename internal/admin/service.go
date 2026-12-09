@@ -109,6 +109,8 @@ type Options struct {
 	Store *store.Store
 	// ProxyURL returns the bound proxy origin as reached from the server host.
 	ProxyURL func() string
+	// GeoIP says which GeoIP databases kman has loaded. Nil says none.
+	GeoIP func() GeoIP
 	// DashboardOrigin returns the origin once serve has bound the dashboard, or empty if off.
 	DashboardOrigin func() (origin, listenPort string)
 	// Now is the clock: admin never reads the wall clock itself.
@@ -183,6 +185,7 @@ type Service struct {
 	// The proxy address is available once serve has bound its listeners.
 	proxyURL        func() string
 	dashboardOrigin func() (origin, listenPort string)
+	geoip           func() GeoIP
 	dashboard       dashboardCredentials
 
 	// bus is where live event streams subscribe, and streams are the ones open.
@@ -206,6 +209,7 @@ func New(opts Options) *Service {
 	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, tryPolicy: opts.TryPolicy, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams(maxEventStreams), watched: newStreams(maxWatchedStreams)}
 	s.settle = make(chan struct{}, 1)
 	s.dashboardOrigin = opts.DashboardOrigin
+	s.geoip = opts.GeoIP
 	s.dashboard.links = make(map[token.Hash]dashboardCredential)
 	s.dashboard.sessions = make(map[token.Hash]dashboardCredential)
 	if s.rand == nil {

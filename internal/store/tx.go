@@ -20,7 +20,15 @@ type Tx struct {
 	tx   *sql.Tx
 	rand io.Reader
 	gen  int64 // this transaction's generation, once taken; 0 before
+	// after holds what to do once the transaction has committed.
+	after []func()
 }
+
+// AfterCommit has fn called, on the goroutine that ran Do, once the transaction
+// has committed. A transaction that rolls back, or fails to commit, calls
+// nothing, so what must not be announced before it is true (a log line about
+// what the transaction wrote) belongs here.
+func (tx *Tx) AfterCommit(fn func()) { tx.after = append(tx.after, fn) }
 
 // Do runs fn in one transaction. It commits if fn returns nil, and rolls back
 // if fn returns an error, which Do returns unchanged, or panics, which Do
@@ -43,7 +51,8 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 			return fmt.Errorf("store: begin: %w", err)
 		}
 	}
-	if err := fn(&Tx{ctx: ctx, tx: sqlTx, rand: s.rand}); err != nil {
+	t := &Tx{ctx: ctx, tx: sqlTx, rand: s.rand}
+	if err := fn(t); err != nil {
 		return err
 	}
 	changed := false
@@ -60,6 +69,9 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 	committed = true
 	if changed {
 		s.watchers.tell()
+	}
+	for _, fn := range t.after {
+		fn()
 	}
 	return nil
 }

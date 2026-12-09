@@ -38,6 +38,8 @@ type install struct {
 	normalize func([]byte) (int, []byte, error)
 	// proxyURL is where the proxy listens, when a test serves one.
 	proxyURL string
+	// geoip is which GeoIP databases the service says kman has.
+	geoip admin.GeoIP
 	// spend stands for the meter, when a test shows spend.
 	spend func(keyID, policy string) admin.KeySpend
 	// tryPolicy stands for the proxy's rules, when a test previews a policy.
@@ -98,6 +100,7 @@ func (in *install) service(presets []registry.Preset) *admin.Service {
 		Spend:           in.spend,
 		TryPolicy:       in.tryPolicy,
 		ProxyURL:        func() string { return in.proxyURL },
+		GeoIP:           func() admin.GeoIP { return in.geoip },
 		Alerts:          in.alerts,
 		Events:          in.events,
 		StreamBuffer:    in.streamBuffer,

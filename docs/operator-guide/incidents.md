@@ -8,6 +8,13 @@ An incident has a plain number, such as `7`, which every alert and command uses.
 
 - **One unresolved incident per key.** A new detection for a key joins its open incident. Only once you resolve it (or it expires) does the next detection open a new one.
 - **It alerts when it opens and when it escalates.** It escalates when a detection has a higher severity (`low`, `medium`, `high`, `critical`), comes from a rule the incident has not had, or arrives after an hour of silence. A repeat of a rule it already has only adds to a counter, so a leak that keeps firing is one alert and a count, not a flood. [Alert channels](alerts.md) take incident alerts by their `--min-severity` like any other.
+- **`kman serve` logs it.** When an incident opens or escalates, the server's log gets one line, at `WARN` (at `ERROR` when the incident is critical, as every canary's is), so a leak shows in the terminal that runs `kman serve`, in `journalctl` and in `docker logs` with no channel set up:
+
+  ```
+  level=WARN msg="incident opened" id=7 severity=high rule=new_country key=deploy-env dashboard=/ui/incidents/7
+  ```
+
+  A repeat logs nothing. The line has no client address, whatever `expose_client_addresses` says; `kman incident show 7` has what the detection saw. A key is named as everywhere else, a canary with no name by where it was planted.
 - **Quiet** means an hour without a firing. It is for display, and `kman incidents` says so.
 - **It expires if nobody looks.** An incident that you have not acknowledged, that is not critical, and has been quiet for 7 days is resolved as `expired` by `kman serve` (it checks every 15 minutes). **Acknowledged incidents and critical ones, which is every canary's, never expire.**
 - **Its states** are `open`, `acknowledged` and `resolved`, and a resolved incident says how it ended: `confirmed`, `false positive` or `expired`.
@@ -27,6 +34,8 @@ ID  KEY              STATE         SEVERITY  RULES   DETECTIONS  OPENED         
 ```
 
 `incident show` prints the timeline: each detection with what it saw (country, AS and its organisation, client, and what a rule observed against the baseline), and each action taken on the incident, with who did it and when. The kman's own steps are by `system:detect`.
+
+`incident show` ends with **Next:** the steps of the dashboard's response checklist that are still to take, numbered, each with its command: acknowledge it, say it was you, stop the key, replace its secret, ask whether the real credential leaked, close it. A canary's has *Find who could read* the place it was planted. A step already done is not listed, nor one that no longer applies (a secret kman refuses already is not stopped or rotated), and a closed incident keeps only the credential question. When this server serves the dashboard it adds `Or open it: kman dashboard --next /ui/incidents/7`.
 
 **Client addresses are personal data**, so `incident show` and the admin API leave out the address and network of what a detection saw, and say so, unless you turn on `kman settings set expose_client_addresses true` ([ADR 0010](../adr/0010-client-addresses-are-opt-in-on-the-admin-api.md)). The country, the AS, the client and what a rule observed are always shown. An *alert* to your own channel does name the address: it is how you know who used the key.
 

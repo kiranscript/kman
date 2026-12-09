@@ -317,7 +317,7 @@ func incidentID(arg string) (int64, error) {
 
 func incidentShow(ctx context.Context, c *call) error {
 	fs := c.flags("incident show <id> [--json]\n\nShows an incident: its key, state, severity and rules, each detection with what it saw, and the actions taken, which are its timeline. "+
-		"It also lists the places the incident saw, which kman incident this-was-me can add as known sources.", true)
+		"It also lists the places the incident saw, which kman incident this-was-me can add as known sources, and ends with the steps still to take, numbered, each with its command: the dashboard's response checklist.", true)
 	pos, err := c.parse(fs, 1, 1)
 	if err != nil {
 		return err
@@ -371,7 +371,11 @@ func incidentShow(ctx context.Context, c *call) error {
 	if d.AddressesWithheld {
 		fmt.Fprintln(c.env.Stdout, "\n"+addressesWithheld)
 	}
-	return nil
+	var now time.Time
+	if c.env.Now != nil {
+		now = c.env.Now()
+	}
+	return printIncidentNext(ctx, c.env.Stdout, cl, d, now)
 }
 
 type timelineItem struct {
