@@ -74,11 +74,6 @@ func writeHelp(w io.Writer) {
 	fmt.Fprint(w, "\nkman <command> --help says what a command takes. kman on its own shows the state of this install.\n")
 }
 
-// isHelp is a request for help.
-func isHelp(arg string) bool {
-	return arg == "-h" || arg == "--help" || arg == "-help" || arg == "help"
-}
-
 // parseFlags parses a command's flags. A request for help prints it and is not
 // an error, as for the commands that talk to a running kman.
 func parseFlags(fs *flag.FlagSet, args []string, usage, what string, s *sys) (ok bool, code int) {

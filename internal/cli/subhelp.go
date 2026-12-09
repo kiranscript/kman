@@ -121,7 +121,8 @@ func writeSubHelp(w io.Writer, command, usage string) {
 	fmt.Fprintf(w, "\nkman %s <subcommand> --help says what a subcommand takes.\n", command)
 }
 
-// isHelp is a request for help.
-func isHelp(arg string) bool {
+// IsHelp is a request for help: the one test every kman command, and the entry
+// point before one is chosen, use.
+func IsHelp(arg string) bool {
 	return arg == "-h" || arg == "--help" || arg == "-help" || arg == "help"
 }

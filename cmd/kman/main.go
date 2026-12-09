@@ -65,7 +65,7 @@ func run(ctx context.Context, args []string, s *sys) int {
 		fmt.Fprintln(s.stdout, usageLine)
 		return code
 	}
-	if isHelp(args[0]) {
+	if cli.IsHelp(args[0]) {
 		writeHelp(s.stdout)
 		return 0
 	}
