@@ -67,7 +67,15 @@ func TestPlainKmanNamesTheNextCommandFromNothingToReady(t *testing.T) {
 	wantStage(t, h.plain(t), "kman key create my-app --upstream openai")
 
 	h.mustRun(t, "key", "create", "my-app", "--upstream", "openai")
+	// With a key and no alert channel, kman says it will not tell about a leak
+	// and leads with the channel (#218); a channel makes it ready.
 	out := h.plain(t)
+	wantStage(t, out, "kman channel add ops --kind slack")
+	if !strings.Contains(out, "ready") || !strings.Contains(out, "No alert channel") {
+		t.Errorf("plain kman with no alert channel:\n%s", out)
+	}
+	h.addWebhook(t, "ops", newSink(t, 200))
+	out = h.plain(t)
 	wantStage(t, out, "kman key list")
 	if !strings.Contains(out, "ready") || !strings.Contains(out, "Price data generated ") || !strings.Contains(out, "usage: kman") {
 		t.Errorf("plain kman at ready:\n%s", out)

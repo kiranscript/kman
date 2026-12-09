@@ -75,10 +75,17 @@ func noKmanKey(h http.Header, presented string) string {
 		}
 	}
 	if !sent {
-		return "No key was sent. Send the kmn_ key that kman key create printed, as a Bearer token."
+		return msgNoKeySent
 	}
-	return "This is not a kman key. kman takes the kmn_ key that kman key create printed, not the provider's own key."
+	return msgNotAKmanKey
 }
+
+// The two fixed messages of noKmanKey. They are constants so that the answer to
+// a wrong key is encoded once (fixedBodies).
+const (
+	msgNoKeySent   = "No key was sent. Send the kmn_ key that kman key create printed, as a Bearer token."
+	msgNotAKmanKey = "This is not a kman key. kman takes the kmn_ key that kman key create printed, not the provider's own key."
+)
 
 // attribute records a refused secret against the key whose id it came with. The
 // id proves nothing, so the request is marked unproven, and nothing about the

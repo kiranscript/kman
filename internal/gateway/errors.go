@@ -74,8 +74,28 @@ type wireErrorBody struct {
 	Code    code    `json:"code"`
 }
 
-// writeError answers with c's error. An empty message means c's usual one.
-func writeError(w http.ResponseWriter, c code, message string) {
+// errorKey names a body that never changes: a code with its usual message, or
+// with one of the few fixed messages that replace it.
+type errorKey struct {
+	c       code
+	message string
+}
+
+// fixedBodies holds the bodies of errorKey, encoded once: the answer to a wrong
+// key is the hot path of a flood, and costs nothing to build this way.
+var fixedBodies = func() map[errorKey][]byte {
+	m := make(map[errorKey][]byte, len(meanings)+3)
+	for c := range meanings {
+		m[errorKey{c, ""}] = errorBody(c, "")
+	}
+	m[errorKey{codeInvalidKey, msgNoKeySent}] = errorBody(codeInvalidKey, msgNoKeySent)
+	m[errorKey{codeInvalidKey, msgNotAKmanKey}] = errorBody(codeInvalidKey, msgNotAKmanKey)
+	m[errorKey{codeRateLimited, msgTooManyInvalid}] = errorBody(codeRateLimited, msgTooManyInvalid)
+	return m
+}()
+
+// errorBody is the body of c's error. An empty message means c's usual one.
+func errorBody(c code, message string) []byte {
 	m := meanings[c]
 	if message == "" {
 		message = m.message
@@ -89,9 +109,19 @@ func writeError(w http.ResponseWriter, c code, message string) {
 	if err := enc.Encode(wireError{wireErrorBody{Message: message, Type: m.kind, Code: c}}); err != nil {
 		panic(err) // a struct of strings always marshals
 	}
+	return body.Bytes()
+}
+
+// writeError answers with c's error. An empty message means c's usual one.
+func writeError(w http.ResponseWriter, c code, message string) {
+	m := meanings[c]
+	body, ok := fixedBodies[errorKey{c, message}]
+	if !ok {
+		body = errorBody(c, message)
+	}
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("X-Kman-Error", string(c))
 	w.WriteHeader(m.status)
-	w.Write(body.Bytes())
+	w.Write(body)
 }

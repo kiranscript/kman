@@ -54,7 +54,7 @@ func (g *Gateway) guarded(x *exchange) *refusal {
 	x.ip = ClientIP(x.r, g.opts.TrustedProxies)
 	if !g.limiter.AllowInvalid(x.ip) {
 		return &refusal{code: codeRateLimited, retryAfter: time.Minute,
-			message: "Too many invalid virtual keys have come from this address. Try again in a minute."}
+			message: msgTooManyInvalid}
 	}
 	ref := g.authenticate(x)
 	if ref != nil && ref.code == codeInvalidKey {
@@ -62,6 +62,10 @@ func (g *Gateway) guarded(x *exchange) *refusal {
 	}
 	return ref
 }
+
+// msgTooManyInvalid is a constant so that refusing a flood allocates no body
+// (fixedBodies).
+const msgTooManyInvalid = "Too many invalid virtual keys have come from this address. Try again in a minute."
 
 // retryAfterMinute is the Retry-After of a throttled address, shared so that
 // refusing a flood allocates nothing for it. A response's header slices are
