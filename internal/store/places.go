@@ -244,7 +244,9 @@ func maxTime(a, b time.Time) time.Time {
 }
 
 // Places returns the places a key has been used from, most recently seen
-// first, then by kind and value. An empty kind is every kind. A place seen both
+// first, then by kind and value. Places seen only without a working secret come
+// after the others, however recent, so that one id sent from many programs
+// cannot push the key's own places out of a list cut short. An empty kind is every kind. A place seen both
 // with and without a working secret is one row.
 func (tx *Tx) Places(keyID, kind string) ([]PlaceRow, error) {
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT key_id, kind,
@@ -253,7 +255,7 @@ func (tx *Tx) Places(keyID, kind string) ([]PlaceRow, error) {
 			SUM(CASE WHEN substr(value, 1, 1) = char(1) THEN blocked ELSE 0 END)
 		FROM baseline_places WHERE key_id = ?1 AND (?2 = '' OR kind = ?2)
 		GROUP BY key_id, kind, place
-		ORDER BY MAX(last_seen) DESC, kind, place`, keyID, kind)
+		ORDER BY SUM(blocked) = SUM(CASE WHEN substr(value, 1, 1) = char(1) THEN blocked ELSE 0 END) AND SUM(count) = 0, MAX(last_seen) DESC, kind, place`, keyID, kind)
 	if err != nil {
 		return nil, typed(err, "read places")
 	}

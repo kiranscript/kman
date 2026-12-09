@@ -123,3 +123,57 @@ func TestMigration0003FillsTheCallerBucketsFromTheEventsAlreadyStored(t *testing
 	s := openTest(t, dir)
 	sameCallers(t, s, key, "after the migration")
 }
+
+// A request that names a key without its secret is recorded in the key's events,
+// but it is nobody who called the key: however many programs and addresses one
+// key id is sent from, the callers and clients of the key stay those that used it.
+func TestRefusalsWithoutTheSecretAreNotTheKeysCallers(t *testing.T) {
+	s := openTest(t, t.TempDir())
+	ctx := context.Background()
+	const key = "kkkk1111"
+	rows := []EventRow{{Time: testNow.Add(-2 * time.Hour), Kind: "request", KeyID: key, Client: "real/1", Country: "DE", ASN: 3320, ClientIP: "198.51.100.1", Status: 200}}
+	for i := range 80 { // one id, rotating programs and addresses, newer than the real caller
+		rows = append(rows, EventRow{Time: testNow.Add(-time.Duration(i) * time.Minute), Kind: "blocked", KeyID: key, Unproven: true,
+			Client: fmt.Sprint("fake/", i), Country: "XX", ASN: 64500, ClientIP: fmt.Sprint("203.0.113.", i+1), BlockedCode: "invalid_key", Status: 401})
+	}
+	if err := s.Do(ctx, func(tx *Tx) error { return tx.AddEvents(rows) }); err != nil {
+		t.Fatal(err)
+	}
+	since := testNow.Add(-7 * 24 * time.Hour)
+	for _, byAddress := range []bool{false, true} {
+		err := s.Do(ctx, func(tx *Tx) error {
+			got, total, err := tx.KeyCallers(key, since, byAddress, 50)
+			if err != nil {
+				return err
+			}
+			if total != 1 || len(got) != 1 || got[0].Client != "real/1" || got[0].Blocked != 0 {
+				t.Errorf("byAddress %v: callers = %+v (total %d), want only real/1", byAddress, got, total)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := s.Do(ctx, func(tx *Tx) error {
+		got, total, err := tx.KeyClients(key, 50)
+		if err != nil {
+			return err
+		}
+		if total != 1 || len(got) != 1 || got[0].IP != "198.51.100.1" {
+			t.Errorf("clients = %+v (total %d), want only 198.51.100.1", got, total)
+		}
+		events, err := tx.ListEvents(EventFilter{KeyID: key}, 200)
+		if err != nil {
+			return err
+		}
+		if len(events) != 81 {
+			t.Errorf("%d events, want all 81 recorded", len(events))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sameCallers(t, s, key, "with refusals without the secret")
+}

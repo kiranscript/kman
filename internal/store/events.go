@@ -16,9 +16,10 @@ type EventRow struct {
 	// KeyID is empty when the request presented no key kman could identify.
 	KeyID string
 	// Unproven says the request named the key without a working secret, which
-	// anyone who knows the key's id can do. It is not kept in the events table:
-	// it keeps the request's places apart from those the key was used from, so
-	// that they are never taken for them (PlaceRow.Unproven).
+	// anyone who knows the key's id can do. The events table keeps it, and the
+	// key's callers and client addresses leave such events out. It also keeps the
+	// request's places apart from those the key was used from, so that they are
+	// never taken for them (PlaceRow.Unproven).
 	Unproven bool
 	// SecretRotatedAt is set for a request that used a rotated-out secret: when
 	// it was replaced. It is not stored; the retired_secret rule reads it.
@@ -86,9 +87,9 @@ func (tx *Tx) AddEvents(rows []EventRow) error {
 func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 	insert, err := tx.tx.PrepareContext(tx.ctx, `INSERT INTO events (ts, key_id, kind, client_ip, country, asn, upstream_id, model, operation,
 		status, blocked_code, latency_ms, req_bytes, resp_bytes, tokens_in, tokens_out, tokens_cached, tokens_cache_write,
-		tokens_audio_in, tokens_audio_out, cost_micro, cost_estimated, client)
+		tokens_audio_in, tokens_audio_out, cost_micro, cost_estimated, client, unproven)
 		VALUES (?1, NULLIF(?2, ''), ?3, NULLIF(?4, ''), NULLIF(?5, ''), NULLIF(?6, 0), NULLIF(?7, ''), NULLIF(?8, ''), NULLIF(?9, ''),
-		NULLIF(?10, 0), NULLIF(?11, ''), ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, NULLIF(?23, ''))`)
+		NULLIF(?10, 0), NULLIF(?11, ''), ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, NULLIF(?23, ''), NULLIF(?24, 0))`)
 	if err != nil {
 		return nil, typed(err, "add events")
 	}
@@ -107,7 +108,7 @@ func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 		}
 		if _, err := insert.ExecContext(tx.ctx, toMilli(r.Time), r.KeyID, r.Kind, r.ClientIP, r.Country, r.ASN, r.UpstreamID, r.Model, r.Operation,
 			r.Status, r.BlockedCode, r.LatencyMS, r.ReqBytes, r.RespBytes, r.TokensIn, r.TokensOut, r.TokensCached, r.TokensCacheWrite,
-			r.TokensAudioIn, r.TokensAudioOut, cost, boolInt(r.CostEstimated), r.Client); err != nil {
+			r.TokensAudioIn, r.TokensAudioOut, cost, boolInt(r.CostEstimated), r.Client, boolInt(r.Unproven)); err != nil {
 			return nil, typed(err, "add events")
 		}
 		if r.KeyID == "" {
@@ -115,6 +116,9 @@ func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 		}
 		k := usageKey{r.KeyID, toMilli(r.Time) / hourMS * hourMS}
 		for _, span := range callerSpans {
+			if r.Unproven {
+				break // nobody who used the key (schema0004)
+			}
 			ck := callerKey{key: r.KeyID, span: span, start: toMilli(r.Time) / span * span, client: r.Client, country: r.Country, asn: r.ASN}
 			c := callers[ck]
 			if c == nil {
@@ -344,14 +348,14 @@ type ClientRow struct {
 // are. A request that came in on the Unix socket has no address and is not
 // counted.
 func (tx *Tx) KeyClients(keyID string, limit int) (rows []ClientRow, total int, err error) {
-	if err := tx.tx.QueryRowContext(tx.ctx, `SELECT COUNT(DISTINCT client_ip) FROM events WHERE key_id = ?1 AND client_ip IS NOT NULL`, keyID).Scan(&total); err != nil {
+	if err := tx.tx.QueryRowContext(tx.ctx, `SELECT COUNT(DISTINCT client_ip) FROM events WHERE key_id = ?1 AND unproven IS NULL AND client_ip IS NOT NULL`, keyID).Scan(&total); err != nil {
 		return nil, 0, typed(err, "read clients")
 	}
 	res, err := tx.tx.QueryContext(tx.ctx, `SELECT client_ip,
 			COALESCE(SUM(kind IN ('request', 'session')), 0), COALESCE(SUM(kind = 'blocked'), 0),
 			MIN(ts), MAX(ts), COALESCE(MAX(country), ''), COALESCE(MAX(asn), 0),
 			COALESCE(SUM(cost_micro), 0), COALESCE(SUM(kind IN ('request', 'session') AND cost_micro IS NULL), 0)
-		FROM events WHERE key_id = ?1 AND client_ip IS NOT NULL
+		FROM events WHERE key_id = ?1 AND unproven IS NULL AND client_ip IS NOT NULL
 		GROUP BY client_ip ORDER BY MAX(ts) DESC, client_ip LIMIT ?2`, keyID, limit)
 	if err != nil {
 		return nil, 0, typed(err, "read clients")
@@ -407,7 +411,7 @@ func (tx *Tx) KeyCallers(keyID string, since time.Time, byAddress bool, limit in
 			SELECT client, country, asn, requests, blocked, first_seen, last_seen FROM caller_buckets WHERE key_id = ?1 AND span = ?5 AND start >= ?3 AND start < ?4
 			UNION ALL
 			SELECT COALESCE(client, ''), COALESCE(country, ''), COALESCE(asn, 0), SUM(kind IN ('request', 'session')), SUM(kind = 'blocked'), MIN(ts), MAX(ts)
-				FROM events WHERE key_id = ?1 AND ts >= ?2 AND ts < ?3 GROUP BY 1, 2, 3
+				FROM events WHERE key_id = ?1 AND unproven IS NULL AND ts >= ?2 AND ts < ?3 GROUP BY 1, 2, 3
 		)
 		GROUP BY 1, 2, 3 ORDER BY MAX(last_seen) DESC, 1, 2, 3 LIMIT ?7`, keyID, from, hour, day, hourMS, dayMS, limit)
 	if err != nil {
@@ -422,7 +426,7 @@ func (tx *Tx) callersFromEvents(keyID string, since time.Time, byAddress bool, l
 	res, err := tx.tx.QueryContext(tx.ctx, `SELECT COALESCE(client, ''), COALESCE(country, ''), COALESCE(asn, 0),
 			CASE WHEN ?3 THEN COALESCE(client_ip, '') ELSE '' END,
 			SUM(kind IN ('request', 'session')), SUM(kind = 'blocked'), MIN(ts), MAX(ts), COUNT(*) OVER ()
-		FROM events WHERE key_id = ?1 AND ts >= ?2
+		FROM events WHERE key_id = ?1 AND unproven IS NULL AND ts >= ?2
 		GROUP BY 1, 2, 3, 4 ORDER BY MAX(ts) DESC, 1, 2, 3, 4 LIMIT ?4`, keyID, toMilli(since), byAddress, limit)
 	if err != nil {
 		return nil, 0, typed(err, "read callers")

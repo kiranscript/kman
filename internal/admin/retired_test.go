@@ -105,7 +105,8 @@ func TestWhatAUseWithoutTheSecretShows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(places.Places) != 2 || places.Places[0].Value != "DE" || places.Places[0].Refused != 1 || places.Places[0].WithoutSecret != 1 || places.Places[1].WithoutSecret != 0 {
+	// The place the key was used from comes first, though the refusal is newer.
+	if len(places.Places) != 2 || places.Places[1].Value != "DE" || places.Places[1].Refused != 1 || places.Places[1].WithoutSecret != 1 || places.Places[0].WithoutSecret != 0 {
 		t.Errorf("places = %+v", places.Places)
 	}
 	log, err := in.svc.Events(as("owner"), admin.EventQuery{Key: id})

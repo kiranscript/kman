@@ -51,8 +51,8 @@ func TestEveryMigrationCreatesStrictTables(t *testing.T) {
 
 func TestOpenRecordsTheSchemaVersion(t *testing.T) {
 	s := openTest(t, t.TempDir())
-	if got := userVersion(t, s); got != 3 || SchemaVersion != 3 || len(migrations) != SchemaVersion {
-		t.Errorf("user_version = %d, SchemaVersion = %d, %d migrations; want 3 each", got, SchemaVersion, len(migrations))
+	if got := userVersion(t, s); got != 4 || SchemaVersion != 4 || len(migrations) != SchemaVersion {
+		t.Errorf("user_version = %d, SchemaVersion = %d, %d migrations; want 4 each", got, SchemaVersion, len(migrations))
 	}
 }
 
