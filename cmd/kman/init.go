@@ -363,7 +363,7 @@ func (in *initRun) report(cfg Config, owner admin.CreatedAdminToken, container b
 			fmt.Fprintf(w, "Saved to %s, so the kman commands on this machine use it.\n", path)
 		}
 	}
-	fmt.Fprintf(w, "\nNext:\n\n  kman serve\n  kman upstream add openai --preset openai\n  kman key create my-app --upstream openai\n  kman dashboard\n")
+	fmt.Fprintf(w, "\nNext:\n\n  kman serve\n  kman upstream add openai --preset openai\n  kman key create my-app --upstream openai\n  kman channel add ops --kind slack\n  kman dashboard\n")
 }
 
 // adminURL is how a client on this machine reaches the admin listener.

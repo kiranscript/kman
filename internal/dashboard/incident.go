@@ -26,7 +26,10 @@ type incidentPage struct {
 	credential *admin.Credential
 	keys       []admin.Key // every key but the canaries
 	link       string      // the stable link
-	now        time.Time
+	// heard says an alert channel was told of this incident, and addedSince that
+	// one which takes it was added after it last fired.
+	heard, addedSince bool
+	now               time.Time
 	// open is the action whose confirmation is shown, and option the choice made
 	// in it.
 	open, option string
@@ -92,6 +95,11 @@ func (s *Server) readIncident(ctx context.Context, id int64) (*incidentPage, err
 	if p.key, err = s.auth.GetKey(ctx, admin.KeyRef{ID: detail.KeyID}); err != nil {
 		return nil, err
 	}
+	channels, err := s.auth.ListChannels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.heard, p.addedSince = whoHeard(channels.Channels, detail.Incident)
 	if p.key.Kind == canaryKind {
 		c, err := s.auth.GetCanary(ctx, admin.CanaryRef{ID: detail.KeyID})
 		if err != nil {
@@ -117,6 +125,22 @@ func (s *Server) readIncident(ctx context.Context, id int64) (*incidentPage, err
 	}
 	p.keys = keys.Keys
 	return p, nil
+}
+
+// whoHeard says whether a channel was told of the incident: one that takes its
+// severity and was there when it last fired. addedSince says there is one that
+// takes it, added too late to have heard.
+func whoHeard(channels []admin.Channel, i admin.Incident) (heard, addedSince bool) {
+	for _, c := range channels {
+		switch {
+		case !c.Takes(i.Severity):
+		case c.CreatedAt.After(i.LastFiredAt):
+			addedSince = true
+		default:
+			return true, false
+		}
+	}
+	return false, addedSince
 }
 
 // canaryKind is the kind the admin API gives a canary.

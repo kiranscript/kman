@@ -16,7 +16,7 @@ templ allClear(a attention) {
 			<p>Add an upstream, then create a key for your app.</p>
 		} else {
 			<p class="row-note-title">
-				if len(a.atRisk) == 0 && len(a.unpriced) == 0 {
+				if a.calm() {
 					Nothing needs attention
 				} else {
 					No open incident
@@ -98,7 +98,7 @@ templ attentionSummary(a attention) {
 					<a class="button button-primary" href="/ui/upstreams" hx-get="/ui/upstreams" hx-target="#workspace" hx-push-url="true">Go to Upstreams</a>
 				</div>
 			</div>
-		} else if len(a.atRisk) == 0 && len(a.unpriced) == 0 {
+		} else if a.calm() {
 			<div class="next-step tone-good">
 				@icon(iconCheckRing)
 				<div>
@@ -107,6 +107,16 @@ templ attentionSummary(a attention) {
 						{ a.watching() + " · " }
 						@lastRequest(a)
 					</p>
+				</div>
+			</div>
+		}
+		if a.alertsOff {
+			<div class="next-step tone-warn">
+				@icon(iconHigh)
+				<div>
+					<p><strong>Alerts are off: no channel.</strong> kman records a leak here, and tells nobody. Add a channel, so that you hear of it.</p>
+					@command(cmdAddChannel())
+					@addChannelButton(false)
 				</div>
 			</div>
 		}

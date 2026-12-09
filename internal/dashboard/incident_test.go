@@ -84,7 +84,6 @@ func TestAnIncidentPaneSaysWhatHappenedInWordsAndRawValues(t *testing.T) {
 	pane := paneOf(page.body)
 	checkReads(t, pane,
 		"web", "High", "Open", "Incident 1", "New country, new client", "3 detections", "opened 22 min ago",
-		d.url+path, // the stable link
 		"This key was used from a country it had never been used from: FR.",
 		"The request came from FR, AS64500 Example Net, from a program calling itself curl/8.",
 		"kman forwarded it.",

@@ -97,7 +97,7 @@ Both ways in take an optional `next`, so an operator returns to the page they we
 
 ## What a session may do
 
-The dashboard calls a fixed list of admin commands, and a test holds it to that list: what its pages show; incidents (acknowledge, resolve, this was me); known sources; keys (create, update, enable, disable, rotate, revoke); canaries (create, update, reset); adding an upstream and a credential; credential compromise. It has **no** route to admin tokens, login links, settings, alert channels, price overrides, backup or prune, and **never changes where an existing upstream sends requests** (`upstream update` and `sync`), which would send a stored credential somewhere new.
+The dashboard calls a fixed list of admin commands, and a test holds it to that list: what its pages show; incidents (acknowledge, resolve, this was me); known sources; keys (create, update, enable, disable, rotate, revoke); canaries (create, update, reset); adding an upstream and a credential; credential compromise; alert channels (add, test, remove). It has **no** route to admin tokens, login links, settings, price overrides, backup or prune, and **never changes where an existing upstream sends requests** (`upstream update` and `sync`), which would send a stored credential somewhere new. Alert channels were in that list until [ADR 0018](0018-the-dashboard-manages-alert-channels.md): a session may now add, test and remove them.
 
 ## Every request
 

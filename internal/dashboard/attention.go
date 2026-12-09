@@ -32,6 +32,8 @@ type attention struct {
 	lastRequest *admin.Event // nil when none is recorded
 	upstreams   int
 	guide       *guide // the demo's first step, or nil
+	// alertsOff says there is no alert channel, so kman tells nobody anything.
+	alertsOff bool
 }
 
 // firstRun says nothing is connected yet, and nothing waits for an answer.
@@ -121,6 +123,11 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if a.prices, err = s.auth.PriceDataStatus(ctx); err != nil {
 		return a, err
 	}
+	channels, err := s.auth.ListChannels(ctx)
+	if err != nil {
+		return a, err
+	}
+	a.alertsOff = len(channels.Channels) == 0
 	a.guide = s.demoGuide(ctx, a)
 	events, err := s.auth.Events(ctx, admin.EventQuery{Limit: 1})
 	if err != nil {
@@ -131,6 +138,10 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	}
 	return a, nil
 }
+
+// calm says nothing but an open incident could need the operator: no key at
+// risk, no model without a price, and someone to tell.
+func (a attention) calm() bool { return len(a.atRisk) == 0 && len(a.unpriced) == 0 && !a.alertsOff }
 
 // watchesNothing says the install has no key whose use could be watched.
 func (a attention) watchesNothing() bool { return a.keys == 0 && a.canaries == 0 }
@@ -192,6 +203,10 @@ func (a attention) rows(ctx context.Context) []listRow {
 		for _, i := range a.open {
 			rows = append(rows, a.incidentRow(i))
 		}
+	}
+	if a.alertsOff {
+		rows = append(rows, listRow{ID: "alerts-off", Href: alertsPath, Title: "Alerts are off: no channel",
+			Sub: "kman will tell nobody about a leak.", Tag: stateBadge(stateAtRisk)})
 	}
 	if len(a.atRisk) > 0 {
 		group("risk", "Keys at risk")

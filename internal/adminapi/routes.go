@@ -116,7 +116,7 @@ var routes = []route{
 	op0("GET", "/channels", "listChannels", "List the alert channels, with what each one's outbox holds, never their addresses", Service.ListChannels),
 	op("POST", "/channels", "addChannel", "Add a Slack or signed-webhook alert channel; a webhook's signing secret is returned only this once", http.StatusCreated, Service.AddChannel),
 	op("POST", "/channels/{ref}/test", "testChannel", "Send a test alert to a channel now and say whether it arrived", http.StatusOK, Service.TestChannel),
-	op("DELETE", "/channels/{ref}", "removeChannel", "Remove an alert channel and give up the alerts still waiting for it", http.StatusOK, Service.RemoveChannel),
+	op("DELETE", "/channels/{ref}", "removeChannel", "Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it", http.StatusOK, Service.RemoveChannel),
 
 	op("GET", "/keys", "listKeys", "List every virtual key, or the one with a name, never their secrets", http.StatusOK, Service.ListKeys),
 	op("POST", "/keys", "createKey", "Create a virtual key on an upstream; its secret is returned only this once", http.StatusCreated, Service.CreateKey),

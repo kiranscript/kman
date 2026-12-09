@@ -1145,7 +1145,7 @@ Sends one test alert to the channel now, whatever its minimum severity.
 ```
 usage: kman channel rm <name> [--json]
 
-Removes the channel, wipes its address, and gives up the alerts still waiting for it.
+Tells the channel that it is being removed, then removes it, wipes its address, and gives up the alerts still waiting for it.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -json

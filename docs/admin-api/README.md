@@ -30,7 +30,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/canaries/{id}/reset` | Arm a fired canary again, so its next use alerts; what it recorded stays |
 | `GET /admin/v1/channels` | List the alert channels, with what each one's outbox holds, never their addresses |
 | `POST /admin/v1/channels` | Add a Slack or signed-webhook alert channel; a webhook's signing secret is returned only this once |
-| `DELETE /admin/v1/channels/{ref}` | Remove an alert channel and give up the alerts still waiting for it |
+| `DELETE /admin/v1/channels/{ref}` | Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it |
 | `POST /admin/v1/channels/{ref}/test` | Send a test alert to a channel now and say whether it arrived |
 | `POST /admin/v1/credentials` | Seal a secret as a credential on an upstream; it is never shown again |
 | `DELETE /admin/v1/credentials/{ref}` | Delete a credential and wipe its secret; refused while a virtual key that is not revoked depends on it |
@@ -204,7 +204,7 @@ Response 201: [CreatedChannel](#createdchannel).
 
 ### `DELETE /admin/v1/channels/{ref}`
 
-Remove an alert channel and give up the alerts still waiting for it. Operation id `removeChannel`.
+Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it. Operation id `removeChannel`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|

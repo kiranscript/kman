@@ -278,13 +278,37 @@ func (s *Service) Test(ctx context.Context, channelID string) error {
 	if err := s.o.Store.Do(ctx, func(tx *store.Tx) (err error) { c, err = tx.AlertChannel(channelID); return }); err != nil {
 		return err
 	}
-	out := s.send(ctx, c, Alert{
+	return s.sendNow(ctx, c, Alert{
 		Kind: "test", Severity: Low, Title: "kman test alert", Time: s.o.Now(),
 		Evidence: []Fact{{Label: "Channel", Value: c.Name}},
 		Commands: []string{"kman channel list"},
 	}, "test")
-	if out.ok {
-		return nil
+}
+
+// Removing tells a channel at once, whatever its minimum severity, that actor is
+// removing it. The removal's own alert is queued after the channel is gone, so
+// without this the channel would never hear of it. from is the address the
+// removal was asked from, "" if none.
+func (s *Service) Removing(ctx context.Context, channelID, actor, from string) error {
+	var c store.AlertChannel
+	if err := s.o.Store.Do(ctx, func(tx *store.Tx) (err error) { c, err = tx.AlertChannel(channelID); return }); err != nil {
+		return err
 	}
-	return errors.New(out.reason)
+	a := Alert{
+		Kind: "audit", Severity: High, Title: "This alert channel is being removed", Time: s.o.Now(),
+		Evidence: []Fact{{Label: "Channel", Value: c.Name}, {Label: "Actor", Value: actor}, {Label: "Action", Value: "alert_channel.delete"}},
+		Commands: []string{"kman channel list", "kman audit --limit 20"},
+	}
+	if from != "" {
+		a.Evidence = append(a.Evidence, Fact{"From", from})
+	}
+	return s.sendNow(ctx, c, a, "removal-"+c.ID)
+}
+
+// sendNow sends one alert past the outbox, and says why it failed.
+func (s *Service) sendNow(ctx context.Context, c store.AlertChannel, a Alert, deliveryID string) error {
+	if out := s.send(ctx, c, a, deliveryID); !out.ok {
+		return errors.New(out.reason)
+	}
+	return nil
 }
