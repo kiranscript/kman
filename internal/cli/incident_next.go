@@ -134,7 +134,7 @@ func responseInput(ctx context.Context, cl *client, d admin.IncidentDetail, now 
 // stepText is what to say of a step still to take: its command, led by when to
 // take it where that is not plain.
 func stepText(st admin.ResponseStep, in admin.ResponseInput, planted, id string) string {
-	key, forIncident := in.Key.ID, " --incident "+id
+	key, forIncident := admin.ShellWord(in.Key.ID), " --incident "+id
 	switch st.ID {
 	case admin.StepSeen:
 		return "kman incident ack " + id

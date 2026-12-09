@@ -19,7 +19,7 @@ import (
 const (
 	pricesPath = "/ui/prices"
 	// unpricedCode is the proxy's refusal of a model it has no price for.
-	unpricedCode = "unknown_model_price"
+	unpricedCode = admin.RefusedPrice
 	// unpricedLookedAt is how many of the newest such refusals are read.
 	unpricedLookedAt = 1000
 )

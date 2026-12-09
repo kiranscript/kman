@@ -29,7 +29,7 @@ func refusedLineOf(r admin.RefusedRequests, upstream string) refusedLine {
 		l.before, l.name = "model", r.Model
 	}
 	switch r.Code {
-	case "unmetered_request":
+	case admin.RefusedUnmetered:
 		l.why = "kman cannot meter them (403 unmetered_request)."
 	case unpricedCode:
 		l.why = "kman has no price for it (403 unknown_model_price). Give it one:"
@@ -38,9 +38,9 @@ func refusedLineOf(r admin.RefusedRequests, upstream string) refusedLine {
 		} else {
 			l.why = "kman has no price for it (403 unknown_model_price)."
 		}
-	case "model_not_allowed":
+	case admin.RefusedModel:
 		l.why = "it is not in the list of models (403 model_not_allowed)."
-	case "path_not_allowed":
+	case admin.RefusedPath:
 		l.why = "the key may not use this path (403 path_not_allowed)."
 	}
 	if r.Model == "" && r.Operation == "" {

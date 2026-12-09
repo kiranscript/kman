@@ -770,7 +770,7 @@ func warnRefused(w io.Writer, preview admin.PolicyPreview, upstream string) {
 			what = "requests naming a model kman does not keep"
 		}
 		fmt.Fprintf(w, "  %d × %s: %s\n", r.Requests, what, r.Code)
-		if r.Code == "unknown_model_price" && r.Model != "" && !strings.HasPrefix(r.Model, "-") {
+		if r.Code == admin.RefusedPrice && r.Model != "" && !strings.HasPrefix(r.Model, "-") {
 			fmt.Fprintf(w, "      kman price set %s --upstream %s --input <dollars> --output <dollars> --max-output <tokens>\n", cleanDashboard(r.Model), upstream)
 		}
 	}

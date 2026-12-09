@@ -20,10 +20,10 @@ const maxPreviewed = 100_000
 // The proxy's refusals a preview counts (SPEC §6): what a policy holds against
 // what a request asks for.
 const (
-	refusedPath      = "path_not_allowed"
-	refusedModel     = "model_not_allowed"
-	refusedUnmetered = "unmetered_request"
-	refusedPrice     = "unknown_model_price"
+	RefusedPath      = "path_not_allowed"
+	RefusedModel     = "model_not_allowed"
+	RefusedUnmetered = "unmetered_request"
+	RefusedPrice     = "unknown_model_price"
 )
 
 // PolicyPreviewRequest asks what a policy would refuse of what a key sends.
@@ -91,9 +91,9 @@ func (s *Service) PreviewKeyPolicy(ctx context.Context, req PolicyPreviewRequest
 		}
 		group := RefusedRequests{Code: code}
 		switch code {
-		case refusedPath, refusedUnmetered:
+		case RefusedPath, RefusedUnmetered:
 			group.Operation = withoutQuery(shape.Operation)
-		case refusedModel, refusedPrice:
+		case RefusedModel, RefusedPrice:
 			group.Model = shape.Model
 		default:
 			continue

@@ -111,7 +111,9 @@ func (in ResponseInput) OldSecretOnly() bool {
 
 func (in ResponseInput) resolved() bool { return in.Incident.State == IncidentResolved }
 
-func (in ResponseInput) falsePositive() bool { return in.Incident.Resolution == "false_positive" }
+func (in ResponseInput) falsePositive() bool {
+	return in.Incident.Resolution == ResolutionFalsePositive
+}
 
 // action is the latest entry the timeline holds of one of the actions, if any.
 func (in ResponseInput) action(actions ...string) (AuditEntry, bool) {
