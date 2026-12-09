@@ -54,8 +54,9 @@ func main() {
 // and its name here.
 var offline = []string{"init", "serve", "keygen", "rekey", "restore", "version", "geoip", "scan", "demo"}
 
-// usageLine lists the commands.
-var usageLine = "usage: kman <" + strings.Join(append(slices.Clone(offline), cli.Commands()...), "|") + ">"
+// usageLine is the line bare kman ends with: the commands are listed by
+// kman --help.
+const usageLine = "usage: kman <command> [flags]; kman --help lists the commands"
 
 // run runs the command in args. ctx is cancelled by SIGINT or SIGTERM.
 func run(ctx context.Context, args []string, s *sys) int {
@@ -63,6 +64,10 @@ func run(ctx context.Context, args []string, s *sys) int {
 		code := cli.Status(ctx, cliEnv(s))
 		fmt.Fprintln(s.stdout, usageLine)
 		return code
+	}
+	if isHelp(args[0]) {
+		writeHelp(s.stdout)
+		return 0
 	}
 	switch name, rest := args[0], args[1:]; name {
 	case "init":
@@ -87,6 +92,7 @@ func run(ctx context.Context, args []string, s *sys) int {
 	if slices.Contains(cli.Commands(), args[0]) {
 		return cli.Run(ctx, args, cliEnv(s))
 	}
+	fmt.Fprintf(s.stderr, "kman: unknown command %q\n\n", args[0])
 	return usage(s.stderr)
 }
 
@@ -114,10 +120,10 @@ func cliEnv(s *sys) cli.Env {
 		}}
 }
 
-// usage prints the usage line. A usage error is an error: exit code 1
+// usage prints every command, grouped. A usage error is an error: exit code 1
 // (SPEC §12).
 func usage(stderr io.Writer) int {
-	fmt.Fprintln(stderr, usageLine)
+	writeHelp(stderr)
 	return 1
 }
 
@@ -125,7 +131,8 @@ func usage(stderr io.Writer) int {
 // so in Docker the key can be made on the host and mounted as a secret.
 func cmdKeygen(args []string, stdout, stderr io.Writer) int {
 	if len(args) != 0 {
-		return usage(stderr)
+		fmt.Fprintln(stderr, "usage: kman keygen")
+		return 1
 	}
 	mk := vault.NewMasterKey()
 	defer clear(mk)
