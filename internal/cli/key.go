@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -182,14 +183,55 @@ func keyCreate(ctx context.Context, c *call) error {
 	secret := string(created.Secret)
 	fmt.Fprintf(c.env.Stdout, "Created key %s on upstream %s, credential %s. It expires %s.\nIts secret, shown only this once:\n\n  %s\n\n",
 		keyLabel(k), k.Upstream, k.Credential, when(&k.ExpiresAt), secret)
-	if created.SDKEnv != "" {
-		fmt.Fprintf(c.env.Stdout, "  export %s=%s\n\n", created.SDKEnv, secret)
-	}
-	if created.SDKBasePath != "" {
-		fmt.Fprintf(c.env.Stdout, "Point the SDK's base URL at kman's proxy listener plus %s.\n", created.SDKBasePath)
-	}
+	printAppSetup(c, created)
 	return nil
 }
+
+// printAppSetup says what to give an app besides the key: the base URL, on the
+// variable its SDK reads where docs/sdks.md names one, as the dashboard's
+// new-key dialog does.
+func printAppSetup(c *call, k admin.CreatedKey) {
+	w := c.env.Stdout
+	baseURL := k.BaseURL()
+	name := admin.SDKBaseURLVariable(k.SDKEnv)
+	if k.SDKEnv != "" {
+		fmt.Fprintf(w, "  export %s=%s\n", k.SDKEnv, string(k.Secret))
+		if name != "" && baseURL != "" {
+			fmt.Fprintf(w, "  export %s=%s\n", name, shellWord(baseURL))
+		}
+		fmt.Fprintln(w)
+	}
+	switch {
+	case baseURL == "":
+		// The proxy is not listening, so its address is not known.
+		if k.SDKBasePath != "" {
+			fmt.Fprintf(w, "Point the SDK's base URL at kman's proxy listener plus %s.\n", k.SDKBasePath)
+		}
+		return
+	case name == "":
+		fmt.Fprintf(w, "Set the app's base URL to %s.\n", baseURL)
+	}
+	if admin.ReachesOnlyItsOwnMachine(baseURL) {
+		fmt.Fprintf(w, "That address reaches kman only from this machine. An app elsewhere needs the address it reaches kman at%s.\n", withPath(k.SDKBasePath))
+	}
+}
+
+func withPath(basePath string) string {
+	if basePath == "" {
+		return ""
+	}
+	return ", plus " + basePath
+}
+
+// shellWord quotes a word for a POSIX shell where it needs it.
+func shellWord(s string) string {
+	if plainWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:@-]+$`)
 
 // keyLabel names a key in a sentence.
 func keyLabel(k admin.Key) string {

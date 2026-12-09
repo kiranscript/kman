@@ -37,6 +37,9 @@ const canaryRule = "canary"
 // to stop.
 const shutdownGrace = 10 * time.Second
 
+// serveUsage is the usage of kman serve.
+const serveUsage = "serve [--config-dir dir] [--allow-debug]"
+
 // cmdServe runs kman: it reads kman.yaml once, opens the store, unwraps the
 // data key, and serves the proxy and admin listeners until ctx ends.
 func cmdServe(ctx context.Context, args []string, s *sys) int {
@@ -44,11 +47,11 @@ func cmdServe(ctx context.Context, args []string, s *sys) int {
 	fs.SetOutput(s.stderr)
 	configDir := fs.String("config-dir", "", "the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\\kman on Windows)")
 	allowDebug := fs.Bool("allow-debug", false, "skip the process hardening that keeps the master key out of core dumps and debuggers")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if ok, code := parseFlags(fs, args, serveUsage, offlineSummaries["serve"], s); !ok {
+		return code
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(s.stderr, "usage: kman serve [--config-dir dir] [--allow-debug]")
+		fmt.Fprintln(s.stderr, "usage: kman "+serveUsage)
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(s.stderr, nil))
