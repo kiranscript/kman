@@ -1,10 +1,12 @@
 package admin
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +26,10 @@ const (
 // used.
 const unusedAfter = 30 * 24 * time.Hour
 
+// maxNamedNetworks is the most networks an open key's fix names. A key used from
+// more roams, and a list that long is not one an operator can check.
+const maxNamedNetworks = 16
+
 // Exposure is the keys that would be easy to abuse, each with the command that
 // fixes it. It is empty when there is nothing to fix.
 type Exposure struct {
@@ -38,7 +44,7 @@ type ExposureFinding struct {
 	Rule       string     `json:"rule" doc:"open_to_every_address, never_expires or unused."`
 	Message    string     `json:"message"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty" doc:"For unused: the start of the last hour in which the key forwarded a request. Absent if it never has."`
-	Fix        string     `json:"fix" doc:"The kman command that fixes it, ready to run. An open key's has a placeholder to replace with the network the key is used from."`
+	Fix        string     `json:"fix" doc:"The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them."`
 }
 
 // Exposure finds the keys that work now and would be easy to abuse if they
@@ -85,12 +91,22 @@ func (s *Service) Exposure(ctx context.Context) (Exposure, error) {
 				return fmt.Errorf("admin: key %s: policy: %w", k.ID, err)
 			}
 			if open {
-				fix, err := lockFix(ref, k.PolicyJSON)
+				var networks []string
+				if settings.ExposeClientAddresses {
+					if networks, err = usedFrom(tx, k.ID); err != nil {
+						return err
+					}
+				}
+				advice := "Replace <network/bits> with the network it is used from."
+				if len(networks) > 0 {
+					advice = "The fix locks it to the networks kman has forwarded its requests from: check that each is yours before you run it, since a thief's would be among them."
+				}
+				fix, err := lockFix(ref, k.PolicyJSON, networks)
 				if err != nil {
 					return fmt.Errorf("admin: key %s: policy: %w", k.ID, err)
 				}
 				out.Findings = append(out.Findings, found(ExposureOpenToEveryAddress,
-					"It is open to every address: its policy has no allowed_cidrs and no allowed_countries, so anyone who holds it can use it from anywhere. Replace <network/bits> with the network it is used from.", fix))
+					"Its policy has no allowed_cidrs and no allowed_countries, so anyone who holds it can use it from anywhere. "+advice, fix))
 			}
 			if k.ExpiresAt.IsZero() {
 				message, fix := neverExpiresFix(ref, k, settings, now)
@@ -134,19 +150,61 @@ func openToEveryAddress(policy string) (bool, error) {
 	return len(p.CIDRs) == 0 && len(p.Countries) == 0, nil
 }
 
-// lockFix is the command that locks a key to a network: its policy with
-// allowed_cidrs added, since --policy replaces the whole policy.
-func lockFix(ref, policy string) (string, error) {
+// usedFrom is the networks kman has forwarded the key's requests from, sorted. A
+// network it only refused is not one the key is used from, and may be a
+// thief's. There are none when there are too many to name: a lock naming only
+// some would cut off the rest.
+func usedFrom(tx *store.Tx, keyID string) ([]string, error) {
+	rows, err := tx.Places(keyID, store.PlaceNetwork)
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, p := range rows {
+		if p.Count > 0 && p.Value != store.PlaceOther {
+			out = append(out, p.Value)
+		}
+	}
+	if len(out) > maxNamedNetworks {
+		return nil, nil
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// lockFix is the command that locks a key to networks, or to a placeholder when
+// none is named: its policy with allowed_cidrs added, since --policy replaces
+// the whole policy.
+func lockFix(ref, policy string, networks []string) (string, error) {
 	p := map[string]json.RawMessage{}
 	if err := json.Unmarshal([]byte(policy), &p); err != nil {
 		return "", err
 	}
-	p["allowed_cidrs"] = json.RawMessage(`["<network/bits>"]`)
-	raw, err := json.Marshal(p)
+	if len(networks) == 0 {
+		networks = []string{"<network/bits>"}
+	}
+	cidrs, err := unescapedJSON(networks)
+	if err != nil {
+		return "", err
+	}
+	p["allowed_cidrs"] = cidrs
+	raw, err := unescapedJSON(p)
 	if err != nil {
 		return "", err
 	}
 	return "kman key update " + ref + " --policy " + shellQuote(string(raw)), nil
+}
+
+// unescapedJSON is v as JSON for a person to read in a terminal: <, > and & are
+// left as they are, where json.Marshal escapes them for HTML.
+func unescapedJSON(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 // shellQuote quotes s for a POSIX shell.

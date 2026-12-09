@@ -64,7 +64,7 @@ func newDemoData(now time.Time) *demoData {
 	}
 	d.exposure = admin.Exposure{KeysChecked: 4, Findings: []admin.ExposureFinding{
 		{KeyID: "k_c81e55", Name: "dev-laptop", Rule: "open_to_every_address",
-			Message: "It is open to every address: its policy has no allowed_cidrs and no allowed_countries, so anyone who holds it can use it from anywhere. Replace <network/bits> with the network it is used from.",
+			Message: "Its policy has no allowed_cidrs and no allowed_countries, so anyone who holds it can use it from anywhere. Replace <network/bits> with the network it is used from.",
 			Fix:     "kman key update dev-laptop --policy '{\"allowed_cidrs\":[\"<network/bits>\"]}'"},
 		{KeyID: "k_5d19e3", Name: "batch-export", Rule: "unused",
 			Message: "It has never been used, and it was created 30 days ago. Disable it, and enable it again if something needs it.",

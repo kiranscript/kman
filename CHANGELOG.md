@@ -14,6 +14,8 @@ All notable changes to kman are recorded here. The format follows
 
 ### Changed
 
+- An `invalid_key` refusal's message now says "No key was sent" or "This is not a kman key" (such as the provider's own key) for a request that carries no `kmn_` key. A `kmn_` key that does not work gets the same message as before, whether or not its id exists. The code is unchanged.
+- `kman scan` with no path scans the current directory, and says so on standard error. It used to print its usage.
 - `kman dashboard` prints the sign-in link alone when kman's admin listener is on this machine's loopback; the SSH tunnel, Safari and WSL notes follow only with the new `--remote` flag (which implies `--print-link`), in an SSH session, or when the admin address is not a loopback one. `kman init`'s Next list names `kman dashboard`, and `kman serve` logs `dashboard: run kman dashboard`.
 - A key's page and `kman key callers` stay fast for a key with hundreds of thousands of requests in a week (about 1.2 s down to under 50 ms with 200,000 on a slow machine). Who called a key is kept in a small table with the events and read from it, and a migration (0003) builds it from the events you have, so the first start after upgrading takes a moment longer on a large database. Turning on `expose_client_addresses` still reads the events, and is slower for such a key. ([ADR 0017](docs/adr/0017-a-keys-callers-are-read-from-buckets-kept-with-the-events.md))
 - A canary with no name is shown by where it was planted, not by its id: in the dashboard (incidents, canaries, live feed, audit log) and in `kman incidents`, `kman incident show`, `kman events` and `kman canary`. The admin API's incidents and events have a new `planted` field for a canary's.
@@ -24,6 +26,9 @@ All notable changes to kman are recorded here. The format follows
 - An incident's evidence read "The request came from from a program" when the program was all kman knew of where a request came from, as on a new install with no GeoIP database.
 - Acknowledging a canary's incident in the dashboard said "The key keeps working" and "Repeats stop alerting". A canary refuses every request, and its further uses still alert, at most once every 10 minutes; the confirmation, the checklist step and the toast now say so, as do `kman incident ack --help` and the operator guide.
 - A request refused with `spend_cap_reached` was told "This virtual key has reached its spend cap", even when nothing had been spent, as when a cap is smaller than one request's reservation. The proxy and the dashboard now say the request would take the key over its cap. The code is unchanged.
+- `kman scan` told you to revoke each key it found, which took down an app already moved to a new secret. It now says to check `kman key show` and `kman key rotations` first, to rotate only a key not rotated since the secret got out, and to revoke only a key nothing needs. It gives no command for a child key, which expires by itself.
+- `kman scan` counted matches as keys, so one key on two lines read as "2 kman keys found". It now says "1 kman key found (2 matches)".
+- `kman exposure` printed its fix for an open key with `<network/bits>` HTML-escaped, and said "open to every address" twice. With `expose_client_addresses` on, the fix now names the networks the key has been used from. A proxy error's message no longer escapes `<` and `>` either.
 - A canary's page could say "Fired" while "What it recorded" still read zero uses after its first use: with the pointer resting there, as it can after Done on a new canary, that part of the page was held back behind "Show it". It now follows a use wherever the pointer is.
 
 ### Security

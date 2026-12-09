@@ -2,6 +2,7 @@ package admin_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -58,11 +59,75 @@ func TestAKeyOpenToEveryAddressIsFoundWithTheCommandThatFixesIt(t *testing.T) {
 		t.Errorf("a key locked to a network has findings %v", r)
 	}
 	f := got.Findings[0]
-	if f.Name != "my-app" || !strings.HasPrefix(f.Fix, "kman key update my-app --policy '") || !strings.Contains(f.Fix, `"allowed_cidrs"`) {
-		t.Errorf("finding = %+v, want a kman key update with a policy naming allowed_cidrs", f)
+	if f.Name != "my-app" || f.Fix != `kman key update my-app --policy '{"allowed_cidrs":["<network/bits>"]}'` {
+		t.Errorf("finding = %+v, want the command that locks it, with a placeholder to read", f)
 	}
 	if got.KeysChecked != 2 {
 		t.Errorf("KeysChecked = %d, want 2", got.KeysChecked)
+	}
+}
+
+// With client addresses on, the fix names the networks the key is used from. A
+// network kman only refused, or one that named the key without its secret, is no
+// place the key is used from, and may be a thief's.
+func TestTheLockFixNamesTheNetworksTheKeyWasUsedFromOnlyWithAddressesOn(t *testing.T) {
+	in, _ := withCredential(t)
+	k := in.createKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "openai"}).Key
+	event := func(kind, ip string, unproven bool) store.EventRow {
+		return store.EventRow{Time: t0, Kind: kind, KeyID: k.ID, ClientIP: ip, Status: 200, Unproven: unproven}
+	}
+	if err := in.store.Do(t.Context(), func(tx *store.Tx) error {
+		return tx.AddEvents([]store.EventRow{
+			event("request", "203.0.113.7", false),
+			event("request", "198.51.100.9", false),
+			event("request", "2001:db8:1:2::3", false),
+			event("blocked", "192.0.2.44", false),
+			event("blocked", "100.64.0.1", true),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	f := in.exposure(t).Findings[0]
+	if !strings.Contains(f.Fix, `["<network/bits>"]`) || strings.Contains(f.Fix+f.Message, "203.0.113") {
+		t.Errorf("with addresses off the finding gives out a network: %+v", f)
+	}
+
+	on := true
+	if _, err := in.svc.UpdateSettings(as("owner"), admin.SettingsUpdate{ExposeClientAddresses: &on}); err != nil {
+		t.Fatal(err)
+	}
+	f = in.exposure(t).Findings[0]
+	const fix = `kman key update my-app --policy '{"allowed_cidrs":["198.51.100.0/24","2001:db8:1:2::/64","203.0.113.0/24"]}'`
+	if f.Fix != fix {
+		t.Errorf("Fix = %s\nwant  %s", f.Fix, fix)
+	}
+	if strings.Contains(f.Message, "<network/bits>") || !strings.Contains(f.Message, "check that each is yours") {
+		t.Errorf("message = %q, want it to say the networks need checking", f.Message)
+	}
+	if _, err := in.svc.UpdateKey(as("owner"), admin.KeyUpdate{ID: k.ID, Policy: json.RawMessage(`{"allowed_cidrs":["198.51.100.0/24","2001:db8:1:2::/64","203.0.113.0/24"]}`)}); err != nil {
+		t.Errorf("the policy the fix names is refused: %v", err)
+	}
+}
+
+// A lock that named only some of a key's networks would cut off the rest.
+func TestTheLockFixKeepsThePlaceholderWhenThereAreTooManyNetworksToName(t *testing.T) {
+	in, _ := withCredential(t)
+	k := in.createKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "openai"}).Key
+	on := true
+	if _, err := in.svc.UpdateSettings(as("owner"), admin.SettingsUpdate{ExposeClientAddresses: &on}); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 17 {
+		if err := in.store.Do(t.Context(), func(tx *store.Tx) error {
+			return tx.AddEvents([]store.EventRow{{Time: t0, Kind: "request", KeyID: k.ID, ClientIP: fmt.Sprintf("10.0.%d.1", i), Status: 200}})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := in.exposure(t).Findings[0]
+	if !strings.Contains(f.Fix, `["<network/bits>"]`) || !strings.Contains(f.Message, "Replace <network/bits>") {
+		t.Errorf("finding = %+v, want the placeholder", f)
 	}
 }
 

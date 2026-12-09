@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 )
@@ -79,13 +80,18 @@ func writeError(w http.ResponseWriter, c code, message string) {
 	if message == "" {
 		message = m.message
 	}
-	body, err := json.Marshal(wireError{wireErrorBody{Message: message, Type: m.kind, Code: c}})
-	if err != nil {
+	// The body is not HTML, and a message may hold a command with <placeholders>
+	// that someone reads in curl, so <, > and & are not escaped. A message
+	// repeats nothing of the request's that holds one (safeModel).
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(wireError{wireErrorBody{Message: message, Type: m.kind, Code: c}}); err != nil {
 		panic(err) // a struct of strings always marshals
 	}
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("X-Kman-Error", string(c))
 	w.WriteHeader(m.status)
-	w.Write(append(body, '\n'))
+	w.Write(body.Bytes())
 }

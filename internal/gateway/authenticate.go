@@ -15,9 +15,10 @@ import (
 // Whether a key id exists, and whether a secret was rotated out, is told to
 // nobody: only the event knows.
 func (g *Gateway) authenticate(x *exchange) *refusal {
-	tok, err := token.Parse(presentedKey(x.r.Header))
+	presented := presentedKey(x.r.Header)
+	tok, err := token.Parse(presented)
 	if err != nil || tok.Kind != token.VirtualKey {
-		return &refusal{code: codeInvalidKey}
+		return &refusal{code: codeInvalidKey, message: noKmanKey(x.r.Header, presented)}
 	}
 	route, ok := g.opts.Routes.Lookup(string(tok.ID))
 	if !ok {
@@ -47,6 +48,36 @@ func (g *Gateway) authenticate(x *exchange) *refusal {
 	}
 	x.route = route
 	return nil
+}
+
+// credentialHeaders are where SDKs put an API key: the presets' headers, and
+// the other common names.
+var credentialHeaders = [...]string{"Authorization", "X-Api-Key", "Api-Key", "X-Goog-Api-Key", "Xi-Api-Key", "X-Postmark-Server-Token"}
+
+// noKmanKey is what to say of a request that carries no kman key at all: none was
+// sent, or something else was, such as the provider's own key. It is empty, for
+// the usual message, when anything sent looks like a kman key, however wrong.
+// It reads only the request, so it tells nothing of which keys kman has.
+func noKmanKey(h http.Header, presented string) string {
+	if token.IsKeyShaped(presented) {
+		return ""
+	}
+	sent := false
+	for _, name := range credentialHeaders {
+		v := strings.TrimSpace(h.Get(name))
+		switch {
+		case strings.Contains(v, "kmn_"):
+			return "" // a key in quotes, or behind a second "Bearer"
+		case v == "", strings.EqualFold(v, "bearer"), strings.EqualFold(v, "token"):
+			// nothing, or the scheme an app sends when its key is empty
+		default:
+			sent = true
+		}
+	}
+	if !sent {
+		return "No key was sent. Send the kmn_ key that kman key create printed, as a Bearer token."
+	}
+	return "This is not a kman key. kman takes the kmn_ key that kman key create printed, not the provider's own key."
 }
 
 // attribute records a refused secret against the key whose id it came with. The
