@@ -167,7 +167,7 @@ func (s *Server) rotate(ctx context.Context, key admin.Key, grace string, incide
 	if got.Key.Status == admin.KeyDisabled {
 		note += " The key is still disabled: enable it, or the new secret is refused too."
 	}
-	label := keyLabel(got.Key.Name, got.Key.ID)
+	label := admin.KeyLabel(got.Key.Name, "", got.Key.ID)
 	return &secretView{title: "New secret for " + label, note: note,
 		secrets: []shownSecret{{name: label, value: string(got.Secret), about: s.apps(ctx, got.Key, got.SDKEnv, seen)}}}, nil
 }

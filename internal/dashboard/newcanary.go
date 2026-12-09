@@ -130,7 +130,7 @@ func whoCanSetItOff(baseURL string) string {
 	switch {
 	case baseURL == "":
 		return "The lines hold no address of kman’s, so the canary fires only if the thief already knows where kman is."
-	case reachesOnlyItsOwnMachine(baseURL):
+	case admin.ReachesOnlyItsOwnMachine(baseURL):
 		return "The lines tell whoever reads them to call " + baseURL + ". That address reaches kman only from its own machine, so a thief elsewhere cannot set the canary off. Change it unless that is what you want."
 	}
 	return "The lines tell whoever reads them to call " + baseURL + ". The canary fires only if that address reaches kman from where they are."

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 
@@ -209,7 +208,8 @@ func (f *keyForm) request() admin.CreateKeyRequest {
 
 // capPolicy is the policy of a new key with a daily cap.
 func capPolicy(micro int64) json.RawMessage {
-	return json.RawMessage(`{"daily_cap_micro":` + strconv.FormatInt(micro, 10) + `}`)
+	policy, _ := plainJSON(map[string]int64{"daily_cap_micro": micro}) // a number cannot fail to encode
+	return policy
 }
 
 // check finds what is wrong with the form, field by field.
@@ -361,7 +361,7 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, flow keyFlow
 
 // newKeySecret is the show-once modal of a new key.
 func newKeySecret(k admin.CreatedKey) *secretView {
-	label := keyLabel(k.Key.Name, k.Key.ID)
+	label := admin.KeyLabel(k.Key.Name, "", k.Key.ID)
 	secret := string(k.Secret)
 	return &secretView{title: "Your new key: " + label, note: "Give it to your app in place of the provider’s own key.",
 		secrets: []shownSecret{{name: label, value: secret, about: appLinesBlock(appLines(k.SDKEnv, k.BaseURL(), secret))}}}

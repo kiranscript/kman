@@ -126,7 +126,7 @@ func (s *Server) unpriced(ctx context.Context, keys []admin.Key, upstreams []adm
 	names := map[string]string{}
 	for _, k := range keys {
 		if u, ok := byID[k.UpstreamID]; ok {
-			of[k.ID], names[k.ID] = u, keyLabel(k.Name, k.ID)
+			of[k.ID], names[k.ID] = u, admin.KeyLabel(k.Name, "", k.ID)
 		}
 	}
 	type asked struct{ upstream, model string }

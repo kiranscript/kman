@@ -6,6 +6,8 @@ package dashboard
 import (
 	"strconv"
 	"strings"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 func resetConfirmation(t keyTarget) confirmation {
@@ -39,6 +41,6 @@ func revokeCanaryConfirmation(t keyTarget) confirmation {
 	c.undo = "A revoked canary can never be armed again. Plant a new one instead."
 	c.command = cmdRevokeKey(t.key.ID, t.incident)
 	// Typed is the name or the id, never the place it was planted.
-	c.typedName = keyLabel(t.key.Name, t.key.ID)
+	c.typedName = admin.KeyLabel(t.key.Name, "", t.key.ID)
 	return c
 }

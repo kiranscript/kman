@@ -3,6 +3,8 @@ package dashboard
 import (
 	"strconv"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 templ setupPane(p *setupPage) {
@@ -181,7 +183,7 @@ templ keysSaved(c *connected) {
 		for _, k := range c.liveKeys() {
 			<li>
 				<a href={ link(keyPath(k.ID)) } hx-get={ link(keyPath(k.ID)) } hx-target="#pane" hx-push-url="true">
-					@untrusted(keyLabel(k.Name, k.ID))
+					@untrusted(admin.KeyLabel(k.Name, "", k.ID))
 				</a>
 			</li>
 		}

@@ -208,7 +208,7 @@ func (a attention) rows(ctx context.Context) []listRow {
 	if len(a.atRisk) > 0 {
 		group("risk", "Keys at risk")
 		for _, k := range a.atRisk {
-			rows = append(rows, keyRiskRow(k.key.ID, keyLabel(k.key.Name, k.key.ID), k.words(clock(ctx))))
+			rows = append(rows, keyRiskRow(k.key.ID, admin.KeyLabel(k.key.Name, "", k.key.ID), k.words(clock(ctx))))
 		}
 	}
 	if len(a.unpriced) > 0 {

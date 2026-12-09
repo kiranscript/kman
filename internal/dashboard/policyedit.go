@@ -93,7 +93,7 @@ type editPage struct {
 	networks networkOffers
 }
 
-func (p *editPage) label() string { return keyLabel(p.key.Name, p.key.ID) }
+func (p *editPage) label() string { return admin.KeyLabel(p.key.Name, "", p.key.ID) }
 func (p *editPage) metered() bool { return p.upstream.ID == "" || p.upstream.Metered() }
 
 func (s *Server) readEditPage(ctx context.Context, id string) (*editPage, error) {

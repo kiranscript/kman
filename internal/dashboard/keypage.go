@@ -300,7 +300,7 @@ func init() {
 		"revoke": {label: "Revoke", danger: true,
 			confirm: func(t keyTarget, _ string) confirmation { return revokeConfirmation(t) },
 			do: func(s *Server, ctx context.Context, p *keyPage, form url.Values, incident int64) (outcome, error) {
-				if err := typedName(form, keyLabel(p.key.Name, p.key.ID)); err != nil {
+				if err := typedName(form, admin.KeyLabel(p.key.Name, "", p.key.ID)); err != nil {
 					return outcome{}, err
 				}
 				_, err := s.auth.RevokeKey(ctx, admin.ContainKeyRequest{ID: p.key.ID, IncidentID: incident})

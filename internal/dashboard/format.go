@@ -31,16 +31,6 @@ func counted[N int | int64](n N, one string) string {
 	return strconv.FormatInt(int64(n), 10) + " " + one
 }
 
-// keyLabel is what a key is called on a page: its name, or its id when it has
-// none. Either may be text someone else chose. Where it may be a canary, a page
-// uses admin.KeyLabel instead.
-func keyLabel(name, id string) string {
-	if name != "" {
-		return name
-	}
-	return id
-}
-
 // describedBy names what explains a field: its help, and what is wrong with it.
 func describedBy(field, problem string, help bool) string {
 	var ids []string

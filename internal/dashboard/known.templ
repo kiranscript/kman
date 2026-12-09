@@ -1,5 +1,7 @@
 package dashboard
 
+import "github.com/kiranscript/kman/internal/admin"
+
 templ knownPane(p *knownPage) {
 	@paneHeader(paneHead{title: "Known sources", meta: words("Places you have said are yours. They never count as a new location."), actions: addSourceButton()})
 	if p.refused != nil {
@@ -57,7 +59,7 @@ templ knownList(sources []knownSource) {
 									Only
 									{ " " }
 									<a href={ link(keyPath(k.Scope)) } hx-get={ link(keyPath(k.Scope)) } hx-target="#pane" hx-push-url="true">
-										@untrusted(keyLabel(k.KeyName, k.Scope))
+										@untrusted(admin.KeyLabel(k.KeyName, "", k.Scope))
 									</a>
 								}
 							</p>
@@ -167,7 +169,7 @@ templ sourceFormBody(f *sourceForm) {
 			>
 				<option value="">Every key</option>
 				for _, k := range f.keys {
-					<option value={ k.ID } selected?={ k.ID == f.typed.key }>Only { visible(keyLabel(k.Name, k.ID)) }</option>
+					<option value={ k.ID } selected?={ k.ID == f.typed.key }>Only { visible(admin.KeyLabel(k.Name, "", k.ID)) }</option>
 				}
 			</select>
 			@fieldProblem("source-key", f.problems["key"])

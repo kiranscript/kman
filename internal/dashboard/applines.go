@@ -27,7 +27,7 @@ type appSetup struct {
 // from, "" for none, and baseURL the one its upstream's reads give. secret is
 // the key, or "" once it cannot be shown.
 func appLines(sdkEnv, baseURL, secret string) appSetup {
-	a := appSetup{copyable: secret != "", local: reachesOnlyItsOwnMachine(baseURL)}
+	a := appSetup{copyable: secret != "", local: admin.ReachesOnlyItsOwnMachine(baseURL)}
 	if secret == "" {
 		secret = keyNotShown
 	}
@@ -43,5 +43,3 @@ func appLines(sdkEnv, baseURL, secret string) appSetup {
 	a.lines = strings.Join(lines, "\n")
 	return a
 }
-
-func reachesOnlyItsOwnMachine(baseURL string) bool { return admin.ReachesOnlyItsOwnMachine(baseURL) }
