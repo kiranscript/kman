@@ -36,7 +36,7 @@ func appLines(sdkEnv, baseURL, secret string) appSetup {
 		lines = append(lines, "export "+visible(sdkEnv)+"="+secret)
 	}
 	if name := admin.SDKBaseURLVariable(sdkEnv); name != "" && baseURL != "" {
-		lines = append(lines, "export "+name+"="+shellWord(visible(baseURL)))
+		lines = append(lines, "export "+name+"="+admin.ShellWord(visible(baseURL)))
 	} else {
 		a.baseURL = baseURL
 	}

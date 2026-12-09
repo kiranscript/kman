@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -197,7 +196,7 @@ func printAppSetup(c *call, k admin.CreatedKey) {
 	if k.SDKEnv != "" {
 		fmt.Fprintf(w, "  export %s=%s\n", k.SDKEnv, string(k.Secret))
 		if name != "" && baseURL != "" {
-			fmt.Fprintf(w, "  export %s=%s\n", name, shellWord(baseURL))
+			fmt.Fprintf(w, "  export %s=%s\n", name, admin.ShellWord(baseURL))
 		}
 		fmt.Fprintln(w)
 	}
@@ -222,16 +221,6 @@ func withPath(basePath string) string {
 	}
 	return ", plus " + basePath
 }
-
-// shellWord quotes a word for a POSIX shell where it needs it.
-func shellWord(s string) string {
-	if plainWord.MatchString(s) {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
-var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./:@-]+$`)
 
 // keyLabel names a key in a sentence.
 func keyLabel(k admin.Key) string {
