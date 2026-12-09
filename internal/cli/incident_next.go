@@ -13,18 +13,25 @@ import (
 // canaryKind is the kind the admin API gives a canary.
 const canaryKind = "canary"
 
-// printIncidentNext prints what is left to do about an incident, as the
-// dashboard's checklist shows it (admin.ResponseChecklist): the steps not done,
-// numbered, each with the command that takes it.
+// printIncidentNext prints where an incident stands, as the dashboard's
+// checklist shows it (admin.ResponseChecklist), ticked from state: the steps done
+// first, each with an [x], then the ones still to take, numbered, each with the
+// command that takes it. It prints nothing when no step is left.
 func printIncidentNext(ctx context.Context, w io.Writer, cl *client, d admin.IncidentDetail, now time.Time) error {
 	in, planted, err := responseInput(ctx, cl, d, now)
 	if err != nil {
 		return fmt.Errorf("the next steps could not be worked out: %w", err)
 	}
 	id := strconv.FormatInt(d.ID, 10)
-	var lines []string
+	var done, lines []string
 	for _, st := range admin.ResponseChecklist(in) {
-		if st.Done || st.Closed || st.State == admin.StateSkipped {
+		if st.Done {
+			if text := doneText(st); text != "" {
+				done = append(done, text)
+			}
+			continue
+		}
+		if st.Closed || st.State == admin.StateSkipped {
 			continue
 		}
 		if text := stepText(st, in, planted, id); text != "" {
@@ -35,6 +42,9 @@ func printIncidentNext(ctx context.Context, w io.Writer, cl *client, d admin.Inc
 		return nil
 	}
 	fmt.Fprintln(w, "\nNext:")
+	for _, l := range done {
+		fmt.Fprintf(w, "  [x] %s\n", l)
+	}
 	for i, l := range lines {
 		fmt.Fprintf(w, "  %d. %s\n", i+1, l)
 	}
@@ -43,6 +53,48 @@ func printIncidentNext(ctx context.Context, w io.Writer, cl *client, d admin.Inc
 		fmt.Fprintf(w, "  Or open it: kman dashboard --next /ui/incidents/%s\n", id)
 	}
 	return nil
+}
+
+// doneText is what to say of a step that is done, as the dashboard says it.
+func doneText(st admin.ResponseStep) string {
+	by := ""
+	if st.By != "" {
+		by = " by " + cleanDashboard(st.By)
+	}
+	switch st.ID {
+	case admin.StepSeen:
+		if st.Why == admin.WhyAcknowledged {
+			return "Acknowledged" + by
+		}
+		return "Seen it"
+	case admin.StepWasMe:
+		switch st.Why {
+		case admin.WhyFalsePositive:
+			return "Was this you? Yes, resolved as a false positive" + by
+		case admin.WhyConfirmed:
+			return "Was this you? No, resolved as confirmed"
+		}
+		return "Was this you? Answered"
+	case admin.StepContain:
+		switch st.Why {
+		case admin.WhyRevoked:
+			return "Contained: the key is revoked"
+		case admin.WhyDisabled:
+			return "Contained: the key is disabled"
+		case admin.WhyRotated:
+			return "Contained: the old secret was replaced"
+		}
+		return "Contained"
+	case admin.StepReplace:
+		return "Replaced the secret"
+	case admin.StepLeaked:
+		return "Replaced the leaked credential"
+	case admin.StepPlanted:
+		return "Found what else leaked"
+	case admin.StepClose:
+		return "Closed"
+	}
+	return ""
 }
 
 // responseInput reads what the checklist is worked out from.

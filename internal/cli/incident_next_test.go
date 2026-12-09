@@ -38,7 +38,7 @@ func TestIncidentShowPrintsACanarysChecklistAsNumberedSteps(t *testing.T) {
 
 	// What is done is not offered again.
 	in.kman(t, "incident", "ack", "1")
-	want = strings.Replace(want, "  1. kman incident ack 1\n", "", 1)
+	want = strings.Replace(want, "  1. kman incident ack 1\n", "  [x] Acknowledged by owner\n", 1)
 	want = strings.Replace(want, "  2. Find", "  1. Find", 1)
 	want = strings.Replace(want, "  3. kman", "  2. kman", 1)
 	if got := nextOf(t, in.kman(t, "incident", "show", "1")); got != want {
@@ -76,9 +76,10 @@ func TestIncidentShowPrintsAKeysChecklistWithItsCommands(t *testing.T) {
 		t.Errorf("the steps come after the timeline:\n%s", out)
 	}
 
-	// Disabling the key is a step done.
+	// Disabling the key is a step done: ticked, and not offered again.
 	in.kman(t, "key", "disable", k.ID, "--incident", "1")
-	if next := nextOf(t, in.kman(t, "incident", "show", "1")); strings.Contains(next, "key disable") {
+	next = nextOf(t, in.kman(t, "incident", "show", "1"))
+	if strings.Contains(next, "key disable") || !strings.Contains(next, "  [x] Contained: the key is disabled\n") {
 		t.Errorf("the key is disabled already:\n%s", next)
 	}
 }
