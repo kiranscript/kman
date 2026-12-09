@@ -362,13 +362,9 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, flow keyFlow
 // newKeySecret is the show-once modal of a new key.
 func newKeySecret(k admin.CreatedKey) *secretView {
 	label := keyLabel(k.Key.Name, k.Key.ID)
-	baseURL := ""
-	if k.ProxyURL != "" {
-		baseURL = k.ProxyURL + k.SDKBasePath
-	}
 	secret := string(k.Secret)
 	return &secretView{title: "Your new key: " + label, note: "Give it to your app in place of the provider’s own key.",
-		secrets: []shownSecret{{name: label, value: secret, about: appLinesBlock(appLines(k.SDKEnv, baseURL, secret))}}}
+		secrets: []shownSecret{{name: label, value: secret, about: appLinesBlock(appLines(k.SDKEnv, k.BaseURL(), secret))}}}
 }
 
 // --- /ui/keys/new -------------------------------------------------------------

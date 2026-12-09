@@ -31,6 +31,10 @@ const (
 // errRefused is an init that refused and has already said why.
 var errRefused = errors.New("refused")
 
+// initUsage is the usage of kman init.
+const initUsage = "init [--config-dir dir] [--data-dir dir] [--key-source file|systemd-creds|passphrase|env] " +
+	"[--proxy-listen addr] [--admin-listen addr] [--allow-plain-http] [--no-save-token]"
+
 // cmdInit sets up an install without asking anything: it writes kman.yaml
 // and the master key to the config directory, creates the data directory
 // and its data key, mints the owner admin token, and prints it once.
@@ -45,12 +49,11 @@ func cmdInit(args []string, s *sys) int {
 	proxyListen := fs.String("proxy-listen", "", "the proxy listener, host:port (default $"+proxyListenEnv+", else "+defaultProxyListen+")")
 	adminListen := fs.String("admin-listen", "", "the admin listener, host:port or unix:/path (default $"+adminListenEnv+", else "+defaultAdminListen+")")
 	allowPlain := fs.Bool("allow-plain-http", false, "let the admin listener serve plain HTTP off loopback (default $"+allowPlainHTTPEnv+", else false)")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if ok, code := parseFlags(fs, args, initUsage, offlineSummaries["init"], s); !ok {
+		return code
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(s.stderr, "usage: kman init [--config-dir dir] [--data-dir dir] [--key-source file|systemd-creds|passphrase|env] "+
-			"[--proxy-listen addr] [--admin-listen addr] [--allow-plain-http] [--no-save-token]")
+		fmt.Fprintln(s.stderr, "usage: kman "+initUsage)
 		return 1
 	}
 	in := initRun{sys: s, configDir: *configDir, dataDir: *dataDir, source: *source,

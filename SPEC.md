@@ -290,6 +290,7 @@ From [realtime](https://github.com/kiranscript/kman/issues/13), [ADR 0005](docs/
 - The admin API is a versioned `/admin/v1` with typed requests and responses. Its OpenAPI document is generated from those types. Admin tokens are named; an install starts with `owner`. The dashboard cookie is never accepted on `/admin/v1/*`.
 - **The CLI covers everything.** It is the admin API's one typed client, except for offline commands (`init`, `keygen`, `rekey`, `restore`, `scan`, `detection test`, `demo`) that work without a running server.
 - Every read command takes `--json`. Exit codes: 0 OK, 1 error, 3 findings exist.
+- **Help.** `kman --help` (also `-h`, `help`) lists every command with one line on what it does, grouped as Setup, Keys, Watching, Incidents and Maintenance, and exits 0; an unknown command prints the same list and exits 1. A command with subcommands (`kman key --help`) describes each one the same way. Every command's `--help` exits 0, `serve` and `init` included. `key create` prints the base-URL export beside the key's (`OPENAI_BASE_URL` for an OpenAI SDK), as the dashboard's new-key dialog does.
 - **Command set:**
   - Install: `init`, `keygen`, `rekey`, `serve`, `login`, `logout`, `dashboard [--print-link] [--remote] [--next <path>]`, `demo`, `version [--check]`, `geoip update`, `backup`, `restore`, `prune`, `settings get|set`, plain `kman` (status summary).
   - Admin tokens: `admin-token create|list|rotate|revoke`. Rotating or revoking a token ends its dashboard sessions and unused login links.

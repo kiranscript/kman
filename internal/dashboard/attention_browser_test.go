@@ -38,6 +38,7 @@ func TestNeedsAttentionFollowsIncidentsLive(t *testing.T) {
 		d.upstream("openai")
 		d.channel("ops", "high") // with none, a row says alerts are off
 		key = d.key("api", "openai", safePolicy).Key.ID
+		d.channel("ops", "") // with no channel, "Alerts are off" would stand beside all-clear
 	})
 	b.rows("all-clear")
 	if got := b.text(railCount); got != "" {

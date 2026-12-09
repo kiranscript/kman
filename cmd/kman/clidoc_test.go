@@ -19,20 +19,6 @@ var updateCLIReference = flag.Bool("update", false, "rewrite the committed CLI r
 // cliReferencePath is the generated CLI reference (SPEC §16).
 var cliReferencePath = filepath.Join("..", "..", "docs", "cli.md")
 
-// offlineSummaries say what the commands main runs itself do. A command with no
-// entry here fails TestEveryCommandIsInTheCLIReference.
-var offlineSummaries = map[string]string{
-	"init":    "set up an install: the config, the master key, the data directory and the owner admin token",
-	"serve":   "run the proxy and the admin API",
-	"keygen":  "print a new master key and store nothing",
-	"rekey":   "replace the master key and the data key, with the server stopped",
-	"restore": "replace the database with a backup, with the server stopped",
-	"version": "print the version, the commit and the build date; --check asks GitHub for a newer release",
-	"geoip":   "download the DB-IP Lite GeoIP databases that country locks and events read (the one command that reaches DB-IP)",
-	"demo":    "try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer",
-	"scan":    "find kman keys in files, offline, and say which key each is",
-}
-
 // staticUsage is the usage of the commands that take no flags.
 var staticUsage = map[string]string{
 	"keygen": "usage: kman keygen\n",
@@ -121,8 +107,6 @@ func cliReference(t *testing.T) string {
 	}
 	return b.String()
 }
-
-func capitalise(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
 
 // helpFor is what `kman <args> -h` prints, run in process, with the home
 // directory spelled $HOME so the reference does not depend on whose machine

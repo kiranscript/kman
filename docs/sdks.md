@@ -2,10 +2,10 @@
 
 An app uses kman by changing two things and nothing else: the **API key** becomes a virtual key from `kman key create`, and the **base URL** becomes kman's proxy listener, `http://127.0.0.1:8080` by default, plus the path the provider's SDK expects (`/v1` for OpenAI). The official SDKs read both from environment variables, so for most apps no code changes at all.
 
-`kman key create` prints the key once, with the `export` line for it. Set that and the base URL, and run the app as before:
+`kman key create` prints the key once, with the `export` lines for the key and the base URL, as the dashboard's new-key dialog does. Paste both and run the app as before:
 
 ```sh
-export OPENAI_API_KEY=kmn_…                      # the line kman key create printed
+export OPENAI_API_KEY=kmn_…                      # both lines are printed by kman key create
 export OPENAI_BASE_URL=http://127.0.0.1:8080/v1
 ```
 
