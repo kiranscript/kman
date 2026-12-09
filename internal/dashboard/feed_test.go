@@ -365,3 +365,27 @@ func TestAnOpenFeedDropsClientAddressesWithNoRequestToBringTheNews(t *testing.T)
 		return
 	}
 }
+
+// The feed says once why its places are unknown when kman has no GeoIP database
+// (#216), and says nothing of it when it has one, or when there is nothing to show.
+func TestTheFeedExplainsUnknownPlacesWhenKmanHasNoGeoIPDatabase(t *testing.T) {
+	var have admin.GeoIP
+	d := serveInstall(t, func(o *admin.Options) { o.GeoIP = func() admin.GeoIP { return have } })
+	d.upstream("openai")
+	id := d.key("web", "openai", safePolicy).Key.ID
+	feed := func() string { return paneOf(d.operator().get("/ui/feed").body) }
+	if p := feed(); strings.Contains(p, "GeoIP") {
+		t.Errorf("an empty feed speaks of GeoIP: %s", p)
+	}
+	d.events(store.EventRow{Time: time.Now().Add(-time.Minute), Kind: "request", KeyID: id, ClientIP: "203.0.113.7", Client: "openai-python/1", Status: 200})
+	p := feed()
+	for _, w := range []string{"Place unknown", "kman has no GeoIP database", "kman geoip update"} {
+		if !strings.Contains(p, w) {
+			t.Errorf("the feed lacks %q: %s", w, p)
+		}
+	}
+	have = admin.GeoIP{Country: true, ASN: true}
+	if p := feed(); strings.Contains(p, "GeoIP") || !strings.Contains(p, "Place unknown") {
+		t.Errorf("with both databases: %s", p)
+	}
+}

@@ -71,7 +71,9 @@ func serveInstall(t *testing.T, tune func(*admin.Options), setup ...func(*Server
 	}
 	t.Cleanup(func() { db.Close() })
 	d.db = db
-	options := admin.Options{Store: db, Now: time.Now, DashboardOrigin: func() (string, string) { return d.url, port }}
+	// An install with GeoIP databases, which tune may take away.
+	options := admin.Options{Store: db, Now: time.Now, DashboardOrigin: func() (string, string) { return d.url, port },
+		GeoIP: func() admin.GeoIP { return admin.GeoIP{Country: true, ASN: true} }}
 	if tune != nil {
 		tune(&options)
 	}

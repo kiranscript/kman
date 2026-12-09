@@ -303,3 +303,38 @@ func TestAKeysPageSaysWhenItCannotWorkOutTheKeysRisks(t *testing.T) {
 		t.Errorf("the log does not say why:\n%s", d.log.String())
 	}
 }
+
+// With no GeoIP database every caller and place is "Unknown", and the page says
+// why and how to get the databases (#216). With the databases it says nothing of
+// them, even of an address they do not hold.
+func TestAKeyPageExplainsUnknownPlacesWhenKmanHasNoGeoIPDatabase(t *testing.T) {
+	var have admin.GeoIP
+	d := serveInstall(t, func(o *admin.Options) { o.GeoIP = func() admin.GeoIP { return have } })
+	d.upstream("openai")
+	id := d.key("web", "openai", safePolicy).Key.ID
+	d.events(store.EventRow{Time: time.Now().Add(-time.Minute), Kind: "request", KeyID: id, ClientIP: "203.0.113.7", Client: "openai-python/1", Status: 200})
+	note := func() string {
+		_, read := sectionsOf(paneOf(d.operator().get("/ui/keys/" + id).body))
+		return read["Callers, last 7 days"]
+	}
+
+	read := note()
+	for _, w := range []string{"Unknown", "kman has no GeoIP database", "cannot say which country or network", "kman geoip update", "kman.yaml", "docs/operator-guide/geoip.md"} {
+		if !strings.Contains(read, w) {
+			t.Errorf("callers lack %q: %s", w, read)
+		}
+	}
+	_, places := sectionsOf(paneOf(d.operator().get("/ui/keys/" + id).body))
+	if !strings.Contains(places["Where it is used"], "kman geoip update") {
+		t.Errorf("places do not say how to get a database: %s", places["Where it is used"])
+	}
+
+	have = admin.GeoIP{Country: true}
+	if read := note(); !strings.Contains(read, "no GeoIP ASN database") || strings.Contains(read, "no GeoIP database") {
+		t.Errorf("with only a country database: %s", read)
+	}
+	have = admin.GeoIP{Country: true, ASN: true}
+	if read := note(); strings.Contains(read, "GeoIP") || !strings.Contains(read, "Unknown") {
+		t.Errorf("with both databases the page speaks of GeoIP, or lost its Unknown: %s", read)
+	}
+}

@@ -66,6 +66,10 @@ func cmdCompromise(credential string, incident int64) []string {
 
 func cmdResetCanary(id string) []string { return []string{"kman", "canary", "reset", id} }
 
+// cmdGeoIPUpdate downloads the GeoIP databases. It works on the install's files,
+// not through the admin API.
+func cmdGeoIPUpdate() []string { return []string{"kman", "geoip", "update"} }
+
 func cmdExposeAddresses() []string {
 	return []string{"kman", "settings", "set", "expose_client_addresses", "true"}
 }

@@ -1,0 +1,20 @@
+package dashboard
+
+import "github.com/kiranscript/kman/internal/admin"
+
+// geoipMissing explains why places show as unknown, once, when kman has no GeoIP
+// database for them, and how to get one. what names what is missing from the page.
+templ geoipMissing(g admin.GeoIP, what string) {
+	if gap := geoipGap(g); gap != "" {
+		<div class="withheld geoip-missing">
+			<p>
+				{ what } are unknown here. { gap } To get them, download the databases, then add their paths to
+				{ " " }
+				<code>kman.yaml</code>
+				{ " " }
+				and restart kman. <code>docs/operator-guide/geoip.md</code> has the steps.
+			</p>
+			@command(cmdGeoIPUpdate())
+		</div>
+	}
+}

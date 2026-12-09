@@ -113,6 +113,7 @@ type feedPage struct {
 	keys     []keyOption
 	lines    []eventLine // newest first
 	withheld bool        // client addresses are hidden
+	geoip    admin.GeoIP // which GeoIP databases kman has
 }
 
 // A keyOption is a key the feed can be narrowed to.
@@ -145,7 +146,7 @@ func (s *Server) feedAt(ctx context.Context, path string) (view, error) {
 	if p.keys, err = s.keyOptions(ctx); err != nil {
 		return view{}, err
 	}
-	p.lines, p.withheld = eventLines(stored.Events, marks), stored.ClientAddressesWithheld
+	p.lines, p.withheld, p.geoip = eventLines(stored.Events, marks), stored.ClientAddressesWithheld, stored.GeoIP
 	return view{title: "Live feed", pane: feedPane(p)}, nil
 }
 

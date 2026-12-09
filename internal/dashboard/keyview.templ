@@ -171,6 +171,7 @@ templ keyPlaces(p *keyPage) {
 					@placeTable(p, group.title, group.column, shown, more)
 				}
 			}
+			@geoipMissing(p.places.GeoIP, "Countries and networks")
 			if p.places.NetworksWithheld {
 				<div class="withheld">
 					<p>Networks are hidden: a network identifies a person or an office. To see them, and client addresses, turn that on:</p>
@@ -312,6 +313,7 @@ templ keyCallers(p *keyPage) {
 				<p class="footnote">The { strconv.Itoa(shownCallers) } most recently seen of { counted(p.callers.Total, "caller") }:</p>
 				@command(cmdKeyCallers(p.key.ID))
 			}
+			@geoipMissing(p.callers.GeoIP, "Countries and networks")
 			if p.callers.AddressesWithheld {
 				<p class="footnote">Client addresses are hidden here too.</p>
 			}
