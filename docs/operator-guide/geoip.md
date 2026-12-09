@@ -39,6 +39,10 @@ kman key update my-app --policy '{"allowed_countries":["US","DE"]}'
 
 Codes are ISO 3166-1 alpha-2, in either case.
 
+## Where the dashboard shows it
+
+Without a database, a request has no country and no network, and the dashboard shows it as **Unknown**: the *Callers* and *Where it is used* sections of a key's page, and the *Live feed*. Each says once that kman has no GeoIP database (or no country, or no ASN database), and shows `kman geoip update`. With the databases in place it says nothing of them, even for an address they do not hold: that one stays unknown.
+
 ## GeoIP and the location rules
 
 The [location rules](incidents.md#location-rules) raise `new_country` and `new_asn` from the databases here. **Install them before you create keys.** A key learns where it is used from during its first week, and a key that finished learning with no database has no country or ASN to compare with, so adding a database later opens one incident for each such key, with the `new_country` and `new_asn` rules, at its next request. Nothing is wrong: check the country, and resolve each with `kman incident this-was-me <id>`. This is deliberate. A key used only from private addresses has no country either, and its first country abroad is what a leak looks like.

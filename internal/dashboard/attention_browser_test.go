@@ -36,6 +36,7 @@ func TestNeedsAttentionFollowsIncidentsLive(t *testing.T) {
 	var key string
 	b, d := signedInPage(t, "/ui/", func(d *live) {
 		d.upstream("openai")
+		d.channel("ops", "high") // with none, a row says alerts are off
 		key = d.key("api", "openai", safePolicy).Key.ID
 	})
 	b.rows("all-clear")

@@ -362,7 +362,7 @@ Show, acknowledge or resolve an incident, or say this was me.
 ```
 usage: kman incident show <id> [--json]
 
-Shows an incident: its key, state, severity and rules, each detection with what it saw, and the actions taken, which are its timeline. It also lists the places the incident saw, which kman incident this-was-me can add as known sources.
+Shows an incident: its key, state, severity and rules, each detection with what it saw, and the actions taken, which are its timeline. It also lists the places the incident saw, which kman incident this-was-me can add as known sources, and ends with the steps still to take, numbered, each with its command: the dashboard's response checklist.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -json
