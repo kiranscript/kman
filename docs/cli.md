@@ -42,7 +42,8 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 Set up an install: the config, the master key, the data directory and the owner admin token.
 
 ```
-usage: kman init [flags]
+usage: kman init [--config-dir dir] [--data-dir dir] [--key-source file|systemd-creds|passphrase|env] [--proxy-listen addr] [--admin-listen addr] [--allow-plain-http] [--no-save-token]
+Set up an install: the config, the master key, the data directory and the owner admin token.
   -admin-listen string
     	the admin listener, host:port or unix:/path (default $KMAN_ADMIN_LISTEN, else 127.0.0.1:8081)
   -allow-debug
@@ -66,7 +67,8 @@ usage: kman init [flags]
 Run the proxy and the admin API.
 
 ```
-usage: kman serve [flags]
+usage: kman serve [--config-dir dir] [--allow-debug]
+Run the proxy and the admin API.
   -allow-debug
     	skip the process hardening that keeps the master key out of core dumps and debuggers
   -config-dir string
