@@ -25,6 +25,8 @@ type keyPageAdmin interface {
 	ListIncidents(context.Context, admin.IncidentQuery) (admin.IncidentList, error)
 	GetKey(context.Context, admin.KeyRef) (admin.Key, error)
 	UpdateKey(context.Context, admin.KeyUpdate) (admin.Key, error)
+	policyPreviewer
+	GetIncident(context.Context, admin.IncidentRef) (admin.IncidentDetail, error)
 	GetCanary(context.Context, admin.CanaryRef) (admin.Canary, error)
 	Places(context.Context, admin.PlaceQuery) (admin.KeyPlaces, error)
 	KeyCallers(context.Context, admin.KeyRef) (admin.KeyCallers, error)
@@ -183,8 +185,8 @@ func (p *keyPage) view() view {
 }
 
 func (s *Server) keyView(r *http.Request) (view, error) {
-	if id, ok := editPath(r.URL.Path); ok {
-		return s.editView(r, id)
+	if id, field, ok := editPath(r.URL.Path); ok {
+		return s.editView(r, id, field)
 	}
 	id, action, option, ok := parseKeyPath(r.URL.Path)
 	if !ok {
@@ -203,7 +205,7 @@ func (s *Server) keyView(r *http.Request) (view, error) {
 // keyUpdates are the parts of a key's page, kept current. A confirmation is not
 // among them, so one that is open stays as it is.
 func (s *Server) keyUpdates(ctx context.Context, path string) ([]update, error) {
-	if id, ok := editPath(path); ok {
+	if id, _, ok := editPath(path); ok {
 		return s.editUpdates(ctx, id)
 	}
 	id, _, _, ok := parseKeyPath(path)
@@ -344,7 +346,7 @@ func (p *keyPage) confirmation() *confirmation {
 
 // keyChange takes the form of a confirmation.
 func (s *Server) keyChange(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
-	if id, ok := editPath(r.URL.Path); ok {
+	if id, field, ok := editPath(r.URL.Path); ok && field == "" {
 		s.editChange(w, r, id)
 		return
 	}

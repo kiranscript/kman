@@ -135,7 +135,12 @@ templ keyRisks(p *keyPage) {
 				</p>
 				<ul class="risks">
 					for _, r := range risks {
-						<li><strong>{ riskText(r, p.now) }</strong>: { riskAdvice[r.Reason] }.</li>
+						<li>
+							<strong>{ riskText(r, p.now) }</strong>: { riskAdvice[r.Reason] }.
+							if fix := fixOf(r); p.fixable() && fix.field != "" {
+								@riskFixLink(p.key.ID, fix)
+							}
+						</li>
 					}
 				</ul>
 			</div>

@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"cmp"
 	"crypto/x509"
 	"log/slog"
 	"net/http"
@@ -255,9 +254,11 @@ func (g *Gateway) emit(x *exchange) {
 	if x.route.Upstream != nil {
 		e.UpstreamID = x.route.Upstream.ID
 	}
-	// A model is the app's to name, so only a plain id is kept.
-	if m := cmp.Or(x.reported.Model, x.model); safeModel.MatchString(m) {
-		e.Model = m
+	// The model asked for, which is what the key's policy was held to: a warning
+	// before a policy changes is made from it (WouldRefuse). It is the app's to
+	// name, so only a plain id is kept.
+	if safeModel.MatchString(x.model) {
+		e.Model = x.model
 	}
 	if x.refused != "" {
 		e.BlockedCode = string(x.refused)

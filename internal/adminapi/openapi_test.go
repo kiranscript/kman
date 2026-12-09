@@ -159,6 +159,7 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 		"get /admin/v1/exposure":                      "getExposure",
 		"get /admin/v1/keys/{id}/places":              "listKeyPlaces",
 		"get /admin/v1/keys/{id}/callers":             "listKeyCallers",
+		"post /admin/v1/keys/{id}/policy-preview":     "previewKeyPolicy",
 		"get /admin/v1/keys/{id}/rotations":           "listKeyRotations",
 		"get /admin/v1/audit/names":                   "listAuditNames",
 		"get /admin/v1/events":                        "listEvents",
@@ -181,8 +182,8 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 			t.Errorf("%s has operationId %q, want %q", want, ops[want], id)
 		}
 	}
-	if len(ops) != 63 {
-		t.Errorf("the document has %d operations, want 63: %v", len(ops), ops)
+	if len(ops) != 64 {
+		t.Errorf("the document has %d operations, want 64: %v", len(ops), ops)
 	}
 	// The live feed is server-sent events, not JSON.
 	if _, ok := doc.Paths["/admin/v1/events/stream"]["get"].Responses["200"].Content["text/event-stream"]; !ok {

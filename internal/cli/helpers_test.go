@@ -49,6 +49,8 @@ type install struct {
 	// events is the bus the live event stream subscribes to, for a service made after
 	// it is set. Nil is a process that serves no requests.
 	events *events.Bus
+	// tryPolicy stands for the proxy's rules, for a service made after it is set.
+	tryPolicy func(upstreamID string, version int, policy string) func(method, path, model string) string
 	// now is the CLI's clock, for what takes a time from it. Nil is none.
 	now func() time.Time
 }
@@ -150,6 +152,7 @@ func newInstallWith(t *testing.T, presets []registry.Preset, opts ...func(*admin
 			o.Alerts = in.alerts
 			o.Update = in.update
 			o.Events = in.events
+			o.TryPolicy = in.tryPolicy
 		}
 		return admin.New(o)
 	}

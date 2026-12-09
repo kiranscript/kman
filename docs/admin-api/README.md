@@ -54,6 +54,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/keys/{id}/disable` | Stop a virtual key from the next request until it is enabled again |
 | `POST /admin/v1/keys/{id}/enable` | Let a disabled virtual key work again; a revoked key cannot be enabled |
 | `GET /admin/v1/keys/{id}/places` | List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused |
+| `POST /admin/v1/keys/{id}/policy-preview` | Say which of the requests a virtual key was forwarded in the last 7 days a policy would refuse and its own does not; changes nothing |
 | `POST /admin/v1/keys/{id}/revoke` | End a virtual key for good, from the next request; it cannot be undone |
 | `POST /admin/v1/keys/{id}/rotate` | Replace a virtual key's secret and keep the key; the new secret is returned only this once |
 | `GET /admin/v1/keys/{id}/rotations` | List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working |
@@ -454,6 +455,18 @@ List where a virtual key has been used from: each country, AS and network, and e
 | `kind` | query | string | no | Only places of this kind: country, asn, network or client. |
 
 Response 200: [KeyPlaces](#keyplaces).
+
+### `POST /admin/v1/keys/{id}/policy-preview`
+
+Say which of the requests a virtual key was forwarded in the last 7 days a policy would refuse and its own does not; changes nothing. Operation id `previewKeyPolicy`.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string | yes |  |
+
+Request body: [PolicyPreviewRequest](#policypreviewrequest).
+
+Response 200: [PolicyPreview](#policypreview).
 
 ### `POST /admin/v1/keys/{id}/revoke`
 
@@ -1288,6 +1301,22 @@ Response 200: [Whoami](#whoami).
 | `value` | string | yes | An ISO 3166-1 alpha-2 country code, an AS number, an IPv4 /24 or IPv6 /64 network, or a client: the User-Agent reduced to a product and major version, such as openai-python/3, or none. Empty for the other row. |
 | `without_secret` | integer | no | How many of the refused requests named the key without a working secret. Anyone who knows the key id can send those, so they show nothing about where the key is used from. |
 
+### `PolicyPreview`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key_id` | string | yes |  |
+| `partial` | boolean | no | The key sent more than the preview reads, so only the newest were judged and the counts are at least these. |
+| `refused` | list of [RefusedRequests](#refusedrequests) | yes | Those requests by why they would be refused, the most first. |
+| `requests` | integer | yes | How many of them the policy would refuse. |
+| `since` | string | yes | The requests judged were forwarded from this time on. |
+
+### `PolicyPreviewRequest`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `policy` |  | yes | The policy to judge, as the update of a key takes it. |
+
 ### `Preset`
 
 | Field | Type | Required | Description |
@@ -1432,6 +1461,15 @@ Response 200: [Whoami](#whoami).
 | `delivered_alerts` | integer | yes | Alerts deleted that were delivered before the date. Pending and failed alerts are kept. |
 | `events` | integer | yes | Events deleted. |
 | `hourly_usage` | integer | yes | Hourly usage rows deleted: those whose hour ended before the date. |
+
+### `RefusedRequests`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `code` | string | yes | The error code the app would get: unmetered_request, unknown_model_price, model_not_allowed or path_not_allowed. |
+| `model` | string | no | The model they asked for, for unknown_model_price and model_not_allowed. |
+| `operation` | string | no | The requests' method and path, for unmetered_request and path_not_allowed. |
+| `requests` | integer | yes |  |
 
 ### `ResolveIncidentRequest`
 

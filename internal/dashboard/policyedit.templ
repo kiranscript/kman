@@ -119,7 +119,24 @@ templ editReview(rows []changedSetting, warnings []editWarning, note string) {
 					for _, line := range w.lines {
 						<li>{ line }</li>
 					}
+					for _, r := range w.refused {
+						<li>
+							<strong>{ r.requests }</strong>
+							{ " " }
+							if r.before != "" {
+								{ r.before + " " }
+							}
+							@untrusted(r.name)
+							· { r.why }
+							if r.command != nil {
+								@command(r.command)
+							}
+						</li>
+					}
 				</ul>
+				if w.after != "" {
+					<p>{ w.after }</p>
+				}
 			</div>
 		</div>
 	}
@@ -207,7 +224,10 @@ templ policyForm(p *editPage) {
 				<legend>{ group.title }</legend>
 				@policyIntro(group.title)
 				for _, f := range group.fields {
-					@policyInput(f, p.typed[f.name], p.problems[f.name])
+					@policyInput(f, p.typed[f.name], p.problems[f.name], p.focus == f.name)
+					if f.name == "cidrs" {
+						@networkSuggestions(p.networks, p.now)
+					}
 				}
 			</fieldset>
 		}
@@ -222,6 +242,7 @@ templ policyForm(p *editPage) {
 					id="policy-ttl"
 					name="ttl"
 					aria-describedby={ describedBy("policy-ttl", p.problems["ttl"], true) }
+					data-focus-field?={ p.focus == "ttl" }
 					if p.problems["ttl"] != "" {
 						aria-invalid="true"
 					}
@@ -254,7 +275,7 @@ templ policyIntro(group string) {
 				{ " " }
 				@hint("Soft budget")
 				{ " " }
-				only warns. A key with a cap may send only requests kman can price: any other, such as GET /v1/models, is refused with 403 unmetered_request, and a model kman has no price for with 403 unknown_model_price.
+				only warns. { cappedNote }
 			</p>
 		case "Where it may be used from":
 			<p class="field-help">
@@ -267,7 +288,7 @@ templ policyIntro(group string) {
 	}
 }
 
-templ policyInput(f policyField, value, problem string) {
+templ policyInput(f policyField, value, problem string, focus bool) {
 	{{ id := "policy-" + f.name }}
 	<div class="field">
 		<label for={ id }>{ f.label }</label>
@@ -281,6 +302,7 @@ templ policyInput(f policyField, value, problem string) {
 				id={ id }
 				name={ f.name }
 				rows={ f.lines }
+				data-focus-field?={ focus }
 				autocomplete="off"
 				autocapitalize="off"
 				spellcheck="false"
@@ -295,6 +317,7 @@ templ policyInput(f policyField, value, problem string) {
 				name={ f.name }
 				type="text"
 				value={ value }
+				data-focus-field?={ focus }
 				if f.digits {
 					inputmode="decimal"
 				}
