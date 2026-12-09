@@ -1,11 +1,16 @@
 package cli_test
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
+	"github.com/kiranscript/kman/internal/cli"
 	"github.com/kiranscript/kman/internal/store"
 )
 
@@ -50,4 +55,30 @@ func TestTheSummaryLeadsWithAnIncidentBeforeAKeyWorks(t *testing.T) {
 	in, k := withIncident(t)
 	in.kman(t, "key", "disable", k.ID)
 	wantNext(t, in.summaryOf(t, nil, true), "kman has 1 open incident: high, key my-app.", "kman incident show 1")
+}
+
+// When the incidents cannot be listed, the summary says what it says without
+// them: it must not drop the setup step that it would have given.
+func TestTheSummaryKeepsTheSetupStepWhenTheIncidentsCannotBeListed(t *testing.T) {
+	in := withOpenAI(t)
+	in.kman(t, "key", "create", "my-app", "--upstream", "openai")
+	api, err := url.Parse(in.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(api)
+	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/admin/v1/incidents" {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	defer broken.Close()
+
+	out := in.summaryOf(t, map[string]string{cli.URLEnv: broken.URL, cli.TokenEnv: in.owner}, true)
+	wantNext(t, out, "kman is ready: 1 working key on 1 upstream.\nNo alert channel", "kman channel add ops --kind slack")
+	if strings.Contains(out, "could not be listed") {
+		t.Errorf("it blames the incident list for the whole summary:\n%s", out)
+	}
 }

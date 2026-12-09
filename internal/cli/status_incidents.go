@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 
@@ -12,14 +11,15 @@ import (
 // openIncidentStage is where an install with an unresolved incident stands, and
 // the command that opens the one to answer first: on the dashboard, or in the
 // terminal when this server has none. ok is false when there is nothing to
-// answer.
+// answer, or when the incidents could not be listed: the summary then gives its
+// other stage, which an error must not replace.
 func openIncidentStage(ctx context.Context, cl *client, dashboard bool) (st stage, ok bool) {
 	var open []admin.Incident
 	query := admin.IncidentQuery{Open: true, Limit: 500}
 	for {
 		page, err := cl.ListIncidents(ctx, query)
 		if err != nil {
-			return stage{where: fmt.Sprintf("kman is running, but its incidents could not be listed: %v.", err), next: "kman incidents"}, true
+			return stage{}, false // the summary says what it would without them, not nothing of the setup
 		}
 		open = append(open, page.Incidents...)
 		if !page.More || len(page.Incidents) == 0 {
