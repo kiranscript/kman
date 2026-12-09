@@ -35,7 +35,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:8080/v1
 
 <!-- quickstart:end -->
 
-Then paste the `export OPENAI_API_KEY=kmn_…` line `kman key create` printed, and your app is talking to OpenAI through kman. Plain `kman` says where the install stands and what to run next. **To be told of a leak, add an alert channel** (`kman channel add ops --kind slack`, or in the dashboard): until then kman records it and tells nobody. `kman dashboard` opens the [dashboard](docs/operator-guide/dashboard.md), and `kman demo` shows a leak found and answered on a throwaway install before you trust kman with a real key.
+Then paste the two `export` lines (`OPENAI_API_KEY` and `OPENAI_BASE_URL`) `kman key create` printed, and your app is talking to OpenAI through kman. Plain `kman` says where the install stands and what to run next. **To be told of a leak, add an alert channel** (`kman channel add ops --kind slack`, or in the dashboard): until then kman records it and tells nobody. `kman dashboard` opens the [dashboard](docs/operator-guide/dashboard.md), and `kman demo` shows a leak found and answered on a throwaway install before you trust kman with a real key.
 
 ## What v0.3.1 is, and is not
 

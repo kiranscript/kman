@@ -18,10 +18,14 @@ func TestHelpGroupsTheCommandsAndSaysWhatEachDoes(t *testing.T) {
 			t.Errorf("kman %s exited %d, want 0", arg, code)
 		}
 		out := stdout.String()
-		for _, want := range []string{"usage: kman <command>", "\nSetup\n", "\nKeys\n", "\nWatching\n", "\nIncidents\n", "\nMaintenance\n",
-			"serve        run the proxy and the admin API", "scan         find kman keys in files"} {
+		for _, want := range []string{"usage: kman <command>", "\nSetup\n", "\nKeys\n", "\nWatching\n", "\nIncidents\n", "\nMaintenance\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("kman %s lacks %q:\n%s", arg, want, out)
+			}
+		}
+		for _, line := range []*regexp.Regexp{regexp.MustCompile(`\n  serve +run the proxy and the admin API\n`), regexp.MustCompile(`\n  scan +find kman keys in files`)} {
+			if !line.MatchString(out) {
+				t.Errorf("kman %s lacks a line matching %s:\n%s", arg, line, out)
 			}
 		}
 		if stderr.String() != "" {

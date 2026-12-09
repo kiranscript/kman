@@ -195,7 +195,7 @@ func printAppSetup(c *call, k admin.CreatedKey) {
 	baseURL := k.BaseURL()
 	name := admin.SDKBaseURLVariable(k.SDKEnv)
 	if k.SDKEnv != "" {
-		fmt.Fprintf(w, "  export %s=%s\n", k.SDKEnv, k.Secret)
+		fmt.Fprintf(w, "  export %s=%s\n", k.SDKEnv, string(k.Secret))
 		if name != "" && baseURL != "" {
 			fmt.Fprintf(w, "  export %s=%s\n", name, shellWord(baseURL))
 		}
