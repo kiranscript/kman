@@ -43,7 +43,7 @@ npm test
 
 ## Linting, templates, and generated docs
 
-These match CI's `lint` and `cross-compile` jobs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+These match CI's `lint` and `cross-compile` jobs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). On pull requests, CI also runs `bench` (`benchstat` + `go -C tools run ./benchgate`) and `price-flags` (`internal/pricing/pricegen check`), while `dashboard-browser` and `tui` skip when changes are docs-only:
 
 ```sh
 go vet ./... && go -C tools vet ./...
@@ -56,7 +56,7 @@ Cross-compile check (`CGO_ENABLED=0`):
 
 ```sh
 for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
-  GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/kman
+  CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/kman
 done
 ```
 
@@ -75,7 +75,7 @@ go test ./internal/adminapi -run AdminAPIReferenceIsCurrent -update # docs/admin
 go test ./e2e -run TheSDKDocIsCurrent -update                    # docs/sdks.md
 ```
 
-## Interactive sandboxes
+## Interactive demos
 
 - **Dashboard + mock traffic (`kman demo`):**
 
@@ -91,7 +91,7 @@ go test ./e2e -run TheSDKDocIsCurrent -update                    # docs/sdks.md
   (cd tui && ./node_modules/.bin/tsx test/demo.tsx)
   ```
 
-- **Full local CLI + TUI + mock-provider lab:**
+- **Full local CLI + TUI + mock-upstream lab:**
   See [`tui/test/usability/README.md`](tui/test/usability/README.md) and [`tui/test/usability/setup.sh`](tui/test/usability/setup.sh).
 
 ## Opt-in test suites
@@ -101,11 +101,11 @@ These suites skip automatically unless their environment variable or fixture is 
 - **Dashboard headless browser & accessibility tests (`chromedp` + vendored `axe-core`, Linux only):**
 
   ```sh
-  KMAN_E2E_BROWSER=google-chrome go test -count=1 ./internal/dashboard
+  KMAN_E2E_BROWSER=google-chrome go test -count=1 -parallel 2 -timeout 30m ./internal/dashboard
   KMAN_E2E_BROWSER=google-chrome go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
   ```
 
-  Optional variables for `./internal/dashboard`: `KMAN_SCREENSHOTS=<dir>` saves 1440, 1024, and 768 px screenshots, and `KMAN_BROWSER_SHARD=i/n` runs one shard (`0 <= i < n`).
+  Unsharded `./internal/dashboard` can exceed Go's default 10m timeout; CI splits it across 5 shards (`KMAN_BROWSER_SHARD=0/5` through `4/5`, `-parallel 2 -timeout 15m`). `KMAN_SCREENSHOTS=<dir>` saves screenshots in `./internal/dashboard` (1440, 1024, and 768 px) and `./e2e`.
 
 - **Pinned Python & Node SDK e2e tests:**
 
@@ -114,14 +114,14 @@ These suites skip automatically unless their environment variable or fixture is 
   KMAN_E2E_SDK=required go test -count=1 -run '^(TestOfficialSDKs|TestTheSDKDocSnippets)' ./e2e
   ```
 
-- **Dashboard 700k-event render performance tests:**
+- **Dashboard busy-week render performance tests (700k events in `TestPageRenderTimesOnABusyWeek`, 300k in `TestBusyKeyPageIsUnderTheBudget`):**
 
   ```sh
   KMAN_PERF=1 go test -v -run 'TestPageRenderTimesOnABusyWeek|TestBusyKeyPageIsUnderTheBudget' ./internal/dashboard
   ```
 
 - **Live TUI API contract tests (`tui/test/live.test.ts`):**
-  Point at a throwaway `kman serve` instance that has at least one upstream configured:
+  Point at a throwaway `kman serve` instance running on the same machine with at least one upstream and credential configured:
 
   ```sh
   (cd tui && KMAN_TUI_LIVE_URL=http://127.0.0.1:18081 KMAN_TUI_LIVE_TOKEN=kma_... npm test -- test/live.test.ts)
@@ -141,10 +141,10 @@ These suites skip automatically unless their environment variable or fixture is 
 
 - **Quality gates ([`gates/gates_test.go`](gates/gates_test.go), [`SPEC.md` §17](SPEC.md#17-testing-and-quality-gates)):**
   - `internal/` packages follow a strict dependency graph ([ADR 0006](docs/adr/0006-module-map.md)), and every package under `internal/` must have tests.
-  - Only `main` reads the wall clock (`time.Now`, `time.Since`); timer-driven tests run inside `testing/synctest` instead of calling `time.Sleep`.
+  - Only `main` reads the wall clock (`time.Now`, `time.Since`, `time.Until`); timer-driven tests under `internal/` run inside `testing/synctest` instead of calling `time.Sleep`.
   - `internal/pricing` ([ADR 0007](docs/adr/0007-price-data-ships-with-releases.md)) and `internal/policy/geoip` ([ADR 0008](docs/adr/0008-no-network-call-unless-configured.md)) must not depend on network packages.
 - **Terminology and ADRs:** Match [`GLOSSARY.md`](GLOSSARY.md) when naming domain concepts, and check [`docs/adr/`](docs/adr) before changing module or API boundaries.
-- **Documentation checks:** [`cmd/kman/docs_test.go`](cmd/kman/docs_test.go) verifies relative Markdown links, heading anchors, and `kman` command/flag references across `README.md`, `SECURITY.md`, `THREAT-MODEL.md`, `CHANGELOG.md`, and `docs/`. [`tools/releasecheck`](tools/releasecheck/reposlug_test.go) also verifies that [`docs/releasing.md`](docs/releasing.md) lists every non-Go file that names the repository slug.
+- **Documentation checks:** [`cmd/kman/docs_test.go`](cmd/kman/docs_test.go) verifies relative Markdown links, heading anchors, and `kman` command/flag references across `README.md`, `SECURITY.md`, `THREAT-MODEL.md`, `CHANGELOG.md`, and `docs/` (excluding `docs/adr/` and `docs/agents/`). [`tools/releasecheck`](tools/releasecheck/reposlug_test.go) also verifies that [`docs/releasing.md`](docs/releasing.md) lists every non-Go file that names the repository slug.
 
 ## Security reports
 
