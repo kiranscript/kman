@@ -7,10 +7,16 @@ Want to see it before you trust kman with a real key? [Try the demo](#try-it-fir
 ## Opening it
 
 ```sh
+kman
+```
+
+At a terminal, plain `kman` says where the install stands and then opens the dashboard on the next step, or on the most urgent open incident. `kman --no-open` prints the status alone. So does `kman` with its input or output piped or redirected, which never makes a sign-in link. To open the dashboard and nothing else:
+
+```sh
 kman dashboard
 ```
 
-kman makes a single-use sign-in link and opens it in your browser. The browser shows a page with one **Sign in** button; press it. (Nothing signs you in by itself, so a link in your history or a log does nothing until someone presses the button, and only once: the link works for 60 seconds.)
+Either way kman makes a single-use sign-in link and opens it in your browser. The browser shows a page with one **Sign in** button; press it. (Nothing signs you in by itself, so a link in your history or a log does nothing until someone presses the button, and only once: the link works for 60 seconds.)
 
 The dashboard is served on the admin listener, at `http://kman.localhost:8081` on a default install. `kman.localhost` is a name your browser sends to your own machine, so no setting is needed, and its cookie reaches no development server you run on `localhost`. Chrome, Edge, Firefox and Safari 26 and later open it. **Safari before macOS 26 cannot**: use another browser, or set `dashboard.url: http://localhost:8081`, which gives up the separation from other servers on `localhost`.
 

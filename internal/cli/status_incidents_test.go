@@ -32,7 +32,7 @@ func TestTheSummaryLeadsWithAnOpenIncident(t *testing.T) {
 	}
 	in.kman(t, "incident", "resolve", "1")
 	in.kmanIn(t, hookURL+"\n", "channel", "add", "ops", "--kind", "slack")
-	wantNext(t, in.summaryOf(t, nil, true), "kman is ready", "kman key list")
+	wantNext(t, in.summaryOf(t, nil, true), "kman is ready", "kman dashboard")
 }
 
 func TestTheSummaryNamesTheMostSevereIncidentAndWithoutADashboardIncidentShow(t *testing.T) {

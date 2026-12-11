@@ -22,6 +22,9 @@ All notable changes to kman are recorded here. The format follows
 
 ### Changed
 
+- **The dashboard is the default way in.** At a terminal, plain `kman` prints its summary and then opens the dashboard on the next step or on the most urgent open incident; where it cannot open a browser (WSL, no desktop session) it prints the sign-in link. `kman --no-open` prints the summary alone. Piped or redirected, it prints the summary alone too, and never makes a link. Each link is in the audit log as `dashboard.login_link`, as one from `kman dashboard` is.
+- With a dashboard served, the summary's **Next:** is `kman dashboard` on the page for that step, with the terminal's command underneath. `kman init` names `kman dashboard` straight after `kman serve`.
+- `kman --help` lists `kman tui` apart, under **Other ways in**.
 - An `invalid_key` refusal's message now says "No key was sent" or "This is not a kman key" (such as the provider's own key) for a request that carries no `kmn_` key. A `kmn_` key that does not work gets the same message as before, whether or not its id exists. The code is unchanged.
 - `kman scan` with no path scans the current directory, and says so on standard error. It used to print its usage.
 - The dashboard's **Create a key** form starts with a daily spend cap of $5, which you can change or clear; the review says what a capped key refuses. On an upstream kman cannot price, no cap is set. `kman key create` still sets none, so scripts behave as before.

@@ -18,7 +18,7 @@ import (
 	"golang.org/x/term"
 )
 
-// The dashboard uses the same authenticated client as the other commands.
+// The terminal UI uses the same authenticated client as the other commands.
 //
 // The invariants Update keeps (through clamp) so View can be a plain reading
 // of the state: cursor is inside the current view's rows; offset is the first
@@ -756,7 +756,7 @@ func checkTerminal(in io.Reader, out io.Writer) error {
 	return nil
 }
 
-func cmdDashboard(ctx context.Context, c *call) error {
+func cmdTUI(ctx context.Context, c *call) error {
 	fs := c.flags("tui [--demo] [--config-dir <dir>]", false)
 	demo := fs.Bool("demo", false, "browse built-in sample data instead of a server's; needs no install or server, and changes nothing")
 	if _, err := c.parse(fs, 0, 0); err != nil {

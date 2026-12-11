@@ -46,7 +46,8 @@ type Env struct {
 	// zero time.
 	Now func() time.Time
 	// Interactive says that Stdin and Stdout are a terminal, so a command may
-	// ask a question. False asks none: a script gets a flag for each answer.
+	// ask a question, and plain kman may open the dashboard. False asks none,
+	// and opens nothing: a script gets a flag for each answer.
 	Interactive bool
 	// FollowEvery is how often kman incidents --follow and kman audit --follow
 	// ask for changes.
@@ -62,8 +63,8 @@ type command struct {
 }
 
 var commands = []command{
-	{"dashboard", "open a single-use sign-in link for the web dashboard", cmdWebDashboard},
-	{"tui", "browse keys, exposure, audit and upstreams in a terminal", cmdDashboard},
+	{"dashboard", "open the web dashboard, signed in by a single-use link", cmdWebDashboard},
+	{"tui", "browse keys, exposure, audit and upstreams in a terminal, read-only", cmdTUI},
 	{"login", "save an admin URL and token for the commands on this machine", cmdLogin},
 	{"logout", "remove the saved admin URL and token", cmdLogout},
 	{"admin-token", "create, list, rotate or revoke admin tokens", cmdAdminToken},

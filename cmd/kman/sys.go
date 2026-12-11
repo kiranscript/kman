@@ -23,7 +23,7 @@ type sys struct {
 	// line of stdin instead.
 	readSecret func(prompt string) ([]byte, error)
 	// interactive says stdin and stdout are a terminal, so a command may ask a
-	// question and read the answer.
+	// question and read the answer, and plain kman may open the dashboard.
 	interactive bool
 	// stopSignals restores the default handling of SIGINT and SIGTERM, so
 	// a second signal during a graceful shutdown ends the process.
