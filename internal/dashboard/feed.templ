@@ -15,6 +15,9 @@ templ feedPane(p feedPage) {
 		if p.withheld {
 			@addressesHidden()
 		}
+		if len(p.lines) > 0 {
+			@geoipMissing(p.geoip, "Places")
+		}
 		@entryTable(p.table())
 	</div>
 }
@@ -76,10 +79,10 @@ templ feedRow(l eventLine) {
 					(no key)
 				} else if path := keyPath(l.event.KeyID); path != "" {
 					<a href={ link(path) } hx-get={ link(path) } hx-target="#workspace" hx-push-url="true">
-						@untrusted(keyLabel(l.event.KeyName, l.event.KeyID))
+						@untrusted(l.event.KeyLabel())
 					</a>
 				} else {
-					@untrusted(keyLabel(l.event.KeyName, l.event.KeyID))
+					@untrusted(l.event.KeyLabel())
 				}
 			</span>
 			<span class="cell-sub">

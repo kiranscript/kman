@@ -23,6 +23,7 @@ import (
 	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/gateway"
 	"github.com/kiranscript/kman/internal/meter"
+	"github.com/kiranscript/kman/internal/policy/geoip"
 	"github.com/kiranscript/kman/internal/pricing"
 	"github.com/kiranscript/kman/internal/profiles"
 	"github.com/kiranscript/kman/internal/registry"
@@ -37,6 +38,9 @@ const canaryRule = "canary"
 // to stop.
 const shutdownGrace = 10 * time.Second
 
+// serveUsage is the usage of kman serve.
+const serveUsage = "serve [--config-dir dir] [--allow-debug]"
+
 // cmdServe runs kman: it reads kman.yaml once, opens the store, unwraps the
 // data key, and serves the proxy and admin listeners until ctx ends.
 func cmdServe(ctx context.Context, args []string, s *sys) int {
@@ -44,11 +48,11 @@ func cmdServe(ctx context.Context, args []string, s *sys) int {
 	fs.SetOutput(s.stderr)
 	configDir := fs.String("config-dir", "", "the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\\kman on Windows)")
 	allowDebug := fs.Bool("allow-debug", false, "skip the process hardening that keeps the master key out of core dumps and debuggers")
-	if err := fs.Parse(args); err != nil {
-		return 1
+	if ok, code := parseFlags(fs, args, serveUsage, offlineSummaries["serve"], s); !ok {
+		return code
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(s.stderr, "usage: kman serve [--config-dir dir] [--allow-debug]")
+		fmt.Fprintln(s.stderr, "usage: kman "+serveUsage)
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(s.stderr, nil))
@@ -171,7 +175,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			out, err := incidents.Raise(tx, detect.Detection{KeyID: keyID, Rule: canaryRule, Severity: store.SeverityCritical, At: at, Evidence: ev, Silent: true})
 			return out.Incident.ID, out.Change != detect.Repeated, err
 		}})
-	incidents = detect.New(detect.Options{Store: st, Now: s.now, Alerts: alert, Log: log})
+	incidents = detect.New(detect.Options{Store: st, Now: s.now, Alerts: alert, Log: log, KeyLabel: incidentKeyLabel})
 	// The event bus is made before the admin service, which streams from it.
 	pipe := startEvents(ctx, st, log, alert, incidents, extras.flushEvery)
 	defer pipe.stop() // a second time is harmless: the first stop is below
@@ -179,8 +183,8 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	// when the operator turned it on (ADR 0008).
 	var updates *updateChecker
 	var proxyURL, dashboardURL, dashboardPort string // assigned after binding, before the first admin request
-	adminOpts := admin.Options{ProxyURL: func() string { return proxyURL }, DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
-		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo),
+	adminOpts := admin.Options{GeoIP: geoIPStatus(geo, extras.geo != nil), ProxyURL: func() string { return proxyURL }, DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
+		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo), TryPolicy: tryPolicy(reg, prices, s.now),
 		Spend: func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) }}
 	if cfg.UpdateCheck {
 		current, _, _, _ := stamp()
@@ -543,4 +547,36 @@ func notYet(what string) http.Handler {
 		w.WriteHeader(http.StatusNotFound)
 		fmt.Fprintf(w, "{\"error\":{\"code\":\"not_found\",\"message\":\"%s serves nothing here yet\"}}\n", what)
 	})
+}
+
+// incidentKeyLabel is what the log calls the key of an incident: the name, or for
+// a canary with none where it was planted, as the dashboard and the terminal
+// client show it (admin.KeyLabel).
+func incidentKeyLabel(tx *store.Tx, keyID string) (string, error) {
+	var name, planted string
+	switch k, err := tx.Key(keyID); {
+	case err == nil:
+		name = k.Name
+	case !errors.Is(err, store.ErrNotFound):
+		return "", err
+	}
+	switch c, err := tx.Canary(keyID); {
+	case err == nil:
+		planted = c.Planted
+	case !errors.Is(err, store.ErrNotFound):
+		return "", err
+	}
+	return admin.KeyLabel(name, planted, keyID), nil
+}
+
+// geoIPStatus says which GeoIP databases kman has, for the pages that show a
+// country or an AS that is not there. A demo's stand-in places every address, so
+// it has both.
+func geoIPStatus(db *geoip.DB, stood bool) func() admin.GeoIP {
+	return func() admin.GeoIP {
+		if db == nil {
+			return admin.GeoIP{Country: stood, ASN: stood}
+		}
+		return admin.GeoIP{Country: db.HasCountries(), ASN: db.HasASNs()}
+	}
 }

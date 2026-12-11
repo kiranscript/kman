@@ -76,8 +76,13 @@ func canaryCreate(ctx context.Context, c *call) error {
 		return c.printJSON(created)
 	}
 	w := c.env.Stdout
+	// The sentence says where it is planted, so one with no name is its id here.
+	made := created.Canary.ID
+	if created.Canary.Name != "" {
+		made = canaryLabel(created.Canary)
+	}
 	fmt.Fprintf(w, "Made canary %s, planted at %s. It is armed.\nThe snippet to plant, in the %s format, shown only this once:\n\n%s\n",
-		canaryLabel(created.Canary), cleanDashboard(created.Canary.Planted), created.Format, created.Snippet)
+		made, cleanDashboard(created.Canary.Planted), created.Format, created.Snippet)
 	fmt.Fprintln(w, "Nothing in the key says it is a canary. It never expires, and its use raises a critical alert.")
 	if req.BaseURL == "" {
 		fmt.Fprintln(w, "A canary fires only when it is sent to kman, so plant it where kman's address is also to be found, or make another with --base-url to put the address in the snippet.")
@@ -85,12 +90,12 @@ func canaryCreate(ctx context.Context, c *call) error {
 	return nil
 }
 
-// canaryLabel names a canary in a sentence.
+// canaryLabel names a canary after the word, in a sentence.
 func canaryLabel(k admin.Canary) string {
-	if k.Name == "" {
-		return k.ID
+	if k.Name == "" && k.Planted == "" {
+		return cleanDashboard(k.ID)
 	}
-	return fmt.Sprintf("%s (%s)", k.Name, k.ID)
+	return fmt.Sprintf("%s (%s)", cleanDashboard(admin.NameAfterCanary(k.Name, k.Planted, k.ID)), cleanDashboard(k.ID))
 }
 
 func canaryList(ctx context.Context, c *call) error {

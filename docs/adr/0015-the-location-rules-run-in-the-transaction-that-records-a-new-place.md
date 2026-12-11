@@ -58,6 +58,14 @@ The alert's layout for a location rule puts the new place first, then "Usually u
 - `kman detection test` (a later ticket) replays the same scenarios: the replay harness feeds a scripted run through the real event sink and the engine on a fake clock, and compares with golden files (`internal/detect/testdata/replay`; `go test ./internal/detect -run Replay -update` rewrites them).
 - The baseline-hold-out of SPEC §10 (events in an open incident stay out of the baseline until the incident is resolved) is not part of this ticket: a place an incident's events added is recorded and no longer new. It is not counted as usual in the next alert for the reason above.
 
+## Requests without the secret (#220)
+
+A refused request that names a key id without a working secret is recorded against the key. A key id is not a secret, so such a request must not touch what the rules compare against: it must not be new, must not make a place known to a later request, and must not fill the places a key keeps.
+
+Its places are therefore rows of their own in `baseline_places`, whose `value` begins with the byte `0x01`, which no country, ASN, network or client holds. The writer returns none of them as new, `UsualPlaces` leaves them out (they forwarded nothing), `LastSightings` leaves them out, and `Places` joins them to the place's row and says how many refusals they are. A marker in the value, and not a column, because the change had no migration; an older kman reading the same data directory would show such a value with the byte in it. `Places` lists them after the places the key was used from, however recent, so that a page that shows the first few shows those.
+
+The events themselves need no column: such a request is a refusal with the code `invalid_key`, and a request with the secret never ends so. The key's callers (`caller_buckets`, and the grouping of events that must equal it) and its client addresses leave them out, because one id sent from many programs and addresses would otherwise push the callers that used the key off the first page. Events stored before this change are read the same way. The refused count of the hour (`usage_hourly.blocked`) still includes them: it is a counter, one row an hour, and refusals are refused for the key whoever sent them.
+
 ## Considered options
 
 - **A detect subscriber on the bus plus a store lookup.** Rejected, above: it races the writer and splits the place from the detection.

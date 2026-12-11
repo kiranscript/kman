@@ -38,8 +38,12 @@ type install struct {
 	normalize func([]byte) (int, []byte, error)
 	// proxyURL is where the proxy listens, when a test serves one.
 	proxyURL string
+	// geoip is which GeoIP databases the service says kman has.
+	geoip admin.GeoIP
 	// spend stands for the meter, when a test shows spend.
 	spend func(keyID, policy string) admin.KeySpend
+	// tryPolicy stands for the proxy's rules, when a test previews a policy.
+	tryPolicy func(upstreamID string, version int, policy string) func(method, path, model string) string
 	// rand is where new secrets come from; nil is the real source.
 	rand io.Reader
 	// clock, when set, is the clock instead of now: for tests in a synctest
@@ -94,7 +98,9 @@ func (in *install) service(presets []registry.Preset) *admin.Service {
 		Presets:         presets,
 		NormalizePolicy: func(raw []byte) (int, []byte, error) { return in.normalize(raw) },
 		Spend:           in.spend,
+		TryPolicy:       in.tryPolicy,
 		ProxyURL:        func() string { return in.proxyURL },
+		GeoIP:           func() admin.GeoIP { return in.geoip },
 		Alerts:          in.alerts,
 		Events:          in.events,
 		StreamBuffer:    in.streamBuffer,

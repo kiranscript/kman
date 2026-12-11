@@ -75,6 +75,7 @@ func init() {
 			k := d.key("web-chat-prod", "openai", safePolicy)
 			d.key("support-bot", "openai", safePolicy)
 			d.called(k.Key.ID, "openai-python/1", 2*time.Minute)
+			d.channel("ops", "")
 		})
 	})
 	at("attention", busy("/ui/"))
@@ -122,7 +123,7 @@ func init() {
 	// A made-up incident, as its page draws it.
 	made := func(state string, open string) *incidentPage {
 		now := time.Now()
-		p := &incidentPage{now: now, link: "http://kman.localhost:8081/ui/incidents/12", open: open,
+		p := &incidentPage{now: now, link: "http://kman.localhost:8081/ui/incidents/12", open: open, heard: true,
 			key:        admin.Key{ID: "k7Qm2xPa", Name: "ci-deploy", Status: admin.KeyActive, Upstream: "openai", Credential: "openai-prod"},
 			credential: &admin.Credential{ID: "c1", Name: "openai-gallery", Upstream: "openai"}}
 		p.detail = admin.IncidentDetail{AddressesWithheld: true, Incident: admin.Incident{ID: 12, KeyID: "k7Qm2xPa", KeyName: "ci-deploy", State: state, Severity: "high",
@@ -142,16 +143,27 @@ func init() {
 		p.detail.Actions = []admin.AuditEntry{{Actor: "system:detect", Action: "incident.open", Time: p.detail.OpenedAt}}
 		return p
 	}
+	unheard, late := made("open", ""), made("open", "")
+	unheard.heard, late.heard, late.addedSince = false, false, true
 	aCanary := made("open", "")
 	aCanary.detail.ID, aCanary.canary = 13, &admin.Canary{ID: "k7Qm2xPa", Planted: "the wiki page “Deploying”", State: admin.CanaryFired}
 	fired := made("resolved", "")
 	fired.detail.Resolution, fired.canary = "confirmed", aCanary.canary
+	oldSecret := made("open", "")
+	oldSecret.detail.Rules, oldSecret.detail.Candidates = []string{admin.RuleRetiredSecret}, nil
+	oldSecret.detail.Detections = []admin.IncidentDetection{{Rule: admin.RuleRetiredSecret, Severity: "critical", Time: time.Now().Add(-time.Minute),
+		Evidence: admin.IncidentEvidence{Country: "SG", Client: "curl/8", AddressWithheld: true,
+			Observed: "a secret rotated out on 2026-11-30, by the rotation that answered incident 11", Detail: "the request was refused (invalid_key)"}}}
 	exhibitOf("Incident",
 		part("head", incidentHead(made("open", ""))),
+		part("a head, no channel having been told", incidentHead(unheard)),
+		part("a head, the channel added too late", incidentHead(late)),
 		part("a canary’s head", incidentHead(aCanary)),
 		part("what happened, with more folded away and addresses hidden", incidentEvidence(made("open", ""))),
 		part("checklist: contained, with a step passed over", incidentSteps(made("acknowledged", ""))),
 		part("checklist: nothing was wrong", incidentSteps(made("resolved", ""))),
+		part("a retired secret used: what happened", incidentEvidence(oldSecret)),
+		part("a retired secret used: checklist", incidentSteps(oldSecret)),
 		part("a canary’s checklist", incidentSteps(aCanary)),
 		part("a canary’s checklist, resolved", incidentSteps(fired)),
 		part("timeline", incidentTimeline(made("open", ""))),
@@ -170,6 +182,7 @@ func init() {
 		part("incidents open and keys at risk", attentionSummary(attention{keys: 6, spentToday: 18_220_000, metered: true, atRisk: make([]keyAtRisk, 2),
 			open: []admin.Incident{{ID: 12, KeyName: "ci-deploy", Rules: []string{"canary"}, Severity: "critical"}}})),
 		part("all clear", attentionSummary(attention{keys: 6, canaries: 2, metered: true})),
+		part("alerts off", attentionSummary(attention{keys: 6, metered: true, alertsOff: true})),
 	)
 	exhibitOf("Refused change",
 		part("why, and what to do", refusal(failure{title: "That was not done", happened: "incident 12 is already resolved (confirmed)", next: "This page shows how things stand now. Check it before you try again."})),
@@ -182,7 +195,7 @@ func TestTheGalleryShowsTheIncidentPagesParts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mark := range []string{"row-heading", "row-note", "sighting-words", "more-sightings", "withheld", "step step-passed", "step step-skipped",
-		`class="planted"`, `class="stable-link-label"`, `class="timeline"`, `class="choices"`, `class="command-note"`, "app-facts", "next-step", `class="callout tone-bad refusal"`} {
+		`class="planted"`, `class="stable-link-label"`, "nobody-told", `class="timeline"`, `class="choices"`, `class="command-note"`, "app-facts", "next-step", `class="callout tone-bad refusal"`} {
 		if !strings.Contains(page, mark) {
 			t.Errorf("no %q in the gallery", mark)
 		}

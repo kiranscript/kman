@@ -14,7 +14,17 @@ type EventRow struct {
 	Time time.Time
 	Kind string // request, blocked or session
 	// KeyID is empty when the request presented no key kman could identify.
-	KeyID    string
+	KeyID string
+	// Unproven says the request named the key without a working secret, which
+	// anyone who knows the key's id can do. The events table does not keep it: such
+	// an event is a blocked one with the code invalid_key, which is what the key's
+	// callers and client addresses leave out. It also keeps the request's places apart from those the key was used from, so that they are
+	// never taken for them (PlaceRow.Unproven).
+	Unproven bool
+	// SecretRotatedAt is set for a request that used a rotated-out secret: when
+	// it was replaced. It is not stored; the retired_secret rule reads it.
+	SecretRotatedAt time.Time
+
 	ClientIP string
 	Country  string
 	ASN      int64
@@ -106,6 +116,9 @@ func (tx *Tx) AddEventsFresh(rows []EventRow) ([]NewPlace, error) {
 		}
 		k := usageKey{r.KeyID, toMilli(r.Time) / hourMS * hourMS}
 		for _, span := range callerSpans {
+			if r.Unproven {
+				break // nobody who used the key
+			}
 			ck := callerKey{key: r.KeyID, span: span, start: toMilli(r.Time) / span * span, client: r.Client, country: r.Country, asn: r.ASN}
 			c := callers[ck]
 			if c == nil {
@@ -335,14 +348,14 @@ type ClientRow struct {
 // are. A request that came in on the Unix socket has no address and is not
 // counted.
 func (tx *Tx) KeyClients(keyID string, limit int) (rows []ClientRow, total int, err error) {
-	if err := tx.tx.QueryRowContext(tx.ctx, `SELECT COUNT(DISTINCT client_ip) FROM events WHERE key_id = ?1 AND client_ip IS NOT NULL`, keyID).Scan(&total); err != nil {
+	if err := tx.tx.QueryRowContext(tx.ctx, `SELECT COUNT(DISTINCT client_ip) FROM events WHERE key_id = ?1 AND NOT (kind = 'blocked' AND COALESCE(blocked_code, '') = 'invalid_key') AND client_ip IS NOT NULL`, keyID).Scan(&total); err != nil {
 		return nil, 0, typed(err, "read clients")
 	}
 	res, err := tx.tx.QueryContext(tx.ctx, `SELECT client_ip,
 			COALESCE(SUM(kind IN ('request', 'session')), 0), COALESCE(SUM(kind = 'blocked'), 0),
 			MIN(ts), MAX(ts), COALESCE(MAX(country), ''), COALESCE(MAX(asn), 0),
 			COALESCE(SUM(cost_micro), 0), COALESCE(SUM(kind IN ('request', 'session') AND cost_micro IS NULL), 0)
-		FROM events WHERE key_id = ?1 AND client_ip IS NOT NULL
+		FROM events WHERE key_id = ?1 AND NOT (kind = 'blocked' AND COALESCE(blocked_code, '') = 'invalid_key') AND client_ip IS NOT NULL
 		GROUP BY client_ip ORDER BY MAX(ts) DESC, client_ip LIMIT ?2`, keyID, limit)
 	if err != nil {
 		return nil, 0, typed(err, "read clients")
@@ -398,7 +411,7 @@ func (tx *Tx) KeyCallers(keyID string, since time.Time, byAddress bool, limit in
 			SELECT client, country, asn, requests, blocked, first_seen, last_seen FROM caller_buckets WHERE key_id = ?1 AND span = ?5 AND start >= ?3 AND start < ?4
 			UNION ALL
 			SELECT COALESCE(client, ''), COALESCE(country, ''), COALESCE(asn, 0), SUM(kind IN ('request', 'session')), SUM(kind = 'blocked'), MIN(ts), MAX(ts)
-				FROM events WHERE key_id = ?1 AND ts >= ?2 AND ts < ?3 GROUP BY 1, 2, 3
+				FROM events WHERE key_id = ?1 AND NOT (kind = 'blocked' AND COALESCE(blocked_code, '') = 'invalid_key') AND ts >= ?2 AND ts < ?3 GROUP BY 1, 2, 3
 		)
 		GROUP BY 1, 2, 3 ORDER BY MAX(last_seen) DESC, 1, 2, 3 LIMIT ?7`, keyID, from, hour, day, hourMS, dayMS, limit)
 	if err != nil {
@@ -413,7 +426,7 @@ func (tx *Tx) callersFromEvents(keyID string, since time.Time, byAddress bool, l
 	res, err := tx.tx.QueryContext(tx.ctx, `SELECT COALESCE(client, ''), COALESCE(country, ''), COALESCE(asn, 0),
 			CASE WHEN ?3 THEN COALESCE(client_ip, '') ELSE '' END,
 			SUM(kind IN ('request', 'session')), SUM(kind = 'blocked'), MIN(ts), MAX(ts), COUNT(*) OVER ()
-		FROM events WHERE key_id = ?1 AND ts >= ?2
+		FROM events WHERE key_id = ?1 AND NOT (kind = 'blocked' AND COALESCE(blocked_code, '') = 'invalid_key') AND ts >= ?2
 		GROUP BY 1, 2, 3, 4 ORDER BY MAX(ts) DESC, 1, 2, 3, 4 LIMIT ?4`, keyID, toMilli(since), byAddress, limit)
 	if err != nil {
 		return nil, 0, typed(err, "read callers")
@@ -534,13 +547,46 @@ func listEventsQuery(f EventFilter, limit int) (string, []any) {
 		add("e.id < ?", f.BeforeID)
 	}
 	query := `SELECT e.id, e.ts, COALESCE(e.key_id, ''), COALESCE(k.name, ''), e.kind, COALESCE(e.client_ip, ''), COALESCE(e.country, ''),
-			COALESCE(e.asn, 0), COALESCE(p.label, ''), COALESCE(e.upstream_id, ''), COALESCE(e.model, ''), COALESCE(e.operation, ''),
+			COALESCE(e.asn, 0), COALESCE(p.label, u.label, ''), COALESCE(e.upstream_id, ''), COALESCE(e.model, ''), COALESCE(e.operation, ''),
 			COALESCE(e.status, 0), COALESCE(e.blocked_code, ''), COALESCE(e.client, '')
 		FROM events e
 		LEFT JOIN virtual_keys k ON k.key_id = e.key_id
-		LEFT JOIN baseline_places p ON p.key_id = e.key_id AND p.kind = 'asn' AND p.value = CAST(e.asn AS TEXT)`
+		LEFT JOIN baseline_places p ON p.key_id = e.key_id AND p.kind = 'asn' AND p.value = CAST(e.asn AS TEXT)
+		LEFT JOIN baseline_places u ON u.key_id = e.key_id AND u.kind = 'asn' AND u.value = char(1) || CAST(e.asn AS TEXT)`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
 	return query + " ORDER BY e.id DESC LIMIT ?", append(args, limit)
+}
+
+// A RequestShape is what a number of a key's requests had in common: the method
+// and path, and the model asked for.
+type RequestShape struct {
+	Operation, Model string
+	Requests         int64
+}
+
+// ForwardedShapes are what the key's requests forwarded since then asked for,
+// from the newest most of them. partial says there were more.
+func (tx *Tx) ForwardedShapes(keyID string, since time.Time, most int) (shapes []RequestShape, partial bool, err error) {
+	res, err := tx.tx.QueryContext(tx.ctx, `SELECT COALESCE(operation, ''), COALESCE(model, ''), COUNT(*)
+		FROM (SELECT operation, model FROM events WHERE key_id = ?1 AND ts >= ?2 AND kind = 'request' ORDER BY ts DESC LIMIT ?3)
+		GROUP BY 1, 2`, keyID, toMilli(since), most+1)
+	if err != nil {
+		return nil, false, typed(err, "read what a key asked for")
+	}
+	defer res.Close()
+	var read int64
+	for res.Next() {
+		var s RequestShape
+		if err := res.Scan(&s.Operation, &s.Model, &s.Requests); err != nil {
+			return nil, false, typed(err, "read what a key asked for")
+		}
+		read += s.Requests
+		shapes = append(shapes, s)
+	}
+	if err := res.Err(); err != nil {
+		return nil, false, typed(err, "read what a key asked for")
+	}
+	return shapes, read > int64(most), nil
 }

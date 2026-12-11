@@ -61,6 +61,7 @@ type API interface {
 	RotateKey(ctx context.Context, req RotateKeyRequest) (RotatedKey, error)
 	KeyClients(ctx context.Context, req KeyRef) (KeyClients, error)
 	KeyCallers(ctx context.Context, req KeyRef) (KeyCallers, error)
+	PreviewKeyPolicy(ctx context.Context, req PolicyPreviewRequest) (PolicyPreview, error)
 	KeyRotations(ctx context.Context, req KeyRef) (KeyRotations, error)
 
 	CreateCanary(ctx context.Context, req CreateCanaryRequest) (CreatedCanary, error)
@@ -108,6 +109,8 @@ type Options struct {
 	Store *store.Store
 	// ProxyURL returns the bound proxy origin as reached from the server host.
 	ProxyURL func() string
+	// GeoIP says which GeoIP databases kman has loaded. Nil says none.
+	GeoIP func() GeoIP
 	// DashboardOrigin returns the origin once serve has bound the dashboard, or empty if off.
 	DashboardOrigin func() (origin, listenPort string)
 	// Now is the clock: admin never reads the wall clock itself.
@@ -133,6 +136,11 @@ type Options struct {
 	// policy's version and the form to store. Key commands refuse to run
 	// without it.
 	NormalizePolicy func(raw []byte) (version int, normalized []byte, err error)
+	// TryPolicy judges requests as the proxy would for a key on this upstream
+	// under a policy as stored: what it answers is the refusal's error code, or
+	// "". The composition root adapts the proxy, which admin may not import. Nil
+	// previews nothing, for what runs no request path.
+	TryPolicy func(upstreamID string, version int, policy string) func(method, path, model string) (code string)
 	// ApplyPrices publishes every price override to the request path, whole,
 	// after a command that changes one commits and at startup. The
 	// composition root adapts it, since admin may not import pricing. Nil
@@ -160,22 +168,24 @@ type Options struct {
 
 // Service runs the admin commands.
 type Service struct {
-	store   *store.Store
-	now     func() time.Time
-	rand    io.Reader
-	vault   *vault.Vault
-	presets []registry.Preset
-	apply   func(registry.Change)
-	prices  func() PriceTable
-	policy  func(raw []byte) (int, []byte, error)
-	publish func([]PriceOverride) error
-	spend   func(keyID, policy string) KeySpend
-	alerts  Alerter
-	update  func() UpdateStatus
+	store     *store.Store
+	now       func() time.Time
+	rand      io.Reader
+	vault     *vault.Vault
+	presets   []registry.Preset
+	apply     func(registry.Change)
+	prices    func() PriceTable
+	policy    func(raw []byte) (int, []byte, error)
+	publish   func([]PriceOverride) error
+	spend     func(keyID, policy string) KeySpend
+	tryPolicy func(upstreamID string, version int, policy string) func(method, path, model string) string
+	alerts    Alerter
+	update    func() UpdateStatus
 
 	// The proxy address is available once serve has bound its listeners.
 	proxyURL        func() string
 	dashboardOrigin func() (origin, listenPort string)
+	geoip           func() GeoIP
 	dashboard       dashboardCredentials
 
 	// bus is where live event streams subscribe, and streams are the ones open.
@@ -196,9 +206,10 @@ type Service struct {
 
 // New returns the admin service over opts.Store.
 func New(opts Options) *Service {
-	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams(maxEventStreams), watched: newStreams(maxWatchedStreams)}
+	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, tryPolicy: opts.TryPolicy, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams(maxEventStreams), watched: newStreams(maxWatchedStreams)}
 	s.settle = make(chan struct{}, 1)
 	s.dashboardOrigin = opts.DashboardOrigin
+	s.geoip = opts.GeoIP
 	s.dashboard.links = make(map[token.Hash]dashboardCredential)
 	s.dashboard.sessions = make(map[token.Hash]dashboardCredential)
 	if s.rand == nil {

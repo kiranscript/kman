@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,6 +51,7 @@ type Incident struct {
 	ID             int64      `json:"id" doc:"A plain integer, as alerts and commands name it."`
 	KeyID          string     `json:"key_id"`
 	KeyName        string     `json:"key_name,omitempty"`
+	Planted        string     `json:"planted,omitempty" doc:"For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it."`
 	State          string     `json:"state" doc:"open, acknowledged or resolved."`
 	Quiet          bool       `json:"quiet,omitempty" doc:"Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again."`
 	Severity       string     `json:"severity" doc:"low, medium, high or critical: the highest of its detections."`
@@ -88,7 +90,7 @@ type IncidentDetail struct {
 	Incident
 	Detections []IncidentDetection    `json:"detections" doc:"What fired, oldest first, at most 100: the detections that escalated the incident (the first and the newest, if there are more), then the oldest and the newest of the rest. detection_count says how many there were."`
 	Actions    []AuditEntry           `json:"actions" doc:"The audit entries that carry the incident's id: its opening and escalations by system:detect, and what operators did about it. With the detections, the timeline."`
-	Candidates []KnownSourceCandidate `json:"known_source_candidates" doc:"The places the detections saw, which this was me can add as known sources. None for a canary."`
+	Candidates []KnownSourceCandidate `json:"known_source_candidates" doc:"The places the detections saw, which this was me can add as known sources. None for a canary, and none from a retired_secret detection."`
 	// AddressesWithheld says an address or network was left out.
 	AddressesWithheld bool `json:"addresses_withheld,omitempty" doc:"A client address or network was left out of the evidence because expose_client_addresses is off."`
 }
@@ -154,6 +156,12 @@ type ThisWasMeResult struct {
 	WithheldNetworks int           `json:"withheld_networks,omitempty" doc:"Networks that were not added, because adding one would give it out while expose_client_addresses is off."`
 }
 
+// ByUrgency orders incidents as they ask to be answered: the most severe first,
+// then the one that fired last.
+func ByUrgency(a, b Incident) int {
+	return cmp.Or(slices.Index(severities, b.Severity)-slices.Index(severities, a.Severity), b.LastFiredAt.Compare(a.LastFiredAt), cmp.Compare(b.ID, a.ID))
+}
+
 func incidentDTO(tx *store.Tx, inc store.Incident, now time.Time) (Incident, error) {
 	out := Incident{
 		ID: inc.ID, KeyID: inc.KeyID, State: inc.State, Quiet: quiet(inc, now), Severity: string(inc.Severity), Rules: inc.Rules(),
@@ -168,6 +176,13 @@ func incidentDTO(tx *store.Tx, inc store.Incident, now time.Time) (Incident, err
 	switch {
 	case err == nil:
 		out.KeyName = k.Name
+	case !errors.Is(err, store.ErrNotFound):
+		return Incident{}, err
+	}
+	c, err := tx.Canary(inc.KeyID)
+	switch {
+	case err == nil:
+		out.Planted = c.Planted
 	case !errors.Is(err, store.ErrNotFound):
 		return Incident{}, err
 	}
@@ -381,6 +396,11 @@ func candidates(ds []store.Detection, expose bool) []KnownSourceCandidate {
 		}
 	}
 	for _, d := range ds {
+		// Where a rotated-out secret came from is never somewhere to trust: its
+		// holder should not have it.
+		if d.Rule == RuleRetiredSecret {
+			continue
+		}
 		var ev store.Evidence
 		if json.Unmarshal([]byte(d.EvidenceJSON), &ev) != nil {
 			continue

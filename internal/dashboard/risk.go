@@ -69,7 +69,7 @@ func keysAtRisk(keys []admin.Key, upstreams []admin.Upstream, now time.Time) ([]
 		return 1
 	}
 	slices.SortStableFunc(out, func(a, b keyAtRisk) int {
-		return cmp.Or(open(a)-open(b), len(b.risks)-len(a.risks), cmp.Compare(keyLabel(a.key.Name, a.key.ID), keyLabel(b.key.Name, b.key.ID)))
+		return cmp.Or(open(a)-open(b), len(b.risks)-len(a.risks), cmp.Compare(admin.KeyLabel(a.key.Name, "", a.key.ID), admin.KeyLabel(b.key.Name, "", b.key.ID)))
 	})
 	return out, nil
 }

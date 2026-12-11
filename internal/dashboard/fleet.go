@@ -76,7 +76,7 @@ func (s *Server) readFleet(ctx context.Context) (fleet, error) {
 	// seldom has a row to move.
 	slices.SortStableFunc(f.keys, func(a, b listedKey) int {
 		return cmp.Or(a.rank()-b.rank(), b.severity()-a.severity(), a.openRank()-b.openRank(), len(b.risks)-len(a.risks),
-			cmp.Compare(keyLabel(a.key.Name, a.key.ID), keyLabel(b.key.Name, b.key.ID)), cmp.Compare(a.key.ID, b.key.ID))
+			cmp.Compare(admin.KeyLabel(a.key.Name, "", a.key.ID), admin.KeyLabel(b.key.Name, "", b.key.ID)), cmp.Compare(a.key.ID, b.key.ID))
 	})
 	return f, nil
 }
@@ -146,7 +146,7 @@ func asLabel(asn, org string) string { return strings.TrimSpace("AS" + asn + " "
 func (f fleet) rows(ctx context.Context) []listRow {
 	rows := make([]listRow, 0, len(f.keys))
 	for _, k := range f.keys {
-		row := listRow{ID: k.key.ID, Href: keyPath(k.key.ID), Title: keyLabel(k.key.Name, k.key.ID), Sub: k.key.Upstream, Tag: keyRowTags(k)}
+		row := listRow{ID: k.key.ID, Href: keyPath(k.key.ID), Title: admin.KeyLabel(k.key.Name, "", k.key.ID), Sub: k.key.Upstream, Tag: keyRowTags(k)}
 		if k.incident != nil {
 			row.Badge = severityBadge(severity(k.incident.Severity))
 		}

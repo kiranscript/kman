@@ -1,7 +1,6 @@
 package gateway
 
 import (
-	"cmp"
 	"crypto/x509"
 	"log/slog"
 	"net/http"
@@ -138,9 +137,13 @@ type exchange struct {
 
 	// What the event is made of.
 	start time.Time
-	// keyID is the key the request proved it holds, even when the key was then
-	// refused: a request with a bad secret is attributed to no key.
+	// keyID is the key the request named, when there is such a key. It proved it
+	// holds that key's secret unless unproven is set.
 	keyID string
+	// unproven marks a request that named a key without a working secret, and
+	// rotatedAt one whose secret a rotation replaced then.
+	unproven  bool
+	rotatedAt time.Time
 	// priority sends the event down the priority lane: a disabled key or a canary.
 	priority bool
 	// canary is set for the use of a canary key, and only for that.
@@ -238,7 +241,7 @@ func (g *Gateway) emit(x *exchange) {
 		return
 	}
 	e := events.Event{
-		Time: x.start, Kind: events.KindRequest, KeyID: x.keyID, ClientIP: x.ip,
+		Time: x.start, Kind: events.KindRequest, KeyID: x.keyID, Unproven: x.unproven, SecretRotatedAt: x.rotatedAt, ClientIP: x.ip,
 		Method: x.r.Method, Path: x.r.URL.Path, Status: x.status,
 		Latency: g.opts.Now().Sub(x.start), ReqBytes: int64(len(x.body)), RespBytes: x.respBytes,
 		TokensIn: x.reported.InputTokens, TokensOut: x.reported.OutputTokens, TokensCached: x.reported.CachedTokens,
@@ -251,9 +254,11 @@ func (g *Gateway) emit(x *exchange) {
 	if x.route.Upstream != nil {
 		e.UpstreamID = x.route.Upstream.ID
 	}
-	// A model is the app's to name, so only a plain id is kept.
-	if m := cmp.Or(x.reported.Model, x.model); safeModel.MatchString(m) {
-		e.Model = m
+	// The model asked for, which is what the key's policy was held to: a warning
+	// before a policy changes is made from it (WouldRefuse). It is the app's to
+	// name, so only a plain id is kept.
+	if safeModel.MatchString(x.model) {
+		e.Model = x.model
 	}
 	if x.refused != "" {
 		e.BlockedCode = string(x.refused)

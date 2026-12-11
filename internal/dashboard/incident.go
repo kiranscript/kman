@@ -26,7 +26,10 @@ type incidentPage struct {
 	credential *admin.Credential
 	keys       []admin.Key // every key but the canaries
 	link       string      // the stable link
-	now        time.Time
+	// heard says an alert channel was told of this incident, and addedSince that
+	// one which takes it was added after it last fired.
+	heard, addedSince bool
+	now               time.Time
 	// open is the action whose confirmation is shown, and option the choice made
 	// in it.
 	open, option string
@@ -36,7 +39,7 @@ type incidentPage struct {
 
 func (p *incidentPage) id() int64       { return p.detail.ID }
 func (p *incidentPage) path() string    { return incidentPath(p.detail.ID) }
-func (p *incidentPage) keyName() string { return keyLabel(p.detail.KeyName, p.detail.KeyID) }
+func (p *incidentPage) keyName() string { return p.detail.KeyLabel() }
 func (p *incidentPage) resolved() bool  { return p.detail.State == admin.IncidentResolved }
 
 // forThis is the incident a command is done for: this one until it is resolved,
@@ -46,16 +49,6 @@ func (p *incidentPage) forThis() int64 {
 		return 0
 	}
 	return p.detail.ID
-}
-
-// action is the entry the timeline holds of action, if any.
-func (p *incidentPage) action(actions ...string) (admin.AuditEntry, bool) {
-	for i := len(p.detail.Actions) - 1; i >= 0; i-- {
-		if slices.Contains(actions, p.detail.Actions[i].Action) {
-			return p.detail.Actions[i], true
-		}
-	}
-	return admin.AuditEntry{}, false
 }
 
 // parseIncidentPath reads /ui/incidents/<id>[/<action>[/<option>]].
@@ -92,6 +85,11 @@ func (s *Server) readIncident(ctx context.Context, id int64) (*incidentPage, err
 	if p.key, err = s.auth.GetKey(ctx, admin.KeyRef{ID: detail.KeyID}); err != nil {
 		return nil, err
 	}
+	channels, err := s.auth.ListChannels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p.heard, p.addedSince = whoHeard(channels.Channels, detail.Incident)
 	if p.key.Kind == canaryKind {
 		c, err := s.auth.GetCanary(ctx, admin.CanaryRef{ID: detail.KeyID})
 		if err != nil {
@@ -117,6 +115,22 @@ func (s *Server) readIncident(ctx context.Context, id int64) (*incidentPage, err
 	}
 	p.keys = keys.Keys
 	return p, nil
+}
+
+// whoHeard says whether a channel was told of the incident: one that takes its
+// severity and was there when it last fired. addedSince says there is one that
+// takes it, added too late to have heard.
+func whoHeard(channels []admin.Channel, i admin.Incident) (heard, addedSince bool) {
+	for _, c := range channels {
+		switch {
+		case !c.Takes(i.Severity):
+		case c.CreatedAt.After(i.LastFiredAt):
+			addedSince = true
+		default:
+			return true, false
+		}
+	}
+	return false, addedSince
 }
 
 // canaryKind is the kind the admin API gives a canary.
@@ -221,6 +235,9 @@ func (g sighting) sentences() [][]said {
 	case admin.RuleCanary:
 		location = false
 		out = append(out, []said{own("Someone used this canary. Nothing legitimate does.")})
+	case admin.RuleRetiredSecret:
+		location = false
+		was("Someone used an old secret of this key", e.Observed)
 	default:
 		location = false
 		out = append(out, []said{own("The rule "), theirs(g.rule), own(" fired.")})
@@ -242,10 +259,15 @@ func (g sighting) sentences() [][]said {
 	if e.ASN != 0 {
 		add(theirs(asText(e.ASN, e.ASOrg)))
 	}
+	// The sentence already says "from", unless a place comes before the program.
+	program := "a program"
+	if len(from) > 0 {
+		program = "from a program"
+	}
 	if e.Client == "none" {
-		add(own("from a program that did not name itself"))
+		add(own(program + " that did not name itself"))
 	} else if e.Client != "" {
-		add(own("from a program calling itself "), theirs(e.Client))
+		add(own(program+" calling itself "), theirs(e.Client))
 	}
 	if len(from) > 0 {
 		out = append(out, append(append([]said{own("The request came from ")}, from...), own(".")))

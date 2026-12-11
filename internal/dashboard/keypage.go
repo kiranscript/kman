@@ -25,6 +25,8 @@ type keyPageAdmin interface {
 	ListIncidents(context.Context, admin.IncidentQuery) (admin.IncidentList, error)
 	GetKey(context.Context, admin.KeyRef) (admin.Key, error)
 	UpdateKey(context.Context, admin.KeyUpdate) (admin.Key, error)
+	policyPreviewer
+	GetIncident(context.Context, admin.IncidentRef) (admin.IncidentDetail, error)
 	GetCanary(context.Context, admin.CanaryRef) (admin.Canary, error)
 	Places(context.Context, admin.PlaceQuery) (admin.KeyPlaces, error)
 	KeyCallers(context.Context, admin.KeyRef) (admin.KeyCallers, error)
@@ -58,8 +60,16 @@ type keyPage struct {
 const shownIncidents = 10
 
 func (p *keyPage) path() string  { return keyPath(p.key.ID) }
-func (p *keyPage) label() string { return keyLabel(p.key.Name, p.key.ID) }
-func (p *keyPage) state() state  { return keyState(p.key) }
+func (p *keyPage) label() string { return admin.KeyLabel(p.key.Name, p.planted(), p.key.ID) }
+
+// planted is where a canary's page says it was planted, empty for another key.
+func (p *keyPage) planted() string {
+	if p.canary == nil {
+		return ""
+	}
+	return p.canary.Planted
+}
+func (p *keyPage) state() state { return keyState(p.key) }
 
 // metered says kman knows what the key's requests cost.
 func (p *keyPage) metered() bool { return p.upstream.ID == "" || p.upstream.Metered() }
@@ -175,8 +185,8 @@ func (p *keyPage) view() view {
 }
 
 func (s *Server) keyView(r *http.Request) (view, error) {
-	if id, ok := editPath(r.URL.Path); ok {
-		return s.editView(r, id)
+	if id, field, ok := editPath(r.URL.Path); ok {
+		return s.editView(r, id, field)
 	}
 	id, action, option, ok := parseKeyPath(r.URL.Path)
 	if !ok {
@@ -195,7 +205,7 @@ func (s *Server) keyView(r *http.Request) (view, error) {
 // keyUpdates are the parts of a key's page, kept current. A confirmation is not
 // among them, so one that is open stays as it is.
 func (s *Server) keyUpdates(ctx context.Context, path string) ([]update, error) {
-	if id, ok := editPath(path); ok {
+	if id, _, ok := editPath(path); ok {
 		return s.editUpdates(ctx, id)
 	}
 	id, _, _, ok := parseKeyPath(path)
@@ -290,7 +300,7 @@ func init() {
 		"revoke": {label: "Revoke", danger: true,
 			confirm: func(t keyTarget, _ string) confirmation { return revokeConfirmation(t) },
 			do: func(s *Server, ctx context.Context, p *keyPage, form url.Values, incident int64) (outcome, error) {
-				if err := typedName(form, p.label()); err != nil {
+				if err := typedName(form, admin.KeyLabel(p.key.Name, "", p.key.ID)); err != nil {
 					return outcome{}, err
 				}
 				_, err := s.auth.RevokeKey(ctx, admin.ContainKeyRequest{ID: p.key.ID, IncidentID: incident})
@@ -330,13 +340,13 @@ func (p *keyPage) confirmation() *confirmation {
 		return nil
 	}
 	// A rotation names its grace period itself.
-	c := keyActions[p.open].confirm(keyTarget{key: p.key, incident: p.forIncident(), path: p.path() + "/" + p.open, back: p.path()}, p.option)
+	c := keyActions[p.open].confirm(keyTarget{key: p.key, planted: p.planted(), incident: p.forIncident(), path: p.path() + "/" + p.open, back: p.path()}, p.option)
 	return &c
 }
 
 // keyChange takes the form of a confirmation.
 func (s *Server) keyChange(w http.ResponseWriter, r *http.Request, _ admin.DashboardSession) {
-	if id, ok := editPath(r.URL.Path); ok {
+	if id, field, ok := editPath(r.URL.Path); ok && field == "" {
 		s.editChange(w, r, id)
 		return
 	}
@@ -362,4 +372,10 @@ func (s *Server) keyChange(w http.ResponseWriter, r *http.Request, _ admin.Dashb
 			return p.view()
 		},
 	})
+}
+
+// refusedWithoutSecret says that some place has refusals of requests that named
+// the key without a working secret.
+func (p *keyPage) refusedWithoutSecret() bool {
+	return slices.ContainsFunc(p.places.Places, func(s admin.Place) bool { return s.WithoutSecret > 0 })
 }

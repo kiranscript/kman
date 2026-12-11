@@ -123,15 +123,13 @@ func eventFields(e admin.Event) []string {
 	}
 }
 
-// eventKey is the key's name and id, or says that no key was identified.
+// eventKey is what the key is called and its id, or says that no key was
+// identified.
 func eventKey(e admin.Event) string {
-	switch {
-	case e.UnidentifiedKey || e.KeyID == "":
+	if e.UnidentifiedKey || e.KeyID == "" {
 		return "(no key)"
-	case e.KeyName == "":
-		return cleanDashboard(e.KeyID)
 	}
-	return cleanDashboard(e.KeyName) + " (" + cleanDashboard(e.KeyID) + ")"
+	return calledAndID(e.KeyLabel(), e.KeyID)
 }
 
 // eventAddress is the client address, or says it is withheld.

@@ -962,6 +962,10 @@
             "description": "The request's method and path, such as POST /v1/chat/completions. Never a query string.",
             "type": "string"
           },
+          "planted": {
+            "description": "For a canary's request, where the canary was planted, in the operator's words. A canary with no name is shown by it.",
+            "type": "string"
+          },
           "refusal_code": {
             "description": "The error code of a refusal, such as key_disabled or invalid_key.",
             "type": "string"
@@ -998,6 +1002,14 @@
             },
             "type": "array"
           },
+          "geoip": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GeoIP"
+              }
+            ],
+            "description": "Which GeoIP databases kman has. An event has no country or AS when it has none, or when no database holds the address."
+          },
           "more": {
             "description": "Whether there are older events that match.",
             "type": "boolean"
@@ -1010,7 +1022,8 @@
         },
         "required": [
           "events",
-          "more"
+          "more",
+          "geoip"
         ],
         "type": "object"
       },
@@ -1038,7 +1051,7 @@
         "additionalProperties": false,
         "properties": {
           "fix": {
-            "description": "The kman command that fixes it, ready to run. An open key's has a placeholder to replace with the network the key is used from.",
+            "description": "The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them.",
             "type": "string"
           },
           "key_id": {
@@ -1065,6 +1078,24 @@
           "rule",
           "message",
           "fix"
+        ],
+        "type": "object"
+      },
+      "GeoIP": {
+        "additionalProperties": false,
+        "properties": {
+          "asn": {
+            "description": "An ASN database is loaded: requests are given an autonomous system number and its organisation.",
+            "type": "boolean"
+          },
+          "country": {
+            "description": "A country database is loaded: requests are given a country.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "country",
+          "asn"
         ],
         "type": "object"
       },
@@ -1100,6 +1131,10 @@
           },
           "opened_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "planted": {
+            "description": "For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it.",
             "type": "string"
           },
           "quiet": {
@@ -1191,7 +1226,7 @@
             "type": "string"
           },
           "known_source_candidates": {
-            "description": "The places the detections saw, which this was me can add as known sources. None for a canary.",
+            "description": "The places the detections saw, which this was me can add as known sources. None for a canary, and none from a retired_secret detection.",
             "items": {
               "$ref": "#/components/schemas/KnownSourceCandidate"
             },
@@ -1203,6 +1238,10 @@
           },
           "opened_at": {
             "format": "date-time",
+            "type": "string"
+          },
+          "planted": {
+            "description": "For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it.",
             "type": "string"
           },
           "quiet": {
@@ -1517,6 +1556,14 @@
             },
             "type": "array"
           },
+          "geoip": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GeoIP"
+              }
+            ],
+            "description": "Which GeoIP databases kman has. A caller has no country or AS when it has none, or when no database holds the address."
+          },
           "key_id": {
             "type": "string"
           },
@@ -1534,7 +1581,8 @@
           "key_id",
           "since",
           "callers",
-          "total"
+          "total",
+          "geoip"
         ],
         "type": "object"
       },
@@ -1665,6 +1713,14 @@
       "KeyPlaces": {
         "additionalProperties": false,
         "properties": {
+          "geoip": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GeoIP"
+              }
+            ],
+            "description": "Which GeoIP databases kman has. Without one, a key has no country or AS places."
+          },
           "key_id": {
             "type": "string"
           },
@@ -1682,7 +1738,8 @@
         },
         "required": [
           "key_id",
-          "places"
+          "places",
+          "geoip"
         ],
         "type": "object"
       },
@@ -1952,6 +2009,11 @@
           "value": {
             "description": "An ISO 3166-1 alpha-2 country code, an AS number, an IPv4 /24 or IPv6 /64 network, or a client: the User-Agent reduced to a product and major version, such as openai-python/3, or none. Empty for the other row.",
             "type": "string"
+          },
+          "without_secret": {
+            "description": "How many of the refused requests named the key without a working secret. Anyone who knows the key id can send those, so they show nothing about where the key is used from.",
+            "format": "int64",
+            "type": "integer"
           }
         },
         "required": [
@@ -1961,6 +2023,54 @@
           "last_seen",
           "requests",
           "refused"
+        ],
+        "type": "object"
+      },
+      "PolicyPreview": {
+        "additionalProperties": false,
+        "properties": {
+          "key_id": {
+            "type": "string"
+          },
+          "partial": {
+            "description": "The key sent more than the preview reads, so only the newest were judged and the counts are at least these.",
+            "type": "boolean"
+          },
+          "refused": {
+            "description": "Those requests by why they would be refused, the most first.",
+            "items": {
+              "$ref": "#/components/schemas/RefusedRequests"
+            },
+            "type": "array"
+          },
+          "requests": {
+            "description": "How many of them the policy would refuse.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "since": {
+            "description": "The requests judged were forwarded from this time on.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key_id",
+          "since",
+          "requests",
+          "refused"
+        ],
+        "type": "object"
+      },
+      "PolicyPreviewRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "policy": {
+            "description": "The policy to judge, as the update of a key takes it."
+          }
+        },
+        "required": [
+          "policy"
         ],
         "type": "object"
       },
@@ -2482,6 +2592,32 @@
           "hourly_usage",
           "delivered_alerts",
           "audit_entries"
+        ],
+        "type": "object"
+      },
+      "RefusedRequests": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "The error code the app would get: unmetered_request, unknown_model_price, model_not_allowed or path_not_allowed.",
+            "type": "string"
+          },
+          "model": {
+            "description": "The model they asked for, for unknown_model_price and model_not_allowed.",
+            "type": "string"
+          },
+          "operation": {
+            "description": "The requests' method and path, for unmetered_request and path_not_allowed.",
+            "type": "string"
+          },
+          "requests": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "requests"
         ],
         "type": "object"
       },
@@ -3061,6 +3197,10 @@
           "actor": {
             "description": "The name of the admin token the request was made with.",
             "type": "string"
+          },
+          "dashboard_served": {
+            "description": "This server also serves the dashboard, so kman dashboard can sign in to it.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -3658,7 +3798,7 @@
             "description": "An error"
           }
         },
-        "summary": "Remove an alert channel and give up the alerts still waiting for it"
+        "summary": "Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it"
       }
     },
     "/admin/v1/channels/{ref}/test": {
@@ -4715,6 +4855,54 @@
           }
         },
         "summary": "List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused"
+      }
+    },
+    "/admin/v1/keys/{id}/policy-preview": {
+      "post": {
+        "operationId": "previewKeyPolicy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyPreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyPreview"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Say which of the requests a virtual key was forwarded in the last 7 days a policy would refuse and its own does not; changes nothing"
       }
     },
     "/admin/v1/keys/{id}/revoke": {

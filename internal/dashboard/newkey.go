@@ -7,6 +7,7 @@ package dashboard
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -19,6 +20,18 @@ import (
 )
 
 const newKeyPath = "/ui/keys/new"
+
+// defaultDailyCap is the daily spend cap, in dollars, the form starts with, so
+// that a key made here bounds what a leak can cost. The operator can clear it.
+// kman key create sets none: a default there would change scripts.
+const defaultDailyCap = "5"
+
+// cappedNote is what a spend cap refuses besides spend past it.
+const cappedNote = "A key with a cap may send only requests kman can price: any other, such as GET /v1/models, is refused with 403 unmetered_request, " +
+	"and a model kman has no price for with 403 unknown_model_price."
+
+// unpricedUpstream is why a key gets no cap on an upstream kman cannot price.
+const unpricedUpstream = "kman cannot price requests to this upstream, and a capped key there would have every request refused."
 
 // newKeyAdmin names the commands creating a key uses.
 type newKeyAdmin interface {
@@ -54,6 +67,10 @@ type newKey struct {
 	// upstream and credential name the choice, as the command does: credential is
 	// "" when the upstream has no other.
 	upstream, credential string
+	// typedCap is the daily cap as typed, and capMicro the cap the key is made
+	// with, 0 for none.
+	typedCap string
+	capMicro int64
 }
 
 // A keyChoice is an upstream, or one credential of an upstream that has several.
@@ -113,7 +130,7 @@ func (s *Server) readKeyForm(ctx context.Context, flow keyFlow, form url.Values)
 		}
 	}
 	trim := func(name string) string { return strings.TrimSpace(form.Get(name)) }
-	f.typed = newKey{name: trim("name"), choice: form.Get("credential"), ttl: form.Get("ttl"), note: trim("note"), typedTags: trim("tags")}
+	f.typed = newKey{name: trim("name"), choice: form.Get("credential"), ttl: form.Get("ttl"), note: trim("note"), typedTags: trim("tags"), typedCap: trim("daily_cap")}
 	f.typed.tags = strings.FieldsFunc(f.typed.typedTags, func(r rune) bool { return r == ',' || unicode.IsSpace(r) })
 	if len(f.choices) == 1 && f.typed.choice == "" && form == nil {
 		f.typed.choice = f.choices[0].credential.ID
@@ -124,7 +141,39 @@ func (s *Server) readKeyForm(ctx context.Context, flow keyFlow, form url.Values)
 			f.typed.credential = c.credential.Name
 		}
 	}
+	// Only the form as it opens is filled in: a cap cleared stays cleared.
+	if c, ok := f.chosen(); form == nil && f.offersCap() && (!ok || c.upstream.Metered()) {
+		f.typed.typedCap = defaultDailyCap
+	}
+	if c, ok := f.chosen(); ok && c.upstream.Metered() && f.typed.typedCap != "" {
+		f.typed.capMicro, _ = readDollars(f.typed.typedCap) // capProblem says what is wrong with it
+	}
 	return f, nil
+}
+
+// offersCap says whether a key can be capped on any upstream the form offers.
+func (f *keyForm) offersCap() bool {
+	return slices.ContainsFunc(f.choices, func(c keyChoice) bool { return c.upstream.Metered() })
+}
+
+// capProblem is what is wrong with the daily cap as typed, for the upstream
+// chosen. The cap the form starts with is not one the operator chose: where it
+// cannot be set it is left out, and the review says so.
+func (f *keyForm) capProblem() string {
+	c, ok := f.chosen()
+	switch {
+	case f.typed.typedCap == "" || !ok:
+		return ""
+	case !c.upstream.Metered():
+		if f.typed.typedCap == defaultDailyCap {
+			return ""
+		}
+		return "Leave this empty: " + unpricedUpstream
+	}
+	if _, err := readDollars(f.typed.typedCap); err != nil {
+		return err.Error()
+	}
+	return ""
 }
 
 func (f *keyForm) chosen() (keyChoice, bool) {
@@ -151,7 +200,16 @@ func (f *keyForm) request() admin.CreateKeyRequest {
 	if l, _ := f.lifetime(); l.seconds != 0 {
 		req.TTLSeconds = &l.seconds
 	}
+	if f.typed.capMicro > 0 {
+		req.Policy = capPolicy(f.typed.capMicro)
+	}
 	return req
+}
+
+// capPolicy is the policy of a new key with a daily cap.
+func capPolicy(micro int64) json.RawMessage {
+	policy, _ := plainJSON(map[string]int64{"daily_cap_micro": micro}) // a number cannot fail to encode
+	return policy
 }
 
 // check finds what is wrong with the form, field by field.
@@ -161,6 +219,9 @@ func (s *Server) checkKeyForm(ctx context.Context, f *keyForm) error {
 	}
 	if _, ok := f.lifetime(); !ok {
 		f.problems["ttl"] = "Choose one of the lifetimes."
+	}
+	if problem := f.capProblem(); problem != "" {
+		f.problems["daily_cap"] = problem
 	}
 	for _, p := range admin.CheckKeyRequest(f.request()) {
 		f.problems[p.Field] = sentence(p.Message) + "."
@@ -203,10 +264,17 @@ func createKeyConfirmation(f *keyForm) confirmation {
 		"Shows you the key once, with the lines to paste into your app.",
 		"The key stops working " + l.words + ".",
 	}
-	if c.upstream.Metered() {
+	open := "It starts open to any address, so it is listed as at risk until its policy says otherwise."
+	switch {
+	case t.capMicro > 0:
+		does = append(does, "It starts with a daily spend cap of $"+exactDollars(t.capMicro)+". "+cappedNote, open)
+	case c.upstream.Metered():
 		does = append(does, "It starts open to any address and with no spend cap, so it is listed as at risk until its policy says otherwise.")
-	} else {
-		does = append(does, "It starts open to any address, so it is listed as at risk until its policy says otherwise.")
+	default:
+		if t.typedCap != "" {
+			does = append(does, "No spend cap is set: "+unpricedUpstream)
+		}
+		does = append(does, open)
 	}
 	return confirmation{id: "create-key", title: title, submit: "Create key", action: f.flow.path, cancel: f.flow.back,
 		does:     does,
@@ -260,6 +328,9 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, flow keyFlow
 			if _, ok := f.lifetime(); !ok {
 				return outcome{}, formError("That is not a lifetime this form offers. Nothing was created.")
 			}
+			if f.capProblem() != "" {
+				return outcome{}, formError("That daily cap cannot be set on this upstream. Nothing was created.")
+			}
 			got, err := s.auth.CreateKey(ctx, f.request())
 			if err != nil {
 				return outcome{}, err
@@ -290,14 +361,10 @@ func (s *Server) takeNewKey(w http.ResponseWriter, r *http.Request, flow keyFlow
 
 // newKeySecret is the show-once modal of a new key.
 func newKeySecret(k admin.CreatedKey) *secretView {
-	label := keyLabel(k.Key.Name, k.Key.ID)
-	baseURL := ""
-	if k.ProxyURL != "" {
-		baseURL = k.ProxyURL + k.SDKBasePath
-	}
+	label := admin.KeyLabel(k.Key.Name, "", k.Key.ID)
 	secret := string(k.Secret)
 	return &secretView{title: "Your new key: " + label, note: "Give it to your app in place of the provider’s own key.",
-		secrets: []shownSecret{{name: label, value: secret, about: appLinesBlock(appLines(k.SDKEnv, baseURL, secret))}}}
+		secrets: []shownSecret{{name: label, value: secret, about: appLinesBlock(appLines(k.SDKEnv, k.BaseURL(), secret))}}}
 }
 
 // --- /ui/keys/new -------------------------------------------------------------

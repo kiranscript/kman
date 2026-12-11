@@ -18,6 +18,9 @@ func TestDashboardBrowserCatchesACanaryAtThePlaceItWasPlanted(t *testing.T) {
 	h := installed(t)
 	s := h.serve(t)
 	h.login(t, s)
+	// With no channel the list holds a row that says alerts are off, which the
+	// incident would push down, and the list then waits to be asked.
+	h.addWebhook(t, "pager", newSink(t, 200))
 
 	link := dashboardLink(t, h)
 	origin := link.Scheme + "://" + link.Host
@@ -66,9 +69,10 @@ func TestDashboardBrowserCatchesACanaryAtThePlaceItWasPlanted(t *testing.T) {
 		http.Header{"Authorization": {"Bearer " + env["OPENAI_API_KEY"]}, "User-Agent": {"curl/8.5.0"}})
 	wantError(t, resp, body, 401, "invalid_key")
 
-	// The row arrives by itself, by the priority lane.
+	// The row arrives by itself, by the priority lane. A canary with no name is
+	// called by where it was planted.
 	until(t, ctx, `[...document.querySelectorAll('[data-live-list="attention"] a.row')].some((row) =>
-		['Critical', "Canary planted at `+strings.ReplaceAll(planted, "'", `'`)+`"].every((words) => row.textContent.includes(words)))`)
+		['Critical', 'Canary used', "`+planted+`"].every((words) => row.textContent.includes(words)))`)
 	click(`[data-live-list="attention"] a.row[href^="/ui/incidents/"]`)
 	until(t, ctx, `document.querySelector('.pane .planted')?.textContent.trim() === "`+planted+`"`)
 }

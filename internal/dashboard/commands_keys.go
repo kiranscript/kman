@@ -22,6 +22,9 @@ func cmdCreateKey(k newKey) []string {
 	for _, tag := range k.tags {
 		words = append(words, "--tag", tag)
 	}
+	if k.capMicro > 0 {
+		words = append(words, "--policy", string(capPolicy(k.capMicro)))
+	}
 	return words
 }
 

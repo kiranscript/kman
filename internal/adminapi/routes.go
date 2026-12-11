@@ -116,7 +116,7 @@ var routes = []route{
 	op0("GET", "/channels", "listChannels", "List the alert channels, with what each one's outbox holds, never their addresses", Service.ListChannels),
 	op("POST", "/channels", "addChannel", "Add a Slack or signed-webhook alert channel; a webhook's signing secret is returned only this once", http.StatusCreated, Service.AddChannel),
 	op("POST", "/channels/{ref}/test", "testChannel", "Send a test alert to a channel now and say whether it arrived", http.StatusOK, Service.TestChannel),
-	op("DELETE", "/channels/{ref}", "removeChannel", "Remove an alert channel and give up the alerts still waiting for it", http.StatusOK, Service.RemoveChannel),
+	op("DELETE", "/channels/{ref}", "removeChannel", "Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it", http.StatusOK, Service.RemoveChannel),
 
 	op("GET", "/keys", "listKeys", "List every virtual key, or the one with a name, never their secrets", http.StatusOK, Service.ListKeys),
 	op("POST", "/keys", "createKey", "Create a virtual key on an upstream; its secret is returned only this once", http.StatusCreated, Service.CreateKey),
@@ -128,6 +128,7 @@ var routes = []route{
 	op("GET", "/keys/{id}/places", "listKeyPlaces", "List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused", http.StatusOK, Service.Places),
 	op("GET", "/keys/{id}/clients", "getKeyClients", "List the client addresses a virtual key was used from, grouped, from the events kept; refused unless the expose_client_addresses setting is on", http.StatusOK, Service.KeyClients),
 	op("GET", "/keys/{id}/callers", "listKeyCallers", "List who called a virtual key in the last 7 days, from the events kept: each client, country and AS, with how many requests were forwarded and refused and which known sources name it. A client address is left out unless the expose_client_addresses setting is on", http.StatusOK, Service.KeyCallers),
+	op("POST", "/keys/{id}/policy-preview", "previewKeyPolicy", "Say which of the requests a virtual key was forwarded in the last 7 days a policy would refuse and its own does not; changes nothing", http.StatusOK, Service.PreviewKeyPolicy),
 	op("GET", "/keys/{id}/rotations", "listKeyRotations", "List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working", http.StatusOK, Service.KeyRotations),
 	op("POST", "/keys/{id}/rotate", "rotateKey", "Replace a virtual key's secret and keep the key; the new secret is returned only this once", http.StatusOK, Service.RotateKey),
 

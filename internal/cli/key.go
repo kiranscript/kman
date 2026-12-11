@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -181,13 +182,44 @@ func keyCreate(ctx context.Context, c *call) error {
 	secret := string(created.Secret)
 	fmt.Fprintf(c.env.Stdout, "Created key %s on upstream %s, credential %s. It expires %s.\nIts secret, shown only this once:\n\n  %s\n\n",
 		keyLabel(k), k.Upstream, k.Credential, when(&k.ExpiresAt), secret)
-	if created.SDKEnv != "" {
-		fmt.Fprintf(c.env.Stdout, "  export %s=%s\n\n", created.SDKEnv, secret)
-	}
-	if created.SDKBasePath != "" {
-		fmt.Fprintf(c.env.Stdout, "Point the SDK's base URL at kman's proxy listener plus %s.\n", created.SDKBasePath)
-	}
+	printAppSetup(c, created)
 	return nil
+}
+
+// printAppSetup says what to give an app besides the key: the base URL, on the
+// variable its SDK reads where docs/sdks.md names one, as the dashboard's
+// new-key dialog does.
+func printAppSetup(c *call, k admin.CreatedKey) {
+	w := c.env.Stdout
+	baseURL := k.BaseURL()
+	name := admin.SDKBaseURLVariable(k.SDKEnv)
+	if k.SDKEnv != "" {
+		fmt.Fprintf(w, "  export %s=%s\n", k.SDKEnv, string(k.Secret))
+		if name != "" && baseURL != "" {
+			fmt.Fprintf(w, "  export %s=%s\n", name, admin.ShellWord(baseURL))
+		}
+		fmt.Fprintln(w)
+	}
+	switch {
+	case baseURL == "":
+		// The proxy is not listening, so its address is not known.
+		if k.SDKBasePath != "" {
+			fmt.Fprintf(w, "Point the SDK's base URL at kman's proxy listener plus %s.\n", k.SDKBasePath)
+		}
+		return
+	case name == "":
+		fmt.Fprintf(w, "Set the app's base URL to %s.\n", baseURL)
+	}
+	if admin.ReachesOnlyItsOwnMachine(baseURL) {
+		fmt.Fprintf(w, "That address reaches kman only from this machine. An app elsewhere needs the address it reaches kman at%s.\n", withPath(k.SDKBasePath))
+	}
+}
+
+func withPath(basePath string) string {
+	if basePath == "" {
+		return ""
+	}
+	return ", plus " + basePath
 }
 
 // keyLabel names a key in a sentence.
@@ -344,8 +376,12 @@ func keyPlaces(ctx context.Context, c *call) error {
 	w := tabwriter.NewWriter(c.env.Stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "KIND\tVALUE\tLABEL\tFIRST SEEN\tLAST SEEN\tFORWARDED\tREFUSED\tKNOWN AS")
 	for _, p := range got.Places {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%s\n", p.Kind, placeValue(p), orDash(cleanDashboard(p.Label)),
-			when(&p.FirstSeen), when(&p.LastSeen), p.Requests, p.Refused, knownAs(p.Known))
+		refused := strconv.FormatInt(p.Refused, 10)
+		if p.WithoutSecret > 0 {
+			refused += fmt.Sprintf(" (%d without the secret)", p.WithoutSecret)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\n", p.Kind, placeValue(p), orDash(cleanDashboard(p.Label)),
+			when(&p.FirstSeen), when(&p.LastSeen), p.Requests, refused, knownAs(p.Known))
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -689,13 +725,53 @@ func keyUpdate(ctx context.Context, c *call) error {
 		return c.explain(err, l)
 	}
 	req.ID = k.ID
+	// Judged before the change, against the policy the key has now.
+	var preview admin.PolicyPreview
+	var unchecked error
+	if req.Policy != nil {
+		preview, unchecked = cl.PreviewKeyPolicy(ctx, admin.PolicyPreviewRequest{ID: k.ID, Policy: req.Policy})
+	}
 	updated, err := cl.UpdateKey(ctx, req)
 	if err != nil {
 		return c.explain(err, l)
 	}
+	// On stderr, so that what a script reads is the answer alone.
+	if unchecked != nil {
+		fmt.Fprintf(c.env.Stderr, "kman could not check which of the key's requests its new policy refuses: %s\n", cleanDashboard(unchecked.Error()))
+	}
+	defer warnRefused(c.env.Stderr, preview, updated.Upstream)
 	if c.json {
 		return c.printJSON(updated)
 	}
 	fmt.Fprintf(c.env.Stdout, "Updated key %s. It expires %s.\n", keyLabel(updated), when(&updated.ExpiresAt))
 	return nil
+}
+
+// warnRefused says what the key has been sending that its new policy refuses.
+// The paths and models are the app's to choose.
+func warnRefused(w io.Writer, preview admin.PolicyPreview, upstream string) {
+	if preview.Requests == 0 {
+		return
+	}
+	made := fmt.Sprintf("%d requests", preview.Requests)
+	if preview.Requests == 1 {
+		made = "1 request"
+	}
+	if preview.Partial {
+		made = "at least " + made
+	}
+	fmt.Fprintf(w, "Warning: this key made %s in the last 7 days that its new policy refuses:\n", made)
+	for _, r := range preview.Refused {
+		what := cleanDashboard(r.Operation)
+		if r.Model != "" {
+			what = "model " + cleanDashboard(r.Model)
+		}
+		if what == "" {
+			what = "requests naming a model kman does not keep"
+		}
+		fmt.Fprintf(w, "  %d × %s: %s\n", r.Requests, what, r.Code)
+		if r.Code == admin.RefusedPrice && r.Model != "" && !strings.HasPrefix(r.Model, "-") {
+			fmt.Fprintf(w, "      kman price set %s --upstream %s --input <dollars> --output <dollars> --max-output <tokens>\n", cleanDashboard(r.Model), upstream)
+		}
+	}
 }

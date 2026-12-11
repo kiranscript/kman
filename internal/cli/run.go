@@ -193,8 +193,12 @@ func (c *call) parse(fs *flag.FlagSet, min, max int) ([]string, error) {
 
 // sub splits off a subcommand, such as create in admin-token create.
 func (c *call) sub(usage string, names ...string) (string, error) {
+	if len(c.args) > 0 && IsHelp(c.args[0]) {
+		writeSubHelp(c.env.Stdout, c.name, usage)
+		return "", flag.ErrHelp
+	}
 	if len(c.args) == 0 || !slices.Contains(names, c.args[0]) {
-		fmt.Fprintf(c.env.Stderr, "usage: kman %s %s\n", c.name, usage)
+		writeSubHelp(c.env.Stderr, c.name, usage)
 		return "", errReported
 	}
 	name := c.args[0]

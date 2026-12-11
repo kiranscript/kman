@@ -564,3 +564,41 @@ func TestALocationAlertNamesTheKeyThePlaceItsLabelTheUsualPlacesAndHowToContainI
 		}
 	})
 }
+
+// A rotated-out secret is dead already: the alert says what was used and from
+// where, and does not suggest rotating, which would end the secret in use. With
+// another rule on the incident, containing it is suggested again.
+func TestAnAlertForARetiredSecretDoesNotSuggestRotating(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in := newInstall(t)
+		in.channel("ch_1", "slack", "hooks.test", "medium", true, "")
+		in.withKey("abcd1234", "ci-bot")
+		stop := in.run()
+		defer stop()
+		e := in.engine()
+		in.raise(e, "abcd1234", detect.RuleRetiredSecret, store.SeverityHigh, store.Evidence{Address: "203.0.113.7", Country: "DE", Client: "curl/8",
+			Observed: "a secret rotated out on 2026-11-30", Detail: "the request was refused (invalid_key)"})
+		synctest.Wait()
+		got := in.net.received("hooks.test")
+		if len(got) != 1 {
+			t.Fatalf("%d alerts, want 1", len(got))
+		}
+		for _, want := range []string{"HIGH", "retired_secret", "ci-bot", "203.0.113.7", "curl/8", "Old secret", "a secret rotated out on 2026-11-30",
+			"refused", "kman incident show 1", "kman key rotations abcd1234"} {
+			if !strings.Contains(got[0].Body, want) {
+				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
+			}
+		}
+		for _, not := range []string{"kman key rotate abcd1234", "this-was-me"} {
+			if strings.Contains(got[0].Body, not) {
+				t.Errorf("the alert suggests %q:\n%s", not, got[0].Body)
+			}
+		}
+		in.raise(e, "abcd1234", "new_country", store.SeverityHigh, store.Evidence{Country: "DE"})
+		synctest.Wait()
+		got = in.net.received("hooks.test")
+		if len(got) != 2 || !strings.Contains(got[1].Body, "kman key rotate abcd1234 --incident 1") {
+			t.Errorf("alerts = %+v, want containment suggested once another rule fired", got)
+		}
+	})
+}

@@ -30,7 +30,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/canaries/{id}/reset` | Arm a fired canary again, so its next use alerts; what it recorded stays |
 | `GET /admin/v1/channels` | List the alert channels, with what each one's outbox holds, never their addresses |
 | `POST /admin/v1/channels` | Add a Slack or signed-webhook alert channel; a webhook's signing secret is returned only this once |
-| `DELETE /admin/v1/channels/{ref}` | Remove an alert channel and give up the alerts still waiting for it |
+| `DELETE /admin/v1/channels/{ref}` | Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it |
 | `POST /admin/v1/channels/{ref}/test` | Send a test alert to a channel now and say whether it arrived |
 | `POST /admin/v1/credentials` | Seal a secret as a credential on an upstream; it is never shown again |
 | `DELETE /admin/v1/credentials/{ref}` | Delete a credential and wipe its secret; refused while a virtual key that is not revoked depends on it |
@@ -54,6 +54,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/keys/{id}/disable` | Stop a virtual key from the next request until it is enabled again |
 | `POST /admin/v1/keys/{id}/enable` | Let a disabled virtual key work again; a revoked key cannot be enabled |
 | `GET /admin/v1/keys/{id}/places` | List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused |
+| `POST /admin/v1/keys/{id}/policy-preview` | Say which of the requests a virtual key was forwarded in the last 7 days a policy would refuse and its own does not; changes nothing |
 | `POST /admin/v1/keys/{id}/revoke` | End a virtual key for good, from the next request; it cannot be undone |
 | `POST /admin/v1/keys/{id}/rotate` | Replace a virtual key's secret and keep the key; the new secret is returned only this once |
 | `GET /admin/v1/keys/{id}/rotations` | List a virtual key's rotations from the audit log, newest first: who rotated it, the grace period, and when each old secret stopped working |
@@ -203,7 +204,7 @@ Response 201: [CreatedChannel](#createdchannel).
 
 ### `DELETE /admin/v1/channels/{ref}`
 
-Remove an alert channel and give up the alerts still waiting for it. Operation id `removeChannel`.
+Tell an alert channel it is being removed, remove it and give up the alerts still waiting for it. Operation id `removeChannel`.
 
 | Parameter | In | Type | Required | Description |
 |---|---|---|---|---|
@@ -454,6 +455,18 @@ List where a virtual key has been used from: each country, AS and network, and e
 | `kind` | query | string | no | Only places of this kind: country, asn, network or client. |
 
 Response 200: [KeyPlaces](#keyplaces).
+
+### `POST /admin/v1/keys/{id}/policy-preview`
+
+Say which of the requests a virtual key was forwarded in the last 7 days a policy would refuse and its own does not; changes nothing. Operation id `previewKeyPolicy`.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string | yes |  |
+
+Request body: [PolicyPreviewRequest](#policypreviewrequest).
+
+Response 200: [PolicyPreview](#policypreview).
 
 ### `POST /admin/v1/keys/{id}/revoke`
 
@@ -994,6 +1007,7 @@ Response 200: [Whoami](#whoami).
 | `kind` | string | yes | forwarded: kman sent the request to an upstream, or it was a realtime session. refused: kman answered it itself, with a refusal code. |
 | `model` | string | no |  |
 | `operation` | string | no | The request's method and path, such as POST /v1/chat/completions. Never a query string. |
+| `planted` | string | no | For a canary's request, where the canary was planted, in the operator's words. A canary with no name is shown by it. |
 | `refusal_code` | string | no | The error code of a refusal, such as key_disabled or invalid_key. |
 | `status` | integer | no | The status the app was sent. |
 | `time` | string | yes |  |
@@ -1005,6 +1019,7 @@ Response 200: [Whoami](#whoami).
 |---|---|---|---|
 | `client_addresses_withheld` | boolean | no | Client addresses were left out because expose_client_addresses is off. |
 | `events` | list of [Event](#event) | yes |  |
+| `geoip` | [GeoIP](#geoip) | yes | Which GeoIP databases kman has. An event has no country or AS when it has none, or when no database holds the address. |
 | `more` | boolean | yes | Whether there are older events that match. |
 | `next_before` | integer | no | The id to send as before for the next, older page. Set when more is true. |
 
@@ -1019,12 +1034,19 @@ Response 200: [Whoami](#whoami).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `fix` | string | yes | The kman command that fixes it, ready to run. An open key's has a placeholder to replace with the network the key is used from. |
+| `fix` | string | yes | The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them. |
 | `key_id` | string | yes |  |
 | `last_used_at` | string | no | For unused: the start of the last hour in which the key forwarded a request. Absent if it never has. |
 | `message` | string | yes |  |
 | `name` | string | no |  |
 | `rule` | string | yes | open_to_every_address, never_expires or unused. |
+
+### `GeoIP`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `asn` | boolean | yes | An ASN database is loaded: requests are given an autonomous system number and its organisation. |
+| `country` | boolean | yes | A country database is loaded: requests are given a country. |
 
 ### `Incident`
 
@@ -1038,6 +1060,7 @@ Response 200: [Whoami](#whoami).
 | `key_name` | string | no |  |
 | `last_fired_at` | string | yes |  |
 | `opened_at` | string | yes |  |
+| `planted` | string | no | For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it. |
 | `quiet` | boolean | no | Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again. |
 | `resolution` | string | no | confirmed, false_positive or expired. |
 | `resolved_at` | string | no |  |
@@ -1059,9 +1082,10 @@ Response 200: [Whoami](#whoami).
 | `id` | integer | yes | A plain integer, as alerts and commands name it. |
 | `key_id` | string | yes |  |
 | `key_name` | string | no |  |
-| `known_source_candidates` | list of [KnownSourceCandidate](#knownsourcecandidate) | yes | The places the detections saw, which this was me can add as known sources. None for a canary. |
+| `known_source_candidates` | list of [KnownSourceCandidate](#knownsourcecandidate) | yes | The places the detections saw, which this was me can add as known sources. None for a canary, and none from a retired_secret detection. |
 | `last_fired_at` | string | yes |  |
 | `opened_at` | string | yes |  |
+| `planted` | string | no | For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it. |
 | `quiet` | boolean | no | Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again. |
 | `resolution` | string | no | confirmed, false_positive or expired. |
 | `resolved_at` | string | no |  |
@@ -1147,6 +1171,7 @@ Response 200: [Whoami](#whoami).
 |---|---|---|---|
 | `addresses_withheld` | boolean | no | Client addresses were left out, and no CIDR known source was matched, because expose_client_addresses is off. |
 | `callers` | list of [KeyCaller](#keycaller) | yes | The most recently seen first, at most 50. A caller is the events that show the same client, country and AS, and the same client address when expose_client_addresses is on. |
+| `geoip` | [GeoIP](#geoip) | yes | Which GeoIP databases kman has. A caller has no country or AS when it has none, or when no database holds the address. |
 | `key_id` | string | yes |  |
 | `since` | string | yes | The start of the 7 days. Events older than the retention setting are gone, so a shorter retention shows less. |
 | `total` | integer | yes | How many callers there are. More than the length of callers when the list was cut. |
@@ -1193,6 +1218,7 @@ Response 200: [Whoami](#whoami).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `geoip` | [GeoIP](#geoip) | yes | Which GeoIP databases kman has. Without one, a key has no country or AS places. |
 | `key_id` | string | yes |  |
 | `networks_withheld` | boolean | no | Network places were left out because expose_client_addresses is off. |
 | `places` | list of [Place](#place) | yes | Most recently seen first. |
@@ -1283,6 +1309,23 @@ Response 200: [Whoami](#whoami).
 | `refused` | integer | yes | Requests kman refused from here. |
 | `requests` | integer | yes | Requests kman forwarded from here, and realtime sessions. |
 | `value` | string | yes | An ISO 3166-1 alpha-2 country code, an AS number, an IPv4 /24 or IPv6 /64 network, or a client: the User-Agent reduced to a product and major version, such as openai-python/3, or none. Empty for the other row. |
+| `without_secret` | integer | no | How many of the refused requests named the key without a working secret. Anyone who knows the key id can send those, so they show nothing about where the key is used from. |
+
+### `PolicyPreview`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `key_id` | string | yes |  |
+| `partial` | boolean | no | The key sent more than the preview reads, so only the newest were judged and the counts are at least these. |
+| `refused` | list of [RefusedRequests](#refusedrequests) | yes | Those requests by why they would be refused, the most first. |
+| `requests` | integer | yes | How many of them the policy would refuse. |
+| `since` | string | yes | The requests judged were forwarded from this time on. |
+
+### `PolicyPreviewRequest`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `policy` |  | yes | The policy to judge, as the update of a key takes it. |
 
 ### `Preset`
 
@@ -1428,6 +1471,15 @@ Response 200: [Whoami](#whoami).
 | `delivered_alerts` | integer | yes | Alerts deleted that were delivered before the date. Pending and failed alerts are kept. |
 | `events` | integer | yes | Events deleted. |
 | `hourly_usage` | integer | yes | Hourly usage rows deleted: those whose hour ended before the date. |
+
+### `RefusedRequests`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `code` | string | yes | The error code the app would get: unmetered_request, unknown_model_price, model_not_allowed or path_not_allowed. |
+| `model` | string | no | The model they asked for, for unknown_model_price and model_not_allowed. |
+| `operation` | string | no | The requests' method and path, for unmetered_request and path_not_allowed. |
+| `requests` | integer | yes |  |
 
 ### `ResolveIncidentRequest`
 
@@ -1605,3 +1657,4 @@ Response 200: [Whoami](#whoami).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `actor` | string | yes | The name of the admin token the request was made with. |
+| `dashboard_served` | boolean | no | This server also serves the dashboard, so kman dashboard can sign in to it. |

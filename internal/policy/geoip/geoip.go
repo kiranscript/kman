@@ -80,6 +80,10 @@ func open(path string) (*maxminddb.Reader, error) {
 // a country lock needs.
 func (d *DB) HasCountries() bool { return d != nil && d.country != nil }
 
+// HasASNs reports whether the database was given an ASN database, which is what
+// gives a request its autonomous system.
+func (d *DB) HasASNs() bool { return d != nil && d.asn != nil }
+
 // Lookup returns what the databases say of a. The zero Info is an address they
 // don't hold, and an invalid address.
 func (d *DB) Lookup(a netip.Addr) Info {

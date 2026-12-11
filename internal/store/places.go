@@ -7,6 +7,7 @@ import (
 	"math"
 	"net/netip"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -27,6 +28,14 @@ const MaxPlacesPerKind = 1000
 // past MaxPlacesPerKind.
 const PlaceOther = ""
 
+// unprovenPlace begins the stored value of a place seen only in requests that
+// named the key without a working secret. They are rows of their own, so that
+// such a request never makes a place one the key has been used from: the
+// location rules still find it new, it is not usual, and it does not fill the
+// places a key keeps. No country, ASN, network or client holds the byte. Places
+// puts the two together; every other reader leaves these out.
+const unprovenPlace = "\x01"
+
 // PlaceRow is one place one key has been used from, from the baseline_places
 // table. Places are kept forever, so FirstSeen stays true after the events that
 // showed it are pruned.
@@ -37,6 +46,9 @@ type PlaceRow struct {
 	FirstSeen, LastSeen time.Time
 	Count               int64 // requests kman forwarded, and realtime sessions
 	Blocked             int64 // requests kman refused
+	// Unproven is how many of Blocked named the key without a working secret.
+	// Anyone who knows the key's id can send those.
+	Unproven int64
 }
 
 // NewPlace is a place that a batch of events gave a key for the first time (a
@@ -93,6 +105,9 @@ func (t *placeTally) add(i int, r EventRow) {
 }
 
 func (t *placeTally) count(i int, r EventRow, kind, value, label string) {
+	if r.Unproven {
+		value = unprovenPlace + value
+	}
 	k := placeKey{r.KeyID, kind, value}
 	p := t.m[k]
 	if p == nil {
@@ -142,7 +157,10 @@ func (t *placeTally) write(ctx context.Context, tx *sql.Tx) ([]NewPlace, error) 
 		return nil, typed(err, "add places")
 	}
 	defer insert.Close()
-	type keyKind struct{ key, kind string }
+	type keyKind struct {
+		key, kind string
+		unproven  bool
+	}
 	kept := map[keyKind]int{} // how many places of a kind a key has, once looked up
 	var fresh []NewPlace
 	for _, k := range t.order {
@@ -156,20 +174,28 @@ func (t *placeTally) write(ctx context.Context, tx *sql.Tx) ([]NewPlace, error) 
 		} else if n > 0 {
 			continue
 		}
-		kk := keyKind{p.KeyID, p.Kind}
+		unproven := strings.HasPrefix(p.Value, unprovenPlace)
+		other := PlaceOther
+		if unproven {
+			other = unprovenPlace
+		}
+		kk := keyKind{p.KeyID, p.Kind, unproven}
 		n, ok := kept[kk]
 		if !ok {
-			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM baseline_places WHERE key_id = ? AND kind = ? AND value <> ''`,
-				p.KeyID, p.Kind).Scan(&n); err != nil {
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM baseline_places
+				WHERE key_id = ?1 AND kind = ?2 AND value <> ?3 AND (substr(value, 1, 1) = char(1)) = ?4`,
+				p.KeyID, p.Kind, other, boolInt(unproven)).Scan(&n); err != nil {
 				return nil, typed(err, "add places of key "+p.KeyID)
 			}
 		}
 		value, label := p.Value, p.Label
 		if n >= MaxPlacesPerKind {
-			value, label = PlaceOther, ""
+			value, label = other, ""
 		} else {
 			n++
-			fresh = append(fresh, NewPlace{KeyID: p.KeyID, Kind: p.Kind, Value: p.Value, Label: p.Label, At: p.FirstSeen, Event: t.first[k]})
+			if !unproven {
+				fresh = append(fresh, NewPlace{KeyID: p.KeyID, Kind: p.Kind, Value: p.Value, Label: p.Label, At: p.FirstSeen, Event: t.first[k]})
+			}
 		}
 		kept[kk] = n
 		if _, err := insert.ExecContext(ctx, p.KeyID, p.Kind, value, label, toMilli(p.FirstSeen), toMilli(p.LastSeen), p.Count, p.Blocked); err != nil {
@@ -218,11 +244,18 @@ func maxTime(a, b time.Time) time.Time {
 }
 
 // Places returns the places a key has been used from, most recently seen
-// first, then by kind and value. An empty kind is every kind.
+// first, then by kind and value. Places seen only without a working secret come
+// after the others, however recent, so that one id sent from many programs
+// cannot push the key's own places out of a list cut short. An empty kind is every kind. A place seen both
+// with and without a working secret is one row.
 func (tx *Tx) Places(keyID, kind string) ([]PlaceRow, error) {
-	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT key_id, kind, value, COALESCE(label, ''), first_seen, last_seen, count, blocked
+	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT key_id, kind,
+			CASE WHEN substr(value, 1, 1) = char(1) THEN substr(value, 2) ELSE value END AS place,
+			COALESCE(MAX(label), ''), MIN(first_seen), MAX(last_seen), SUM(count), SUM(blocked),
+			SUM(CASE WHEN substr(value, 1, 1) = char(1) THEN blocked ELSE 0 END)
 		FROM baseline_places WHERE key_id = ?1 AND (?2 = '' OR kind = ?2)
-		ORDER BY last_seen DESC, kind, value`, keyID, kind)
+		GROUP BY key_id, kind, place
+		ORDER BY SUM(blocked) = SUM(CASE WHEN substr(value, 1, 1) = char(1) THEN blocked ELSE 0 END) AND SUM(count) = 0, MAX(last_seen) DESC, kind, place`, keyID, kind)
 	if err != nil {
 		return nil, typed(err, "read places")
 	}
@@ -231,7 +264,7 @@ func (tx *Tx) Places(keyID, kind string) ([]PlaceRow, error) {
 	for rows.Next() {
 		var p PlaceRow
 		var first, last int64
-		if err := rows.Scan(&p.KeyID, &p.Kind, &p.Value, &p.Label, &first, &last, &p.Count, &p.Blocked); err != nil {
+		if err := rows.Scan(&p.KeyID, &p.Kind, &p.Value, &p.Label, &first, &last, &p.Count, &p.Blocked, &p.Unproven); err != nil {
 			return nil, typed(err, "read places")
 		}
 		p.FirstSeen, p.LastSeen = fromMilli(first), fromMilli(last)
@@ -301,11 +334,12 @@ type Sighting struct {
 
 // LastSightings returns each key's latest sighting, by key id, or only the key's
 // when keyID is not empty. A key never used has none. It reads places, which
-// outlive the events.
+// outlive the events, and leaves out requests without a working secret: they say
+// nothing about who uses the key.
 func (tx *Tx) LastSightings(keyID string) (map[string]Sighting, error) {
 	// SQLite takes value and label from the row that holds the MAX.
 	rows, err := tx.tx.QueryContext(tx.ctx, `SELECT key_id, kind, value, COALESCE(label, ''), MAX(last_seen)
-		FROM baseline_places WHERE ?1 = '' OR key_id = ?1 GROUP BY key_id, kind`, keyID)
+		FROM baseline_places WHERE (?1 = '' OR key_id = ?1) AND substr(value, 1, 1) <> char(1) GROUP BY key_id, kind`, keyID)
 	if err != nil {
 		return nil, typed(err, "read places")
 	}

@@ -4,18 +4,10 @@ package dashboard
 // that shows a new key and every page that waits for its first request.
 
 import (
-	"net"
-	"net/url"
 	"strings"
-)
 
-// baseURLVariables are the variables an SDK reads its base URL from, by the
-// variable it reads its key from, where docs/sdks.md names one. Any other app
-// is told the base URL to configure.
-var baseURLVariables = map[string]string{
-	"OPENAI_API_KEY":    "OPENAI_BASE_URL",
-	"ANTHROPIC_API_KEY": "ANTHROPIC_BASE_URL",
-}
+	"github.com/kiranscript/kman/internal/admin"
+)
 
 // keyNotShown stands where the key would, once it cannot be shown.
 const keyNotShown = "<the key you saved when it was made>"
@@ -35,7 +27,7 @@ type appSetup struct {
 // from, "" for none, and baseURL the one its upstream's reads give. secret is
 // the key, or "" once it cannot be shown.
 func appLines(sdkEnv, baseURL, secret string) appSetup {
-	a := appSetup{copyable: secret != "", local: reachesOnlyItsOwnMachine(baseURL)}
+	a := appSetup{copyable: secret != "", local: admin.ReachesOnlyItsOwnMachine(baseURL)}
 	if secret == "" {
 		secret = keyNotShown
 	}
@@ -43,20 +35,11 @@ func appLines(sdkEnv, baseURL, secret string) appSetup {
 	if sdkEnv != "" {
 		lines = append(lines, "export "+visible(sdkEnv)+"="+secret)
 	}
-	if name := baseURLVariables[sdkEnv]; name != "" && baseURL != "" {
-		lines = append(lines, "export "+name+"="+shellWord(visible(baseURL)))
+	if name := admin.SDKBaseURLVariable(sdkEnv); name != "" && baseURL != "" {
+		lines = append(lines, "export "+name+"="+admin.ShellWord(visible(baseURL)))
 	} else {
 		a.baseURL = baseURL
 	}
 	a.lines = strings.Join(lines, "\n")
 	return a
-}
-
-func reachesOnlyItsOwnMachine(baseURL string) bool {
-	u, err := url.Parse(baseURL)
-	if err != nil {
-		return false
-	}
-	ip := net.ParseIP(u.Hostname())
-	return u.Hostname() == "localhost" || (ip != nil && ip.IsLoopback())
 }

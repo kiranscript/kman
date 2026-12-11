@@ -90,6 +90,15 @@ type DashboardLoginLink struct {
 	ListenPort string `json:"listen_port" doc:"The dashboard listener port, for an SSH tunnel."`
 }
 
+// dashboardServed says serve has bound a dashboard to sign in to.
+func (s *Service) dashboardServed() bool {
+	if s.dashboardOrigin == nil {
+		return false
+	}
+	origin, _ := s.dashboardOrigin()
+	return origin != ""
+}
+
 // CreateDashboardLoginLink binds a link to the exact token used to mint it.
 func (s *Service) CreateDashboardLoginLink(ctx context.Context, req CreateDashboardLoginLinkRequest) (DashboardLoginLink, error) {
 	c, err := caller(ctx)

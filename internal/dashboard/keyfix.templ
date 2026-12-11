@@ -1,0 +1,48 @@
+package dashboard
+
+import "time"
+
+// riskFixLink leads from a reason to be at risk to the field that answers it.
+templ riskFixLink(id string, fix riskFix) {
+	<a class="risk-fix" href={ link(editKeyPath(id) + "/" + fix.field) } hx-get={ link(editKeyPath(id) + "/" + fix.field) } hx-target="#pane" hx-push-url="true">{ fix.words }</a>
+}
+
+// networkSuggestions are the networks the key was used from, each added to the
+// field above with a click (static/pages/policy.js). The buttons send nothing.
+templ networkSuggestions(offers networkOffers, now time.Time) {
+	if offers.withheld {
+		<div class="withheld">
+			<p>Networks are hidden: a network identifies a person or an office. Turn client addresses on and kman can suggest the networks this key is used from:</p>
+			@command(cmdExposeAddresses())
+		</div>
+	}
+	if len(offers.seen) > 0 {
+		<div class="suggested">
+			<p class="field-help">Add only a network you know: whoever had the key is counted here too, if kman forwarded their requests.</p>
+			<ul>
+				for _, p := range offers.seen[:min(len(offers.seen), networksShown)] {
+					<li>
+						<span>
+							Used from
+							{ " " }
+							@untrusted(p.Value)
+							· first seen
+							{ " " }
+							{ relative(now, p.FirstSeen) }
+							· { counted(p.Requests, "request") }
+						</span>
+						<button type="button" class="button" data-add-network={ p.Value }>
+							Add
+							<span class="sr-only">{ " " + visible(p.Value) }</span>
+						</button>
+					</li>
+				}
+			</ul>
+		</div>
+	}
+	if offers.leftOut == 1 {
+		<p class="field-help">1 network that an incident on this key saw is not offered.</p>
+	} else if offers.leftOut > 1 {
+		<p class="field-help">{ counted(offers.leftOut, "network") } that an incident on this key saw are not offered.</p>
+	}
+}

@@ -36,3 +36,8 @@
   .edit-both tbody th, .edit-changes tbody th, .edit-both td, .edit-changes td { padding: 0; border: 0; }
   .edit-both td::before, .edit-changes td::before { content: attr(data-label) ": "; color: var(--muted); }
 }
+
+/* The networks a key was used from, offered under Allowed networks. */
+.suggested ul { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
+.suggested li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-1) 0; }
+.risk-fix { white-space: nowrap; }

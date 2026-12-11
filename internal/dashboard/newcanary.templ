@@ -1,5 +1,7 @@
 package dashboard
 
+import "github.com/kiranscript/kman/internal/admin"
+
 templ newCanaryPane(body templ.Component) {
 	@paneHeader(paneHead{title: "New canary", meta: words("A key nobody should use, to plant where a leak would find it.")})
 	@body
@@ -90,7 +92,7 @@ templ canaryFormBody(f *canaryForm) {
 					aria-invalid="true"
 				}
 			/>
-			if reachesOnlyItsOwnMachine(f.typed.baseURL) {
+			if admin.ReachesOnlyItsOwnMachine(f.typed.baseURL) {
 				<p class="callout tone-warn">
 					@icon(iconHigh)
 					<span>This address reaches kman only from its own machine. Replace it with the one kman can be reached at from outside, or a thief elsewhere never sets the canary off.</span>

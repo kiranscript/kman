@@ -8,6 +8,13 @@ An incident has a plain number, such as `7`, which every alert and command uses.
 
 - **One unresolved incident per key.** A new detection for a key joins its open incident. Only once you resolve it (or it expires) does the next detection open a new one.
 - **It alerts when it opens and when it escalates.** It escalates when a detection has a higher severity (`low`, `medium`, `high`, `critical`), comes from a rule the incident has not had, or arrives after an hour of silence. A repeat of a rule it already has only adds to a counter, so a leak that keeps firing is one alert and a count, not a flood. [Alert channels](alerts.md) take incident alerts by their `--min-severity` like any other.
+- **`kman serve` logs it.** When an incident opens or escalates, the server's log gets one line, at `WARN` (at `ERROR` when the incident is critical, as every canary's is), so a leak shows in the terminal that runs `kman serve`, in `journalctl` and in `docker logs` with no channel set up:
+
+  ```
+  level=WARN msg="incident opened" id=7 severity=high rule=new_country key=deploy-env dashboard=/ui/incidents/7
+  ```
+
+  A repeat logs nothing. The line has no client address, whatever `expose_client_addresses` says; `kman incident show 7` has what the detection saw. A key is named as everywhere else, a canary with no name by where it was planted.
 - **Quiet** means an hour without a firing. It is for display, and `kman incidents` says so.
 - **It expires if nobody looks.** An incident that you have not acknowledged, that is not critical, and has been quiet for 7 days is resolved as `expired` by `kman serve` (it checks every 15 minutes). **Acknowledged incidents and critical ones, which is every canary's, never expire.**
 - **Its states** are `open`, `acknowledged` and `resolved`, and a resolved incident says how it ended: `confirmed`, `false positive` or `expired`.
@@ -28,7 +35,11 @@ ID  KEY              STATE         SEVERITY  RULES   DETECTIONS  OPENED         
 
 `incident show` prints the timeline: each detection with what it saw (country, AS and its organisation, client, and what a rule observed against the baseline), and each action taken on the incident, with who did it and when. The kman's own steps are by `system:detect`.
 
+`incident show` ends with **Next:** the steps of the dashboard's response checklist that are still to take, numbered, each with its command: acknowledge it, say it was you, stop the key, replace its secret, ask whether the real credential leaked, close it. A canary's has *Find who could read* the place it was planted. A step already done is not listed, nor one that no longer applies (a secret kman refuses already is not stopped or rotated), and a closed incident keeps only the credential question. When this server serves the dashboard it adds `Or open it: kman dashboard --next /ui/incidents/7`.
+
 **Client addresses are personal data**, so `incident show` and the admin API leave out the address and network of what a detection saw, and say so, unless you turn on `kman settings set expose_client_addresses true` ([ADR 0010](../adr/0010-client-addresses-are-opt-in-on-the-admin-api.md)). The country, the AS, the client and what a rule observed are always shown. An *alert* to your own channel does name the address: it is how you know who used the key.
+
+Plain `kman` leads with an unresolved incident, before any step of setting up: it says how many are open, names the most severe (a canary by its name, or by where it was planted when it has none) and gives the command to open it: `kman dashboard --next /ui/incidents/7`, or `kman incident show 7` when this server serves no dashboard.
 
 `--follow` asks kman every 2 seconds and prints a line each time an incident opens, escalates, is acknowledged or is resolved. A repeat is not a change and prints nothing. It watches the newest 200 incidents; with `--open`, one that newer incidents push past those is still reported when it changes or is resolved, which can take a few polls when there are more than 500 of them. `--json` prints one incident per line.
 
@@ -36,7 +47,7 @@ ID  KEY              STATE         SEVERITY  RULES   DETECTIONS  OPENED         
 
 | You want to | Run |
 |---|---|
-| Say you have seen it | `kman incident ack 7`: repeats already do not alert, and acknowledging stops it expiring. An escalation still alerts. |
+| Say you have seen it | `kman incident ack 7`: repeats already do not alert, and acknowledging stops it expiring. An escalation still alerts. A canary is different: its further uses still alert, at most once every 10 minutes, acknowledged or not. |
 | Stop the key for now | `kman key disable <key> --incident 7`: the incident stays open, with the disable on its timeline. |
 | Replace the key's secret | `kman key rotate <key> --incident 7`: resolves it as confirmed. |
 | End the key | `kman key revoke <key> --incident 7`: resolves it as confirmed. |
@@ -83,6 +94,24 @@ The **Audit log** shows every change as `kman audit --follow` does, with who mad
 
 Needs attention also lists **models without a price**, those kman refused a key with a spend cap or a model list for, each with the [`kman price set`](../cli.md#kman-price-set) command to run (the dashboard sets no price), and says when kman's price data is more than 60 days old.
 
+## An old secret used again
+
+After a [rotation](rotation.md), kman keeps the replaced secret's hash for 30 days. A request that uses it is refused with `invalid_key`, as any bad key is, and raises `retired_secret` on the key's incident, once the grace period (if any) is over:
+
+| Rule | Fires on | Severity |
+|---|---|---|
+| `retired_secret` | a rotated-out secret, while kman keeps its hash | high, or critical when the rotation answered an incident |
+
+It means someone still holds the old secret. It also shows the rotation worked: the secret opens nothing.
+
+- **If it is yours** (an app, a cron job or a laptop you forgot), give it the new secret and run `kman incident this-was-me <id>`. No known source is added: another use raises an incident again.
+- **If it is not,** someone has a copy. Find where they could have read it, and what else was kept there.
+- **Do not rotate for this alone.** The old secret is refused already; `kman key rotate` would end the secret your apps use now. Rotate (or disable) only if you think that one leaked too. `kman key rotations <key>` shows when the old secret was replaced.
+
+No learning period and no known source silences it. A key's policy can turn it off: `kman key update my-app --policy '{"detect":{"retired_secret":false}}'`.
+
+A request that names a key's id with any other wrong secret is also recorded against the key (`kman events --key my-app`, `kman key places my-app`), but raises nothing. A key id is not a secret, so where such a request came from is not counted as somewhere the key is used from.
+
 ## Location rules
 
 A leaked key turns up somewhere it has never been. kman keeps the **places** each key is used from (`kman key places`), and once a key has been **learned**, the first use from a place it has never been used from is a detection on its incident:
@@ -100,7 +129,7 @@ Severities are fixed. They compare against the key's places, not against rate or
 - **A refused request counts.** A request an address lock refused, from a place the key has never been used from, raises the rule too, and the detection says it was refused and why. A lock that stops a leak still tells you the key turned up.
 - **The first place of a kind counts too, once learned.** A key used only on a private network has no country, so a thief abroad is its first, and that is raised. The places of the request that started learning, and anything seen while learning, are the baseline. It follows that **adding a GeoIP database after your keys have finished learning raises one incident per key, with the new country and new ASN rules,** at its next request, and upgrading from a build that recorded no [clients](../../GLOSSARY.md) raises one new client per key. Resolve each with `kman incident this-was-me <id>`, and [install GeoIP before you create keys](geoip.md#geoip-and-the-location-rules).
 - **Known sources silence what they name.** A [known source](#known-sources) that is a CIDR containing the request's address silences everything new about the request. A country silences only a new country, an ASN only a new ASN, and a client only a new client: a known country does not hide a new ASN or client from the same request, and only a CIDR hides a new network. The request's places are still recorded, so they are not new the next time either.
-- **Turn a rule off for one key** in its policy: `kman key update my-app --policy '{"detect":{"new_client":false}}'` (`new_country`, `new_asn`, `new_network`, `new_client`). A canary has no rules to turn off and is not watched by these: its use is its own critical rule.
+- **Turn a rule off for one key** in its policy: `kman key update my-app --policy '{"detect":{"new_client":false}}'` (`new_country`, `new_asn`, `new_network`, `new_client`, and `retired_secret` [above](#an-old-secret-used-again)). A canary has no rules to turn off and is not watched by these: its use is its own critical rule.
 - **One alert for one request.** A request that is new in several ways at once (a thief's first request usually is) is one alert for the highest severity, and its incident lists every rule that fired. A flood of new places at one key (rotating proxies) is bounded: past 100 requests of a key in one batch of events as they are written (500, or up to 10,000 after a failed write), only a rule not yet raised in the batch is raised again, and every place is still recorded.
 
 The alert says which key, what is new with its label (an AS's organisation), the places the key normally uses (its busiest three of that kind and how many more), where the request came from, and how to contain it:

@@ -94,12 +94,18 @@ func cmdIncidents(ctx context.Context, c *call) error {
 	return nil
 }
 
-// incidentKey is an incident's key, by name and id.
+// incidentKey is an incident's key, by what it is called and its id.
 func incidentKey(i admin.Incident) string {
-	if i.KeyName == "" {
-		return cleanDashboard(i.KeyID)
+	return calledAndID(i.KeyLabel(), i.KeyID)
+}
+
+// calledAndID is what a key is called (admin.KeyLabel) with its id, which a
+// command takes, or the id alone when that is all it is called.
+func calledAndID(label, id string) string {
+	if label == id {
+		return cleanDashboard(id)
 	}
-	return cleanDashboard(i.KeyName) + " (" + cleanDashboard(i.KeyID) + ")"
+	return cleanDashboard(label) + " (" + cleanDashboard(id) + ")"
 }
 
 // incidentState is an incident's state: a resolved one with how it ended, and an
@@ -311,7 +317,7 @@ func incidentID(arg string) (int64, error) {
 
 func incidentShow(ctx context.Context, c *call) error {
 	fs := c.flags("incident show <id> [--json]\n\nShows an incident: its key, state, severity and rules, each detection with what it saw, and the actions taken, which are its timeline. "+
-		"It also lists the places the incident saw, which kman incident this-was-me can add as known sources.", true)
+		"It also lists the places the incident saw, which kman incident this-was-me can add as known sources, and ends with the steps still to take, numbered, each with its command: the dashboard's response checklist.", true)
 	pos, err := c.parse(fs, 1, 1)
 	if err != nil {
 		return err
@@ -365,7 +371,11 @@ func incidentShow(ctx context.Context, c *call) error {
 	if d.AddressesWithheld {
 		fmt.Fprintln(c.env.Stdout, "\n"+addressesWithheld)
 	}
-	return nil
+	var now time.Time
+	if c.env.Now != nil {
+		now = c.env.Now()
+	}
+	return printIncidentNext(ctx, c.env.Stdout, cl, d, now)
 }
 
 type timelineItem struct {
@@ -461,7 +471,8 @@ func candidateText(cs []admin.KnownSourceCandidate) string {
 }
 
 func incidentAck(ctx context.Context, c *call) error {
-	fs := c.flags("incident ack <id> [--json]\n\nAcknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does.", true)
+	fs := c.flags("incident ack <id> [--json]\n\nAcknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does. "+
+		"A canary is different: acknowledging does not quiet it, and its further uses still alert, at most once every 10 minutes.", true)
 	pos, err := c.parse(fs, 1, 1)
 	if err != nil {
 		return err

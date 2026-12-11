@@ -68,6 +68,12 @@ func (u unreadable) ListUpstreams(ctx context.Context) (admin.UpstreamList, erro
 	}
 	return u.dashboardAdmin.ListUpstreams(ctx)
 }
+func (u unreadable) ListChannels(ctx context.Context) (admin.ChannelList, error) {
+	if err := u.read("ListChannels"); err != nil {
+		return admin.ChannelList{}, err
+	}
+	return u.dashboardAdmin.ListChannels(ctx)
+}
 func (u unreadable) Events(ctx context.Context, q admin.EventQuery) (admin.EventPage, error) {
 	if err := u.read("Events"); err != nil {
 		return admin.EventPage{}, err
@@ -156,7 +162,7 @@ func (u unreadable) AuditNames(ctx context.Context) (admin.AuditNames, error) {
 // readsOfTheService are the reads above: a new read must be added to both, or
 // the test below fails for a page that makes it.
 var readsOfTheService = []string{"ListIncidents", "ListKeys", "ListCanaries", "ListUpstreams", "Events", "GetIncident", "GetKey", "GetCanary",
-	"ListPrices", "PriceDataStatus", "GetUpstream", "ListPresets", "Places", "KeyCallers", "KeyRotations", "ListKnownSources", "Audit", "AuditNames"}
+	"ListPrices", "PriceDataStatus", "GetUpstream", "ListPresets", "Places", "KeyCallers", "KeyRotations", "ListKnownSources", "Audit", "AuditNames", "ListChannels"}
 
 // TestNoPageShowsAFailedReadAsBlankOrRaw makes each read of the admin service
 // fail in turn, and loads every page, whole and as the fragment htmx asks for.
@@ -231,7 +237,7 @@ func unreadablePages(d *live) []string {
 	return []string{"/ui/", "/ui/incidents/" + strconv.FormatInt(incident.ID, 10), "/ui/prices",
 		"/ui/keys", "/ui/keys/" + key.Key.ID, "/ui/keys/" + key.Key.ID + "/edit", "/ui/keys/" + canary.Canary.ID, "/ui/keys/new",
 		canariesPath, newCanaryPath, sourcesPath, newSourcePath,
-		"/ui/upstreams", "/ui/upstreams/openai", newUpstreamPath, "/ui/feed", "/ui/audit"}
+		"/ui/upstreams", "/ui/upstreams/openai", newUpstreamPath, "/ui/feed", "/ui/audit", alertsPath}
 }
 
 // The review of connecting a provider reads the upstreams to see whether the

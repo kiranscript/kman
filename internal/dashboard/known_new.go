@@ -118,7 +118,7 @@ func addSourceConfirmation(f *sourceForm) confirmation {
 	}
 	scope := "every key"
 	if k, ok := f.key(); ok {
-		scope = "the key " + keyLabel(k.Name, k.ID)
+		scope = "the key " + admin.KeyLabel(k.Name, "", k.ID)
 	}
 	return confirmation{id: "add-source", title: "Add the known source " + t.label + "?", submit: "Add known source",
 		action: newSourcePath, cancel: sourcesPath,

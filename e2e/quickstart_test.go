@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -104,6 +108,25 @@ func TestTheQuickstartRunsAsWritten(t *testing.T) {
 	// The plain command says where the install stands: ready.
 	if out, _ := h.mustRun(t); !strings.Contains(out, "kman is ready") {
 		t.Errorf("after the quickstart plain kman says:\n%s", out)
+	}
+
+	// "Get told": a channel, and a test alert that arrives. A server of the
+	// test's own stands in for Slack, and the address is piped to the prompt.
+	var heard atomic.Int32
+	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		heard.Add(1)
+	}))
+	t.Cleanup(slack.Close)
+	told := runScript(t, h, slack.URL+"/services/T000/B000/not-a-real-address\n", docSteps(t, "docs/quickstart.md", "quickstart-told"))
+	if !strings.Contains(told.stdout, "Test alert delivered to ops.") || heard.Load() == 0 {
+		t.Errorf("the quickstart's channel heard nothing:\n%s", told.stdout)
+	}
+	if strings.Contains(told.stdout+told.stderr, "not-a-real-address") {
+		t.Error("the channel's address was echoed back")
+	}
+	if out, _ := h.mustRun(t); strings.Contains(out, "No alert channel") {
+		t.Errorf("with a channel, plain kman says:\n%s", out)
 	}
 
 	// The quickstart's key is a real, working virtual key: kman authenticates it

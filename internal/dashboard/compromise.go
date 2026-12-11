@@ -37,7 +37,7 @@ func compromiseConfirmation(t compromiseTarget) confirmation {
 	var rotated []string
 	for _, k := range t.keys {
 		if k.CredentialID == t.credential.ID && k.Status != admin.KeyRevoked {
-			rotated = append(rotated, keyLabel(k.Name, k.ID))
+			rotated = append(rotated, admin.KeyLabel(k.Name, "", k.ID))
 		}
 	}
 	slices.Sort(rotated)
@@ -88,7 +88,7 @@ func (s *Server) compromise(ctx context.Context, credential admin.Credential, fo
 		v.note += " Save all " + strconv.Itoa(n) + " before you close this."
 	}
 	for _, r := range got.RotatedKeys {
-		label := keyLabel(r.Key.Name, r.Key.ID)
+		label := admin.KeyLabel(r.Key.Name, "", r.Key.ID)
 		if r.Key.Status == admin.KeyDisabled {
 			label += " (disabled)"
 		}

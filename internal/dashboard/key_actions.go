@@ -26,6 +26,8 @@ type keyActionsAdmin interface {
 // A keyTarget is a key an action is confirmed for, and where.
 type keyTarget struct {
 	key admin.Key
+	// planted is where a canary was planted, empty for another key.
+	planted string
 	// incident is what the action is done for, 0 for none.
 	incident int64
 	// path opens the confirmation and takes it by POST; back is the pane it is
@@ -33,7 +35,12 @@ type keyTarget struct {
 	path, back string
 }
 
-func (t keyTarget) label() string { return keyLabel(t.key.Name, t.key.ID) }
+func (t keyTarget) label() string { return admin.KeyLabel(t.key.Name, t.planted, t.key.ID) }
+
+// canaryName follows the word canary in a sentence that names one.
+func (t keyTarget) canaryName() string {
+	return admin.NameAfterCanary(t.key.Name, t.planted, t.key.ID)
+}
 
 // confirmation is a confirmation of an action on the key.
 func (t keyTarget) confirmation(id string) confirmation {
@@ -160,7 +167,7 @@ func (s *Server) rotate(ctx context.Context, key admin.Key, grace string, incide
 	if got.Key.Status == admin.KeyDisabled {
 		note += " The key is still disabled: enable it, or the new secret is refused too."
 	}
-	label := keyLabel(got.Key.Name, got.Key.ID)
+	label := admin.KeyLabel(got.Key.Name, "", got.Key.ID)
 	return &secretView{title: "New secret for " + label, note: note,
 		secrets: []shownSecret{{name: label, value: string(got.Secret), about: s.apps(ctx, got.Key, got.SDKEnv, seen)}}}, nil
 }
@@ -175,7 +182,10 @@ func (s *Server) apps(ctx context.Context, key admin.Key, sdkEnv string, seen []
 		// The secret must be shown whatever else fails.
 		s.log.Error("dashboard could not read the programs a key was used by")
 	}
-	for _, p := range places.Places[:min(len(places.Places), shownPrograms)] {
+	// A program that only ever came without a working secret is not one of the
+	// key's: anyone who knows the key's id can send one.
+	used := slices.DeleteFunc(places.Places, func(p admin.Place) bool { return p.Requests == 0 && p.Refused == p.WithoutSecret })
+	for _, p := range used[:min(len(used), shownPrograms)] {
 		name := p.Value
 		if slices.Contains(seen, name) {
 			name += " (seen in this incident)"

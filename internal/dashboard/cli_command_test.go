@@ -39,6 +39,9 @@ type commandCase struct {
 	// input what is typed at the command's prompt.
 	typed []string
 	input string
+	// left, for an action the audit log does not record, is what it leaves
+	// elsewhere, which must then be the same.
+	left func(d *live) []string
 }
 
 var commandCases []commandCase
@@ -94,6 +97,8 @@ func (d *live) runShown(t *testing.T, line, input string) {
 	}
 }
 
+var channelIDs = regexp.MustCompile(`\bch_[0-9A-Za-z]{12}\b`)
+
 var timestamps = regexp.MustCompile(`\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)`)
 
 // auditSince is what the audit log gained, with what differs between two
@@ -138,7 +143,8 @@ func (d *live) auditSince(t *testing.T, from int) []string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, timestamps.ReplaceAllString(named.Replace(string(raw)), "<time>"))
+		// A channel that was removed is no longer listed, to be named.
+		out = append(out, channelIDs.ReplaceAllString(timestamps.ReplaceAllString(named.Replace(string(raw)), "<time>"), "<channel>"))
 	}
 	return out
 }
@@ -179,6 +185,9 @@ func TestEveryActionShowsTheCommandThatDoesIt(t *testing.T) {
 			// what it does.
 			got = slices.DeleteFunc(got, func(e string) bool { return strings.Contains(e, `"action":"dashboard.`) })
 			want = slices.DeleteFunc(want, func(e string) bool { return strings.Contains(e, `"action":"dashboard.`) })
+			if c.left != nil {
+				want, got = c.left(byCommand), c.left(byPage)
+			}
 			if len(want) == 0 {
 				t.Fatalf("%s changed nothing", m[1])
 			}

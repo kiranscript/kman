@@ -11,7 +11,7 @@ kman key rotate my-app [--grace 24h]
 - The key stays: its id, spend, policy, expiry and audit history are untouched, so nothing resets. Only its secret changes, and the new one is printed once.
 - With no `--grace`, the old secret stops at the next request. With `--grace <duration>` (at most 30 days), the old secret works beside the new one until the grace ends, so an app can be moved over without a gap. `--grace 0` is the same as none.
 - A key holds at most two working secrets. Rotating again inside a grace ends the older secret at once.
-- When a grace ends, the old secret becomes a **retired secret**: kman keeps its hash for 30 days, for detection, and it never authenticates again. `kman serve` does this as time passes, with no one asking; the request path stops the secret at the end of its grace either way.
+- When a grace ends, the old secret becomes a **retired secret**: kman keeps its hash for 30 days, and it never authenticates again. A request that uses it in that time [raises an incident](incidents.md#an-old-secret-used-again). `kman serve` does this as time passes, with no one asking; the request path stops the secret at the end of its grace either way.
 - A revoked key cannot be rotated. A disabled key can, and stays disabled. A rotation does not extend the key's expiry.
 - If the rotation fails, the key is exactly as it was.
 

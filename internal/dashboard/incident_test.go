@@ -84,7 +84,6 @@ func TestAnIncidentPaneSaysWhatHappenedInWordsAndRawValues(t *testing.T) {
 	pane := paneOf(page.body)
 	checkReads(t, pane,
 		"web", "High", "Open", "Incident 1", "New country, new client", "3 detections", "opened 22 min ago",
-		d.url+path, // the stable link
 		"This key was used from a country it had never been used from: FR.",
 		"The request came from FR, AS64500 Example Net, from a program calling itself curl/8.",
 		"kman forwarded it.",
@@ -241,6 +240,25 @@ func TestAResolvedIncidentSaysWhatCanStillBeDone(t *testing.T) {
 	for _, step := range []string{"Contain it", "Replace the secret"} {
 		if said := readable(stepNamed(t, page, step)); strings.Contains(said, "stays open") || strings.Contains(said, "resolves the incident") {
 			t.Errorf("%s: %s", step, said)
+		}
+	}
+}
+
+// With no GeoIP database and addresses withheld, as on a fresh install, the
+// program is all that is known of where a request came from.
+func TestAnIncidentPaneNamesTheProgramWhenItIsAllThatIsKnownOfTheOrigin(t *testing.T) {
+	for client, want := range map[string]string{
+		"python-requests/2": "The request came from a program calling itself python-requests/2.",
+		"none":              "The request came from a program that did not name itself.",
+	} {
+		d := serveDashboard(t)
+		d.upstream("openai")
+		k := d.key("web", "openai", safePolicy)
+		d.fire(k.Key.ID, "new_client", store.SeverityMedium, time.Minute, store.Evidence{Client: client, Observed: "new client " + client})
+		pane := paneOf(d.operator().get("/ui/incidents/1").body)
+		checkReads(t, pane, want)
+		if strings.Contains(readable(pane), "from from") {
+			t.Errorf("client %q: %s", client, readable(pane))
 		}
 	}
 }

@@ -39,7 +39,7 @@ func (s *Server) readCanaries(ctx context.Context) (admin.CanaryList, error) {
 	}
 	slices.SortStableFunc(list.Canaries, func(a, b admin.Canary) int {
 		return cmp.Or(canaryRank[a.State]-canaryRank[b.State],
-			cmp.Compare(keyLabel(a.Name, a.ID), keyLabel(b.Name, b.ID)), cmp.Compare(a.ID, b.ID))
+			cmp.Compare(a.Label(), b.Label()), cmp.Compare(a.ID, b.ID))
 	})
 	return list, nil
 }

@@ -34,7 +34,7 @@ A key's policy is a JSON value, empty by default, that replaces the old one when
 
 To change a policy without writing over a change somebody else made meanwhile, name the **revision** you read: `kman key show` prints it, and it changes when the key's policy or expiry does, and with nothing else. `kman key update <key> --policy '…' --if-revision <revision>` is refused, changing nothing, if either has changed since (`if_revision` in the admin API).
 
-The dashboard edits the same settings from a key's page (**Edit policy**). Its form covers the caps, soft budgets, address lock, models, paths, rate limit and expiry, keeps the settings it does not show (`learning_period`, `detect`), warns when a change would make the key a key at risk, shows the command it will run, always with `--if-revision`, and, if the key changed while you were editing, saves nothing and shows both.
+The dashboard edits the same settings from a key's page (**Edit policy**). Its form covers the caps, soft budgets, address lock, models, paths, rate limit and expiry, keeps the settings it does not show (`learning_period`, `detect`), warns when a change would make the key a key at risk, says which of the key's requests of the last 7 days the change would refuse (`kman key update --policy` prints the same warning), shows the command it will run, always with `--if-revision`, and, if the key changed while you were editing, saves nothing and shows both.
 
 <!-- policy:begin -->
 
@@ -63,7 +63,7 @@ kman key update my-app --policy '{"daily_cap_micro":5000000,"monthly_cap_micro":
 | `allowed_countries` | Countries the key may be used from, as ISO 3166-1 codes (`US`). Needs a GeoIP database. |
 | `rpm_limit` | The most requests per minute. |
 | `learning_period` | How long this key's [location rules](operator-guide/incidents.md#location-rules) only record, from its first forwarded request: `3d`, `36h`, `1h30m`, or `0s` for none, at most `90d`, kept in its shortest form (`72h` reads back as `3d`). Leave it out to use the install's `learning_period` setting (7 days). Raising it puts a key that had finished learning back into learning. |
-| `detect` | Turns a detection rule off for this key, by name: `{"new_country": false}`. The rules are `new_country`, `new_asn`, `new_network` and `new_client`, each on unless you turn it off. A canary's rule cannot be turned off (`{"canary": true}` is accepted and means nothing). |
+| `detect` | Turns a detection rule off for this key, by name: `{"new_country": false}`. The rules are `new_country`, `new_asn`, `new_network`, `new_client` and `retired_secret` ([an old secret used again](operator-guide/incidents.md#an-old-secret-used-again)), each on unless you turn it off. A canary's rule cannot be turned off (`{"canary": true}` is accepted and means nothing). |
 
 A cap or budget of `0` or less is refused, never read as "no cap".
 
@@ -132,7 +132,7 @@ Every error from kman is OpenAI-shaped JSON, with an `X-Kman-Error` header carry
 
 | Status | Code | When |
 |---|---|---|
-| 401 | `invalid_key` | Not a kman key, a bad checksum or secret, an unknown id. |
+| 401 | `invalid_key` | No key, not a kman key, a bad checksum or secret, an unknown id. The message tells the first two apart; every `kmn_` key that does not work gets one message, whatever is wrong with it. |
 | 401 | `key_expired` | The key's expiry has passed. |
 | 401 | `key_revoked` | The key was revoked. |
 | 403 | `key_disabled` | The key was disabled. |

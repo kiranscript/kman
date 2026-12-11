@@ -39,4 +39,5 @@ func init() {
 	failing("failed-connect-a-provider", "ListPresets", of(14))
 	failing("failed-feed", "Events", of(15))
 	failing("failed-audit", "Audit", of(16))
+	failing("failed-alerts", "ListChannels", of(17))
 }

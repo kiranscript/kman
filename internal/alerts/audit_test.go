@@ -143,3 +143,24 @@ func TestTheAuditLogAlertsOnCanariesByTheirOwnCommands(t *testing.T) {
 		}
 	})
 }
+
+// Where alerts go, and whether anyone hears at all, can be changed from the
+// dashboard (ADR 0018), so a channel that takes only what is high hears of it.
+func TestAChangeOfAlertChannelsIsHigh(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in := newInstall(t)
+		in.channel("ch_1", "slack", "high.test", "high", true, "")
+		stop := in.run()
+		defer stop()
+		in.audited(store.AuditEntry{Actor: "owner", Action: "alert_channel.create", TargetKind: "alert_channel", TargetID: "ch_2"})
+		in.audited(store.AuditEntry{Actor: "owner", Action: "alert_channel.delete", TargetKind: "alert_channel", TargetID: "ch_2"})
+		synctest.Wait()
+		got := in.net.received("high.test")
+		if len(got) != 2 {
+			t.Fatalf("%d alerts, want 2", len(got))
+		}
+		if !strings.Contains(got[0].Body, "kman channel list") {
+			t.Errorf("the alert does not say how to look:\n%s", got[0].Body)
+		}
+	})
+}

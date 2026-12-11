@@ -62,7 +62,7 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 
 ### A client without a key, or a stolen key used to exhaust kman
 
-**What kman does.** A key's checksum is verified before any lookup, secrets are compared in constant time, and unknown, wrong-secret, canary and credential-less keys all answer the same `invalid_key`. An address that presents more than 30 invalid keys a minute is refused (a /64 counts as one address for IPv6), so guessing is slow, in bounded memory. Request bodies are limited: 32 MiB each; a body that stops arriving for 30 s, or takes over 5 minutes, ends its connection; 512 MiB held across all requests, past which requests get `rate_limited`; idle connections close after 2 minutes; a request head is limited to 64 KiB.
+**What kman does.** A key's checksum is verified before any lookup, secrets are compared in constant time, and unknown, wrong-secret, canary and credential-less keys all answer the same `invalid_key`. Only a request that carries no `kmn_` key at all gets a different message under that code (nothing was sent, or something that is not a kman key), which depends on what it sent and nothing kman holds. An address that presents more than 30 invalid keys a minute is refused (a /64 counts as one address for IPv6), so guessing is slow, in bounded memory. Request bodies are limited: 32 MiB each; a body that stops arriving for 30 s, or takes over 5 minutes, ends its connection; 512 MiB held across all requests, past which requests get `rate_limited`; idle connections close after 2 minutes; a request head is limited to 64 KiB.
 
 **S-1 (high, fixed in this release).** Before the fix, 20 connections each sending 31 MiB of a stated 32 MiB body and stopping took kman from 19 MB to 898 MB resident and held it, with one valid key, and a client with **no** key could hold a connection indefinitely by promising a body it never sent. The limits above are the fix, with tests.
 
@@ -130,6 +130,22 @@ The review checked each of SPEC §1's eight invariants against the code and by r
 - **A product named with numbers reads as `unknown`.** The rule that refuses host labels refuses a real product with two runs of digits or more than three digits too (`x86_64-linux-gnu`, a name with a year in it). `unknown` cannot be a known source, since it would silence every request that does not say what it is, so an operator whose app is one of these takes one `new_client` alert after learning, or turns the rule off for the key. Once `unknown` is in a key's places, any other `User-Agent` that reads as `unknown` is no new client for that key: a client is a claim and not proof, so the rule is a signal and this weakens it only for such keys.
 - **The `User-Agent` is still forwarded to the upstream as the app sent it,** as before: kman's header stripping removes a key at the start of a header's value (see above), not one inside a longer one. That is the app's own header going to the provider it chose, and not something kman records.
 - **A request with no key costs a little more.** Its client is reduced, in about 60 nanoseconds for a real `User-Agent` (`BenchmarkClientOf`; `BenchmarkBadKey` builds its gateway without an event bus, so it does not reach the reduction); the made-up key itself still costs nothing further (`BenchmarkBadKey`).
+
+### A key id without its secret
+
+A key id is in every token, in events, alerts, metrics labels and commands, and is not a secret. Since #220 a refused request that names one is recorded against that key, so that a rotated-out secret used again is seen as the key's. What someone who holds only an id must not be able to do, and how it is stopped:
+
+| Attempt | What kman does | Test |
+|---|---|---|
+| Learn from the answer whether the id exists, or whether a secret was rotated out | The same `invalid_key`, headers included; only the event differs | `TestARefusedSecretIsAttributedToItsKeyAndAnsweredLikeAnyBadKey` |
+| Raise `new_country` and the other location rules, to bury a real alert | The places of these requests are rows of their own and are never new | `TestARequestWithoutTheSecretNeitherRaisesALocationRuleNorTeachesAPlace` |
+| Visit from a place first, so that a later theft from it is quiet | A place seen without the secret is still new when the secret is used from it, and is never usual | the same test |
+| Fill the 1,000 places a key keeps, past which none is new | They are counted apart | `TestPlacesWithoutTheSecretDoNotUseUpTheKeysPlaces` |
+| Push the key's real callers off its callers table, or its places off its places list | Their events are refusals with the code `invalid_key`, which the callers and clients leave out; their places are listed after the key's own | `TestRefusalsWithoutTheSecretAreNotTheKeysCallers`, `TestPlacesWithoutTheSecretAreListedAfterThoseTheKeyWasUsedFrom` |
+| Fire a canary | A wrong secret for a canary is recorded against no key | `TestAWrongSecretForACanaryIsNobodysEvent` |
+| Be offered as a known source | They raise no detection, and a `retired_secret` detection offers none | `TestWhatAUseWithoutTheSecretShows` |
+
+**What is left.** Someone who knows an id can add refused entries to that key's events, with any program name they like, from any address they have, and to its places, where they come after the places the key was used from and say how many came without the secret. They are in no key's **callers** or **clients**: those are read from requests that had the secret (`caller_buckets` never counts them, and the reads of events leave out refusals with the code `invalid_key`), so a thousand program names cannot push a real caller off the first page (`TestRefusalsWithoutTheSecretAreNotTheKeysCallers`). They do add to the key's refused count per hour (`usage_hourly.blocked`), which is one row an hour however many there are, and to its feed. The limit on invalid keys from one address (30 a minute) bounds the rate. The request does not change **last seen**. A known id's refusal is looked up in the GeoIP database and compared with the retired hashes, which an unknown id's is not: a difference of microseconds that a network's jitter hides, and which a wrong secret for a real id already had in part.
 
 ### What the location rules reveal and miss
 
@@ -272,7 +288,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 **What kman does.**
 
-- A show-once secret is only in the response to an htmx POST: never in a GET, a URL, a redirect, a cookie or a live event. A credential or an admin token goes one way and is never rendered back, not even after a validation error.
+- A show-once secret is only in the response to an htmx POST: never in a GET, a URL, a redirect, a cookie or a live event. A credential, an alert channel's address or an admin token goes one way and is never rendered back, not even after a validation error.
 - A user name, a password, a query or a fragment typed into a provider’s base URL is not rendered back either.
 - `Cache-Control: no-store` on every response. htmx keeps no history (`historyCacheSize` 0).
 - `no-store` does not stop the back/forward cache in Chrome, Edge or Safari, so kman's script removes the secret when its dialog closes and on `pagehide`, clears secret fields, and reloads a restored page, which shows the sign-in page after a sign-out.
@@ -288,7 +304,8 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestAPresetProviderIsConnectedInThreeStepsEachSavedOnItsOwn`, `TestWhatIsWrongWithACredentialIsSaidNextToItsFieldAndItIsNeverShown`, `TestAPasswordInABaseURLIsNotShownAgain`, `TestACredentialLeakIsAnsweredFromItsUpstream` | A credential typed into a step or a compromise is in no answer, refused or not, and not in the log; a plain form without the page’s script saves none; a first key and rotated ones are only in the modal | #159 |
 | `TestDashboardBrowserConnectsAProviderAndSeesItsFirstRequest`, `TestDashboardBrowserAnswersALeakedCredentialFromItsUpstream` | Through the real binary, the credential and each new secret are gone from the page once saved or closed, after Back and a reload too | #159 |
 | `TestCreatingACanaryIsReviewedThenShownOnceAsTheLinesToPlant`, `TestACanaryIsPlantedFromTheKeyList` | A canary's key is only in the modal of the answer to the confirmed form, within the lines to plant, which say nothing of what they are; a plain form without the page's script makes none | #161 |
-| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages, connecting a provider and credential compromise from the upstream pages, creating, using, arming again and revoking a canary, adding a known source, and the live feed and audit log while keys are used and admin tokens made, so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #160, #161 |
+| `TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo` | The planted-secrets session also drives the dashboard (rotation and credential compromise from an incident, creating and rotating a key from the key pages, connecting a provider and credential compromise from the upstream pages, creating, using, arming again and revoking a canary, adding a known source, and the live feed and audit log while keys are used and admin tokens made, so far), then searches page HTML, the browser profile and cache, live events and the server log | extended by #157, #158, #159, #160, #161, #218 |
+| `TestAddingAChannelIsReviewedAndItsAddressIsNeverShown`, `TestAWebhooksSigningSecretIsShownOnce` | A channel's address is in no answer, refused or not, a plain form without the page's script adds none, and a webhook's signing secret is only in the modal of the answer that added it | #218 |
 
 **What is left.** The clipboard and its history, browser extensions, a password manager's offer to save what you pasted, the screen, and the browser's memory. A page restored from the back/forward cache is visible for the moment before it reloads (without secrets). `TestDashboardBackShowsNoSecret` runs this on the finished dialog in Chrome; the checks of Edge, Firefox and Safari were run on one script-inserted node.
 
@@ -388,16 +405,15 @@ A page that reads nothing holds one of its session’s 6 streams, and no event q
 - Every action is a confirmation that says what it does, what it spares, whether it can be undone, and the command that does the same. A test runs each beside its command and compares what they leave in the audit log ([A stolen session](#a-stolen-session)).
 - A confirmation that adds known sources (**This was me**) carries what it listed, and the change is refused, with nothing done and the incident open, if the incident has seen another place since. Without that the command added every place the incident had seen when it ran: a thief using the key from somewhere new while the operator read it had that place made known, for one key or for every key, by the operator’s click (the review’s S-2).
 - A policy edit is held to the revision it was reviewed at, revoking and credential compromise need the name typed, and the server checks it.
-- A hint says what kman does and not what it will: **Retired secret** said that any use of one raises an alert, which no code does, and no longer does (the review’s L-1).
+- A hint says what kman does and not what it will: **Retired secret** said that any use of one raises an alert before any code did (the review’s L-1). The rule `retired_secret` now does ([a key id without its secret](#a-key-id-without-its-secret)).
 
 **Evidence.**
 
 | Test | Proves | Ticket |
 |---|---|---|
 | `TestThisWasMeAddsOnlyWhatItsConfirmationListed` | A place the incident sees after the confirmation is drawn is refused, with no known source added and the incident open; opened again, the confirmation lists it and adds it | v0.3.0 review |
-| `TestNothingPromisesAnAlertForARetiredSecretUntilTheRuleExists` | Neither the hint nor `GLOSSARY.md` promises it. Take the test out when the rule “Retired secret used” (SPEC §10) is built | v0.3.0 review |
 
-**What is left.** The admin command and `kman incident this-was-me` still add every place the incident has seen when they run: a terminal asks about the places it listed, and a thief’s detection in between is added with them. The hold is the dashboard’s, and between its last read and the command’s transaction there are milliseconds, not the minutes a person takes. Other confirmations act on the state at the time of the POST: a credential compromise rotates every key then on the credential, and says which in the modal that shows the new secrets. Five claims the pages make about alerts, repeats, expiry, canaries and known sources were checked against the code (the 10-minute throttle of a canary’s alerts, that acknowledging stops repeats, that an acknowledged incident never expires, that a known source never silences a canary, the retired secret); only the last did not hold. The rest of the pages’ sentences were not.
+**What is left.** The admin command and `kman incident this-was-me` still add every place the incident has seen when they run: a terminal asks about the places it listed, and a thief’s detection in between is added with them. The hold is the dashboard’s, and between its last read and the command’s transaction there are milliseconds, not the minutes a person takes. Other confirmations act on the state at the time of the POST: a credential compromise rotates every key then on the credential, and says which in the modal that shows the new secrets. Five claims the pages make about alerts, repeats, expiry, canaries and known sources were checked against the code (the 10-minute throttle of a canary’s alerts, that acknowledging stops repeats, that an acknowledged incident never expires, that a known source never silences a canary, the retired secret); only the last did not hold, until `retired_secret` was built. The rest of the pages’ sentences were not.
 
 ### A stolen session
 
@@ -409,15 +425,18 @@ A page that reads nothing holds one of its session’s 6 streams, and no event q
 
 - **Read** keys, spend, upstreams, incidents, events and the audit log, with client addresses only if `expose_client_addresses` is on.
 - **Add** upstreams and credentials, which carry no traffic until a key is made on them.
+- **Listen:** add an alert channel to an address of its own, and from then on receive what kman reports, among it key names, incident evidence with **client addresses** (even while `expose_client_addresses` is off), where canaries are planted and who changed what from where. The channel **stays after the session ends** ([ADR 0018](docs/adr/0018-the-dashboard-manages-alert-channels.md)).
+- **Silence:** remove your alert channels, so that nobody is told of anything that follows.
+- **Send:** make kman post a test alert to a channel, as often as it likes; and, having added a channel for it, to any `https` address or any `http` port of kman's own machine, learning how it answered.
 - **Spend your money:** create a key on an existing upstream, with no cap, and use it through the proxy; loosen any key's policy.
 - **Take over traffic:** rotate keys and see the new secrets; disable or revoke keys; run credential compromise with a credential of their own, so your apps' requests go to their account at the provider.
 - **Hide:** add known sources, answer "this was me", resolve incidents, reset or revoke a canary, or widen its ignore list.
 
-It cannot read a credential or an existing secret, change where an existing upstream sends requests, touch admin tokens, settings or alert channels, take a backup, prune, use the admin API or `/metrics`, or make another login link.
+It cannot read a credential, an existing secret or a channel's address, change where an existing upstream or channel sends, touch admin tokens or settings, take a backup, prune, use the admin API or `/metrics`, or make another login link.
 
 **How long.** Until 12 hours with no request, and never more than 7 days. A thief who keeps using it is stopped only by the 7 days, or by you.
 
-**How you end it.** `kman admin-token rotate <name>` (or `revoke`) ends every session and unused link of that token at once, live streams included. Restarting kman ends every session. Signing out ends only the session in that browser, which is the thief's too only if they copied your cookie. Then read `kman audit`: every change is there under the token's name, and undo what you did not do. **Ending the session undoes nothing**: a key the thief created works until it expires (up to the maximum key lifetime) or you revoke it, and a secret they saw by rotating a key works until you rotate that key again.
+**How you end it.** `kman admin-token rotate <name>` (or `revoke`) ends every session and unused link of that token at once, live streams included. Restarting kman ends every session. Signing out ends only the session in that browser, which is the thief's too only if they copied your cookie. Then read `kman audit`: every change is there under the token's name, and undo what you did not do, and run `kman channel list`: remove a channel you did not add, and add again any that is gone. **Ending the session undoes nothing**: a key the thief created works until it expires (up to the maximum key lifetime) or you revoke it, and a secret they saw by rotating a key works until you rotate that key again.
 
 **Evidence.**
 
@@ -427,6 +446,8 @@ It cannot read a credential or an existing secret, change where an existing upst
 | `TestEveryActionShowsTheCommandThatDoesIt`, `TestEveryChangeTheDashboardMakesHasACommandCase` | Confirming an action and running the command its confirmation shows leave the same audit log, so a session does nothing the command does not say | #157, extended by each page ticket |
 | `TestDashboardBrowserLeakResponse` | Through the real binary, a leak is answered from the incident's page, and every change is audited under the signed-in token's name | #157 |
 | `TestRevokeAndCompromiseNeedTheNameTyped` | Revoking and credential compromise change nothing without the name typed, checked by the server | #157 |
+| `TestRemovingAChannelNeedsItsNameTyped`, `TestAChannelIsToldBeforeItIsRemoved` | Removing a channel needs its name typed, checked by the server; it is told who is removing it before its address is wiped, and one that does not answer is removed all the same | #218 |
+| `TestAChangeOfAlertChannelsIsHigh` | Adding and removing a channel alert at high severity | #218 |
 | `TestSessionEndsWhenIdleOrOld` | 12 hours idle, 7 days old, on the test's clock | #155 |
 | `TestSignOutEndsTheSession` | The old cookie is refused | #155 |
 | `TestRotatingAnAdminTokenEndsItsSessionsAndLinks` | Rotation and revocation end them, and no other token's | #155 |
@@ -438,7 +459,7 @@ It cannot read a credential or an existing secret, change where an existing upst
 | `TestTheStreamsAreCapped` | 6 streams a session and 64 in all; a page's new stream replaces its old one; none while kman stops | #156 |
 | `TestAnAnswerOfAnEndedSessionIsShownOverThePage` | An ordinary request's 401 does the same as a stream's | #156 |
 
-**What is left.** A replayed cookie makes no new `dashboard.sign_in` entry, and its changes are audited under the same name, and often from the same loopback address, as yours. Some of what it can do alerts only at low severity: creating a key or a canary, changing a key's policy, **widening a canary's ignore list**, adding an upstream and acknowledging an incident. Set a channel's `min_severity` to low to hear of those.
+**What is left.** A change of channels is only as loud as the channels you had: a thief who adds one is heard by those that take high severity, and one who removes the only one is heard by its last alert, and not at all if it could not be delivered just then. A test alert is not audited. A replayed cookie makes no new `dashboard.sign_in` entry, and its changes are audited under the same name, and often from the same loopback address, as yours. Some of what it can do alerts only at low severity: creating a key or a canary, changing a key's policy, **widening a canary's ignore list**, adding an upstream and acknowledging an incident. Set a channel's `min_severity` to low to hear of those.
 
 ## Assumptions
 

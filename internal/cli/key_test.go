@@ -34,6 +34,37 @@ func TestKeyCreatePrintsTheSecretOnceAndHowToUseIt(t *testing.T) {
 	}
 }
 
+// What the app needs to reach kman is printed with the key, as the dashboard's
+// new-key dialog prints it: the base URL beside the key, on a line of its own.
+func TestKeyCreatePrintsTheBaseURLExportBesideTheKey(t *testing.T) {
+	in := withOpenAI(t)
+	out := in.kman(t, "key", "create", "my-app", "--upstream", "openai")
+	key := printedKey.FindString(out)
+	if !strings.Contains(out, "\n  export OPENAI_API_KEY="+key+"\n  export OPENAI_BASE_URL=http://127.0.0.1:8080/v1\n") {
+		t.Errorf("the base URL export is not beside the key's:\n%s", out)
+	}
+	if !strings.Contains(out, "reaches kman only from this machine") || !strings.Contains(out, "address it reaches kman at") {
+		t.Errorf("no caveat for an app on another machine:\n%s", out)
+	}
+	if strings.Contains(out, "Point the SDK's base URL at kman's proxy listener") {
+		t.Errorf("still tells the operator to work the URL out:\n%s", out)
+	}
+}
+
+// An upstream whose SDK reads no base-URL variable that kman knows is told the
+// URL to configure, with no invented variable name.
+func TestKeyCreateNamesTheBaseURLWhenNoVariableCarriesIt(t *testing.T) {
+	in := newInstall(t).loggedIn(t)
+	in.kmanIn(t, secret+"\n", "upstream", "add", "github", "--preset", "github")
+	out := in.kman(t, "key", "create", "ci", "--upstream", "github")
+	if !strings.Contains(out, "export GITHUB_TOKEN="+printedKey.FindString(out)) || strings.Contains(out, "_BASE_URL") {
+		t.Errorf("lines:\n%s", out)
+	}
+	if !strings.Contains(out, "Set the app's base URL to http://127.0.0.1:8080") {
+		t.Errorf("does not name the base URL:\n%s", out)
+	}
+}
+
 func TestKeyCreateTakesItsFlagsAndNoName(t *testing.T) {
 	in := withOpenAI(t)
 	var created admin.CreatedKey

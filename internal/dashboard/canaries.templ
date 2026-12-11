@@ -99,7 +99,7 @@ templ canaryList(list canaryRows) {
 					<li>
 						<p class="canary-head">
 							<a href={ link(keyPath(c.ID)) } hx-get={ link(keyPath(c.ID)) } hx-target="#pane" hx-push-url="true">
-								@untrusted(keyLabel(c.Name, c.ID))
+								@untrusted(c.Label())
 							</a>
 							@stateBadge(state(c.State))
 						</p>

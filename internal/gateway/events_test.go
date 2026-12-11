@@ -373,3 +373,19 @@ func TestAUserAgentThatHoldsAKeyNeverReachesAnEvent(t *testing.T) {
 		}
 	}
 }
+
+// An event keeps what the app asked for, which is what its key's policy is held
+// to, not the model the provider answered with, which can be a dated snapshot of
+// it, or one on a request that named none.
+func TestAnEventKeepsTheModelAskedForNotTheOneAnswered(t *testing.T) {
+	w := watch(t, events.Options{})
+	s, secret, _, _ := eventsBehind(t, w, answering("application/json", `{"model":"m-2024-08-06","usage":{"prompt_tokens":1,"completion_tokens":1}}`), `{}`, true)
+	s.send("POST", chatPath, `{"model":"m"}`, withBearer(secret))
+	if e := w.next(t); e.Model != "m" {
+		t.Errorf("model %q, want the one asked for", e.Model)
+	}
+	s.send("GET", "/v1/responses/resp_1", "", withBearer(secret))
+	if e := w.next(t); e.Model != "" {
+		t.Errorf("model %q, want none for a request that named none", e.Model)
+	}
+}

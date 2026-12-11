@@ -28,7 +28,14 @@ type Alerter interface {
 	Wake()
 	// Test sends one test alert to a channel at once and says why it failed.
 	Test(ctx context.Context, channelID string) error
+	// Removing tells a channel at once that actor, from the address from, is
+	// removing it: afterwards its address is gone, and it could not be told.
+	Removing(ctx context.Context, channelID, actor, from string) error
 }
+
+// farewellTimeout bounds the last word to a channel being removed, which must
+// not hold up the removal of one that does not answer.
+const farewellTimeout = 5 * time.Second
 
 // The kinds of alert channel (SPEC §9; Discord and ntfy join in M2).
 const (
@@ -90,6 +97,11 @@ type ChannelTestResult struct {
 	Error   string `json:"error,omitempty" doc:"Why the test alert did not arrive. Never the address."`
 }
 
+// Takes reports whether an alert of this severity is sent to the channel.
+func (c Channel) Takes(severity string) bool {
+	return store.AlertChannel{MinSeverity: c.MinSeverity}.Takes(store.Severity(severity))
+}
+
 func channelDTO(c store.AlertChannel, n store.OutboxCount) Channel {
 	return Channel{ID: c.ID, Name: c.Name, Kind: c.Kind, Host: c.DisplayHost, MinSeverity: c.MinSeverity,
 		LifecycleAlerts: c.LifecycleAlerts, CreatedAt: c.CreatedAt,
@@ -141,21 +153,36 @@ func newSigningSecret(r io.Reader) (string, error) {
 	return "kmwhsec_" + hex.EncodeToString(b[:]), nil
 }
 
+// CheckChannelRequest says what is wrong with a new channel's name, kind and
+// minimum severity, in that order: the rules AddChannel keeps for them, for a
+// form to show beside each field. It does not read the address, and it reads
+// nothing, so a name already taken is not found here.
+func CheckChannelRequest(req AddChannelRequest) []FieldProblem {
+	var out []FieldProblem
+	check := func(field string, err error) {
+		if err != nil {
+			out = append(out, FieldProblem{Field: field, Message: err.Error()})
+		}
+	}
+	check("name", checkName("channel", req.Name))
+	if req.Kind != channelSlack && req.Kind != channelWebhook {
+		check("kind", errorf(CodeInvalid, "channel kind %q: use slack or webhook", req.Kind))
+	}
+	if req.MinSeverity != "" && !slices.Contains(severities, req.MinSeverity) {
+		check("min_severity", errorf(CodeInvalid, "min_severity %q: use %s", req.MinSeverity, strings.Join(severities, ", ")))
+	}
+	return out
+}
+
 // AddChannel seals a channel's address and adds the channel. A webhook gets a
 // signing secret, returned only here.
 func (s *Service) AddChannel(ctx context.Context, req AddChannelRequest) (CreatedChannel, error) {
-	if err := checkName("channel", req.Name); err != nil {
-		return CreatedChannel{}, err
-	}
-	if req.Kind != channelSlack && req.Kind != channelWebhook {
-		return CreatedChannel{}, errorf(CodeInvalid, "channel kind %q: use slack or webhook", req.Kind)
+	if problems := CheckChannelRequest(req); len(problems) > 0 {
+		return CreatedChannel{}, errorf(CodeInvalid, "%s", problems[0].Message)
 	}
 	minSeverity := req.MinSeverity
 	if minSeverity == "" {
 		minSeverity = "medium"
-	}
-	if !slices.Contains(severities, minSeverity) {
-		return CreatedChannel{}, errorf(CodeInvalid, "min_severity %q: use %s", minSeverity, strings.Join(severities, ", "))
 	}
 	host, err := checkChannelURL(string(req.URL))
 	if err != nil {
@@ -225,8 +252,12 @@ func (s *Service) ListChannels(ctx context.Context) (ChannelList, error) {
 }
 
 // RemoveChannel removes a channel, wipes its address, and gives up the alerts
-// still waiting for it.
+// still waiting for it. The channel is told first, as far as it answers: a
+// removal must not silence kman without a word of it leaving (ADR 0018).
 func (s *Service) RemoveChannel(ctx context.Context, req ChannelRef) (Channel, error) {
+	if err := s.sayFarewell(ctx, req.Ref); err != nil {
+		return Channel{}, err
+	}
 	var out Channel
 	fx := &effects{}
 	err := s.commandWith(ctx, fx, func(tx *store.Tx, now time.Time) ([]audit, error) {
@@ -242,6 +273,23 @@ func (s *Service) RemoveChannel(ctx context.Context, req ChannelRef) (Channel, e
 		return []audit{{action: "alert_channel.delete", kind: "alert_channel", id: c.ID, before: out}}, nil
 	})
 	return out, err
+}
+
+// sayFarewell tells the channel ref that the caller is removing it. That it does
+// not answer is no reason to keep it.
+func (s *Service) sayFarewell(ctx context.Context, ref string) error {
+	by, err := caller(ctx)
+	if err != nil || s.alerts == nil {
+		return err
+	}
+	var c store.AlertChannel
+	if err := s.read(ctx, func(tx *store.Tx) (err error) { c, err = channelByRef(tx, ref); return }); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, farewellTimeout)
+	defer cancel()
+	_ = s.alerts.Removing(ctx, c.ID, by.Actor, by.ClientIP)
+	return nil
 }
 
 // TestChannel sends a test alert to a channel at once. It changes nothing, so

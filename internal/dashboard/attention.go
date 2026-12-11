@@ -4,7 +4,6 @@ package dashboard
 // first; then keys at risk; then what was resolved lately.
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -32,6 +31,8 @@ type attention struct {
 	lastRequest *admin.Event // nil when none is recorded
 	upstreams   int
 	guide       *guide // the demo's first step, or nil
+	// alertsOff says there is no alert channel, so kman tells nobody anything.
+	alertsOff bool
 }
 
 // firstRun says nothing is connected yet, and nothing waits for an answer.
@@ -61,9 +62,7 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if a.open, err = s.openIncidents(ctx); err != nil {
 		return a, err
 	}
-	slices.SortStableFunc(a.open, func(x, y admin.Incident) int {
-		return cmp.Or(severityRank[severity(y.Severity)]-severityRank[severity(x.Severity)], y.LastFiredAt.Compare(x.LastFiredAt), cmp.Compare(y.ID, x.ID))
-	})
+	slices.SortStableFunc(a.open, admin.ByUrgency)
 	newest, err := s.auth.ListIncidents(ctx, admin.IncidentQuery{Limit: 100})
 	if err != nil {
 		return a, err
@@ -121,6 +120,11 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	if a.prices, err = s.auth.PriceDataStatus(ctx); err != nil {
 		return a, err
 	}
+	channels, err := s.auth.ListChannels(ctx)
+	if err != nil {
+		return a, err
+	}
+	a.alertsOff = len(channels.Channels) == 0
 	a.guide = s.demoGuide(ctx, a)
 	events, err := s.auth.Events(ctx, admin.EventQuery{Limit: 1})
 	if err != nil {
@@ -131,6 +135,10 @@ func (s *Server) readAttention(ctx context.Context) (attention, error) {
 	}
 	return a, nil
 }
+
+// calm says nothing but an open incident could need the operator: no key at
+// risk, no model without a price, and someone to tell.
+func (a attention) calm() bool { return len(a.atRisk) == 0 && len(a.unpriced) == 0 && !a.alertsOff }
 
 // watchesNothing says the install has no key whose use could be watched.
 func (a attention) watchesNothing() bool { return a.keys == 0 && a.canaries == 0 }
@@ -150,7 +158,7 @@ func incidentPath(id int64) string { return "/ui/incidents/" + strconv.FormatInt
 
 func incidentListRow(i admin.Incident) listRow {
 	row := listRow{
-		ID: "incident-" + strconv.FormatInt(i.ID, 10), Href: incidentPath(i.ID), Title: keyLabel(i.KeyName, i.KeyID),
+		ID: "incident-" + strconv.FormatInt(i.ID, 10), Href: incidentPath(i.ID), Title: i.KeyLabel(),
 		Sub:   rulesText(i.Rules) + " · " + counted(i.DetectionCount, "detection"),
 		Badge: severityBadge(severity(i.Severity)), Tag: stateBadge(stateOf(i)), Unread: i.State == "open",
 		Meta: relTime(i.LastFiredAt),
@@ -165,10 +173,11 @@ func incidentListRow(i admin.Incident) listRow {
 }
 
 // incidentRow is an incident's row. A canary's says where it was planted, which
-// is where to look for the leak, in place of the rule's name.
+// is where to look for the leak, in place of the rule's name, unless it has no
+// name and the place already heads the row.
 func (a attention) incidentRow(i admin.Incident) listRow {
 	row := incidentListRow(i)
-	if place, ok := a.planted[i.KeyID]; ok {
+	if place, ok := a.planted[i.KeyID]; ok && i.KeyName != "" {
 		row.Sub = "Canary planted at " + place + " · " + counted(i.DetectionCount, "detection")
 		if i.Quiet {
 			row.Sub += " · quiet"
@@ -192,10 +201,14 @@ func (a attention) rows(ctx context.Context) []listRow {
 			rows = append(rows, a.incidentRow(i))
 		}
 	}
+	if a.alertsOff {
+		rows = append(rows, listRow{ID: "alerts-off", Href: alertsPath, Title: "Alerts are off: no channel",
+			Sub: "kman will tell nobody about a leak.", Tag: stateBadge(stateAtRisk)})
+	}
 	if len(a.atRisk) > 0 {
 		group("risk", "Keys at risk")
 		for _, k := range a.atRisk {
-			rows = append(rows, keyRiskRow(k.key.ID, keyLabel(k.key.Name, k.key.ID), k.words(clock(ctx))))
+			rows = append(rows, keyRiskRow(k.key.ID, admin.KeyLabel(k.key.Name, "", k.key.ID), k.words(clock(ctx))))
 		}
 	}
 	if len(a.unpriced) > 0 {
