@@ -58,8 +58,8 @@ func TestTheEmbeddedTableAgreesWithTheProviderPages(t *testing.T) {
 			pricing.Usage{InputTokens: 200000, OutputTokens: 1000}, 800000 + 12000},
 		{"grok-voice-3.0: $0.08 per minute, $0.004 per text input", "xai", "grok-voice-3.0",
 			pricing.Usage{Duration: time.Minute, TextInputs: 1}, 80000 + 4000},
-		{"groq's gpt-oss-120b: $0.15/$0.60", "groq", "openai/gpt-oss-120b",
-			pricing.Usage{InputTokens: 1000, OutputTokens: 1000}, 150 + 600},
+		{"groq's gpt-oss-120b: $0.33/$0.71", "groq", "openai/gpt-oss-120b",
+			pricing.Usage{InputTokens: 1000, OutputTokens: 1000}, 330 + 710},
 		{"fireworks' kimi-k3: $3/$15", "fireworks", "accounts/fireworks/models/kimi-k3",
 			pricing.Usage{InputTokens: 1000, OutputTokens: 1000}, 3000 + 15000},
 	}
