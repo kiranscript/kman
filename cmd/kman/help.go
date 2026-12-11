@@ -31,8 +31,7 @@ var helpGroups = []struct {
 		{"scan", "find kman keys in files, offline, and say which key each is"},
 	}},
 	{"Watching", [][2]string{
-		{"dashboard", "open a single-use sign-in link for the web dashboard"},
-		{"tui", "browse keys, exposure, audit and upstreams in a terminal"},
+		{"dashboard", "open the web dashboard, signed in by a single-use link"},
 		{"events", "list recent requests, or follow them live"},
 		{"audit", "list the audit log, or export it"},
 		{"channel", "add, list, test or remove the Slack or webhook channels that alerts go to"},
@@ -54,6 +53,9 @@ var helpGroups = []struct {
 		{"geoip", "download the GeoIP databases that country locks and events read"},
 		{"version", "print the version and build date; --check asks GitHub for a newer release"},
 	}},
+	{"Other ways in", [][2]string{
+		{"tui", "browse keys, exposure, audit and upstreams in a terminal, read-only"},
+	}},
 }
 
 // writeHelp prints every command, grouped, each with what it does.
@@ -71,7 +73,8 @@ func writeHelp(w io.Writer) {
 			fmt.Fprintf(w, "  %s%s  %s\n", c[0], strings.Repeat(" ", width-len(c[0])), c[1])
 		}
 	}
-	fmt.Fprint(w, "\nkman <command> --help says what a command takes. kman on its own shows the state of this install.\n")
+	fmt.Fprint(w, "\nkman <command> --help says what a command takes.\n"+
+		"kman on its own shows the state of this install and, at a terminal, opens the dashboard. kman --no-open leaves it closed.\n")
 }
 
 // parseFlags parses a command's flags. A request for help prints it and is not

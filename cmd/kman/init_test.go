@@ -146,8 +146,8 @@ func TestServeSaysHowToOpenTheDashboard(t *testing.T) {
 	if code := run(t.Context(), []string{"init", "--config-dir", config, "--data-dir", data, "--allow-debug"}, s); code != 0 {
 		t.Fatalf("init exited %d:\n%s%s", code, stdout, stderr)
 	}
-	if !strings.Contains(stdout.String(), "\n  kman dashboard\n") {
-		t.Errorf("init's Next does not name kman dashboard:\n%s", stdout)
+	if !strings.Contains(stdout.String(), "\nNext:\n\n  kman serve\n  kman dashboard\n") {
+		t.Errorf("init's Next does not open the dashboard straight after kman serve:\n%s", stdout)
 	}
 	freePorts(t, config)
 	s, _, stderr = testSys(t, nil)

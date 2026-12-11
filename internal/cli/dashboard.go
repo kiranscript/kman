@@ -23,7 +23,7 @@ func cmdWebDashboard(ctx context.Context, c *call) error {
 	fs := c.flags("dashboard [--print-link] [--remote] [--next path] [--config-dir dir]", false)
 	printLink := fs.Bool("print-link", false, "print the sign-in link instead of opening a browser")
 	remote := fs.Bool("remote", false, "print the link, then the SSH tunnel commands and browser notes for reaching a dashboard from another machine; implies --print-link. Printed without this flag only over SSH, or when the admin listener is not on this machine's loopback")
-	next := fs.String("next", "/ui/", "return to this dashboard `path` after signing in")
+	next := fs.String("next", dashboardHome, "return to this dashboard `path` after signing in")
 	if _, err := c.parse(fs, 0, 0); err != nil {
 		return err
 	}

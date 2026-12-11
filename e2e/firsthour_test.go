@@ -76,7 +76,7 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 	// 1. Fresh install, no alert channel: both the terminal and the dashboard say
 	// so, and the terminal names the step to take (#218).
 	bare, _ := h.mustRun(t)
-	wantAll("bare kman", bare, "No alert channel: kman will not tell you about a leak.", "Next: kman channel add")
+	wantAll("bare kman", bare, "No alert channel: kman will not tell you about a leak.", "Next: kman dashboard --next /ui/alerts/new", "kman channel add")
 	browserRun(t, ctx, chromedp.Navigate(origin+"/ui/"))
 	until(t, ctx, `document.documentElement.dataset.link === 'live' && document.querySelector('[data-live-list="attention"]')?.textContent.includes('Alerts are off')`)
 

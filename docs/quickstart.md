@@ -30,7 +30,9 @@ What each line does:
 5. **`kman key create my-app --upstream openai`** makes a virtual key for an app. It prints the key once, with ready-made `export OPENAI_API_KEY=kmn_…` and `export OPENAI_BASE_URL=…` lines. **Copy them now**: kman stores only a hash and cannot show it again. The key expires in 90 days by default (`--ttl` changes that).
 6. **Paste the two `export` lines** from the previous step. `OPENAI_BASE_URL` points the OpenAI SDK at kman; if your app runs on another machine, use the address it reaches kman at in place of `127.0.0.1`. Any code that uses the official OpenAI SDKs now talks to kman, with the virtual key in place of the real one and no other change. [SDKs](sdks.md) has snippets for curl, Python and Node, and for Anthropic.
 
-Plain `kman`, with no arguments, says where the install stands and names the next command at every stage. An open incident comes first: it names the most severe one and the command that opens it (`kman dashboard --next /ui/incidents/N`, or `kman incident show N` when this server serves no dashboard). After the last step it says `kman is ready`, and that no alert channel exists yet.
+**Rather click than type?** After `kman serve`, run `kman` and do steps 4 and 5 in the [dashboard](operator-guide/dashboard.md) it opens.
+
+Plain `kman`, with no arguments, says where the install stands and names the next step at every stage, with the terminal's command for it underneath. At a terminal it then opens the dashboard on that step (`kman --no-open` does not). An open incident comes first: it names the most severe one and opens it (`kman dashboard --next /ui/incidents/N`, or `kman incident show N` when this server serves no dashboard). After the last step it says `kman is ready`, and that no alert channel exists yet.
 
 ## Get told
 

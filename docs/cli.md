@@ -16,8 +16,8 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 | [`kman geoip`](#kman-geoip) | download the DB-IP Lite GeoIP databases that country locks and events read (the one command that reaches DB-IP) |
 | [`kman scan`](#kman-scan) | find kman keys in files, offline, and say which key each is |
 | [`kman demo`](#kman-demo) | try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer |
-| [`kman dashboard`](#kman-dashboard) | open a single-use sign-in link for the web dashboard |
-| [`kman tui`](#kman-tui) | browse keys, exposure, audit and upstreams in a terminal |
+| [`kman dashboard`](#kman-dashboard) | open the web dashboard, signed in by a single-use link |
+| [`kman tui`](#kman-tui) | browse keys, exposure, audit and upstreams in a terminal, read-only |
 | [`kman login`](#kman-login) | save an admin URL and token for the commands on this machine |
 | [`kman logout`](#kman-logout) | remove the saved admin URL and token |
 | [`kman admin-token`](#kman-admin-token) | create, list, rotate or revoke admin tokens |
@@ -174,7 +174,7 @@ usage: kman demo [flags]
 
 ## `kman dashboard`
 
-Open a single-use sign-in link for the web dashboard.
+Open the web dashboard, signed in by a single-use link.
 
 ```
 usage: kman dashboard [--print-link] [--remote] [--next path] [--config-dir dir]
@@ -190,7 +190,7 @@ usage: kman dashboard [--print-link] [--remote] [--next path] [--config-dir dir]
 
 ## `kman tui`
 
-Browse keys, exposure, audit and upstreams in a terminal.
+Browse keys, exposure, audit and upstreams in a terminal, read-only.
 
 ```
 usage: kman tui [--demo] [--config-dir <dir>]

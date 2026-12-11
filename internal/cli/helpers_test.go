@@ -227,7 +227,7 @@ func (in *install) status(t *testing.T, local admin.PriceDataStatus) string {
 		Getenv:         func(string) string { return "" },
 		ConfigDir:      in.configDir,
 		LocalPriceData: func() admin.PriceDataStatus { return local },
-	})
+	}, cli.StatusOptions{})
 	return stdout.String()
 }
 

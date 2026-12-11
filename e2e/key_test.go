@@ -42,6 +42,17 @@ func wantStage(t *testing.T, out, next string) {
 	}
 }
 
+// wantDashboardStage is a next step taken on a page of the dashboard, with the
+// terminal's command for it underneath. A script's plain kman makes no sign-in
+// link.
+func wantDashboardStage(t *testing.T, out, next, terminal string) {
+	t.Helper()
+	wantStage(t, out, next)
+	if !strings.Contains(out, ", or in the terminal: "+terminal+"\n") || strings.Contains(out, "/ui/login/") {
+		t.Errorf("want %s underneath and no sign-in link, in plain kman's:\n%s", terminal, out)
+	}
+}
+
 func TestPlainKmanNamesTheNextCommandFromNothingToReady(t *testing.T) {
 	t.Parallel()
 	notInContainer(t)
@@ -61,22 +72,22 @@ func TestPlainKmanNamesTheNextCommandFromNothingToReady(t *testing.T) {
 
 	s := h.serve(t)
 	h.login(t, s)
-	wantStage(t, h.plain(t), "kman upstream add openai --preset openai")
+	wantDashboardStage(t, h.plain(t), "kman dashboard --next /ui/upstreams/new", "kman upstream add openai --preset openai")
 
 	h.addOpenAI(t)
-	wantStage(t, h.plain(t), "kman key create my-app --upstream openai")
+	wantDashboardStage(t, h.plain(t), "kman dashboard --next /ui/keys/new", "kman key create my-app --upstream openai")
 
 	h.mustRun(t, "key", "create", "my-app", "--upstream", "openai")
 	// With a key and no alert channel, kman says it will not tell about a leak
 	// and leads with the channel (#218); a channel makes it ready.
 	out := h.plain(t)
-	wantStage(t, out, "kman channel add ops --kind slack")
+	wantDashboardStage(t, out, "kman dashboard --next /ui/alerts/new", "kman channel add ops --kind slack")
 	if !strings.Contains(out, "ready") || !strings.Contains(out, "No alert channel") {
 		t.Errorf("plain kman with no alert channel:\n%s", out)
 	}
 	h.addWebhook(t, "ops", newSink(t, 200))
 	out = h.plain(t)
-	wantStage(t, out, "kman key list")
+	wantDashboardStage(t, out, "kman dashboard", "kman key list")
 	if !strings.Contains(out, "ready") || !strings.Contains(out, "Price data generated ") || !strings.Contains(out, "usage: kman") {
 		t.Errorf("plain kman at ready:\n%s", out)
 	}

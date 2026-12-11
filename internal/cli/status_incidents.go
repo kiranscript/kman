@@ -39,7 +39,8 @@ func openIncidentStage(ctx context.Context, cl *client, dashboard bool) (st stag
 	id := strconv.FormatInt(first.ID, 10)
 	st.next = "kman incident show " + id
 	if dashboard {
-		st.next = "kman dashboard --next /ui/incidents/" + id
+		st.page = "/ui/incidents/" + id
+		st.next = dashboardCommand(st.page)
 	}
 	return st, true
 }

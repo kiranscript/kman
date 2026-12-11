@@ -58,12 +58,13 @@ var offline = []string{"init", "serve", "keygen", "rekey", "restore", "version",
 // kman --help.
 const usageLine = "usage: kman <command> [flags]; kman --help lists the commands"
 
+// noOpen keeps plain kman from opening the dashboard after its summary.
+const noOpen = "--no-open"
+
 // run runs the command in args. ctx is cancelled by SIGINT or SIGTERM.
 func run(ctx context.Context, args []string, s *sys) int {
-	if len(args) == 0 {
-		code := cli.Status(ctx, cliEnv(s))
-		fmt.Fprintln(s.stdout, usageLine)
-		return code
+	if len(args) == 0 || slices.Equal(args, []string{noOpen}) {
+		return cli.Status(ctx, cliEnv(s), cli.StatusOptions{Footer: usageLine, NoOpen: len(args) == 1})
 	}
 	if cli.IsHelp(args[0]) {
 		writeHelp(s.stdout)

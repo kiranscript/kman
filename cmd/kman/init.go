@@ -342,7 +342,7 @@ func (in *initRun) createStore(wk vault.WrappedKey) (admin.CreatedAdminToken, er
 }
 
 // report prints the owner token once, saves it unless told not to or in a
-// container, and names the next three commands.
+// container, and names the next commands.
 func (in *initRun) report(cfg Config, owner admin.CreatedAdminToken, container bool) {
 	w := in.stdout
 	fmt.Fprintf(w, "kman is set up.\n\n  config:      %s\n  data:        %s\n", filepath.Join(in.configDir, configFile), cfg.DataDir)
@@ -366,7 +366,18 @@ func (in *initRun) report(cfg Config, owner admin.CreatedAdminToken, container b
 			fmt.Fprintf(w, "Saved to %s, so the kman commands on this machine use it.\n", path)
 		}
 	}
-	fmt.Fprintf(w, "\nNext:\n\n  kman serve\n  kman upstream add openai --preset openai\n  kman key create my-app --upstream openai\n  kman channel add ops --kind slack\n  kman dashboard\n")
+	fmt.Fprint(w, nextSteps(cfg))
+}
+
+// nextSteps is what to run after init: the server, then its dashboard, where
+// the rest of the setup can be done (ADR 0019). A config that serves no
+// dashboard gets the terminal's commands alone.
+func nextSteps(cfg Config) string {
+	const terminal = "  kman upstream add openai --preset openai\n  kman key create my-app --upstream openai\n  kman channel add ops --kind slack\n"
+	if d, err := cfg.planDashboard(); err != nil || d.addr == "" {
+		return "\nNext:\n\n  kman serve\n" + terminal
+	}
+	return "\nNext:\n\n  kman serve\n  kman dashboard\n\nAdd your upstream, key and alert channel in the dashboard, or from a terminal:\n\n" + terminal
 }
 
 // adminURL is how a client on this machine reaches the admin listener.

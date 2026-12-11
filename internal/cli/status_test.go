@@ -22,7 +22,7 @@ func (in *install) summaryOf(t *testing.T, env map[string]string, initialised bo
 		Getenv:      func(k string) string { return env[k] },
 		ConfigDir:   in.configDir,
 		Initialised: func() bool { return initialised },
-	})
+	}, cli.StatusOptions{})
 	if code != cli.ExitOK {
 		t.Errorf("the summary exited %d", code)
 	}
@@ -153,7 +153,7 @@ func TestTheSummaryAlwaysShowsHowOldTheBinaryIs(t *testing.T) {
 			ConfigDir:   in.configDir,
 			Initialised: func() bool { return initialised },
 			BinaryAge:   binary,
-		})
+		}, cli.StatusOptions{})
 		return stdout.String()
 	}
 	known := func() (time.Time, int, bool) { return built, 4, true }

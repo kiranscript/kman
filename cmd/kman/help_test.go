@@ -85,3 +85,27 @@ func TestServeHelpIsNotAnError(t *testing.T) {
 		}
 	}
 }
+
+// The dashboard is the way in (ADR 0019): the terminal UI is listed apart, and
+// said to be read-only.
+func TestHelpListsTheTerminalUIAsAnotherWayIn(t *testing.T) {
+	s, stdout, _ := testSys(t, nil)
+	run(t.Context(), []string{"--help"}, s)
+	out := stdout.String()
+	if !regexp.MustCompile(`\nOther ways in\n  tui +browse .*, read-only\n`).MatchString(out) {
+		t.Errorf("kman --help does not set the terminal UI apart:\n%s", out)
+	}
+	if !strings.Contains(out, "kman --no-open") {
+		t.Errorf("kman --help does not say how to keep plain kman from opening the dashboard:\n%s", out)
+	}
+}
+
+func TestKmanNoOpenIsPlainKman(t *testing.T) {
+	s, stdout, stderr := testSys(t, map[string]string{"HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()})
+	if code := run(t.Context(), []string{"--no-open"}, s); code != 0 {
+		t.Fatalf("kman --no-open exited %d:\n%s", code, stderr)
+	}
+	if out := stdout.String(); !strings.Contains(out, "Next: kman init\n") || !strings.Contains(out, "usage: kman") {
+		t.Errorf("kman --no-open printed:\n%s", out)
+	}
+}
