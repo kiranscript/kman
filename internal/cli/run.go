@@ -46,7 +46,8 @@ type Env struct {
 	// zero time.
 	Now func() time.Time
 	// Interactive says that Stdin and Stdout are a terminal, so a command may
-	// ask a question. False asks none: a script gets a flag for each answer.
+	// ask a question, and plain kman may open the dashboard. False asks none,
+	// and opens nothing: a script gets a flag for each answer.
 	Interactive bool
 	// FollowEvery is how often kman incidents --follow and kman audit --follow
 	// ask for changes.

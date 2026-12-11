@@ -201,7 +201,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 
 ### A login link leaks
 
-**Wants.** To use the link `kman dashboard` made, before the operator does.
+**Wants.** To use the link `kman dashboard`, or plain `kman` at a terminal, made, before the operator does.
 
 **How.** From shell history, terminal scrollback, a chat paste, a link-preview bot that fetches it, the `Referer` header, browser history, a reverse proxy's access log, or another user's view of the process list.
 
@@ -210,6 +210,7 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 - A link works **once** and for **60 seconds**, holds 256 random bits, is kept only as a hash in memory, and dies with a restart or with the rotation of the admin token that made it.
 - **Fetching it uses nothing.** The page has a "Sign in" button that POSTs, and nothing submits by itself.
 - The command to type carries no secret. The link is **printed only when no browser is opened** (and under WSL, or with `--print-link`), alone when the admin listener is on this machine's loopback, and is never a program's argument: the browser is opened on a `0600` file that forwards to it, kept in a directory of its own under the config directory. kman then says how to get a printed link if no dashboard appeared.
+- Plain `kman` makes a link **only when its input and output are a terminal**, so one that is piped or redirected, as by a cron job, writes none to a log. `--no-open` makes none.
 - `Referrer-Policy: same-origin` sends it to no other origin, the sign-in page loads only kman's own files, and kman logs neither the link nor the `Referer`.
 - By the time it is in browser history, it is used.
 - Minting and signing in are audited, and the "used or expired" page tells an operator who did not use it what to do.
@@ -224,8 +225,9 @@ The dashboard adds two actors to the table above: **a web page the operator visi
 | `TestDashboardCommandPutsNoLinkInProcessArguments` | What it starts is given the file's path, the file is `0600`, and no link is printed when a browser opens | #155 |
 | `TestDashboardLogsNoLoginLinkOrToken` | The server log holds no link, no pasted admin token, no cookie value and no page key | #155, extended by #156 |
 | `FuzzLoginToken` | The parser accepts exactly its format | #155 |
+| `TestPlainKmanMakesNoSignInLink` | Plain `kman` that is not at a terminal, or run with `--no-open`, makes no link | ADR 0019 |
 
-**What is left.** Whoever gets an unused link within 60 seconds **and can reach the dashboard** signs in. The operator sees a used link, and `kman audit` shows a `dashboard.sign_in`; both alerts are low severity, so a channel hears of them only with `min_severity` low. Rotate the admin token that made it. A link on a published `dashboard.url` can be reached from anywhere, and its proxy logs it. A browser packaged so that it cannot read the config directory needs the printed link, which then sits in scrollback. If the system opens `.html` files in an editor, the editor shows the link.
+**What is left.** Whoever gets an unused link within 60 seconds **and can reach the dashboard** signs in. The operator sees a used link, and `kman audit` shows a `dashboard.sign_in`; both alerts are low severity, so a channel hears of them only with `min_severity` low. Rotate the admin token that made it. A link on a published `dashboard.url` can be reached from anywhere, and its proxy logs it. A browser packaged so that it cannot read the config directory needs the printed link, which then sits in scrollback. Where kman prints links, plain `kman` leaves one there each time it is run to see the status, used or not. A terminal that is recorded or shared counts as one. If the system opens `.html` files in an editor, the editor shows the link.
 
 ### A hostile web page in the same browser
 

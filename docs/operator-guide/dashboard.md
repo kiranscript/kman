@@ -10,7 +10,7 @@ Want to see it before you trust kman with a real key? [Try the demo](#try-it-fir
 kman
 ```
 
-At a terminal, plain `kman` says where the install stands and then opens the dashboard on the next step, or on the most urgent open incident. `kman --no-open` prints the status alone, and so does `kman` in a script or a pipe, which never makes a sign-in link. To open the dashboard and nothing else:
+At a terminal, plain `kman` says where the install stands and then opens the dashboard on the next step, or on the most urgent open incident. `kman --no-open` prints the status alone. So does `kman` with its input or output piped or redirected, which never makes a sign-in link. To open the dashboard and nothing else:
 
 ```sh
 kman dashboard

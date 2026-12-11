@@ -39,11 +39,15 @@ Then paste the two `export` lines (`OPENAI_API_KEY` and `OPENAI_BASE_URL`) `kman
 
 ## What v0.3.1 is, and is not
 
-v0.3.1 is kman's first release. (Versions 0.1 and 0.2 were milestones, never tagged, and the v0.3.0 tag has no release.) It holds **Contain**: virtual keys, spend caps, address locks, allowlists, rate limits, expiry and a kill switch, in front of sealed credentials. It holds **the watching**: key places, the live event feed, the calling client, canary keys, incidents with their response loop, the location rules, Slack and webhook alerts (with soft-budget and expiry warnings), `kman scan`, and backup and restore. And it has **the dashboard**, the main way to use it: `kman dashboard` opens it, and [`kman demo`](docs/operator-guide/dashboard.md#try-it-first-kman-demo) shows it on fake data. (`kman tui` also browses keys, exposure, audit activity and upstreams in a terminal, read-only.) The [changelog](CHANGELOG.md) lists everything.
+v0.3.1 is kman's first release. (Versions 0.1 and 0.2 were milestones, never tagged, and the v0.3.0 tag has no release.) It holds **Contain**: virtual keys, spend caps, address locks, allowlists, rate limits, expiry and a kill switch, in front of sealed credentials. It holds **the watching**: key places, the live event feed, the calling client, canary keys, incidents with their response loop, the location rules, Slack and webhook alerts (with soft-budget and expiry warnings), `kman scan`, and backup and restore. And it has **the dashboard**, the main way to use it: `kman dashboard` opens it, and [`kman demo`](docs/operator-guide/dashboard.md#try-it-first-kman-demo) shows it on fake data. The [changelog](CHANGELOG.md) lists everything.
 
 Still to come: the rate and spend baselines and their spike rules, auto-disable and dry-run, `kman detection test`, Discord and ntfy alerts, a kman rule among the default rules of gitleaks or trufflehog (today each needs [a config](docs/operator-guide/scan.md#other-secret-scanners)), and realtime support.
 
 kman is for people who run their own apps against LLM providers: a solo developer, a small team. It is **not** a hosted service, a multi-user system, or a defence against someone who already controls the machine it runs on. [The threat model](THREAT-MODEL.md) is explicit about what it protects and what it doesn't, and it draws on two security reviews: [of the core](docs/security-review-v0.1.0.md) and [of the dashboard](docs/security-review-v0.3.0.md).
+
+## Other ways in
+
+Everything the dashboard changes is also a [command](docs/cli.md). `kman tui` browses keys, exposure, audit activity and upstreams in a terminal, read-only.
 
 ## Documentation
 

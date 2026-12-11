@@ -64,7 +64,7 @@ const noOpen = "--no-open"
 // run runs the command in args. ctx is cancelled by SIGINT or SIGTERM.
 func run(ctx context.Context, args []string, s *sys) int {
 	if len(args) == 0 || slices.Equal(args, []string{noOpen}) {
-		return cli.Status(ctx, cliEnv(s), cli.StatusOptions{Footer: usageLine, NoOpen: len(args) == 1})
+		return cli.Status(ctx, cliEnv(s), cli.StatusOptions{Footer: usageLine, NoOpen: slices.Contains(args, noOpen)})
 	}
 	if cli.IsHelp(args[0]) {
 		writeHelp(s.stdout)

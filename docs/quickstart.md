@@ -62,9 +62,9 @@ kman checks the key, forwards the request to OpenAI with your real key, and pass
 
 ## See it
 
-Two commands open the [dashboard](operator-guide/dashboard.md), kman's web interface. Neither is part of the setup above: they stay in the foreground or open a browser.
+The [dashboard](operator-guide/dashboard.md) is kman's web interface. These open it:
 
-- **`kman dashboard`** opens your install's dashboard in your browser, signed in by a link that works once.
+- **`kman dashboard`** opens your install's dashboard in your browser, signed in by a link that works once. Plain `kman` at a terminal does too, after saying where the install stands.
 - **`kman demo`** runs a throwaway install with a mock upstream and fake data, a week of traffic already behind it and a leaked key to answer, and opens its dashboard. It is for seeing a leak found and answered before you trust kman with a real key. It touches nothing of your install, and stopping it with Ctrl+C deletes it.
 
 ## Cap it, watch it, kill it

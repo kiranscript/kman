@@ -21,8 +21,8 @@ type stage struct {
 	// page is the dashboard page to open from here, empty when this server
 	// serves no dashboard or has not answered.
 	page string
-	// there says what the next step does on page.
-	there string
+	// pageAction says what the next step does on page.
+	pageAction string
 	// ready says nothing is missing before an app can use kman.
 	ready bool
 }
@@ -44,9 +44,9 @@ type StatusOptions struct {
 // sign-in link.
 func Status(ctx context.Context, env Env, opts StatusOptions) int {
 	c := &call{env: env, name: "status", configDir: env.ConfigDir}
-	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	asked, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	st, cl := c.stage(ctx)
+	st, cl := c.stage(asked)
 	fmt.Fprintln(env.Stdout, st.where)
 	fmt.Fprintf(env.Stdout, "Next: %s\n", st.next)
 	for _, n := range st.notes {
@@ -54,9 +54,9 @@ func Status(ctx context.Context, env Env, opts StatusOptions) int {
 	}
 	printBinaryAge(c)
 	if cl != nil {
-		printUpdate(ctx, c, cl)
+		printUpdate(asked, c, cl)
 	}
-	printPrices(ctx, c, cl)
+	printPrices(asked, c, cl)
 	if opts.Footer != "" {
 		fmt.Fprintln(env.Stdout, opts.Footer)
 	}
@@ -69,6 +69,9 @@ func Status(ctx context.Context, env Env, opts StatusOptions) int {
 // openFromSummary does what kman dashboard --next page does. A failure is said
 // and does not fail the summary.
 func openFromSummary(ctx context.Context, env Env, page string) {
+	// Its own time: a slow server may have used up the summary's.
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
 	fmt.Fprintln(env.Stdout, "\nSigning you in to the dashboard (kman --no-open skips this):")
 	c := &call{env: env, name: "dashboard", args: []string{"--next", page}}
 	if err := cmdWebDashboard(ctx, c); err != nil {
@@ -162,7 +165,7 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 		if channels, err := cl.ListChannels(ctx); err == nil && len(channels.Channels) == 0 {
 			st.where += "\nNo alert channel: kman will not tell you about a leak."
 			st.next = "kman channel add ops --kind slack"
-			st.page, st.there = "/ui/alerts/new", "Add an alert channel there"
+			st.page, st.pageAction = "/ui/alerts/new", "Add an alert channel there"
 		}
 	}
 	if who.DashboardServed {
@@ -185,7 +188,7 @@ func (c *call) stage(ctx context.Context) (stage, *client) {
 // inDashboard takes the next step in the dashboard, with the terminal's
 // command for it underneath.
 func (s stage) inDashboard() stage {
-	s.notes = append([]string{"  " + s.there + ", or in the terminal: " + s.next}, s.notes...)
+	s.notes = append([]string{"  " + s.pageAction + ", or in the terminal: " + s.next}, s.notes...)
 	s.next = dashboardCommand(s.page)
 	return s
 }
@@ -205,7 +208,7 @@ const dashboardHome = "/ui/"
 func runningStage(upstreams []admin.Upstream, keys []admin.Key) stage {
 	if len(upstreams) == 0 {
 		return stage{where: "kman is running, with no upstream.", next: "kman upstream add openai --preset openai",
-			page: "/ui/upstreams/new", there: "Add an upstream there"}
+			page: "/ui/upstreams/new", pageAction: "Add an upstream there"}
 	}
 	withCredential := ""
 	for _, u := range upstreams {
@@ -218,7 +221,7 @@ func runningStage(upstreams []admin.Upstream, keys []admin.Key) stage {
 		u := upstreams[0]
 		return stage{where: "kman is running, but no upstream has a credential.",
 			next: "kman credential add <name> --upstream " + u.Name,
-			page: "/ui/upstreams/new/" + u.ID, there: "Give " + u.Name + " its credential there"}
+			page: "/ui/upstreams/new/" + u.ID, pageAction: "Give " + u.Name + " its credential there"}
 	}
 	usable := 0
 	for _, k := range keys {
@@ -228,10 +231,10 @@ func runningStage(upstreams []admin.Upstream, keys []admin.Key) stage {
 	}
 	if usable == 0 {
 		return stage{where: "kman is running, with no key that works.", next: "kman key create my-app --upstream " + withCredential,
-			page: "/ui/keys/new", there: "Create a key there"}
+			page: "/ui/keys/new", pageAction: "Create a key there"}
 	}
 	return stage{where: fmt.Sprintf("kman is ready: %s on %s.", count(usable, "working key"), count(len(upstreams), "upstream")),
-		next: "kman key list", page: dashboardHome, there: "Watch your keys there", ready: true}
+		next: "kman key list", page: dashboardHome, pageAction: "Watch your keys there", ready: true}
 }
 
 // count is n and a noun, plural if it needs to be.
