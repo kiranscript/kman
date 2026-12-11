@@ -169,7 +169,7 @@ func (s *Server) auditLines(ctx context.Context, entries []admin.AuditEntry) ([]
 
 // targets is what the entries of a log can be about, as it stands now.
 type targets struct {
-	keys, canaries map[string]string // id to name
+	keys, canaries map[string]string // id to name; a canary's is its label
 	upstreams      map[string]string // id to name
 	credentials    map[string]admin.Credential
 }
@@ -188,7 +188,7 @@ func (s *Server) readTargets(ctx context.Context) (targets, error) {
 		return t, err
 	}
 	for _, c := range canaries.Canaries {
-		t.canaries[c.ID] = c.Name
+		t.canaries[c.ID] = c.Label()
 	}
 	upstreams, err := s.auth.ListUpstreams(ctx)
 	if err != nil {
@@ -228,6 +228,10 @@ func (t targets) of(e admin.AuditEntry) auditTarget {
 	switch e.TargetKind {
 	case "key":
 		name, here := t.keys[e.TargetID]
+		// A key command, such as revoke, can be done to a canary.
+		if !here {
+			name, here = t.canaries[e.TargetID]
+		}
 		called(name)
 		if here {
 			out.path = keyPath(e.TargetID)

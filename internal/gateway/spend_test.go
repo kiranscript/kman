@@ -198,6 +198,9 @@ func TestAnUnpricedModelIsRefusedOnACappedKeyWithTheCommandThatFixesIt(t *testin
 	s := spendingBehind(t, up, `{"monthly_cap_micro":1000000}`)
 	resp, body := s.chat(`{"model":"gpt-9"}`)
 	wantRefusal(t, resp, body, 403, "unknown_model_price")
+	if !strings.Contains(body, "--max-output <tokens>") {
+		t.Errorf("the command's placeholders are escaped, which nobody reading curl's output can type: %s", body)
+	}
 	var e openAIError
 	json.Unmarshal([]byte(body), &e)
 	for _, want := range []string{"gpt-9", "mock", "kman price set gpt-9 --upstream mock --input", "--output", "--max-output"} {
@@ -267,6 +270,19 @@ func TestACapIsEnforcedBeforeTheRequestReachesTheUpstream(t *testing.T) {
 	resp, body := s.chat(chatBody())
 	wantRefusal(t, resp, body, 403, "spend_cap_reached")
 	up.none(t)
+}
+
+// A cap smaller than one request's reservation refuses the first request, with
+// nothing spent: the message must not say the cap was reached (#225).
+func TestAFirstRequestOverTheCapIsNotSaidToHaveReachedIt(t *testing.T) {
+	up := newRecording()
+	s := spendingBehind(t, reporting{up}, `{"daily_cap_micro":100}`)
+	resp, body := s.chat(chatBody())
+	wantRefusal(t, resp, body, 403, "spend_cap_reached")
+	up.none(t)
+	if want := `"This request would take the virtual key over its spend cap."`; !strings.Contains(body, want) {
+		t.Errorf("body = %s, want the message %s", body, want)
+	}
 }
 
 func TestRegression_F3_ACapAddedAfterSpendingCountsWhatWasSpent(t *testing.T) { // F3, through the gateway

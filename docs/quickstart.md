@@ -27,10 +27,25 @@ What each line does:
 2. **`kman init`** asks nothing. It writes `kman.yaml` and a master key (`0600`) to `~/.config/kman/`, creates the data directory `~/.local/share/kman/`, and prints the **owner admin token** once. It also saves that token to `~/.config/kman/credentials.json` (`0600`), so the commands on this machine can use it. **Back up `master.key` apart from the data directory**: without it nothing in the data directory can be decrypted.
 3. **`kman serve`** starts kman. The proxy listens on `127.0.0.1:8080` and the admin API on `127.0.0.1:8081`, and both stay on your machine.
 4. **`kman upstream add openai --preset openai`** adds OpenAI as an upstream, and asks for your real OpenAI API key. Type or paste it; nothing is echoed. kman seals it under the master key and never shows it again.
-5. **`kman key create my-app --upstream openai`** makes a virtual key for an app. It prints the key once, with a ready-made `export OPENAI_API_KEY=kmn_…` line. **Copy it now**: kman stores only a hash and cannot show it again. The key expires in 90 days by default (`--ttl` changes that).
-6. **`export OPENAI_BASE_URL=…`** points the OpenAI SDK at kman. Paste the `export OPENAI_API_KEY=…` line from the previous step too. Any code that uses the official OpenAI SDKs now talks to kman, with the virtual key in place of the real one and no other change. [SDKs](sdks.md) has snippets for curl, Python and Node, and for Anthropic.
+5. **`kman key create my-app --upstream openai`** makes a virtual key for an app. It prints the key once, with ready-made `export OPENAI_API_KEY=kmn_…` and `export OPENAI_BASE_URL=…` lines. **Copy them now**: kman stores only a hash and cannot show it again. The key expires in 90 days by default (`--ttl` changes that).
+6. **Paste the two `export` lines** from the previous step. `OPENAI_BASE_URL` points the OpenAI SDK at kman; if your app runs on another machine, use the address it reaches kman at in place of `127.0.0.1`. Any code that uses the official OpenAI SDKs now talks to kman, with the virtual key in place of the real one and no other change. [SDKs](sdks.md) has snippets for curl, Python and Node, and for Anthropic.
 
-Plain `kman`, with no arguments, says where the install stands and names the next command at every stage. After the last step it says `kman is ready`.
+Plain `kman`, with no arguments, says where the install stands and names the next command at every stage. An open incident comes first: it names the most severe one and the command that opens it (`kman dashboard --next /ui/incidents/N`, or `kman incident show N` when this server serves no dashboard). After the last step it says `kman is ready`, and that no alert channel exists yet.
+
+## Get told
+
+kman records a leak, but with no [alert channel](operator-guide/alerts.md) it **tells nobody**. Add one now. For Slack, [make an incoming webhook](https://api.slack.com/messaging/webhooks) and paste its address when asked:
+
+<!-- quickstart-told:begin -->
+
+```sh
+kman channel add ops --kind slack
+kman channel test ops
+```
+
+<!-- quickstart-told:end -->
+
+The address is a secret: it is not echoed, kman seals it, and nothing shows it again. `channel test` sends one test alert, so you know it arrives. No Slack? `--kind webhook` posts signed JSON to any `https` address of yours, which can pass it on. The same can be done in the dashboard, under **Needs attention → Alert channels**.
 
 ## Use it
 
@@ -74,7 +89,7 @@ More on keys, caps, allowlists and rate limits is in [Policy](policy.md).
 |---|---|
 | `kman is not running` | `kman serve` is not running. Start it in another terminal. |
 | `kman: command not found` | `install.sh` told you where it put `kman`; add that directory to your `PATH`. |
-| `invalid_key` (401) | The app is not sending the virtual key `kman key create` printed, or the key is mistyped. |
+| `invalid_key` (401) | The app is not sending the virtual key `kman key create` printed, or the key is mistyped. The message says if no key arrived, or if it was not a kman key at all: often the provider's own key, left in `OPENAI_API_KEY` when only the base URL was changed. |
 | `upstream_unavailable` (502) | kman could not reach the upstream. Check the machine's network. |
 | An error from OpenAI itself | The real key you entered is wrong. Replace it with `kman credential update openai`. |
 

@@ -26,7 +26,7 @@ Put those lines where you said. The key is never shown again: not by `canary lis
 | `mcp` | an `mcpServers` block with an `env` object, to merge into an MCP client's config |
 | `ci` | `gh secret set OPENAI_API_KEY --body kmn_…`, for GitHub Actions; other CI systems take the same name and value |
 
-- `--planted <where>` is required. An alert says it, so write what you will want to read when you are woken: "the deploy repo's .env", "the staging runner's secrets".
+- `--planted <where>` is required. An alert says it, so write what you will want to read when you are woken: "the deploy repo's .env", "the staging runner's secrets". A canary with no name is shown by this text (its first 60 characters) in the dashboard, `kman incidents`, `kman incident show` and `kman events`; commands still take its id.
 - `--var` sets the variable the snippet uses (default `OPENAI_API_KEY`). A thief looks for keys by name, so use the name the real key has where you plant it: `ANTHROPIC_API_KEY` in an Anthropic project.
 - `--base-url` adds kman's URL to the snippet, as the SDK's `OPENAI_BASE_URL` for `OPENAI_API_KEY`. A canary fires only when it reaches kman, and a thief who finds the key alone does not know where kman is, so either plant it beside the real base URL, or give it here.
 - `--tag` labels it, and `--ignore` is the [ignore list](#your-own-scanners).
@@ -50,7 +50,7 @@ Under **Keys**, **Canaries** (`/ui/keys/canaries`) lists every canary with where
 
 The form's address starts as kman's proxy as the server itself reaches it, with `/v1`, which on a default install only that machine can reach. **Replace it with an address a thief could reach**, as for `--base-url`, or empty it; for `ANTHROPIC_API_KEY`, leave off the `/v1`.
 
-A canary's page shows what it recorded, arms it again once it has fired, and revokes it (you type its name). To change where it is planted, its tags or its ignore list, use `kman canary update`.
+A canary's page shows what it recorded, arms it again once it has fired, and revokes it (you type its name, or its id when it has none). To change where it is planted, its tags or its ignore list, use `kman canary update`.
 
 ## When it fires
 

@@ -10,4 +10,7 @@ const (
 	RuleNewClient  = "new_client"
 	// RuleCanary is raised by every use of a canary key.
 	RuleCanary = "canary"
+	// RuleRetiredSecret is raised by the use of a secret that a rotation
+	// replaced.
+	RuleRetiredSecret = "retired_secret"
 )

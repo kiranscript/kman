@@ -174,6 +174,14 @@ func init() {
 		review(b, full)
 		b.until("the review", `document.querySelector('.pane-body [data-confirm]')`)
 	})
+	// The cap the form started with is left out where kman cannot price.
+	at("new-key-review-unpriced-upstream", func(b *browser) {
+		aPage(b, newKeyPath, func(d *live) { d.upstream("github"); d.upstream("openai") })
+		b.settled()
+		b.run(`const s = document.querySelector('#new-key-credential'); s.value = [...s.options].find((o) => o.textContent === 'github').value`)
+		b.click(`.key-form button[type="submit"]`)
+		b.until("the review", `document.querySelector('.pane-body [data-confirm]')`)
+	})
 	created := func(b *browser) {
 		review(b, full)
 		b.confirming()

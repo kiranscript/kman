@@ -42,7 +42,8 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 Set up an install: the config, the master key, the data directory and the owner admin token.
 
 ```
-usage: kman init [flags]
+usage: kman init [--config-dir dir] [--data-dir dir] [--key-source file|systemd-creds|passphrase|env] [--proxy-listen addr] [--admin-listen addr] [--allow-plain-http] [--no-save-token]
+Set up an install: the config, the master key, the data directory and the owner admin token.
   -admin-listen string
     	the admin listener, host:port or unix:/path (default $KMAN_ADMIN_LISTEN, else 127.0.0.1:8081)
   -allow-debug
@@ -66,7 +67,8 @@ usage: kman init [flags]
 Run the proxy and the admin API.
 
 ```
-usage: kman serve [flags]
+usage: kman serve [--config-dir dir] [--allow-debug]
+Run the proxy and the admin API.
   -allow-debug
     	skip the process hardening that keeps the master key out of core dumps and debuggers
   -config-dir string
@@ -146,10 +148,11 @@ usage: kman geoip update [--config-dir dir] [--source url]
 Find kman keys in files, offline, and say which key each is.
 
 ```
-usage: kman scan [--json] <path>...
+usage: kman scan [--json] [<path>...]
 
-Looks for kman keys in files, and in a directory's files and subdirectories. A path of - reads standard input,
-so `git log -p | kman scan -` searches history. It works offline, with no server and no login.
+Looks for kman keys in files, and in a directory's files and subdirectories: the current directory if no path
+is given. A path of - reads standard input, so `git log -p | kman scan -` searches history. It works offline,
+with no server and no login.
 
 A match is confirmed by its checksum, and a secret is never printed: a finding is the file, the line and the key id.
 Exit codes: 0 nothing found, 3 a key was found, 1 an error or a file it could not read.
@@ -361,7 +364,7 @@ Show, acknowledge or resolve an incident, or say this was me.
 ```
 usage: kman incident show <id> [--json]
 
-Shows an incident: its key, state, severity and rules, each detection with what it saw, and the actions taken, which are its timeline. It also lists the places the incident saw, which kman incident this-was-me can add as known sources.
+Shows an incident: its key, state, severity and rules, each detection with what it saw, and the actions taken, which are its timeline. It also lists the places the incident saw, which kman incident this-was-me can add as known sources, and ends with the steps still to take, numbered, each with its command: the dashboard's response checklist.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -json
@@ -373,7 +376,7 @@ Shows an incident: its key, state, severity and rules, each detection with what 
 ```
 usage: kman incident ack <id> [--json]
 
-Acknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does.
+Acknowledges an incident: its repeats stop alerting, and an escalation (a higher severity or a new rule) still does. A canary is different: acknowledging does not quiet it, and its further uses still alert, at most once every 10 minutes.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -json
@@ -1144,7 +1147,7 @@ Sends one test alert to the channel now, whatever its minimum severity.
 ```
 usage: kman channel rm <name> [--json]
 
-Removes the channel, wipes its address, and gives up the alerts still waiting for it.
+Tells the channel that it is being removed, then removes it, wipes its address, and gives up the alerts still waiting for it.
   -config-dir string
     	the config directory holding the credentials file (default "$HOME/.config/kman")
   -json

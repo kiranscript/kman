@@ -15,7 +15,7 @@ The non-secret handle inside a virtual key, used to look it up and to refer to i
 _Avoid_: Key name (a name is a separate, operator-chosen label)
 
 **Canary key**:
-A virtual key whose only purpose is to raise an alert when anyone uses it. Nothing in the key itself distinguishes it from a standard virtual key. It has no credential, so it forwards nothing, and it never expires. An operator plants it where a leak would find it and records where, and it is **armed** until it is used and **fired** after, until it is reset.
+A virtual key whose only purpose is to raise an alert when anyone uses it. Nothing in the key itself distinguishes it from a standard virtual key. It has no credential, so it forwards nothing, and it never expires. An operator plants it where a leak would find it and records where, and it is **armed** until it is used and **fired** after, until it is reset. A name is optional: a canary with none is called by where it was planted.
 _Avoid_: Honeytoken, decoy key, canary token
 
 **Ignore list**:
@@ -154,7 +154,10 @@ _Avoid_: TTL (that is the default expiry, not the limit)
 A virtual key whose settings or state would make a leak more costly: open to any address, without a spend cap, close to its cap, or about to expire. Only a key that can be used is at risk, and one on an upstream kman does not meter is not without a cap, since a cap would refuse its every request.
 
 **Retired secret**:
-A virtual key's old secret after its grace period has ended. It no longer works. kman keeps its hash for 30 days so that a later use can be recognised; the rule that would report one (SPEC §10, "Retired secret used") is not built yet.
+A virtual key's old secret after its grace period has ended. It no longer works. kman keeps its hash for 30 days, and a use of it in that time raises the detection `retired_secret` on the key's incident: high, or critical when the rotation that replaced it answered an incident.
+
+**Without the secret**:
+A refused request that named a key's id with a secret that does not work for it. A key id is not a secret, so kman records the request against the key and learns nothing from where it came.
 
 ### Detection
 
@@ -206,7 +209,7 @@ _Avoid_: Notification, detection
 An alert about lifecycle news rather than a change or a use: a soft budget crossed, a month on course to pass its limit, a key about to expire, or an upstream that refused kman's credential. A channel takes warnings only if its lifecycle toggle is on.
 
 **Channel**:
-Where alerts are sent: a Slack address or a signed webhook, with the lowest severity it takes. Its address is sealed like a credential and never shown again.
+Where alerts are sent: a Slack address or a signed webhook, with the lowest severity it takes. Its address is sealed like a credential and never shown again. The dashboard calls it an alert channel.
 _Avoid_: Destination, integration, sink
 
 **Alert outbox**:

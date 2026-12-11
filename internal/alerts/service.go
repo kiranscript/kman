@@ -204,11 +204,7 @@ func (s *Service) enqueue(tx *store.Tx, a Alert) (queued int, err error) {
 // takes reports whether channel c is meant to get alert a: it is at or above
 // the channel's minimum severity, and a warning only if the channel takes them.
 func takes(c store.AlertChannel, a Alert) bool {
-	min, err := ParseSeverity(c.MinSeverity)
-	if err != nil {
-		min = Medium // a minimum this kman does not know is the default, not "everything"
-	}
-	if a.Severity < min {
+	if !c.Takes(store.Severity(a.Severity.String())) {
 		return false
 	}
 	return !a.Warning || c.LifecycleAlerts

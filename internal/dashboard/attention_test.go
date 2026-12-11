@@ -170,6 +170,7 @@ func TestNeedsAttentionListsIncidentsMostSevereFirstThenKeysAtRiskThenResolved(t
 		[]string{incidentRowID(critical), "decoy", "Canary planted at the deploy repo's .env", "Critical", "Open"},
 		[]string{incidentRowID(high), "web", "New country, new client", "2 detections", "High", "Acknowledged"},
 		[]string{incidentRowID(low), "api", "New network", "1 detection", "Low", "Open"},
+		[]string{"alerts-off"},
 		[]string{"group-risk", "Keys at risk"},
 		[]string{"key-" + worker.Key.ID, "worker", "Open to any address", "No spend cap", "At risk"},
 		[]string{"key-" + near.Key.ID, "batch", "91% of its daily cap"},
@@ -195,6 +196,7 @@ func TestNothingToAttendToSaysWhatIsWatched(t *testing.T) {
 	d.spends(a.Key.ID, 1_230_000, 5_000_000)
 	d.spends(b.Key.ID, 770_000, 770_000)
 	d.canary("decoy", "a wiki page") // not a key of any app's
+	d.channel("ops", "")
 	o := d.operator()
 
 	page := o.get("/ui/").body
@@ -256,6 +258,7 @@ func TestTheGaugeCountsAKeyAtRiskWithAnOpenIncident(t *testing.T) {
 // Before there is an upstream, the home page welcomes instead (upstreams_test.go).
 func TestAnInstallWithNoKeySaysWhatToDoFirst(t *testing.T) {
 	d := serveDashboard(t)
+	d.channel("ops", "")
 	d.upstream("openai")
 	page := d.operator().get("/ui/").body
 	checkRows(t, page, []string{"all-clear", "No key to watch yet", "Add an upstream, then create a key for your app."})

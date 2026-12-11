@@ -127,7 +127,7 @@ func channelTest(ctx context.Context, c *call) error {
 }
 
 func channelRm(ctx context.Context, c *call) error {
-	fs := c.flags("channel rm <name> [--json]\n\nRemoves the channel, wipes its address, and gives up the alerts still waiting for it.", true)
+	fs := c.flags("channel rm <name> [--json]\n\nTells the channel that it is being removed, then removes it, wipes its address, and gives up the alerts still waiting for it.", true)
 	pos, err := c.parse(fs, 1, 1)
 	if err != nil {
 		return err

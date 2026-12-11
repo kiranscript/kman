@@ -78,6 +78,18 @@ func TestACanaryOpensAnIncidentThatIsAcknowledgedAndResolvedByCLI(t *testing.T) 
 		t.Errorf("the alert holds the secret:\n%s", alert.body)
 	}
 
+	// The server's own log tells of the leak (#219), once, with no address.
+	const opened = `level=ERROR msg="incident opened" id=1 severity=critical rule=canary key=decoy dashboard=/ui/incidents/1`
+	logs := p.s.logs.String()
+	if n := strings.Count(logs, opened); n != 1 {
+		t.Errorf("the log holds the line %d times:\n%s", n, logs)
+	}
+	for _, line := range strings.Split(logs, "\n") {
+		if strings.Contains(line, "incident opened") && strings.Contains(line, "127.0.0.1") {
+			t.Errorf("the line gives out the client address: %s", line)
+		}
+	}
+
 	// More uses are counted on the one incident; none of them is a second incident.
 	use()
 	use()
@@ -98,6 +110,12 @@ func TestACanaryOpensAnIncidentThatIsAcknowledgedAndResolvedByCLI(t *testing.T) 
 	}
 	if strings.Contains(show, "127.0.0.1") {
 		t.Errorf("incident show gave out the client address:\n%s", show)
+	}
+	// It ends with the steps still to take (#229), a canary's with where to look.
+	for _, want := range []string{"Next:\n  1. kman incident ack 1\n", "the deploy repo's .env. Replace every other secret kept there.", "kman incident resolve 1 --as confirmed"} {
+		if !strings.Contains(show, want) {
+			t.Errorf("incident show lacks %q:\n%s", want, show)
+		}
 	}
 
 	p.h.mustRun(t, "incident", "ack", "1")

@@ -222,3 +222,28 @@ func TestUpstreamIDsArePrefixedAndRandom(t *testing.T) {
 		t.Errorf("two upstreams share id %q", a.ID)
 	}
 }
+
+// What a transaction asks to be done after it commits is done once it has, and
+// never for one that rolled back.
+func TestAfterCommitRunsOnlyForATransactionThatCommitted(t *testing.T) {
+	s := open(t)
+	var ran []string
+	err := s.Do(context.Background(), func(tx *store.Tx) error {
+		tx.AfterCommit(func() { ran = append(ran, "rolled back") })
+		return errors.New("fail")
+	})
+	if err == nil || len(ran) != 0 {
+		t.Fatalf("err = %v, ran = %v: a rolled-back transaction must call nothing", err, ran)
+	}
+	do(t, s, func(tx *store.Tx) error {
+		tx.AfterCommit(func() { ran = append(ran, "first") })
+		tx.AfterCommit(func() { ran = append(ran, "second") })
+		if len(ran) != 0 {
+			t.Errorf("ran %v before the commit", ran)
+		}
+		return nil
+	})
+	if len(ran) != 2 || ran[0] != "first" || ran[1] != "second" {
+		t.Errorf("ran = %v, want first then second", ran)
+	}
+}

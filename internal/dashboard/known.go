@@ -77,7 +77,7 @@ func sourceFor(k knownSource) string {
 	if k.Scope == "" {
 		return "every key"
 	}
-	return "the key " + keyLabel(k.KeyName, k.Scope)
+	return "the key " + admin.KeyLabel(k.KeyName, "", k.Scope)
 }
 
 func removeSourceConfirmation(k knownSource) confirmation {

@@ -21,7 +21,8 @@ type KeyPlaces struct {
 	// NetworksWithheld says network places were left out: a network is a
 	// client's /24 or /64, which identifies a person or an office, so the admin
 	// API gives them out only with expose_client_addresses on.
-	NetworksWithheld bool `json:"networks_withheld,omitempty" doc:"Network places were left out because expose_client_addresses is off."`
+	NetworksWithheld bool  `json:"networks_withheld,omitempty" doc:"Network places were left out because expose_client_addresses is off."`
+	GeoIP            GeoIP `json:"geoip" doc:"Which GeoIP databases kman has. Without one, a key has no country or AS places."`
 }
 
 // Place is one place a key has been used from: a country, an autonomous system,
@@ -38,6 +39,8 @@ type Place struct {
 	LastSeen  time.Time `json:"last_seen"`
 	Requests  int64     `json:"requests" doc:"Requests kman forwarded from here, and realtime sessions."`
 	Refused   int64     `json:"refused" doc:"Requests kman refused from here."`
+	// WithoutSecret is part of Refused.
+	WithoutSecret int64 `json:"without_secret,omitempty" doc:"How many of the refused requests named the key without a working secret. Anyone who knows the key id can send those, so they show nothing about where the key is used from."`
 	// Known is empty for most places.
 	Known []SourceMatch `json:"known,omitempty" doc:"The known sources that apply to the key and name this place: a country, ASN or client source of this value, or a CIDR source that holds all of this network. None applies to a canary."`
 }
@@ -51,7 +54,7 @@ func (s *Service) Places(ctx context.Context, req PlaceQuery) (KeyPlaces, error)
 	default:
 		return KeyPlaces{}, errorf(CodeInvalid, "kind %q is not one of country, asn, network or client", req.Kind)
 	}
-	out := KeyPlaces{KeyID: req.ID, Places: []Place{}}
+	out := KeyPlaces{KeyID: req.ID, Places: []Place{}, GeoIP: s.geoIP()}
 	err := s.read(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {
@@ -79,7 +82,7 @@ func (s *Service) Places(ctx context.Context, req PlaceQuery) (KeyPlaces, error)
 			}
 			out.Places = append(out.Places, Place{
 				Kind: p.Kind, Value: p.Value, Other: p.Value == store.PlaceOther, Label: p.Label,
-				FirstSeen: p.FirstSeen, LastSeen: p.LastSeen, Requests: p.Count, Refused: p.Blocked,
+				FirstSeen: p.FirstSeen, LastSeen: p.LastSeen, Requests: p.Count, Refused: p.Blocked, WithoutSecret: p.Unproven,
 				Known: naming(sources, p.Kind, p.Value),
 			})
 		}

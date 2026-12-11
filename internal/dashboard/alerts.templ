@@ -1,0 +1,188 @@
+package dashboard
+
+// alertsButton leads to the alert channels from the head of Needs attention.
+templ alertsButton() {
+	<a class="button" href={ link(alertsPath) } hx-get={ link(alertsPath) } hx-target="#pane" hx-push-url="true">Alert channels</a>
+}
+
+templ addChannelButton(primary bool) {
+	<a class={ "button", templ.KV("button-primary", primary) } href={ link(newChannelPath) } hx-get={ link(newChannelPath) } hx-target="#pane" hx-push-url="true">Add a channel</a>
+}
+
+templ alertsPane(p *alertsPage) {
+	@paneHeader(paneHead{title: "Alert channels", meta: words("Where kman tells you about a leak. Without one it only records it."), actions: addChannelButton(true)})
+	if p.refused != nil {
+		@refusal(*p.refused)
+	}
+	<div class="channels-page">
+		// Not a live region: an open confirmation is never drawn again.
+		if c, ok := p.channel(p.asked); ok {
+			@inlineConfirm(p.confirmation(c))
+		}
+		@liveRegion("channels", channelList(p.channels))
+	</div>
+}
+
+templ channelList(channels []channel) {
+	if len(channels) == 0 {
+		<div class="callout tone-warn">
+			@icon(iconHigh)
+			<p><strong>Alerts are off: no channel.</strong> kman will tell nobody about a leak. Add a Slack incoming webhook, or a signed webhook of your own.</p>
+		</div>
+		@command(cmdAddChannel())
+	} else {
+		<ul class="channels">
+			for _, c := range channels {
+				<li class="channel">
+					<h2>
+						@untrusted(c.Name)
+					</h2>
+					<p>
+						{ kindName(c.Kind) } to
+						<code>
+							@untrusted(c.Host)
+						</code>
+					</p>
+					<p>
+						{ takesWords(c.MinSeverity) }
+						if c.LifecycleAlerts {
+							{ " · with spend and lifecycle warnings" }
+						}
+					</p>
+					if c.Pending > 0 || c.Failed > 0 {
+						<p>{ counted(c.Pending, "alert") } waiting, { counted(c.Failed, "alert") } given up.</p>
+					}
+					if c.LastError != "" {
+						<p class="channel-error">
+							@icon(iconHigh)
+							<span>
+								Last failure:
+								@untrusted(c.LastError)
+							</span>
+						</p>
+					}
+					<div class="actions">
+						@channelAction(c, testAction, "Send a test alert…")
+						@channelAction(c, removeAction, "Remove…")
+					</div>
+				</li>
+			}
+		</ul>
+		<p class="footnote">An address is never shown again, only its host.</p>
+		@command(cmdListChannels())
+	}
+}
+
+templ channelAction(c channel, action, label string) {
+	<a class="button" href={ link(channelPath(c.ID, action)) } hx-get={ link(channelPath(c.ID, action)) } hx-target="#pane" hx-push-url="true" aria-label={ label + " " + visible(c.Name) }>{ label }</a>
+}
+
+templ newChannelPane(body templ.Component) {
+	@paneHeader(paneHead{title: "New alert channel", meta: words("Where kman sends word of a leak.")})
+	@body
+}
+
+// channelFormBody is the form of a new channel. It does not ask for the address:
+// the confirmation does.
+templ channelFormBody(f *channelForm) {
+	<form class="key-form" hx-post={ link(newChannelPath) } hx-target="#pane" method="post" action={ link(newChannelPath) } novalidate>
+		<input type="hidden" name="step" value="review"/>
+		if len(f.problems) > 0 {
+			<p class="form-problem" role="alert" data-form-problem tabindex="-1">Nothing was added. Correct what is marked below.</p>
+		}
+		<div class="field">
+			<label for="channel-name">Name</label>
+			<p class="field-help" id="channel-name-help">For you to know it by: small letters, digits, dots, hyphens and underscores, such as ops.</p>
+			<input
+				id="channel-name"
+				name="name"
+				type="text"
+				value={ f.name }
+				maxlength="63"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				aria-describedby={ describedBy("channel-name", f.problems["name"], true) }
+				if f.problems["name"] != "" {
+					aria-invalid="true"
+				}
+			/>
+			@fieldProblem("channel-name", f.problems["name"])
+		</div>
+		<div class="field">
+			<label for="channel-kind">Kind</label>
+			<p class="field-help" id="channel-kind-help">Slack takes an incoming-webhook address. A signed webhook is any address of yours, which can pass the alert on.</p>
+			<select
+				id="channel-kind"
+				name="kind"
+				aria-describedby={ describedBy("channel-kind", f.problems["kind"], true) }
+				if f.problems["kind"] != "" {
+					aria-invalid="true"
+				}
+			>
+				for _, k := range channelKinds {
+					<option value={ k.value } selected?={ k.value == f.kind }>{ k.label }</option>
+				}
+			</select>
+			@fieldProblem("channel-kind", f.problems["kind"])
+		</div>
+		<div class="field">
+			<label for="channel-min_severity">What it takes</label>
+			<p class="field-help" id="channel-min_severity-help">A leak is high or critical. Medium also tells you of changes made to your keys.</p>
+			<select
+				id="channel-min_severity"
+				name="min_severity"
+				aria-describedby={ describedBy("channel-min_severity", f.problems["min_severity"], true) }
+				if f.problems["min_severity"] != "" {
+					aria-invalid="true"
+				}
+			>
+				for _, m := range channelSeverities {
+					<option value={ m.value } selected?={ m.value == f.minSeverity }>{ m.label }</option>
+				}
+			</select>
+			@fieldProblem("channel-min_severity", f.problems["min_severity"])
+		</div>
+		<label class="switch">
+			<input type="checkbox" name="warnings" value="on" checked?={ f.warnings }/>
+			<span>Also send spend and lifecycle warnings</span>
+		</label>
+		<div class="actions">
+			<button type="submit" class="button button-primary">Review</button>
+			<a class="button" href={ link(alertsPath) } hx-get={ link(alertsPath) } hx-target="#pane" hx-push-url="true">Cancel</a>
+		</div>
+		<p class="footnote">Nothing is added until you have reviewed it. The address is asked for there.</p>
+	</form>
+}
+
+// channelFields carry the form through its confirmation, and ask for the
+// address, which is never sent back to the page.
+templ channelFields(f *channelForm) {
+	<input type="hidden" name="step" value="create"/>
+	<input type="hidden" name="name" value={ f.name }/>
+	<input type="hidden" name="kind" value={ f.kind }/>
+	<input type="hidden" name="min_severity" value={ f.minSeverity }/>
+	if f.warnings {
+		<input type="hidden" name="warnings" value="on"/>
+	}
+	<div class="field">
+		<label for="channel-url">Address</label>
+		<p class="field-help" id="channel-url-help">
+			if f.kind == "slack" {
+				Paste the incoming-webhook address Slack gave you. It is a secret: kman seals it.
+			} else {
+				The address to send to: https, or http to this machine. kman seals it.
+			}
+		</p>
+		<input
+			id="channel-url"
+			name="url"
+			type="password"
+			autocomplete="off"
+			autocapitalize="off"
+			spellcheck="false"
+			data-secret-field
+			aria-describedby="channel-url-help"
+		/>
+	</div>
+}

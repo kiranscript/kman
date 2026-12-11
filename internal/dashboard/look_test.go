@@ -15,7 +15,7 @@ import (
 // other states differ from these by what they show, not by how they are laid
 // out, and are read wide and narrow.
 var atTabletWidth = []string{"gallery", "attention", "incident", "keys", "key", "key-canary", "key-edit", "new-key", "canaries", "canary-armed", "canary-new",
-	"known-sources", "known-source-new", "prices", "upstreams", "upstream", "new-upstream", "setup-key", "feed", "audit", "first-run", "demo-first-screen",
+	"known-sources", "known-source-new", "prices", "upstreams", "upstream", "new-upstream", "setup-key", "feed", "audit", "first-run", "demo-first-screen", "alerts", "alert-channel-new", "failed-alerts",
 	"failed-attention", "failed-incident", "failed-prices", "failed-keys", "failed-key", "failed-edit-form", "failed-canary", "failed-new-key", "failed-canaries",
 	"failed-known-sources", "failed-upstreams", "failed-upstream", "failed-connect-a-provider", "failed-feed", "failed-audit"}
 

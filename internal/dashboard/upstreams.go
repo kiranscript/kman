@@ -101,7 +101,7 @@ func (s *Server) readProviders(ctx context.Context) (providers, error) {
 			}
 		}
 		slices.SortStableFunc(c.keys, func(a, b admin.Key) int {
-			return strings.Compare(keyLabel(a.Name, a.ID), keyLabel(b.Name, b.ID))
+			return strings.Compare(admin.KeyLabel(a.Name, "", a.ID), admin.KeyLabel(b.Name, "", b.ID))
 		})
 		p.all = append(p.all, c)
 	}

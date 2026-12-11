@@ -98,6 +98,10 @@ type Options struct {
 	// of events raises across all its keys. Default the constant of that name.
 	MaxDetectionGroupsPerBatch int
 	Log                        *slog.Logger // defaults to discarding
+	// KeyLabel is what a key is called in the log line for an incident, as a
+	// person is shown it (admin.KeyLabel, which detect does not import). Nil is
+	// the key's name, or its id for a key with none.
+	KeyLabel func(tx *store.Tx, keyID string) (string, error)
 }
 
 // Engine runs the incident state machine: one unresolved incident per key,
@@ -207,6 +211,19 @@ func (e *Engine) RaiseGroup(tx *store.Tx, ds []Detection) ([]Outcome, error) {
 			best = i
 		}
 	}
+	// The log says it once, for the worst of what opened or escalated the incident
+	// (a silent detection, a canary's, is logged though its alert is its own).
+	worst := -1
+	for i, d := range ds {
+		if outs[i].Change != Repeated && (worst < 0 || d.Severity.Rank() > ds[worst].Severity.Rank()) {
+			worst = i
+		}
+	}
+	if worst >= 0 {
+		if err := e.logAfterCommit(tx, outs[worst].Change, outs[len(outs)-1].Incident, ds[worst].Rule); err != nil {
+			return nil, err
+		}
+	}
 	if best >= 0 && e.o.Alerts != nil {
 		if err := e.o.Alerts.AlertIncident(tx, string(outs[best].Change), outs[len(outs)-1].Incident, outs[best].Detection); err != nil {
 			return nil, err
@@ -306,12 +323,53 @@ func (e *Engine) raise(tx *store.Tx, d Detection, grouped bool) (Outcome, error)
 	if err := e.audit(tx, at, "incident."+map[Change]string{Opened: "open", Escalated: "escalate"}[change], inc, d.Rule); err != nil {
 		return Outcome{}, err
 	}
+	if !grouped {
+		if err := e.logAfterCommit(tx, change, inc, d.Rule); err != nil {
+			return Outcome{}, err
+		}
+	}
 	if !d.Silent && !grouped && e.o.Alerts != nil {
 		if err := e.o.Alerts.AlertIncident(tx, string(change), inc, row); err != nil {
 			return Outcome{}, err
 		}
 	}
 	return out, nil
+}
+
+// logAfterCommit has the log say that an incident opened or escalated, once the
+// transaction has committed: the log is where someone running kman serve in a
+// terminal, or reading journald, learns of a leak. A transaction that rolls back
+// says nothing, and the line names no client address, which is personal data
+// (ADR 0010); the incident's page has it for whoever turned that on.
+func (e *Engine) logAfterCommit(tx *store.Tx, change Change, inc store.Incident, rule string) error {
+	label, err := e.keyLabel(tx, inc.KeyID)
+	if err != nil {
+		return err
+	}
+	level := slog.LevelWarn
+	if inc.Severity == store.SeverityCritical {
+		level = slog.LevelError
+	}
+	tx.AfterCommit(func() {
+		e.o.Log.Log(context.Background(), level, "incident "+string(change), "id", inc.ID, "severity", string(inc.Severity), "rule", rule,
+			"key", label, "dashboard", "/ui/incidents/"+strconv.FormatInt(inc.ID, 10))
+	})
+	return nil
+}
+
+// keyLabel is what the log calls the key.
+func (e *Engine) keyLabel(tx *store.Tx, keyID string) (string, error) {
+	if e.o.KeyLabel != nil {
+		return e.o.KeyLabel(tx, keyID)
+	}
+	k, err := tx.Key(keyID)
+	switch {
+	case err == nil && k.Name != "":
+		return k.Name, nil
+	case err == nil || errors.Is(err, store.ErrNotFound):
+		return keyID, nil
+	}
+	return "", err
 }
 
 // audit appends an entry for a change the engine made, by system:detect, with

@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 )
@@ -54,7 +55,7 @@ var meanings = map[code]meaning{
 	codeAddressNotAllowed:   {http.StatusForbidden, kindPermission, "This virtual key may not be used from this address."},
 	codeUnmeteredRequest:    {http.StatusForbidden, kindPermission, "This virtual key may send only requests kman can meter."},
 	codeUnknownModelPrice:   {http.StatusForbidden, kindPermission, "kman has no price for this model."},
-	codeSpendCapReached:     {http.StatusForbidden, kindPermission, "This virtual key has reached its spend cap."},
+	codeSpendCapReached:     {http.StatusForbidden, kindPermission, "This request would take the virtual key over its spend cap."},
 	codeRequestTooLarge:     {http.StatusRequestEntityTooLarge, kindInvalidRequest, "The request body is over kman's limit."},
 	codeRateLimited:         {http.StatusTooManyRequests, kindRateLimit, "This virtual key is over its rate limit."},
 	codeUpstreamUnavailable: {http.StatusBadGateway, kindServer, "kman could not get an answer from the upstream."},
@@ -73,19 +74,54 @@ type wireErrorBody struct {
 	Code    code    `json:"code"`
 }
 
-// writeError answers with c's error. An empty message means c's usual one.
-func writeError(w http.ResponseWriter, c code, message string) {
+// errorKey names a body that never changes: a code with its usual message, or
+// with one of the few fixed messages that replace it.
+type errorKey struct {
+	c       code
+	message string
+}
+
+// fixedBodies holds the bodies of errorKey, encoded once: the answer to a wrong
+// key is the hot path of a flood, and costs nothing to build this way.
+var fixedBodies = func() map[errorKey][]byte {
+	m := make(map[errorKey][]byte, len(meanings)+3)
+	for c := range meanings {
+		m[errorKey{c, ""}] = errorBody(c, "")
+	}
+	m[errorKey{codeInvalidKey, msgNoKeySent}] = errorBody(codeInvalidKey, msgNoKeySent)
+	m[errorKey{codeInvalidKey, msgNotAKmanKey}] = errorBody(codeInvalidKey, msgNotAKmanKey)
+	m[errorKey{codeRateLimited, msgTooManyInvalid}] = errorBody(codeRateLimited, msgTooManyInvalid)
+	return m
+}()
+
+// errorBody is the body of c's error. An empty message means c's usual one.
+func errorBody(c code, message string) []byte {
 	m := meanings[c]
 	if message == "" {
 		message = m.message
 	}
-	body, err := json.Marshal(wireError{wireErrorBody{Message: message, Type: m.kind, Code: c}})
-	if err != nil {
+	// The body is not HTML, and a message may hold a command with <placeholders>
+	// that someone reads in curl, so <, > and & are not escaped. A message
+	// repeats nothing of the request's that holds one (safeModel).
+	var body bytes.Buffer
+	enc := json.NewEncoder(&body)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(wireError{wireErrorBody{Message: message, Type: m.kind, Code: c}}); err != nil {
 		panic(err) // a struct of strings always marshals
+	}
+	return body.Bytes()
+}
+
+// writeError answers with c's error. An empty message means c's usual one.
+func writeError(w http.ResponseWriter, c code, message string) {
+	m := meanings[c]
+	body, ok := fixedBodies[errorKey{c, message}]
+	if !ok {
+		body = errorBody(c, message)
 	}
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("X-Kman-Error", string(c))
 	w.WriteHeader(m.status)
-	w.Write(append(body, '\n'))
+	w.Write(body)
 }

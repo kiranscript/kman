@@ -23,7 +23,8 @@ type KeyCallers struct {
 	Callers []KeyCaller `json:"callers" doc:"The most recently seen first, at most 50. A caller is the events that show the same client, country and AS, and the same client address when expose_client_addresses is on."`
 	Total   int         `json:"total" doc:"How many callers there are. More than the length of callers when the list was cut."`
 	// AddressesWithheld says why no caller has an address.
-	AddressesWithheld bool `json:"addresses_withheld,omitempty" doc:"Client addresses were left out, and no CIDR known source was matched, because expose_client_addresses is off."`
+	AddressesWithheld bool  `json:"addresses_withheld,omitempty" doc:"Client addresses were left out, and no CIDR known source was matched, because expose_client_addresses is off."`
+	GeoIP             GeoIP `json:"geoip" doc:"Which GeoIP databases kman has. A caller has no country or AS when it has none, or when no database holds the address."`
 }
 
 // KeyCaller is what one caller did with a key. A field is absent when its
@@ -47,7 +48,7 @@ type KeyCaller struct {
 // given only when the install turned on expose_client_addresses. It reads and
 // changes nothing.
 func (s *Service) KeyCallers(ctx context.Context, req KeyRef) (KeyCallers, error) {
-	out := KeyCallers{KeyID: req.ID, Since: s.now().Add(-CallersWindow), Callers: []KeyCaller{}}
+	out := KeyCallers{KeyID: req.ID, Since: s.now().Add(-CallersWindow), Callers: []KeyCaller{}, GeoIP: s.geoIP()}
 	err := s.read(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {

@@ -10,7 +10,7 @@ import (
 // already do: a key's reads and creating a key.
 func init() {
 	allowedCommands = append(allowedCommands,
-		"CreateKey", "KeyCallers", "KeyRotations", "ListKnownSources",
+		"CreateKey", "KeyCallers", "PreviewKeyPolicy", "KeyRotations", "ListKnownSources",
 		"DisableKey", "EnableKey", "RevokeKey", "RotateKey", "UpdateKey", "GetCanary", "GetKey", "ListIncidents", "ListKeys", "ListUpstreams", "Places",
 	)
 	changingCommands = append(changingCommands, "CreateKey", "UpdateKey")

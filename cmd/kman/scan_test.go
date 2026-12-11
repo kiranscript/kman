@@ -44,7 +44,7 @@ type scanOutput struct {
 	} `json:"findings"`
 }
 
-func TestScanFindsAKeyInADirectoryOfflineAndNamesTheKeyToRevoke(t *testing.T) {
+func TestScanFindsAKeyInADirectoryOfflineAndSaysWhichKeyItIs(t *testing.T) {
 	dir := t.TempDir()
 	secret, id := mintKey(t, false)
 	write(t, filepath.Join(dir, "app", ".env"), "# keys\nOPENAI_API_KEY="+secret+"\n")
@@ -63,6 +63,65 @@ func TestScanFindsAKeyInADirectoryOfflineAndNamesTheKeyToRevoke(t *testing.T) {
 	}
 	if strings.Contains(out+stderr.String(), secret[len("kmn_")+9:][:12]) {
 		t.Errorf("scan printed the secret:\n%s", out)
+	}
+}
+
+// A secret scan finds may be one a rotation already replaced. Revoking the key,
+// or rotating it again, would stop the secret the app uses now.
+func TestScanAdvisesCheckingForARotationBeforeRotatingAndRevokingOnlyAnUnneededKey(t *testing.T) {
+	secret, id := mintKey(t, false)
+	s, stdout, _ := testSys(t, nil)
+	s.stdin = strings.NewReader(secret)
+	run(t.Context(), []string{"scan", "-"}, s)
+	out := stdout.String()
+	for _, want := range []string{
+		"  kman key show " + id + "\n  kman key rotations " + id + "\n",
+		"do not rotate it again",
+		"kman key rotate <key id>",
+		"--grace",
+		"kman key revoke <key id> only if the key is no longer needed",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if check, act := strings.Index(out, "kman key rotations <key id>"), strings.Index(out, "kman key rotate <key id>"); check < 0 || check > act {
+		t.Errorf("the check does not come before the rotation:\n%s", out)
+	}
+}
+
+func TestScanCountsAKeyOnceAndItsMatchesApart(t *testing.T) {
+	one, _ := mintKey(t, false)
+	two, _ := mintKey(t, false)
+	for _, c := range []struct{ input, want string }{
+		{one, "\n1 kman key found in 1 file.\n"},
+		{one + "\n" + one, "\n1 kman key found (2 matches) in 1 file.\n"},
+		{one + "\n" + two, "\n2 kman keys found in 1 file.\n"},
+		{one + "\n" + two + "\n" + one, "\n2 kman keys found (3 matches) in 1 file.\n"},
+	} {
+		s, stdout, _ := testSys(t, nil)
+		s.stdin = strings.NewReader(c.input)
+		run(t.Context(), []string{"scan", "-"}, s)
+		if !strings.Contains(stdout.String(), c.want) {
+			t.Errorf("output lacks %q:\n%s", c.want, stdout)
+		}
+	}
+}
+
+// A child key expires by itself, and its key id is nothing to rotate or revoke.
+func TestScanTellsNobodyToEndAChildKey(t *testing.T) {
+	secret, id := mintKey(t, true)
+	s, stdout, _ := testSys(t, nil)
+	s.stdin = strings.NewReader(secret)
+	run(t.Context(), []string{"scan", "-"}, s)
+	out := stdout.String()
+	if !strings.Contains(out, "expires by itself") {
+		t.Errorf("output does not say a child key expires:\n%s", out)
+	}
+	for _, no := range []string{"kman key rotate", "kman key revoke", "kman key show " + id} {
+		if strings.Contains(out, no) {
+			t.Errorf("output says %q of a child key:\n%s", no, out)
+		}
 	}
 }
 
@@ -159,12 +218,39 @@ func TestScanScansEveryRegularFileAndFollowsNoSymlink(t *testing.T) {
 	}
 }
 
+func TestScanWithNoPathScansTheCurrentDirectoryAndSaysSo(t *testing.T) {
+	dir := t.TempDir()
+	secret, id := mintKey(t, false)
+	write(t, filepath.Join(dir, "app", ".env"), "K="+secret)
+	t.Chdir(dir)
+
+	s, stdout, stderr := testSys(t, nil)
+	code := run(t.Context(), []string{"scan"}, s)
+	out := stdout.String()
+	if code != 3 || !strings.Contains(out, filepath.Join("app", ".env")+":1:3") || !strings.Contains(out, id) {
+		t.Errorf("exit %d, output:\n%s", code, out)
+	}
+	if stderr.String() != "Scanning the current directory…\n" {
+		t.Errorf("stderr = %q, want it to say what is scanned", stderr)
+	}
+
+	// --json's standard output is the report alone.
+	s, stdout, _ = testSys(t, nil)
+	run(t.Context(), []string{"scan", "--json"}, s)
+	var got scanOutput
+	if err := json.Unmarshal([]byte(stdout.String()), &got); err != nil || got.Scanned != 1 || len(got.Findings) != 1 {
+		t.Errorf("--json: %v, %s", err, stdout)
+	}
+	// A path that is named is scanned, with nothing said of the current directory.
+	s, stdout, stderr = testSys(t, nil)
+	run(t.Context(), []string{"scan", "app"}, s)
+	if strings.Contains(stdout.String()+stderr.String(), "current directory") {
+		t.Errorf("a named path: %s%s", stdout, stderr)
+	}
+}
+
 func TestScanUsageAndErrors(t *testing.T) {
 	s, _, stderr := testSys(t, nil)
-	if code := run(t.Context(), []string{"scan"}, s); code != 1 || !strings.Contains(stderr.String(), "usage: kman scan") {
-		t.Errorf("no path: exit %d, stderr %q; want a usage error", code, stderr)
-	}
-	s, _, stderr = testSys(t, nil)
 	if code := run(t.Context(), []string{"scan", filepath.Join(t.TempDir(), "missing")}, s); code != 1 || stderr.String() == "" {
 		t.Errorf("a missing path: exit %d, stderr %q; want an error", code, stderr)
 	}

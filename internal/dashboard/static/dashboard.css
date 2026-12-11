@@ -418,3 +418,15 @@ body:has(#link-notice [data-notice="ended"], #link-notice [data-notice="restarte
 body:has(> .demo-banner) .app { height: calc(100vh - 2.25rem); height: calc(100dvh - 2.25rem); }
 @media (max-width: 1023px) { body:has(> .demo-banner) .app { height: auto; } .demo-more { display: none; } }
 .demo-guide-why { color: var(--muted); }
+
+/* Alert channels. A name, a host and a failure are text someone else may have
+   chosen, so each wraps. */
+.channels-page { display: grid; gap: var(--space-4); }
+.channels { display: grid; gap: var(--space-3); margin: 0 0 var(--space-3); padding: 0; list-style: none; }
+.channel { min-width: 0; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-m); overflow-wrap: anywhere; }
+.channel h2, .channel p { margin: 0 0 var(--space-2); }
+.channel-error { display: flex; align-items: flex-start; gap: var(--space-2); }
+.channel .actions { margin: 0; }
+.nobody-told { margin-top: var(--space-2); }
+.nobody-told > div { min-width: 0; display: grid; gap: var(--space-2); justify-items: start; }
+.nobody-told p { margin: 0; }

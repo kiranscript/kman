@@ -19,7 +19,7 @@ const (
 
 // Finding is one kman key found in text, confirmed by its checksum. It never
 // holds the secret: Redacted is the prefix and the key id, which is not
-// secret, and which names the key to revoke.
+// secret, and which names the key.
 type Finding struct {
 	Source   string   `json:"source" doc:"What was scanned: a file path, or - for standard input."`
 	Line     int      `json:"line" doc:"The line, counting from 1."`

@@ -28,6 +28,20 @@ type AlertChannel struct {
 	Generation      int64 // set by the store
 }
 
+// Takes reports whether the channel takes what is of this severity: it is at or
+// above the channel's minimum. A minimum or a severity this kman does not know
+// counts as medium, the default, never as "everything".
+func (c AlertChannel) Takes(s Severity) bool {
+	atLeast := Severity(c.MinSeverity)
+	if atLeast.Rank() == 0 {
+		atLeast = SeverityMedium
+	}
+	if s.Rank() == 0 {
+		s = SeverityMedium
+	}
+	return s.Rank() >= atLeast.Rank()
+}
+
 const alertChannelColumns = `id, name, kind, config_ciphertext, nonce, dek_id, display_host, min_severity,
 	lifecycle_alerts, created_at, updated_at, generation`
 

@@ -130,7 +130,7 @@ func whoCanSetItOff(baseURL string) string {
 	switch {
 	case baseURL == "":
 		return "The lines hold no address of kman’s, so the canary fires only if the thief already knows where kman is."
-	case reachesOnlyItsOwnMachine(baseURL):
+	case admin.ReachesOnlyItsOwnMachine(baseURL):
 		return "The lines tell whoever reads them to call " + baseURL + ". That address reaches kman only from its own machine, so a thief elsewhere cannot set the canary off. Change it unless that is what you want."
 	}
 	return "The lines tell whoever reads them to call " + baseURL + ". The canary fires only if that address reaches kman from where they are."
@@ -176,7 +176,12 @@ func (s *Server) newCanaryView(r *http.Request) (view, error) {
 func canarySecret(c admin.CreatedCanary) *secretView {
 	f := canaryForm{typed: newCanary{format: c.Format}}
 	format, _ := f.format()
-	return &secretView{title: "Plant the canary " + keyLabel(c.Canary.Name, c.Canary.ID),
+	// With no name there is nothing to add: the note says where it goes.
+	title := "Plant the canary"
+	if c.Canary.Name != "" {
+		title += " " + c.Canary.Name
+	}
+	return &secretView{title: title,
 		note: "Put this where you said you would: " + c.Canary.Planted,
 		secrets: []shownSecret{{name: "What to plant", copyLabel: "Copy what to plant", value: c.Snippet,
 			about: plantingAdvice(format)}}}

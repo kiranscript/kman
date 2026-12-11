@@ -49,7 +49,7 @@ func TestInitSetsUpAnInstallWithoutAskingAnything(t *testing.T) {
 		t.Errorf("credentials file = %+v, want the printed token and the default admin URL", saved)
 	}
 
-	for _, next := range []string{"kman serve", "kman upstream add openai --preset openai", "kman key create my-app --upstream openai", "kman dashboard"} {
+	for _, next := range []string{"kman serve", "kman upstream add openai --preset openai", "kman key create my-app --upstream openai", "kman channel add ops --kind slack", "kman dashboard"} {
 		if !strings.Contains(stdout, next) {
 			t.Errorf("init did not print the next command %q:\n%s", next, stdout)
 		}

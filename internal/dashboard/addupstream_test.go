@@ -435,6 +435,25 @@ func TestTheFirstRequestIsWaitedForUntilOneGetsThrough(t *testing.T) {
 	}
 }
 
+// A request refused for the cap may be a key's first, with nothing spent (#225).
+func TestARequestRefusedForTheCapIsNotSaidToHaveReachedIt(t *testing.T) {
+	d := serveDashboard(t)
+	u := d.upstream("openai")
+	k := d.key("my-app", "openai", `{"daily_cap_micro":100}`)
+	d.events(store.EventRow{Time: time.Now(), Kind: "blocked", KeyID: k.Key.ID, Client: "curl/8",
+		Operation: "POST /v1/chat/completions", Status: 403, BlockedCode: "spend_cap_reached"})
+	o := d.operator()
+	for path, want := range map[string]string{
+		"/ui/upstreams/new/" + u.ID + "/" + k.Key.ID: "That request would take the key over its spend cap.",
+		"/ui/feed": "Refused: the request would take the key over its spend cap",
+	} {
+		said := readable(o.get(path).body)
+		if !strings.Contains(said, want) || strings.Contains(said, "reached its spend cap") {
+			t.Errorf("%s: want %q: %s", path, want, said)
+		}
+	}
+}
+
 func TestASetupAddressThatLeadsNowhereSaysSo(t *testing.T) {
 	d := serveDashboard(t)
 	u := d.upstream("openai")

@@ -27,6 +27,7 @@ type Event struct {
 	Kind                  string    `json:"kind" doc:"forwarded: kman sent the request to an upstream, or it was a realtime session. refused: kman answered it itself, with a refusal code."`
 	KeyID                 string    `json:"key_id,omitempty" doc:"The virtual key's id. Empty when the request presented no key that kman could identify."`
 	KeyName               string    `json:"key_name,omitempty"`
+	Planted               string    `json:"planted,omitempty" doc:"For a canary's request, where the canary was planted, in the operator's words. A canary with no name is shown by it."`
 	UnidentifiedKey       bool      `json:"unidentified_key,omitempty" doc:"The request presented no key that kman could identify: a key that does not exist, or none. Many of these from one place is probing."`
 	ClientAddress         string    `json:"client_address,omitempty" doc:"The client address: the connection's, or X-Forwarded-For only through trusted_proxies. Left out unless the expose_client_addresses setting is on."`
 	ClientAddressWithheld bool      `json:"client_address_withheld,omitempty" doc:"The event has a client address, which is left out because expose_client_addresses is off."`
@@ -60,7 +61,8 @@ type EventPage struct {
 	// ClientAddressesWithheld says a client address was left out of an event: a
 	// client address is personal data, so the admin API gives it out only with
 	// expose_client_addresses on (ADR 0010).
-	ClientAddressesWithheld bool `json:"client_addresses_withheld,omitempty" doc:"Client addresses were left out because expose_client_addresses is off."`
+	ClientAddressesWithheld bool  `json:"client_addresses_withheld,omitempty" doc:"Client addresses were left out because expose_client_addresses is off."`
+	GeoIP                   GeoIP `json:"geoip" doc:"Which GeoIP databases kman has. An event has no country or AS when it has none, or when no database holds the address."`
 }
 
 // EventStreamQuery picks the events of a live stream: the filters of EventQuery
@@ -166,7 +168,7 @@ func (s *Service) Events(ctx context.Context, q EventQuery) (EventPage, error) {
 	if q.Limit == 0 {
 		q.Limit = defaultEventLimit
 	}
-	out := EventPage{Events: []Event{}}
+	out := EventPage{Events: []Event{}, GeoIP: s.geoIP()}
 	err = s.read(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {
@@ -184,9 +186,18 @@ func (s *Service) Events(ctx context.Context, q EventQuery) (EventPage, error) {
 		if len(rows) > q.Limit {
 			rows, out.More = rows[:q.Limit], true
 		}
+		canaries, err := tx.Canaries()
+		if err != nil {
+			return err
+		}
+		planted := map[string]string{}
+		for _, c := range canaries {
+			planted[c.KeyID] = c.Planted
+		}
 		for _, r := range rows {
 			e := newEvent(r.Kind, r.KeyID, r.KeyName, r.ClientIP, settings.ExposeClientAddresses)
 			e.ID, e.Time, e.Country, e.ASN, e.ASNLabel, e.Client = r.ID, r.Time, r.Country, r.ASN, r.ASOrg, r.Client
+			e.Planted = planted[r.KeyID]
 			e.Operation, e.Model, e.Status, e.RefusalCode = withoutQuery(r.Operation), r.Model, r.Status, r.BlockedCode
 			out.ClientAddressesWithheld = out.ClientAddressesWithheld || e.ClientAddressWithheld
 			out.Events = append(out.Events, e)
@@ -381,7 +392,7 @@ func (s *Service) pump(ctx, stopped context.Context, st *serviceStream) {
 // the addresses are withheld: a failure never gives one out.
 func (s *Service) streamEvents(ctx context.Context, batch []events.Event) []Event {
 	expose := false
-	names := map[string]string{}
+	names, planted := map[string]string{}, map[string]string{}
 	_ = s.store.Do(ctx, func(tx *store.Tx) error {
 		settings, err := loadSettings(tx)
 		if err != nil {
@@ -396,6 +407,9 @@ func (s *Service) streamEvents(ctx context.Context, batch []events.Event) []Even
 			if k, err := tx.Key(e.KeyID); err == nil {
 				names[e.KeyID] = k.Name
 			}
+			if c, err := tx.Canary(e.KeyID); err == nil {
+				planted[e.KeyID] = c.Planted
+			}
 		}
 		return nil
 	})
@@ -407,6 +421,7 @@ func (s *Service) streamEvents(ctx context.Context, batch []events.Event) []Even
 		}
 		e := newEvent(string(b.Kind), b.KeyID, names[b.KeyID], ip, expose)
 		e.Time, e.Country, e.ASN, e.ASNLabel, e.Client = b.Time, b.Country, b.ASN, b.ASOrg, b.Client
+		e.Planted = planted[b.KeyID]
 		e.Operation, e.Model, e.Status, e.RefusalCode = withoutQuery(b.Operation()), b.Model, b.Status, b.BlockedCode
 		out[i] = e
 	}

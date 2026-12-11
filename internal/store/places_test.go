@@ -195,3 +195,33 @@ func TestAKeyKeepsAtMostMaxPlacesPerKindOfClientsToo(t *testing.T) {
 		t.Errorf("other = %+v, want the 5 clients past the limit", other)
 	}
 }
+
+// One key id sent from many programs gives the key many places without the secret.
+// They are listed after the places the key was used from, however recent, so
+// that a page that shows the first few shows those.
+func TestPlacesWithoutTheSecretAreListedAfterThoseTheKeyWasUsedFrom(t *testing.T) {
+	s := open(t)
+	t0 := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
+	rows := []store.EventRow{
+		{Time: t0, Kind: "request", KeyID: "kkkk1111", Client: "real/1", Status: 200},
+		{Time: t0.Add(time.Minute), Kind: "blocked", KeyID: "kkkk1111", Client: "real/2", Status: 403, BlockedCode: "address_not_allowed"}, // refused, with the secret
+	}
+	for i := range 20 {
+		rows = append(rows, store.EventRow{Time: t0.Add(time.Hour + time.Duration(i)*time.Minute), Kind: "blocked", KeyID: "kkkk1111", Unproven: true,
+			Client: fmt.Sprint("fake/", i), Status: 401, BlockedCode: "invalid_key"})
+	}
+	do(t, s, func(tx *store.Tx) error { return tx.AddEvents(rows) })
+
+	got := places(t, s, "kkkk1111", "client")
+	if len(got) != 22 {
+		t.Fatalf("%d places, want 22: %+v", len(got), got)
+	}
+	if got[0].Value != "real/2" || got[1].Value != "real/1" {
+		t.Errorf("the first places are %q and %q, want the two the key was used from, newest first", got[0].Value, got[1].Value)
+	}
+	for _, p := range got[2:] {
+		if p.Unproven == 0 {
+			t.Errorf("%q, used with the secret, is listed among those without it", p.Value)
+		}
+	}
+}

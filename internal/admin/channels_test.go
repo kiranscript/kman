@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -22,7 +23,9 @@ type fakeAlerts struct {
 	wakes   int
 	tested  []string
 	testErr error
-	fail    error
+	// removing is who said farewell to which channel.
+	removing []string
+	fail     error
 }
 
 func (f *fakeAlerts) AlertAudit(tx *store.Tx, e store.AuditEntry) error {
@@ -38,6 +41,13 @@ func (f *fakeAlerts) Test(_ context.Context, id string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tested = append(f.tested, id)
+	return f.testErr
+}
+
+func (f *fakeAlerts) Removing(_ context.Context, id, actor, from string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removing = append(f.removing, actor+" "+id)
 	return f.testErr
 }
 
@@ -209,11 +219,15 @@ func TestListChannelsShowsEachOnesOutbox(t *testing.T) {
 }
 
 func TestRemovingAChannelWipesItsSecretAndIsAudited(t *testing.T) {
-	in, _ := withAlerts(t)
+	in, f := withAlerts(t)
 	c := addSlack(t, in, "ops").Channel
+	f.testErr = errors.New("it does not answer") // which keeps nothing
 	got, err := in.svc.RemoveChannel(as("owner"), admin.ChannelRef{Ref: "ops"})
 	if err != nil || got.ID != c.ID {
 		t.Fatalf("RemoveChannel = %+v, %v", got, err)
+	}
+	if !slices.Equal(f.removing, []string{"owner " + c.ID}) {
+		t.Errorf("farewells = %v", f.removing)
 	}
 	if _, ok := in.vault.Credential(c.ID); ok {
 		t.Error("the vault still holds the removed channel's address")
