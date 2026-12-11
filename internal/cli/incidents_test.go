@@ -605,7 +605,9 @@ func TestIncidentsFollowWithOpenDoesNotRepeatAnIncidentPushedOutOfTheWindow(t *t
 		t.Helper()
 		start := time.Now()
 		for !ok() {
-			if time.Since(start) > 10*time.Second {
+			// A poll reads all 200, which under the race detector on a busy
+			// machine takes seconds: this is for a hang, not for speed.
+			if time.Since(start) > time.Minute {
 				t.Fatalf("waited for %s:\n%s%s", what, stdout.String(), stderr.String())
 			}
 			runtime.Gosched()
