@@ -294,6 +294,10 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 				return ""
 			},
 		})
+		v1 := adminapi.HandlerWith("/ui/api/v1", svc, log, func(w http.ResponseWriter, r *http.Request, info adminapi.RouteInfo) (context.Context, bool) {
+			return ui.AuthorizeUIAPIRoute(w, r, info.ID)
+		})
+		ui.MountUIAPI("/ui/api/v1", v1)
 		defer ui.Close() // runs after the listeners have stopped
 		for _, l := range ls {
 			if l.name == dash.name() {

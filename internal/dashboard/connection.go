@@ -142,11 +142,12 @@ func (st *streams) admit(id streamID, nth int, end context.CancelFunc) (release 
 // from closing.
 func (s *Server) StopStreams() {
 	s.streams.mu.Lock()
-	defer s.streams.mu.Unlock()
 	s.streams.stopped = true
 	for _, open := range s.streams.open {
 		open.end()
 	}
+	s.streams.mu.Unlock()
+	s.apiStreams.stopAll()
 }
 
 // stream sends one page its live updates as server-sent events: the current
