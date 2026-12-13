@@ -3,7 +3,7 @@ package dashboard
 // What the feed marks, and why: a request that used a canary key, one that
 // looks like what an unresolved incident saw, and one kman refused. An event
 // carries none of this, so it is worked out from the canaries and the
-// unresolved incidents, by the terminal client's rules (tui/src/requests.ts).
+// unresolved incidents.
 
 import (
 	"context"

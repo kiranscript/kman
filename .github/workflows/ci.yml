@@ -104,7 +104,7 @@ jobs:
   changes:
     # Whether a pull request can change what the dashboard-browser gate tests.
     # It runs unless every file changed is one no browser test builds from or
-    # reads: docs, Markdown outside the code, tools/, tui/, scripts/, examples/,
+    # reads: docs, Markdown outside the code, tools/, scripts/, examples/,
     # packaging/ and the release config. A push to main always runs it.
     runs-on: ubuntu-latest
     permissions:
@@ -136,7 +136,7 @@ jobs:
                 while IFS= read -r f; do
                   case "$f" in
                     internal/*|cmd/*|e2e/*|gates/*) browser=true ;;
-                    docs/*|*.md|tools/*|tui/*|scripts/*|examples/*|packaging/*) ;;
+                    docs/*|*.md|tools/*|scripts/*|examples/*|packaging/*) ;;
                     .github/rulesets/*|.github/workflows/release*.yml|install.sh|install.ps1|Dockerfile|.goreleaser.yaml|LICENSE) ;;
                     *) browser=true ;;
                   esac
@@ -454,69 +454,9 @@ jobs:
           docker logs systemd 2>&1 | tail -100
           docker exec systemd journalctl --no-pager -n 100 || true
 
-  tui:
-    # ADR 0009: the terminal client builds, type-checks and tests on its own, and its
-    # API client is run against the real binary so its types cannot drift from the API.
-    # A pull request that touches neither the client nor the Go that serves the
-    # API (docs alone, say) has nothing to test here, and the steps skip.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Does the change reach the client?
-        id: changed
-        run: |
-          # On a pull request HEAD is the merge commit, and HEAD^1 the base.
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet HEAD^1 HEAD -- tui cmd internal go.mod go.sum .github/workflows/ci.yml .github/actions; then
-            echo "The change does not reach the client or the admin API."
-            echo "tui=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "tui=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.changed.outputs.tui == 'true'
-        uses: ./.github/actions/setup-go
-        with:
-          cache: test
-      - if: steps.changed.outputs.tui == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: tui/package-lock.json
-      - name: Install, type-check, build, test
-        if: steps.changed.outputs.tui == 'true'
-        working-directory: tui
-        run: |
-          npm ci --prefer-offline
-          npm run typecheck
-          npm run build
-          npm test
-      - name: The client against a real kman
-        if: steps.changed.outputs.tui == 'true'
-        working-directory: tui
-        run: |
-          # Match the e2e build so this job can reuse the Linux test cache.
-          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/kman" ../cmd/kman
-          cfg="$RUNNER_TEMP/cfg"; data="$RUNNER_TEMP/data"
-          "$RUNNER_TEMP/kman" init --config-dir "$cfg" --data-dir "$data" \
-            --admin-listen 127.0.0.1:18081 --proxy-listen 127.0.0.1:18080 --no-save-token > "$RUNNER_TEMP/init.out"
-          token="$(grep -o 'kma_[A-Za-z0-9_-]*' "$RUNNER_TEMP/init.out" | head -1)"
-          echo "::add-mask::$token"
-          "$RUNNER_TEMP/kman" serve --config-dir "$cfg" > "$RUNNER_TEMP/serve.log" 2>&1 &
-          for _ in $(seq 1 50); do curl -fs http://127.0.0.1:18081/admin/v1/openapi.json > /dev/null && break; sleep 0.2; done
-          export KMAN_ADMIN_URL=http://127.0.0.1:18081 KMAN_ADMIN_TOKEN="$token"
-          FAKE=sk-ci-not-a-real-credential "$RUNNER_TEMP/kman" upstream add openai --preset openai --credential-env FAKE --config-dir "$cfg"
-          KMAN_TUI_LIVE_URL="$KMAN_ADMIN_URL" KMAN_TUI_LIVE_TOKEN="$token" npm test -- test/live.test.ts
-
   required:
     if: always()
-    needs: [lint, test, changes, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench, tui]
+    needs: [lint, test, changes, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0

@@ -4,8 +4,8 @@ package admin
 // contain, replace the secret, did the real credential leak, close it. A canary's
 // is shorter: seen it, find what else leaked, close it.
 //
-// The state of the checklist is worked out here, once, for the dashboard and the
-// terminal client: what is done, what is closed to the operator and why, which
+// The state of the checklist is worked out here, once, for the dashboard and
+// Admin API callers: what is done, what is closed to the operator and why, which
 // step is the one to take now, and which actions each step offers. What each
 // says is theirs to word.
 

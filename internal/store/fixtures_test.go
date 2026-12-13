@@ -44,6 +44,18 @@ func TestEveryFixtureMigrates(t *testing.T) {
 				t.Fatalf("Open: %v", err)
 			}
 			checkCredentialsDecrypt(t, s)
+			if err := s.Do(context.Background(), func(tx *store.Tx) error {
+				has, err := tx.HasOperatorPassword()
+				if err != nil {
+					return err
+				}
+				if has {
+					t.Error("migrated fixture unexpectedly has an operator password")
+				}
+				return nil
+			}); err != nil {
+				t.Fatalf("HasOperatorPassword: %v", err)
+			}
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
 			}

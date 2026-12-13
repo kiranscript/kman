@@ -1,5 +1,7 @@
 # The TUI is a separate, thin admin-API client
 
+> **Superseded by [ADR 0021](0021-remove-both-tuis.md).** Both `kman tui` and the standalone `tui/` package are removed in favor of the embedded React dashboard.
+
 kman now has two terminal UIs, and this ADR is about the second. `kman tui` is a read-only view written in Go, inside the binary (browse keys, exposure, audit and upstreams). `tui/` is a React app on Ink that watches keys, recent requests, spend, upstreams and the audit log, and can also disable, enable, revoke and create virtual keys, and answer an incident: acknowledge it, say it was you, resolve it, disable, enable, rotate or revoke its key, and reset its canary. Both are the later that ADR 0004 left open ("a TUI can come back later as a thin client of the admin API"), and both keep that ADR's rules.
 
 - **It is only an admin API client.** What it flags among the requests it works out itself, from the events, canaries and incident details the API already gives. Every change is one request to `/admin/v1`, under the admin token it is run with, so the audit log names the same actor as for the CLI. It imports nothing from the Go code and adds no endpoint. Nothing can be done in it that the CLI cannot do (ADR 0004).

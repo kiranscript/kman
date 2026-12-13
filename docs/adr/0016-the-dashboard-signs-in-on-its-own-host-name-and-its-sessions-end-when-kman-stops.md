@@ -1,5 +1,7 @@
 # The dashboard signs in on its own host name, and its sessions end when kman stops
 
+> **Superseded by [ADR 0022](0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md).** `templ` + `htmx`, terminal login links, RAM-only sessions, and the restricted dashboard allowlist are replaced by an embedded React SPA, Argon2id password auth, SQLite-persisted revocable sessions, and full operational coverage with step-up elevation; origin isolation, cookie attributes, and strict CSP are preserved.
+
 The dashboard (M3) is the most trusted page kman has: it shows who uses every key, hands out new secrets, and shows strings an attacker chose. [#6](https://github.com/kiranscript/kman/issues/6) and [#10](https://github.com/kiranscript/kman/issues/10) settled its shape (templ, vendored htmx and SSE; a single-use login link or a pasted admin token; a server-side session cookie) and left the details open. This ADR settles them before any dashboard code. The threats each defence answers, and the test that will prove it, are in [the threat model](../../THREAT-MODEL.md#dashboard).
 
 ## What the browsers do

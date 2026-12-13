@@ -17,7 +17,6 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 | [`kman scan`](#kman-scan) | find kman keys in files, offline, and say which key each is |
 | [`kman demo`](#kman-demo) | try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer |
 | [`kman dashboard`](#kman-dashboard) | open the web dashboard, signed in by a single-use link |
-| [`kman tui`](#kman-tui) | browse keys, exposure, audit and upstreams in a terminal, read-only |
 | [`kman login`](#kman-login) | save an admin URL and token for the commands on this machine |
 | [`kman logout`](#kman-logout) | remove the saved admin URL and token |
 | [`kman admin-token`](#kman-admin-token) | create, list, rotate or revoke admin tokens |
@@ -186,18 +185,6 @@ usage: kman dashboard [--print-link] [--remote] [--next path] [--config-dir dir]
     	print the sign-in link instead of opening a browser
   -remote
     	print the link, then the SSH tunnel commands and browser notes for reaching a dashboard from another machine; implies --print-link. Printed without this flag only over SSH, or when the admin listener is not on this machine's loopback
-```
-
-## `kman tui`
-
-Browse keys, exposure, audit and upstreams in a terminal, read-only.
-
-```
-usage: kman tui [--demo] [--config-dir <dir>]
-  -config-dir string
-    	the config directory holding the credentials file (default "$HOME/.config/kman")
-  -demo
-    	browse built-in sample data instead of a server's; needs no install or server, and changes nothing
 ```
 
 ## `kman login`
