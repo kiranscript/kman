@@ -81,3 +81,49 @@ func TestSpendLabelsFollowTheSpendTimezone(t *testing.T) {
 		t.Errorf("Tokyo labels = %s, %s, want the next day and month", day, month)
 	}
 }
+
+func TestSpendDailyRangeAggregatesAcrossKeysAndFiltersByKeyAndBounds(t *testing.T) {
+	s := withCredential(t)
+	do(t, s, func(tx *store.Tx) error {
+		for _, id := range []string{"abcd1234", "efgh5678"} {
+			if _, err := tx.CreateKey(virtualKey(id, ""), hash); err != nil {
+				return err
+			}
+		}
+		return tx.AddSpend([]store.SpendRow{
+			{KeyID: "abcd1234", Day: "2026-10-31", CostMicro: 99, Requests: 1},
+			{KeyID: "abcd1234", Day: "2026-11-01", CostMicro: 100, EstimatedMicro: 25, Requests: 2, Unmetered: 1},
+			{KeyID: "efgh5678", Day: "2026-11-01", CostMicro: 50, EstimatedMicro: 10, Requests: 3, Unmetered: 0},
+			{KeyID: "abcd1234", Day: "2026-11-03", CostMicro: 300, EstimatedMicro: 0, Requests: 4, Unmetered: 2},
+			{KeyID: "abcd1234", Day: "2026-11-05", CostMicro: 999, Requests: 1},
+		})
+	})
+
+	var all []store.SpendDailyBucket
+	do(t, s, func(tx *store.Tx) error {
+		var err error
+		all, err = tx.SpendDailyRange("2026-11-01", "2026-11-04", "")
+		return err
+	})
+	wantAll := []store.SpendDailyBucket{
+		{Day: "2026-11-01", CostMicro: 150, EstimatedMicro: 35, Requests: 5, Unmetered: 1},
+		{Day: "2026-11-03", CostMicro: 300, EstimatedMicro: 0, Requests: 4, Unmetered: 2},
+	}
+	if len(all) != len(wantAll) || all[0] != wantAll[0] || all[1] != wantAll[1] {
+		t.Fatalf("SpendDailyRange(all) = %+v, want %+v", all, wantAll)
+	}
+
+	var one []store.SpendDailyBucket
+	do(t, s, func(tx *store.Tx) error {
+		var err error
+		one, err = tx.SpendDailyRange("2026-11-01", "2026-11-04", "abcd1234")
+		return err
+	})
+	wantOne := []store.SpendDailyBucket{
+		{Day: "2026-11-01", CostMicro: 100, EstimatedMicro: 25, Requests: 2, Unmetered: 1},
+		{Day: "2026-11-03", CostMicro: 300, EstimatedMicro: 0, Requests: 4, Unmetered: 2},
+	}
+	if len(one) != len(wantOne) || one[0] != wantOne[0] || one[1] != wantOne[1] {
+		t.Fatalf("SpendDailyRange(abcd1234) = %+v, want %+v", one, wantOne)
+	}
+}

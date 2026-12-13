@@ -56,7 +56,7 @@ func (s *Service) Places(ctx context.Context, req PlaceQuery) (KeyPlaces, error)
 	}
 	out := KeyPlaces{KeyID: req.ID, Places: []Place{}, GeoIP: s.geoIP()}
 	err := s.read(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}

@@ -102,6 +102,9 @@ func TestAdminErrorsMapToStatuses(t *testing.T) {
 		{"GET", "/admin/v1/audit?before=1&after=1", "", 400, "invalid"},
 		{"GET", "/admin/v1/audit?limit=5000", "", 400, "invalid"},
 		{"PATCH", "/admin/v1/settings", `{"spend_timezone":"Mars/Olympus"}`, 400, "invalid"},
+		{"PATCH", "/admin/v1/settings", `{"retention":"forever"}`, 400, "invalid"},
+		{"PATCH", "/admin/v1/settings", `{"trusted_proxies":["proxy.example.com"]}`, 400, "invalid"},
+		{"PATCH", "/admin/v1/settings", `{"dashboard_trusted_proxies":["10.0.0.0/33"]}`, 400, "invalid"},
 		{"GET", "/admin/v1/no-such-thing", "", 404, "not_found"},
 	} {
 		r := s.do(t, s.owner, tc.method, tc.path, tc.body)
@@ -137,6 +140,14 @@ func TestSettingsAndTheAuditLogOverHTTP(t *testing.T) {
 	s.do(t, s.owner, "GET", "/admin/v1/settings", "").decode(t, http.StatusOK, &got)
 	if got.SpendTimezone != "Europe/Berlin" {
 		t.Errorf("GET settings = %+v", got)
+	}
+	s.do(t, s.owner, "PATCH", "/admin/v1/settings",
+		`{"retention":"keep_everything","update_check":true,"trusted_proxies":["10.0.0.0/8"],"dashboard_trusted_proxies":["127.0.0.1"]}`).
+		decode(t, http.StatusOK, &got)
+	if got.Retention != admin.RetentionKeepEverything || !got.UpdateCheck ||
+		!slices.Equal(got.TrustedProxies, []string{"10.0.0.0/8"}) ||
+		!slices.Equal(got.DashboardTrustedProxies, []string{"127.0.0.1"}) {
+		t.Errorf("PATCH runtime settings = %+v", got)
 	}
 	var page admin.AuditPage
 	s.do(t, s.owner, "GET", "/admin/v1/audit?latest=true&limit=2", "").decode(t, http.StatusOK, &page)
