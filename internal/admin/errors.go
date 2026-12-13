@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/kiranscript/kman/internal/store"
 )
@@ -21,7 +22,28 @@ const (
 	// CodeUnauthorized is a request with no caller, or an admin token that
 	// is unknown or revoked.
 	CodeUnauthorized Code = "unauthorized"
+	// CodeRateLimited is a login or step-up request temporarily blocked by
+	// exponential backoff after consecutive password failures.
+	CodeRateLimited Code = "rate_limited"
 )
+
+// RateLimitError is returned when an auth operation is temporarily throttled
+// by failed-attempt backoff.
+type RateLimitError struct {
+	RetryAfter time.Duration
+	Message    string
+}
+
+func (e *RateLimitError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return "too many failed login attempts; try again later"
+}
+
+func (e *RateLimitError) Unwrap() error {
+	return &Error{Code: CodeRateLimited, Message: e.Error()}
+}
 
 // Error is an error the caller can act on. Its message is safe to show:
 // it never holds a secret. Any other error from a command is internal.

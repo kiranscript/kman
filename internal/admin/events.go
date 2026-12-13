@@ -170,7 +170,7 @@ func (s *Service) Events(ctx context.Context, q EventQuery) (EventPage, error) {
 	}
 	out := EventPage{Events: []Event{}, GeoIP: s.geoIP()}
 	err = s.read(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}
@@ -394,7 +394,7 @@ func (s *Service) streamEvents(ctx context.Context, batch []events.Event) []Even
 	expose := false
 	names, planted := map[string]string{}, map[string]string{}
 	_ = s.store.Do(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}

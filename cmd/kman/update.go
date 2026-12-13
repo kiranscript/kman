@@ -294,3 +294,101 @@ func updateMetric(u *updateChecker) events.Metric {
 		},
 	}
 }
+
+// toggleRunner runs a cancellable background loop whenever enabled is true,
+// starting immediately on enable and cancelling immediately on disable.
+type toggleRunner struct {
+	run     func(context.Context)
+	mu      sync.Mutex
+	enabled bool
+	cancel  context.CancelFunc
+	notify  chan struct{}
+}
+
+func newToggleRunner(run func(context.Context)) *toggleRunner {
+	return &toggleRunner{run: run, notify: make(chan struct{}, 1)}
+}
+
+func (t *toggleRunner) Enabled() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.enabled
+}
+
+func (t *toggleRunner) SetEnabled(on bool) {
+	t.mu.Lock()
+	if t.enabled == on {
+		t.mu.Unlock()
+		return
+	}
+	t.enabled = on
+	if !on && t.cancel != nil {
+		t.cancel()
+	}
+	t.mu.Unlock()
+	select {
+	case t.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (t *toggleRunner) Run(ctx context.Context) {
+	for {
+		t.mu.Lock()
+		on := t.enabled
+		var runCtx context.Context
+		if on {
+			var cancel context.CancelFunc
+			runCtx, cancel = context.WithCancel(ctx)
+			t.cancel = cancel
+		} else {
+			t.cancel = nil
+		}
+		t.mu.Unlock()
+
+		if !on {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.notify:
+				continue
+			}
+		}
+		t.run(runCtx)
+		t.mu.Lock()
+		if t.cancel != nil {
+			t.cancel()
+			t.cancel = nil
+		}
+		t.mu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
+	}
+}
+
+// liveUpdateChecker manages an updateChecker whose enabled state changes live
+// via settings updates without restarting serve.
+type liveUpdateChecker struct {
+	checker *updateChecker
+	runner  *toggleRunner
+}
+
+func newLiveUpdateChecker(current string, now func() time.Time, fetch func(context.Context) (release, error)) *liveUpdateChecker {
+	c := newUpdateChecker(current, now, fetch)
+	return &liveUpdateChecker{
+		checker: c,
+		runner:  newToggleRunner(c.Run),
+	}
+}
+
+func (u *liveUpdateChecker) Enabled() bool     { return u.runner.Enabled() }
+func (u *liveUpdateChecker) SetEnabled(on bool) { u.runner.SetEnabled(on) }
+func (u *liveUpdateChecker) Run(ctx context.Context) { u.runner.Run(ctx) }
+
+func (u *liveUpdateChecker) Status() admin.UpdateStatus {
+	if !u.Enabled() {
+		return admin.UpdateStatus{}
+	}
+	return u.checker.Status()
+}

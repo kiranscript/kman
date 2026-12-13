@@ -1,6 +1,7 @@
 package gateway
 
 import (
+	"net/netip"
 	"strconv"
 	"time"
 
@@ -50,8 +51,15 @@ func (g *Gateway) limit(x *exchange) *refusal {
 // so it can't guess at the speed of the server, and a good key from it waits
 // too. A key that is revoked, expired or disabled was presented by someone who
 // holds its secret, and isn't counted.
+func (g *Gateway) trustedProxies() []netip.Prefix {
+	if g.opts.TrustedProxiesFunc != nil {
+		return g.opts.TrustedProxiesFunc()
+	}
+	return g.opts.TrustedProxies
+}
+
 func (g *Gateway) guarded(x *exchange) *refusal {
-	x.ip = ClientIP(x.r, g.opts.TrustedProxies)
+	x.ip = ClientIP(x.r, g.trustedProxies())
 	if !g.limiter.AllowInvalid(x.ip) {
 		return &refusal{code: codeRateLimited, retryAfter: time.Minute,
 			message: msgTooManyInvalid}

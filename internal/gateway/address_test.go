@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kiranscript/kman/internal/events"
@@ -68,6 +69,33 @@ func TestTheLockHoldsTheClientAddressFromTrustedProxiesOnly(t *testing.T) {
 		// A thief adds the header himself, and no proxy of ours is in front.
 		s, up, secret := guarded(t, lock, []string{"* /**"})
 		resp, body := s.send("GET", "/v1/x", "", forwardedFor(secret, "203.0.113.7"))
+		wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
+		up.none(t)
+	})
+	t.Run("trusted proxies update live without restart", func(t *testing.T) {
+		var trusted atomic.Pointer[[]netip.Prefix]
+		s, up, secret := guarded(t, lock, []string{"* /**"}, func(o *gateway.Options) {
+			o.TrustedProxiesFunc = func() []netip.Prefix {
+				if p := trusted.Load(); p != nil {
+					return *p
+				}
+				return nil
+			}
+		})
+		resp, body := s.send("GET", "/v1/x", "", forwardedFor(secret, "203.0.113.7"))
+		wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
+		up.none(t)
+
+		next := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+		trusted.Store(&next)
+		if resp, body := s.send("GET", "/v1/x", "", forwardedFor(secret, "203.0.113.7")); resp.StatusCode != 200 {
+			t.Fatalf("after enabling trusted proxy live = %d %s", resp.StatusCode, body)
+		}
+		up.next(t)
+
+		empty := []netip.Prefix{}
+		trusted.Store(&empty)
+		resp, body = s.send("GET", "/v1/x", "", forwardedFor(secret, "203.0.113.7"))
 		wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
 		up.none(t)
 	})

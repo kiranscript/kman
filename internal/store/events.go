@@ -285,6 +285,59 @@ func (tx *Tx) UsageSince(since time.Time) ([]UsageRow, error) {
 	return out, nil
 }
 
+// UsageHourlyBucket is aggregated usage_hourly counters across keys (or for one
+// key) for a single UTC hour.
+type UsageHourlyBucket struct {
+	Hour      time.Time
+	Requests  int64
+	Blocked   int64
+	Errors4xx int64
+	Errors5xx int64
+	TokensIn  int64
+	TokensOut int64
+	CostMicro int64
+	Unmetered int64
+}
+
+// UsageHourlyRange returns aggregated usage_hourly rows for the UTC hours
+// containing [from, to], ordered by hour ascending. When keyID is non-empty,
+// only rows for that key are included.
+func (tx *Tx) UsageHourlyRange(from, to time.Time, keyID string) ([]UsageHourlyBucket, error) {
+	fromMS := toMilli(from.UTC().Truncate(time.Hour))
+	toMS := toMilli(to.UTC().Truncate(time.Hour))
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if keyID != "" {
+		rows, err = tx.tx.QueryContext(tx.ctx, `SELECT hour, SUM(requests), SUM(blocked), SUM(errors_4xx), SUM(errors_5xx), SUM(tokens_in), SUM(tokens_out), SUM(cost_micro), SUM(unmetered)
+			FROM usage_hourly WHERE key_id = ?1 AND hour >= ?2 AND hour <= ?3 GROUP BY hour ORDER BY hour`,
+			keyID, fromMS, toMS)
+	} else {
+		rows, err = tx.tx.QueryContext(tx.ctx, `SELECT hour, SUM(requests), SUM(blocked), SUM(errors_4xx), SUM(errors_5xx), SUM(tokens_in), SUM(tokens_out), SUM(cost_micro), SUM(unmetered)
+			FROM usage_hourly WHERE hour >= ?1 AND hour <= ?2 GROUP BY hour ORDER BY hour`,
+			fromMS, toMS)
+	}
+	if err != nil {
+		return nil, typed(err, "read usage")
+	}
+	defer rows.Close()
+	var out []UsageHourlyBucket
+	for rows.Next() {
+		var b UsageHourlyBucket
+		var hour int64
+		if err := rows.Scan(&hour, &b.Requests, &b.Blocked, &b.Errors4xx, &b.Errors5xx, &b.TokensIn, &b.TokensOut, &b.CostMicro, &b.Unmetered); err != nil {
+			return nil, typed(err, "read usage")
+		}
+		b.Hour = fromMilli(hour)
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, typed(err, "read usage")
+	}
+	return out, nil
+}
+
 // FirstUsageHour is the start of the earliest hour usage_hourly holds a row for,
 // of any key, and the zero time when it holds none. It is how far back kman has
 // been counting.

@@ -50,7 +50,7 @@ type KeyCaller struct {
 func (s *Service) KeyCallers(ctx context.Context, req KeyRef) (KeyCallers, error) {
 	out := KeyCallers{KeyID: req.ID, Since: s.now().Add(-CallersWindow), Callers: []KeyCaller{}, GeoIP: s.geoIP()}
 	err := s.read(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}
