@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,6 +147,8 @@ type proxied struct {
 	t      *testing.T
 	h      *home
 	s      *server
+	api    *adminClient
+	keyID  string
 	mock   *mockUpstream
 	secret string // the virtual key
 }
@@ -248,4 +251,87 @@ func wantError(t *testing.T, resp *http.Response, body string, status int, code 
 	if err := json.Unmarshal([]byte(body), &e); err != nil || e.Error.Code != code || e.Error.Message == "" || e.Error.Type == "" {
 		t.Errorf("the body is not an OpenAI-shaped error with code %s: %v\n%s", code, err, body)
 	}
+}
+
+const sentinel = "sk-live-e2e-sentinel-0123456789abcdefWXYZ"
+
+// stopServer stops the server the way an operator would, or kills it where
+// one process cannot signal another. Either way its data is durable.
+func stopServer(t *testing.T, s *server) {
+	t.Helper()
+	var err error
+	if runtime.GOOS == "windows" {
+		err = s.cmd.Process.Kill()
+	} else {
+		err = s.cmd.Process.Signal(os.Interrupt)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.wait(t)
+}
+
+// Legacy CLI helpers below are preserved for unmigrated tests until #254 completes.
+
+// keyShown is what key show --json says, as far as unmigrated tests look.
+type keyShown struct {
+	ID, Name, Upstream, Note string
+	ExpiresAt                string `json:"expires_at"`
+}
+
+func (h *home) showKey(t *testing.T, ref string) keyShown {
+	t.Helper()
+	out, _ := h.mustRun(t, "key", "show", ref, "--json")
+	var k keyShown
+	if err := json.Unmarshal([]byte(out), &k); err != nil {
+		t.Fatalf("key show --json printed %q: %v", out, err)
+	}
+	return k
+}
+
+// upstreamShown is what upstream show --json says, as far as unmigrated tests look.
+type upstreamShown struct {
+	Name          string
+	Preset        string
+	PresetVersion int `json:"preset_version"`
+	Host          string
+	Credentials   []struct{ ID, Name, Last4 string }
+}
+
+func (h *home) showUpstream(t *testing.T, name string) upstreamShown {
+	t.Helper()
+	out, _ := h.mustRun(t, "upstream", "show", name, "--json")
+	var u upstreamShown
+	if err := json.Unmarshal([]byte(out), &u); err != nil {
+		t.Fatalf("upstream show --json printed %q: %v", out, err)
+	}
+	return u
+}
+
+// addOpenAI adds the openai preset with the sentinel as its credential.
+func (h *home) addOpenAI(t *testing.T) string {
+	t.Helper()
+	stdout, stderr, code := h.runWithInput(t, sentinel+"\n", "upstream", "add", "openai", "--preset", "openai")
+	if code != 0 {
+		t.Fatalf("upstream add exited %d:\n%s%s", code, stdout, stderr)
+	}
+	return stdout + stderr
+}
+
+// spendOf is what kman key show --json says a key has spent (preserved for docs_test and quickstart_test).
+type spendOf struct {
+	Spend struct {
+		Today, Month period
+	} `json:"spend"`
+	Policy json.RawMessage `json:"policy"`
+}
+
+type period struct {
+	Period            string `json:"period"`
+	CostMicro         int64  `json:"cost_micro"`
+	EstimatedMicro    int64  `json:"estimated_micro"`
+	ReservedMicro     int64  `json:"reserved_micro"`
+	Requests          int64  `json:"requests"`
+	UnmeteredRequests int64  `json:"unmetered_requests"`
+	CapMicro          int64  `json:"cap_micro"`
 }

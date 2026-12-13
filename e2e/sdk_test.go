@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // The SDKs are pinned under testdata/sdk and installed by its install.sh. CI's
@@ -125,7 +127,7 @@ func TestOfficialSDKsWorkThroughKman(t *testing.T) {
 			for _, sc := range sdkScenarios {
 				t.Run(sc.name, func(t *testing.T) {
 					t.Parallel()
-					p := behindKmanAs(t, sc.name, sc.profile)
+					p := behindKmanAPIAs(t, sc.name, sc.profile)
 					p.setPrices(sc.models...)
 					cmd := exec.Command(command[0], append(command[1:], sc.name)...)
 					cmd.Env = []string{
@@ -209,17 +211,13 @@ func wantForwardedAsAMeteredRequest(t *testing.T, req received, secret, authHead
 // events reach the store in batches, every 5 seconds.
 func (p *proxied) wantClient(want string) {
 	p.t.Helper()
-	var got struct {
-		Places []struct {
-			Value    string `json:"value"`
-			Requests int64  `json:"requests"`
-		} `json:"places"`
-	}
+	var got admin.KeyPlaces
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		out, _ := p.h.mustRun(p.t, "key", "places", "my-app", "--kind", "client", "--json")
-		if err := json.Unmarshal([]byte(out), &got); err != nil {
-			p.t.Fatalf("key places --json printed %q: %v", out, err)
+		var err error
+		got, err = p.admin().Places(p.t.Context(), admin.PlaceQuery{ID: p.id(), Kind: "client"})
+		if err != nil {
+			p.t.Fatalf("Places: %v", err)
 		}
 		if len(got.Places) > 0 {
 			break

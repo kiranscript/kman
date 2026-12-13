@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // thingWith makes the lifecycle tests' request with this virtual key.
@@ -30,21 +32,19 @@ func (p *proxied) wantNoThing(secret, which string) {
 	}
 }
 
-// rotated is key rotate --json.
-type rotated struct {
-	Key struct {
-		ID string `json:"id"`
-	} `json:"key"`
-	Secret             string `json:"secret"`
-	PreviousValidUntil string `json:"previous_valid_until"`
+func (p *proxied) rotate() admin.RotatedKey {
+	p.t.Helper()
+	return p.rotateKey(0)
 }
 
-func (p *proxied) rotate(args ...string) rotated {
+func (p *proxied) rotateKey(graceSeconds int64) admin.RotatedKey {
 	p.t.Helper()
-	out, _ := p.h.mustRun(p.t, append([]string{"key", "rotate", "my-app", "--json"}, args...)...)
-	var got rotated
-	if err := json.Unmarshal([]byte(out), &got); err != nil || got.Secret == "" {
-		p.t.Fatalf("key rotate --json printed %q: %v", out, err)
+	got, err := p.admin().RotateKey(p.t.Context(), admin.RotateKeyRequest{ID: p.id(), GraceSeconds: graceSeconds})
+	if err != nil {
+		p.t.Fatalf("RotateKey(%s, grace=%d): %v", p.id(), graceSeconds, err)
+	}
+	if got.Secret == "" {
+		p.t.Fatalf("RotateKey(%s) returned no secret: %+v", p.id(), got)
 	}
 	return got
 }
@@ -53,98 +53,104 @@ func (p *proxied) rotate(args ...string) rotated {
 // restart and no wait for anything but the grace itself, and then only the new one.
 func TestRotatingWithAGraceKeepsBothSecretsForTheGraceAndThenOnlyTheNewOne(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json-thrice")
-	id := p.h.showKey(t, "my-app").ID
+	p := behindKmanAPI(t, "generic-json-thrice")
+	id := p.id()
 	old := p.secret
 
-	got := p.rotate("--grace", "3s")
-	if got.Key.ID != id || got.Secret == old || !strings.HasPrefix(got.Secret, "kmn_"+id+"_") {
+	got := p.rotateKey(3)
+	secret := string(got.Secret)
+	if got.Key.ID != id || secret == old || !strings.HasPrefix(secret, "kmn_"+id+"_") {
 		t.Fatalf("rotated = %+v, want a new secret for key %s", got, id)
 	}
-	until, err := time.Parse(time.RFC3339, got.PreviousValidUntil)
-	if err != nil {
-		t.Fatal(err)
+	if got.PreviousValidUntil == nil {
+		t.Fatalf("rotated with grace has nil previous_valid_until: %+v", got)
 	}
 
 	p.wantThing(old, "the old secret in its grace")
-	p.wantThing(got.Secret, "the new secret in the grace")
-	time.Sleep(time.Until(until) + 300*time.Millisecond)
+	p.wantThing(secret, "the new secret in the grace")
+	deadline := got.PreviousValidUntil.Add(300 * time.Millisecond)
+	for d := time.Until(deadline); d > 0; d = time.Until(deadline) {
+		time.Sleep(d)
+	}
 	p.wantNoThing(old, "the old secret after the grace")
-	p.wantThing(got.Secret, "the new secret after the grace")
+	p.wantThing(secret, "the new secret after the grace")
 	if n := len(p.mock.requests()); n != 3 {
 		t.Errorf("the upstream got %d requests, want the 3 made with a working secret", n)
 	}
-	if k := p.h.showKey(t, "my-app"); k.ID != id {
+	if k := p.admin().mustGetKey(t, id); k.ID != id {
 		t.Errorf("the key is now %s, want %s: a rotation keeps the key", k.ID, id)
 	}
 }
 
 func TestRotatingWithNoGraceStopsTheOldSecretAtTheNextRequest(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json")
+	p := behindKmanAPI(t, "generic-json")
 	old := p.secret
-	got := p.rotate()
-	if got.PreviousValidUntil != "" {
+	got := p.rotateKey(0)
+	if got.PreviousValidUntil != nil {
 		t.Errorf("a rotation with no grace has no previous secret: %+v", got)
 	}
 	p.wantNoThing(old, "the old secret")
-	p.wantThing(got.Secret, "the new secret")
+	p.wantThing(string(got.Secret), "the new secret")
 }
 
 // F4: keman's rotation made a new key, which reset the spend and the learning
 // period. kman rotates the secret and keeps the key, so nothing resets.
 func TestRegression_F4_RotationKeepsTheKeyItsSpendAndItsPolicy(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "openai-chat", "openai")
+	p := behindKmanAPIAs(t, "openai-chat", "openai")
 	p.setPrices("gpt-4o-mini")
 	p.setPolicy(`{"daily_cap_micro":5000000}`)
 	if resp, b := p.chat(chatRequest); resp.StatusCode != 200 {
 		t.Fatalf("chat: %d %s", resp.StatusCode, b)
 	}
 	before := p.settled(1)
-	if before.Spend.Today.CostMicro == 0 {
-		t.Fatalf("the request cost nothing: %+v", before.Spend.Today)
+	if before.Spend == nil || before.Spend.Today.CostMicro == 0 {
+		t.Fatalf("the request cost nothing: %+v", before.Spend)
 	}
-	id := p.h.showKey(t, "my-app").ID
+	id := p.id()
 
-	p.rotate()
+	p.rotateKey(0)
 
 	after := p.spend()
-	if after.Spend.Today != before.Spend.Today || after.Spend.Month != before.Spend.Month {
+	if after.Spend == nil || after.Spend.Today != before.Spend.Today || after.Spend.Month != before.Spend.Month {
 		t.Errorf("spend after rotation = %+v, want what it was, %+v", after.Spend, before.Spend)
 	}
 	if string(after.Policy) != string(before.Policy) || after.Spend.Today.CapMicro != 5000000 {
 		t.Errorf("policy after rotation = %s, cap %d", after.Policy, after.Spend.Today.CapMicro)
 	}
-	if k := p.h.showKey(t, "my-app"); k.ID != id {
+	if k := p.admin().mustGetKey(t, id); k.ID != id {
 		t.Errorf("the key is now %s, want %s", k.ID, id)
 	}
-	out, _ := p.h.mustRun(t, "key", "list", "--json")
-	if strings.Count(out, `"id"`) != 1 {
-		t.Errorf("a rotation left more than one key:\n%s", out)
+	list, err := p.admin().ListKeys(t.Context(), admin.KeyQuery{})
+	if err != nil {
+		t.Fatalf("ListKeys: %v", err)
+	}
+	if len(list.Keys) != 1 {
+		t.Errorf("a rotation left %d keys, want 1: %+v", len(list.Keys), list.Keys)
 	}
 }
 
 // E2E containment: a credential compromise rotates every key on the credential.
 func TestACredentialCompromiseRotatesEveryKeyOnTheCredential(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json-twice")
-	other := p.h.createKey(t, "other-app", "mock")
+	p := behindKmanAPI(t, "generic-json-twice")
+	other := string(p.admin().mustCreateKey(t, admin.CreateKeyRequest{Name: "other-app", Upstream: "mock"}).Secret)
 	mine := p.secret
 	const replaced = "sk-live-e2e-replacement-0123456789abcdefQRST"
 
-	out, _, code := p.h.runWithInput(t, replaced+"\n", "credential", "compromise", "mock", "--json")
-	if code != 0 {
-		t.Fatalf("credential compromise exited %d:\n%s", code, out)
+	status, _, raw, err := p.admin().doRaw(t.Context(), "POST", "/credentials/mock/compromise", nil, admin.CompromiseCredentialRequest{
+		Secret: replaced,
+	})
+	if err != nil || status != http.StatusOK {
+		t.Fatalf("POST /credentials/mock/compromise = %d, %v (%s)", status, err, raw)
 	}
-	var got struct {
-		RotatedKeys []rotated `json:"rotated_keys"`
+	var got admin.CompromisedCredential
+	if err := json.Unmarshal(raw, &got); err != nil || len(got.RotatedKeys) != 2 {
+		t.Fatalf("compromise response = %q: %v", raw, err)
 	}
-	if err := json.Unmarshal([]byte(out), &got); err != nil || len(got.RotatedKeys) != 2 {
-		t.Fatalf("credential compromise --json printed %q: %v", out, err)
-	}
-	if strings.Contains(out, replaced) {
-		t.Errorf("the output holds the credential: %s", out)
+	if strings.Contains(string(raw), replaced) {
+		t.Errorf("the output holds the credential: %s", raw)
 	}
 
 	p.wantNoThing(mine, "my-app's old secret")
@@ -153,7 +159,7 @@ func TestACredentialCompromiseRotatesEveryKeyOnTheCredential(t *testing.T) {
 		t.Fatalf("the upstream got %d requests from old secrets", n)
 	}
 	for _, r := range got.RotatedKeys {
-		p.wantThing(r.Secret, "the new secret of key "+r.Key.ID)
+		p.wantThing(string(r.Secret), "the new secret of key "+r.Key.ID)
 	}
 	for _, r := range p.mock.requests() {
 		if r.Header.Get("Authorization") != "Bearer "+replaced {
