@@ -5,7 +5,7 @@ This guide covers local development, testing, code generation, and the checks CI
 ## Prerequisites
 
 - **Go** matching [`go.mod`](go.mod) (`toolchain go1.27.5`). Development tools (`templ`, `staticcheck`, `govulncheck`, `benchstat`) are pinned in [`tools/go.mod`](tools/go.mod) and run via `go tool`, so you do not need to install them globally.
-- **Node.js 22+** and `npm` for [`tui/`](tui/README.md) and the Node SDK end-to-end tests.
+- **Node.js 22+** and `npm` for the Node SDK end-to-end tests.
 - **Optional** (only needed for opt-in suites): Python 3 with `venv`/`pip` (Python SDK e2e), Google Chrome or Chromium on Linux (`chromedp` browser tests), Linux unprivileged user namespaces (`scripts/record-network.sh`), or root + systemd as PID 1 (`systemd-creds` tests).
 
 ## Day-to-day testing
@@ -29,21 +29,9 @@ go test -count=1 ./gates                              # Architectural gates only
 go test -count=1 -v -run '^TestCanaryDeadlineGate$' ./e2e  # 5s alert-deadline load test
 ```
 
-### Terminal client (`tui/`)
-
-Unit and component tests run against fake admin API responses and need no server:
-
-```sh
-cd tui
-npm ci
-npm run typecheck
-npm run build
-npm test
-```
-
 ## Linting, templates, and generated docs
 
-These match CI's `lint` and `cross-compile` jobs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). On pull requests, CI also runs `bench` (`benchstat` + `go -C tools run ./benchgate`) and `price-flags` (`internal/pricing/pricegen check`), while `dashboard-browser` and `tui` skip when changes are docs-only:
+These match CI's `lint` and `cross-compile` jobs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). On pull requests, CI also runs `bench` (`benchstat` + `go -C tools run ./benchgate`) and `price-flags` (`internal/pricing/pricegen check`), while `dashboard-browser` skips when changes are docs-only:
 
 ```sh
 go vet ./... && go -C tools vet ./...
@@ -85,15 +73,6 @@ go test ./e2e -run TheSDKDocIsCurrent -update                    # docs/sdks.md
 
   Omit `--print-link` if you have a local desktop browser; keep `--print-link` under WSL or SSH. It creates a throwaway install in a temporary directory, ignores `KMAN_*` environment variables, seeds fake traffic and incidents, and deletes everything on `Ctrl+C`.
 
-- **TUI in-memory demo:**
-
-  ```sh
-  (cd tui && ./node_modules/.bin/tsx test/demo.tsx)
-  ```
-
-- **Full local CLI + TUI + mock-upstream lab:**
-  See [`tui/test/usability/README.md`](tui/test/usability/README.md) and [`tui/test/usability/setup.sh`](tui/test/usability/setup.sh).
-
 ## Opt-in test suites
 
 These suites skip automatically unless their environment variable or fixture is present:
@@ -118,13 +97,6 @@ These suites skip automatically unless their environment variable or fixture is 
 
   ```sh
   KMAN_PERF=1 go test -v -run 'TestPageRenderTimesOnABusyWeek|TestBusyKeyPageIsUnderTheBudget' ./internal/dashboard
-  ```
-
-- **Live TUI API contract tests (`tui/test/live.test.ts`):**
-  Point at a throwaway `kman serve` instance running on the same machine with at least one upstream and credential configured:
-
-  ```sh
-  (cd tui && KMAN_TUI_LIVE_URL=http://127.0.0.1:18081 KMAN_TUI_LIVE_TOKEN=kma_... npm test -- test/live.test.ts)
   ```
 
 - **Network-egress check (Linux with unprivileged user namespaces):**

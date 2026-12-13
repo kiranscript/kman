@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/kiranscript/kman/internal/admin"
 )
@@ -42,8 +43,8 @@ type Env struct {
 	// Initialised reports whether kman init has set up this machine, for the
 	// status summary. Nil means it has not.
 	Initialised func() bool
-	// Now is the time, for the sample data of kman tui --demo. Nil means the
-	// zero time.
+	// Now is the clock for commands that compute relative times or windows.
+	// Nil means the zero time.
 	Now func() time.Time
 	// Interactive says that Stdin and Stdout are a terminal, so a command may
 	// ask a question, and plain kman may open the dashboard. False asks none,
@@ -64,7 +65,6 @@ type command struct {
 
 var commands = []command{
 	{"dashboard", "open the web dashboard, signed in by a single-use link", cmdWebDashboard},
-	{"tui", "browse keys, exposure, audit and upstreams in a terminal, read-only", cmdTUI},
 	{"login", "save an admin URL and token for the commands on this machine", cmdLogin},
 	{"logout", "remove the saved admin URL and token", cmdLogout},
 	{"admin-token", "create, list, rotate or revoke admin tokens", cmdAdminToken},
@@ -206,4 +206,15 @@ func (c *call) sub(usage string, names ...string) (string, error) {
 	c.name += " " + name
 	c.args = c.args[1:]
 	return name, nil
+}
+
+// cleanDashboard replaces terminal control characters in text from the server,
+// which a hostile upstream or key name could carry.
+func cleanDashboard(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
 }

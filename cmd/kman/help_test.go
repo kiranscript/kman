@@ -86,17 +86,24 @@ func TestServeHelpIsNotAnError(t *testing.T) {
 	}
 }
 
-// The dashboard is the way in (ADR 0019): the terminal UI is listed apart, and
-// said to be read-only.
-func TestHelpListsTheTerminalUIAsAnotherWayIn(t *testing.T) {
+// Plain kman --help explains --no-open and no longer lists any TUI command.
+func TestHelpMentionsNoOpenAndOmitsTUI(t *testing.T) {
 	s, stdout, _ := testSys(t, nil)
 	run(t.Context(), []string{"--help"}, s)
 	out := stdout.String()
-	if !regexp.MustCompile(`\nOther ways in\n  tui +browse .*, read-only\n`).MatchString(out) {
-		t.Errorf("kman --help does not set the terminal UI apart:\n%s", out)
+	if strings.Contains(out, "Other ways in") || regexp.MustCompile(`\btui\b`).MatchString(out) {
+		t.Errorf("kman --help still lists a TUI:\n%s", out)
 	}
 	if !strings.Contains(out, "kman --no-open") {
 		t.Errorf("kman --help does not say how to keep plain kman from opening the dashboard:\n%s", out)
+	}
+
+	s2, stdout2, stderr2 := testSys(t, nil)
+	if code := run(t.Context(), []string{"tui"}, s2); code != 1 {
+		t.Errorf("kman tui exited %d, want 1", code)
+	}
+	if !strings.Contains(stderr2.String(), `unknown command "tui"`) || stdout2.String() != "" {
+		t.Errorf("kman tui: stdout %q, stderr:\n%s", stdout2, stderr2)
 	}
 }
 

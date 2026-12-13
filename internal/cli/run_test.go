@@ -19,6 +19,7 @@ func TestExitCodes(t *testing.T) {
 		{[]string{"admin-token", "list", "--help"}, cli.ExitOK},
 		{[]string{"admin-token", "list", "--bogus"}, cli.ExitError},
 		{[]string{"nonsense"}, cli.ExitError},
+		{[]string{"tui"}, cli.ExitError},
 		{[]string{"admin-token", "create", "owner"}, cli.ExitError},
 	} {
 		if r := in.run(t, nil, "", tc.args...); r.code != tc.code {
@@ -38,7 +39,7 @@ func TestFlagsMayFollowArguments(t *testing.T) {
 
 func TestCommandsListsTheOnlineCommands(t *testing.T) {
 	got := strings.Join(cli.Commands(), " ")
-	if got != "dashboard tui login logout admin-token settings audit incidents incident known-source events price upstream credential key canary backup prune exposure channel" {
+	if got != "dashboard login logout admin-token settings audit incidents incident known-source events price upstream credential key canary backup prune exposure channel" {
 		t.Errorf("Commands = %q", got)
 	}
 }

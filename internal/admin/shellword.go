@@ -5,7 +5,7 @@ import (
 )
 
 // plainWord is a word a POSIX shell takes as it stands, a dashboard path among
-// them. Anything else is quoted, as the terminal client does (tui/src/commands.ts).
+// them. Anything else is single-quoted.
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9_./-][A-Za-z0-9_.:/@-]*$`)
 
 // ShellWord quotes a word of a command for a POSIX shell, where it needs it.

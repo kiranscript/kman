@@ -53,9 +53,6 @@ var helpGroups = []struct {
 		{"geoip", "download the GeoIP databases that country locks and events read"},
 		{"version", "print the version and build date; --check asks GitHub for a newer release"},
 	}},
-	{"Other ways in", [][2]string{
-		{"tui", "browse keys, exposure, audit and upstreams in a terminal, read-only"},
-	}},
 }
 
 // writeHelp prints every command, grouped, each with what it does.
