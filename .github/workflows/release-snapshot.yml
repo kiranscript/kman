@@ -11,6 +11,7 @@ on:
       - .goreleaser.yaml
       - Dockerfile
       - install.sh
+      - install.ps1
       - go.mod
       - go.sum
       - scripts/**
@@ -76,11 +77,11 @@ jobs:
           distribution: goreleaser
           version: v2.19.0
           args: release --snapshot --clean --skip=sign
-      - name: Five archives and the source, each with an SBOM
+      - name: Six archives and the source, each with an SBOM
         run: |
           ls -l dist
-          test "$(grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" = 6
-          test "$(grep -c '\.spdx\.json$' dist/checksums.txt)" = 6
+          test "$(grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" = 7
+          test "$(grep -c '\.spdx\.json$' dist/checksums.txt)" = 7
       - name: The image runs kman as UID 65532
         run: |
           image=$(docker images ghcr.io/kiranscript/kman --format '{{.Repository}}:{{.Tag}}' | grep -- '-amd64$' | head -n1)
@@ -197,3 +198,11 @@ jobs:
           sh scripts/homebrew-formula.sh "$tag" dist/checksums.txt > "$RUNNER_TEMP/kman.rb"
           cat "$RUNNER_TEMP/kman.rb"
           ruby -c "$RUNNER_TEMP/kman.rb"
+      - name: The Scoop and winget manifests render from the snapshot's checksums
+        run: |
+          tag="v$(jq -r .version dist/metadata.json)"
+          sh scripts/scoop-manifest.sh "$tag" dist/checksums.txt > "$RUNNER_TEMP/kman.json"
+          cat "$RUNNER_TEMP/kman.json"
+          jq empty "$RUNNER_TEMP/kman.json"
+          sh scripts/winget-manifest.sh "$tag" dist/checksums.txt "$RUNNER_TEMP/winget"
+          ls -l "$RUNNER_TEMP/winget"

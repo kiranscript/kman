@@ -24,16 +24,29 @@ if [ -z "$old" ]; then
 	exit 1
 fi
 old_owner=${old%%/*}
+old_name=${old#*/}
 new_owner=${new%%/*}
+new_name=${new#*/}
 
 # Every tracked text file that names the old owner. keman, the earlier
 # project, is a different repository, and no rule below matches it.
-files=$(git grep -lI -F -e "$old" -e "$old_owner/homebrew-tap" -e "$old_owner/tap/" || true)
+files=$(git grep -lI -F \
+	-e "$old" \
+	-e "$old_owner/homebrew-tap" \
+	-e "$old_owner/tap/" \
+	-e "$old_owner/scoop-bucket" \
+	-e "$old_owner.$old_name" \
+	-e "Publisher: $old_owner" \
+	-e "PublisherUrl: https://github.com/$old_owner" || true)
 for f in $files; do
 	tmp=$(mktemp)
 	sed -e "s#$old#$new#g" \
 		-e "s#$old_owner/homebrew-tap#$new_owner/homebrew-tap#g" \
-		-e "s#$old_owner/tap/#$new_owner/tap/#g" "$f" >"$tmp"
+		-e "s#$old_owner/tap/#$new_owner/tap/#g" \
+		-e "s#$old_owner/scoop-bucket#$new_owner/scoop-bucket#g" \
+		-e "s#$old_owner\\.$old_name#$new_owner.$new_name#g" \
+		-e "s#Publisher: $old_owner#Publisher: $new_owner#g" \
+		-e "s#PublisherUrl: https://github\\.com/$old_owner#PublisherUrl: https://github.com/$new_owner#g" "$f" >"$tmp"
 	if cmp -s "$tmp" "$f"; then
 		rm -f "$tmp"
 	else

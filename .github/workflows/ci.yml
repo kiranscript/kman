@@ -137,7 +137,7 @@ jobs:
                   case "$f" in
                     internal/*|cmd/*|e2e/*|gates/*) browser=true ;;
                     docs/*|*.md|tools/*|scripts/*|examples/*|packaging/*) ;;
-                    .github/rulesets/*|.github/workflows/release*.yml|install.sh|Dockerfile|.goreleaser.yaml|LICENSE) ;;
+                    .github/rulesets/*|.github/workflows/release*.yml|install.sh|install.ps1|Dockerfile|.goreleaser.yaml|LICENSE) ;;
                     *) browser=true ;;
                   esac
                   if [ "$browser" = true ]; then break; fi
@@ -265,7 +265,7 @@ jobs:
       - uses: ./.github/actions/save-go-cache
 
   cross-compile:
-    # One job for the five targets: with the cache each build takes seconds,
+    # One job for the six targets: with the cache each build takes seconds,
     # less than starting a runner for it.
     runs-on: ubuntu-latest
     steps:
@@ -278,11 +278,11 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: cross-compile
-      - name: Build linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64
+      - name: Build linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64
         env:
           CGO_ENABLED: "0"
         run: |
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             echo "::group::$target"
             GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/kman
             echo "::endgroup::"
