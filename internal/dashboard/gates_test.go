@@ -299,8 +299,8 @@ func TestDashboardLint(t *testing.T) {
 			return err
 		}
 		name := filepath.ToSlash(path)
-		if entry.IsDir() && name == "testdata" {
-			return fs.SkipDir // test data is never served
+		if entry.IsDir() && (name == "testdata" || name == "spadist") {
+			return fs.SkipDir // test data and compiled Vite SPA bundle are outside legacy htmx lint
 		}
 		if entry.IsDir() || !slices.Contains([]string{".go", ".templ", ".js"}, filepath.Ext(name)) ||
 			strings.HasSuffix(name, "_test.go") || strings.HasSuffix(name, "_templ.go") ||
