@@ -1,19 +1,22 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 func (p *proxied) setPolicy(policy string) {
 	p.t.Helper()
-	p.h.mustRun(p.t, "key", "update", "my-app", "--policy", policy)
+	p.admin().mustUpdateKey(p.t, admin.KeyUpdate{ID: p.id(), Policy: json.RawMessage(policy)})
 }
 
 func TestAKeysPathAllowlistAndRateLimitHoldThroughTheRealBinary(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json")
+	p := behindKmanAPI(t, "generic-json")
 	p.setPolicy(`{"allowed_paths":["POST /v1/things"],"rpm_limit":1}`)
 
 	resp, body := p.send("GET", "/v1/other", nil)
@@ -36,7 +39,7 @@ func TestAKeysPathAllowlistAndRateLimitHoldThroughTheRealBinary(t *testing.T) {
 
 func TestAModelAllowlistHoldsThroughTheRealBinary(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "") // a mock that expects nothing
+	p := behindKmanAPI(t, "") // a mock that expects nothing
 	p.setPolicy(`{"allowed_models":["gpt-4o"]}`)
 
 	resp, body := p.send("POST", "/v1/chat/completions", strings.NewReader(`{"model":"gpt-4o-mini"}`))
@@ -52,7 +55,7 @@ func TestAModelAllowlistHoldsThroughTheRealBinary(t *testing.T) {
 
 func TestAnAddressSendingInvalidKeysIsThrottledThroughTheRealBinary(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
 	header := http.Header{"Authorization": {"Bearer kmn_aaaaaaaa_" + strings.Repeat("b", 49)}}
 	var last *http.Response
 	var lastBody string

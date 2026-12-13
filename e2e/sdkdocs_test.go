@@ -123,7 +123,7 @@ func TestTheSDKDocSnippetsRunThroughKman(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			command := c.command(t)
-			p := behindKmanAs(t, c.transcript, c.profile)
+			p := behindKmanAPIAs(t, c.transcript, c.profile)
 			p.setPrices("gpt-4o-mini", "gpt-4o-mini-2024-07-18", "claude-sonnet-5-5")
 			cmd := exec.Command(command[0], command[1:]...)
 			cmd.Env = []string{
