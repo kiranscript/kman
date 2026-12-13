@@ -29,6 +29,9 @@ const (
 // Docker or Kubernetes secret mount.
 const keyFileEnv = "KMAN_MASTER_KEY_FILE"
 
+// geoipSourceEnv overrides geoip.source when set.
+const geoipSourceEnv = "KMAN_GEOIP_SOURCE"
+
 // Default listeners: loopback only (invariant 8).
 const (
 	defaultProxyListen = "127.0.0.1:8080"
@@ -226,6 +229,9 @@ func loadConfig(path string, getenv func(string) string) (Config, error) {
 	}
 	if f := getenv(keyFileEnv); f != "" && c.KeySource == keySourceFile {
 		c.MasterKeyFile = f
+	}
+	if gs := getenv(geoipSourceEnv); gs != "" {
+		c.GeoIP.Source = gs
 	}
 	if err := c.check(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)

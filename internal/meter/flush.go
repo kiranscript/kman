@@ -3,6 +3,7 @@ package meter
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 )
 
@@ -14,13 +15,44 @@ const flushTimeout = 10 * time.Second
 // empties a cap nor loses what a key has spent. It is for a Meter that hasn't
 // taken a request yet.
 func (m *Meter) Load(ctx context.Context, now time.Time) error {
+	m.flushMu.Lock()
+	defer m.flushMu.Unlock()
+	rows, err := m.sinceMonth(ctx, now)
+	if err != nil {
+		return err
+	}
+	loadRowsInto(m.accounts.Load(), rows)
+	return nil
+}
+
+// Reload atomically replaces the in-memory spend state from the counters (for
+// example after an online database restore) without dropping concurrent reads.
+func (m *Meter) Reload(ctx context.Context, now time.Time) error {
+	m.flushMu.Lock()
+	defer m.flushMu.Unlock()
+	rows, err := m.sinceMonth(ctx, now)
+	if err != nil {
+		return err
+	}
+	fresh := &sync.Map{}
+	loadRowsInto(fresh, rows)
+	m.accounts.Store(fresh)
+	m.failingSince.Store(0)
+	return nil
+}
+
+func (m *Meter) sinceMonth(ctx context.Context, now time.Time) ([]Row, error) {
 	_, month := labels(now, m.opts.Location)
 	rows, err := m.opts.Counters.Since(ctx, month+"-01")
 	if err != nil {
-		return fmt.Errorf("meter: read this month's spend: %w", err)
+		return nil, fmt.Errorf("meter: read this month's spend: %w", err)
 	}
+	return rows, nil
+}
+
+func loadRowsInto(accts *sync.Map, rows []Row) {
 	for _, r := range rows {
-		a := m.account(r.KeyID)
+		a := accountIn(accts, r.KeyID)
 		a.mu.Lock()
 		ds := a.days[r.Day]
 		if ds == nil {
@@ -47,7 +79,6 @@ func (m *Meter) Load(ctx context.Context, now time.Time) error {
 		ds.flushedUnmetered += r.Unmetered
 		a.mu.Unlock()
 	}
-	return nil
 }
 
 // Run flushes spend to the counters every FlushEvery until ctx ends. It doesn't
@@ -83,7 +114,7 @@ func (m *Meter) Flush(ctx context.Context, now time.Time) error {
 	defer m.flushMu.Unlock()
 	var todo []pending
 	var rows []Row
-	m.accounts.Range(func(_, v any) bool {
+	m.accounts.Load().Range(func(_, v any) bool {
 		a := v.(*account)
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -127,7 +158,7 @@ func (m *Meter) Flush(ctx context.Context, now time.Time) error {
 // last month's days, which a window may still point at.
 func (m *Meter) forgetOld(now time.Time) {
 	day, month := labels(now.AddDate(0, 0, -2), m.opts.Location)
-	m.accounts.Range(func(_, v any) bool {
+	m.accounts.Load().Range(func(_, v any) bool {
 		a := v.(*account)
 		a.mu.Lock()
 		defer a.mu.Unlock()

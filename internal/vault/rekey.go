@@ -24,28 +24,39 @@ type Stored struct {
 // to is read only once from has proved itself, so a source that creates its
 // key as it is read creates nothing for a rekey that was never going to work.
 func Rekey(from, to KeySource, old WrappedKey, newID string, secrets []Stored, opts Options) (WrappedKey, []Stored, error) {
+	wk, resealed, after, err := RekeyWithVault(from, to, old, newID, secrets, opts)
+	if after != nil {
+		after.Close()
+	}
+	return wk, resealed, err
+}
+
+// RekeyWithVault performs Rekey and also returns the unlocked new Vault holding
+// the new data key so an online caller can hot-swap it once committed.
+func RekeyWithVault(from, to KeySource, old WrappedKey, newID string, secrets []Stored, opts Options) (WrappedKey, []Stored, *Vault, error) {
 	before, err := Unlock(from, old, opts)
 	if err != nil {
-		return WrappedKey{}, nil, err
+		return WrappedKey{}, nil, nil, err
 	}
 	defer before.Close()
 	after, wk, err := Create(to, newID, opts)
 	if err != nil {
-		return WrappedKey{}, nil, err
+		return WrappedKey{}, nil, nil, err
 	}
-	defer after.Close()
 	if wk.Fingerprint == old.Fingerprint {
-		return WrappedKey{}, nil, fmt.Errorf("rekey to the master key from %s: %w", to, ErrSameMasterKey)
+		after.Close()
+		return WrappedKey{}, nil, nil, fmt.Errorf("rekey to the master key from %s: %w", to, ErrSameMasterKey)
 	}
 	resealed := make([]Stored, 0, len(secrets))
 	for _, s := range secrets {
 		sealed, err := reseal(before, after, s)
 		if err != nil {
-			return WrappedKey{}, nil, err
+			after.Close()
+			return WrappedKey{}, nil, nil, err
 		}
 		resealed = append(resealed, Stored{ID: s.ID, Sealed: sealed})
 	}
-	return wk, resealed, nil
+	return wk, resealed, after, nil
 }
 
 // reseal moves one secret from one vault's data key to another's, wiping the

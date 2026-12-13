@@ -95,6 +95,10 @@ type Route struct {
 // a generation is valid: a command may change nothing the request path reads.
 type Change struct {
 	Generation int64
+	// Reset replaces the entire snapshot with this change rather than merging
+	// onto the previous snapshot (used after an online database restore, where
+	// generation may move backwards and omitted rows were removed).
+	Reset bool
 
 	Upstreams   []Upstream
 	Credentials []Credential
@@ -197,16 +201,22 @@ func (r *Registry) Apply(c Change) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cur := r.snap.Load()
-	if c.Generation <= cur.generation {
+	if !c.Reset && c.Generation <= cur.generation {
 		return
+	}
+	baseU, baseC, baseK := cur.upstreams, cur.credentials, cur.keys
+	if c.Reset {
+		baseU = map[string]*Upstream{}
+		baseC = map[string]*Credential{}
+		baseK = map[string]*Key{}
 	}
 	next := &Snapshot{
 		generation: c.Generation,
-		upstreams: merged(cur.upstreams, c.Upstreams, func(u *Upstream) string { return u.ID }, c.DeletedUpstreams, func(u *Upstream) {
+		upstreams: merged(baseU, c.Upstreams, func(u *Upstream) string { return u.ID }, c.DeletedUpstreams, func(u *Upstream) {
 			u.Rules, _ = policy.CompilePaths(u.Paths) // an unreadable list is nil, which allows nothing
 		}),
-		credentials: merged(cur.credentials, c.Credentials, func(x *Credential) string { return x.ID }, c.DeletedCredentials, nil),
-		keys: merged(cur.keys, c.Keys, func(k *Key) string { return k.ID }, c.DeletedKeys, func(k *Key) {
+		credentials: merged(baseC, c.Credentials, func(x *Credential) string { return x.ID }, c.DeletedCredentials, nil),
+		keys: merged(baseK, c.Keys, func(k *Key) string { return k.ID }, c.DeletedKeys, func(k *Key) {
 			k.Compiled, _ = policy.Compile(k.PolicyVersion, k.Policy)
 		}),
 	}

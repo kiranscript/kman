@@ -63,7 +63,7 @@ type Options struct {
 // Meter keeps every key's spend.
 type Meter struct {
 	opts     Options
-	accounts sync.Map // key id → *account
+	accounts atomic.Pointer[sync.Map] // key id → *account
 	flushMu  sync.Mutex
 	// failingSince is when the flushes began to fail, in Unix nanoseconds, or zero
 	// while they succeed.
@@ -85,7 +85,9 @@ func New(opts Options) *Meter {
 	if opts.Log == nil {
 		opts.Log = slog.New(slog.DiscardHandler)
 	}
-	return &Meter{opts: opts}
+	m := &Meter{opts: opts}
+	m.accounts.Store(&sync.Map{})
+	return m
 }
 
 // Ask is a request, as far as the meter needs to know it.
@@ -300,7 +302,7 @@ type Spent struct{ Day, Month Period }
 
 // Spend returns a key's spend at now, committed and not yet flushed alike.
 func (m *Meter) Spend(keyID string, now time.Time) Spent {
-	if v, ok := m.accounts.Load(keyID); ok {
+	if v, ok := m.accounts.Load().Load(keyID); ok {
 		w := v.(*account).window(now, m.opts.Location)
 		return Spent{Day: w.day.period(), Month: w.month.period()}
 	}
@@ -314,9 +316,13 @@ func (m *Meter) failedClosed(now time.Time) bool {
 }
 
 func (m *Meter) account(keyID string) *account {
-	if v, ok := m.accounts.Load(keyID); ok {
+	return accountIn(m.accounts.Load(), keyID)
+}
+
+func accountIn(accts *sync.Map, keyID string) *account {
+	if v, ok := accts.Load(keyID); ok {
 		return v.(*account)
 	}
-	v, _ := m.accounts.LoadOrStore(keyID, &account{id: keyID, days: map[string]*dayState{}, months: map[string]*bucket{}})
+	v, _ := accts.LoadOrStore(keyID, &account{id: keyID, days: map[string]*dayState{}, months: map[string]*bucket{}})
 	return v.(*account)
 }

@@ -131,6 +131,17 @@ func TestACountryLockWithNoDatabaseRefusesEveryRequest(t *testing.T) {
 	}
 }
 
+func TestACountryLockWithEmptyGeoIPHolderLogsWhyAndRefuses(t *testing.T) {
+	h := geoip.NewHolder(nil)
+	s, up, secret := guarded(t, `{"allowed_countries":["US"]}`, []string{"* /**"}, withGeo(h))
+	resp, body := s.send("GET", "/v1/x", "", withBearer(secret))
+	wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
+	up.none(t)
+	if !strings.Contains(s.logs.String(), "GeoIP") {
+		t.Errorf("the log does not say why: %s", s.logs)
+	}
+}
+
 func TestACountryLockWithNoCountryDatabaseRefusesToo(t *testing.T) {
 	// A database with ASNs only: every lookup finds no country.
 	geo := &places{known: map[string]geoip.Info{"127.0.0.1": {ASN: 64500}}}
