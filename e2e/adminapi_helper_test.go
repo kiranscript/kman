@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -76,6 +78,22 @@ func (c *adminClient) withToken(token string) *adminClient {
 func (s *server) adminClient(t *testing.T, token string) *adminClient {
 	t.Helper()
 	return newAdminClient(t, s.admin, token)
+}
+
+// savedToken is the owner token init saved to the credentials file.
+func (h *home) savedToken(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(h.configDir(), "credentials.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	return c.Token
 }
 
 // adminClient returns a /admin/v1 client for s authenticated with h's saved owner token.
@@ -767,6 +785,188 @@ func (c *adminClient) mustUpdateKey(t *testing.T, req admin.KeyUpdate) admin.Key
 	return got
 }
 
+func (c *adminClient) mustDisableKey(t *testing.T, req admin.ContainKeyRequest) admin.Key {
+	t.Helper()
+	got, err := c.DisableKey(t.Context(), req)
+	if err != nil {
+		t.Fatalf("DisableKey(%q): %v", req.ID, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustEnableKey(t *testing.T, id string) admin.Key {
+	t.Helper()
+	got, err := c.EnableKey(t.Context(), admin.KeyRef{ID: id})
+	if err != nil {
+		t.Fatalf("EnableKey(%q): %v", id, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustRevokeKey(t *testing.T, req admin.ContainKeyRequest) admin.Key {
+	t.Helper()
+	got, err := c.RevokeKey(t.Context(), req)
+	if err != nil {
+		t.Fatalf("RevokeKey(%q): %v", req.ID, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustRotateKey(t *testing.T, req admin.RotateKeyRequest) admin.RotatedKey {
+	t.Helper()
+	got, err := c.RotateKey(t.Context(), req)
+	if err != nil {
+		t.Fatalf("RotateKey(%q): %v", req.ID, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustDashboardLink(t *testing.T) *url.URL {
+	t.Helper()
+	got, err := c.CreateDashboardLoginLink(t.Context(), admin.CreateDashboardLoginLinkRequest{})
+	if err != nil {
+		t.Fatalf("CreateDashboardLoginLink: %v", err)
+	}
+	u, err := url.Parse(got.URL)
+	if err != nil || u.Hostname() != "kman.localhost" || !strings.HasPrefix(u.Path, "/ui/login/") {
+		t.Fatalf("CreateDashboardLoginLink returned invalid URL %q: %v", got.URL, err)
+	}
+	return u
+}
+
+func (c *adminClient) mustWaitPlace(t *testing.T, keyID, kind, value string) {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		got, err := c.Places(t.Context(), admin.PlaceQuery{ID: keyID, Kind: kind})
+		if err != nil {
+			t.Fatalf("Places(%q, %q): %v", keyID, kind, err)
+		}
+		for _, pl := range got.Places {
+			if pl.Value == value {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the %s %s never became a place of %s: %+v", kind, value, keyID, got.Places)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func (c *adminClient) mustOpenIncidents(t *testing.T) []admin.Incident {
+	t.Helper()
+	got, err := c.ListIncidents(t.Context(), admin.IncidentQuery{Open: true})
+	if err != nil {
+		t.Fatalf("ListIncidents(open=true): %v", err)
+	}
+	return got.Incidents
+}
+
+func (c *adminClient) mustWaitIncidents(t *testing.T, what string, want func([]admin.Incident) bool) []admin.Incident {
+	t.Helper()
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		got := c.mustOpenIncidents(t)
+		if want(got) {
+			return got
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: open incidents = %+v", what, got)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func (c *adminClient) mustGetIncident(t *testing.T, id int64) admin.IncidentDetail {
+	t.Helper()
+	got, err := c.GetIncident(t.Context(), admin.IncidentRef{ID: id})
+	if err != nil {
+		t.Fatalf("GetIncident(%d): %v", id, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustAckIncident(t *testing.T, id int64) admin.Incident {
+	t.Helper()
+	got, err := c.AckIncident(t.Context(), admin.IncidentRef{ID: id})
+	if err != nil {
+		t.Fatalf("AckIncident(%d): %v", id, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustResolveIncident(t *testing.T, req admin.ResolveIncidentRequest) admin.Incident {
+	t.Helper()
+	got, err := c.ResolveIncident(t.Context(), req)
+	if err != nil {
+		t.Fatalf("ResolveIncident(%d): %v", req.ID, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustAddWebhook(t *testing.T, name string, k *sink) string {
+	t.Helper()
+	created, err := c.AddChannel(t.Context(), admin.AddChannelRequest{
+		Name:        name,
+		Kind:        "webhook",
+		URL:         admin.Secret(k.srv.URL + "/in/TOKEN-" + name),
+		MinSeverity: "low",
+	})
+	if err != nil {
+		t.Fatalf("AddChannel(%q): %v", name, err)
+	}
+	if created.SigningSecret == "" {
+		t.Fatalf("AddChannel(%q) returned empty signing_secret", name)
+	}
+	return string(created.SigningSecret)
+}
+
+func (c *adminClient) mustCreateCanary(t *testing.T, req admin.CreateCanaryRequest) admin.CreatedCanary {
+	t.Helper()
+	got, err := c.CreateCanary(t.Context(), req)
+	if err != nil {
+		t.Fatalf("CreateCanary(%q): %v", req.Name, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustGetCanary(t *testing.T, id string) admin.Canary {
+	t.Helper()
+	got, err := c.GetCanary(t.Context(), admin.CanaryRef{ID: id})
+	if err != nil {
+		t.Fatalf("GetCanary(%q): %v", id, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustListCanaries(t *testing.T) admin.CanaryList {
+	t.Helper()
+	got, err := c.ListCanaries(t.Context())
+	if err != nil {
+		t.Fatalf("ListCanaries: %v", err)
+	}
+	return got
+}
+
+func (c *adminClient) mustUpdateCanary(t *testing.T, req admin.CanaryUpdate) admin.Canary {
+	t.Helper()
+	got, err := c.UpdateCanary(t.Context(), req)
+	if err != nil {
+		t.Fatalf("UpdateCanary(%q): %v", req.ID, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustResetCanary(t *testing.T, id string) admin.Canary {
+	t.Helper()
+	got, err := c.ResetCanary(t.Context(), admin.CanaryRef{ID: id})
+	if err != nil {
+		t.Fatalf("ResetCanary(%q): %v", id, err)
+	}
+	return got
+}
+
 func (c *adminClient) mustSetPriceOverride(t *testing.T, req admin.PriceOverrideSet) admin.PriceOverride {
 	t.Helper()
 	got, err := c.SetPriceOverride(t.Context(), req)
@@ -781,6 +981,59 @@ func (c *adminClient) mustListEvents(t *testing.T, q admin.EventQuery) admin.Eve
 	got, err := c.Events(t.Context(), q)
 	if err != nil {
 		t.Fatalf("Events(%+v): %v", q, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustStreamEvents(t *testing.T, q admin.EventStreamQuery) admin.EventStream {
+	t.Helper()
+	st, err := c.StreamEvents(t.Context(), q)
+	if err != nil {
+		t.Fatalf("StreamEvents(%+v): %v", q, err)
+	}
+	t.Cleanup(st.Close)
+	return st
+}
+
+func (c *adminClient) mustUpdateSettings(t *testing.T, req admin.SettingsUpdate) admin.Settings {
+	t.Helper()
+	got, err := c.UpdateSettings(t.Context(), req)
+	if err != nil {
+		t.Fatalf("UpdateSettings: %v", err)
+	}
+	return got
+}
+
+func (c *adminClient) mustCreateAdminToken(t *testing.T, name string) admin.CreatedAdminToken {
+	t.Helper()
+	got, err := c.CreateAdminToken(t.Context(), admin.CreateAdminTokenRequest{Name: name})
+	if err != nil {
+		t.Fatalf("CreateAdminToken(%q): %v", name, err)
+	}
+	return got
+}
+
+func (c *adminClient) mustBackupToFile(t *testing.T, path string) {
+	t.Helper()
+	dl, err := c.Backup(t.Context())
+	if err != nil {
+		t.Fatalf("Backup: %v", err)
+	}
+	defer dl.Body.Close()
+	raw, err := io.ReadAll(dl.Body)
+	if err != nil {
+		t.Fatalf("Backup read: %v", err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatalf("Backup write %s: %v", path, err)
+	}
+}
+
+func (c *adminClient) mustPrune(t *testing.T, req admin.PruneRequest) admin.PruneResult {
+	t.Helper()
+	got, err := c.Prune(t.Context(), req)
+	if err != nil {
+		t.Fatalf("Prune(%+v): %v", req, err)
 	}
 	return got
 }
