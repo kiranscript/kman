@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -46,11 +47,28 @@ type dashboardAuth interface {
 	SignOutDashboard(context.Context, admin.DashboardSession) error
 }
 
+// browserAuthAdmin is the persistent browser-auth surface used by /ui/api/*.
+type browserAuthAdmin interface {
+	AuthStatus(context.Context) (admin.AuthStatus, error)
+	CheckSetupToken(context.Context, string) (admin.SetupToken, error)
+	CompleteSetup(context.Context, string, string, string, string) (admin.CreatedBrowserSession, error)
+	LoginWithPassword(context.Context, string, bool, string, string) (admin.CreatedBrowserSession, error)
+	CheckBrowserSession(context.Context, []string, string) (admin.BrowserSession, error)
+	PeekBrowserSession(context.Context, []string, string) (admin.BrowserSession, error)
+	LogoutBrowserSession(context.Context, admin.BrowserSession) error
+	ListBrowserSessions(context.Context, string) (admin.BrowserSessionList, error)
+	RevokeBrowserSession(context.Context, string) (admin.BrowserSession, error)
+	RevokeAllBrowserSessions(context.Context) (int, error)
+	StepUpWithPassword(context.Context, admin.BrowserSession, string) (admin.BrowserSession, error)
+	ChangeOperatorPassword(context.Context, admin.BrowserSession, string, string) error
+}
+
 // dashboardAdmin is the dashboard's entire access to the admin service: a fixed
 // list of commands, which a test holds it to. Each section names the commands
 // its pages need in an interface of its own, in its own file.
 type dashboardAdmin interface {
 	dashboardAuth
+	browserAuthAdmin
 	watchAdmin
 	attentionAdmin
 	keysAdmin
@@ -71,8 +89,12 @@ type Server struct {
 	failures    pasteFailures
 	// runKey is made at each start. Each signed-in page gets a key derived
 	// from it, with which the aliveness route proves it is the same run.
-	runKey  [32]byte
-	streams streams
+	runKey     [32]byte
+	streams    streams
+	apiStreams apiStreams
+	uiAPIMu    sync.RWMutex
+	uiAPIs     []mountedUIAPI
+	uiAPIMux   *http.ServeMux
 	// refusals are those of unpriced models, which Needs attention shows.
 	refusals refusals
 	sections []section
@@ -114,9 +136,10 @@ func New(origin Origin, auth dashboardAdmin, opts Options) *Server {
 		origin: origin, auth: auth, log: opts.Log, now: opts.Now, static: "/ui/static/" + rand.Text() + "/",
 		crossOrigin: http.NewCrossOriginProtection(), clientIP: opts.ClientIP,
 		failures: pasteFailures{log: opts.Log}, demo: opts.Demo,
-		streams: streams{perSession: streamsPerSession, inAll: streamsInAll}, riskOf: admin.KeyRisks,
+		streams: streams{perSession: streamsPerSession, inAll: streamsInAll}, apiStreams: apiStreams{perSession: uiAPIStreamsPerSession, inAll: uiAPIStreamsInAll}, riskOf: admin.KeyRisks,
 	}
 	rand.Read(s.runKey[:])
+	s.uiAPIMux = s.newUIAPIMux()
 	s.routes = shellRoutes()
 	// The rail shows the sections in this order.
 	s.register(s.attentionSection())
@@ -144,6 +167,10 @@ func (s *Server) Wrap(other http.Handler) http.Handler {
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Header().Set("Service-Worker-Allowed", "/")
 			io.WriteString(w, "self.addEventListener('install', () => self.skipWaiting());\nself.addEventListener('activate', event => event.waitUntil(self.registration.unregister()));\n")
+			return
+		}
+		if r.URL.Path == "/ui/api" || strings.HasPrefix(r.URL.Path, "/ui/api/") {
+			s.serveUIAPI(w, r)
 			return
 		}
 		if r.URL.Path == "/ui" || strings.HasPrefix(r.URL.Path, "/ui/") {

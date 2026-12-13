@@ -149,12 +149,25 @@ func (tx *Tx) ListActiveDashboardSessions(now time.Time) ([]DashboardSession, er
 // TouchDashboardSession updates last_used_at and idle_until for a live session.
 // A missing or revoked session returns ErrNotFound.
 func (tx *Tx) TouchDashboardSession(id string, lastUsedAt, idleUntil time.Time) (DashboardSession, error) {
+	var before int64
+	if tx.watched {
+		var err error
+		if before, err = rowsChanged(tx.ctx, tx.tx); err != nil {
+			return DashboardSession{}, typed(err, "touch dashboard session "+id)
+		}
+	}
 	row := tx.tx.QueryRowContext(tx.ctx, `UPDATE dashboard_sessions
 		SET last_used_at = ?, idle_until = ?
 		WHERE id = ? AND revoked_at IS NULL
 		RETURNING `+dashboardSessionColumns,
 		toMilli(lastUsedAt), toMilli(idleUntil), id)
-	return scanDashboardSession(row, "touch dashboard session "+id)
+	out, err := scanDashboardSession(row, "touch dashboard session "+id)
+	if tx.watched {
+		if after, rerr := rowsChanged(tx.ctx, tx.tx); rerr == nil {
+			tx.ignoredChanges += after - before
+		}
+	}
+	return out, err
 }
 
 // ElevateDashboardSession sets elevated_until for a live session.

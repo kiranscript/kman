@@ -2,6 +2,7 @@ package store_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -336,4 +337,41 @@ func TestSetupTokensLifecycle(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestTouchDashboardSessionDoesNotTriggerWatch(t *testing.T) {
+	s := open(t)
+	var ds store.DashboardSession
+	do(t, s, func(tx *store.Tx) (err error) {
+		ds, err = tx.CreateDashboardSession(store.DashboardSession{
+			TokenHash: hash32(91), CreatedAt: now, LastUsedAt: now,
+			IdleUntil: now.Add(12 * time.Hour), ExpiresAt: now.Add(7 * 24 * time.Hour),
+		})
+		return err
+	})
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	changed := s.Watch(ctx)
+
+	do(t, s, func(tx *store.Tx) error {
+		_, err := tx.TouchDashboardSession(ds.ID, now.Add(time.Minute), now.Add(12*time.Hour+time.Minute))
+		return err
+	})
+	select {
+	case <-changed:
+		t.Fatal("TouchDashboardSession woke Watch; authenticated GETs would loop SSE invalidation")
+	default:
+	}
+
+	// Other session mutations (e.g. revoke) still wake Watch.
+	do(t, s, func(tx *store.Tx) error {
+		_, err := tx.RevokeDashboardSession(ds.ID, now.Add(2*time.Minute))
+		return err
+	})
+	select {
+	case <-changed:
+	default:
+		t.Fatal("RevokeDashboardSession did not wake Watch")
+	}
 }
