@@ -8,7 +8,7 @@ import (
 // UpdateStatus is what the opt-in update check has learned (SPEC §12, ADR 0008).
 // With update_check off, kman never asks, and Enabled is false.
 type UpdateStatus struct {
-	Enabled   bool       `json:"enabled" doc:"Whether update_check is on in kman.yaml. kman asks the GitHub releases API once a day only when it is."`
+	Enabled   bool       `json:"enabled" doc:"Whether update_check is enabled. kman asks the GitHub releases API once a day only when it is."`
 	Current   string     `json:"current,omitempty" doc:"This binary's version, such as v0.1.0, or empty for a build that is not a release."`
 	Latest    string     `json:"latest,omitempty" doc:"The newest release the last successful check found."`
 	Available bool       `json:"available" doc:"Whether Latest is newer than Current."`

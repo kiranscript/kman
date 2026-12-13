@@ -73,7 +73,7 @@ func (s *Service) Exposure(ctx context.Context) (Exposure, error) {
 		// Traffic from before usage was recorded left no row, so a key with none
 		// is idle only if usage has been recorded for the whole window.
 		recordedWindow := !recordedSince.IsZero() && now.Sub(recordedSince) >= unusedAfter
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}

@@ -3,6 +3,7 @@ package admin_test
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
 )
@@ -16,11 +17,15 @@ func TestANewInstallHasTheDefaultSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := admin.Settings{
-		MaxKeyLifetimeSeconds: 365 * day,
-		DefaultKeyTTLSeconds:  90 * day,
-		SpendTimezone:         "UTC",
-		SoftBudgetPercents:    []int{50, 80, 100},
-		LearningPeriodSeconds: 7 * day,
+		MaxKeyLifetimeSeconds:   365 * day,
+		DefaultKeyTTLSeconds:    90 * day,
+		SpendTimezone:           "UTC",
+		SoftBudgetPercents:      []int{50, 80, 100},
+		LearningPeriodSeconds:   7 * day,
+		Retention:               admin.RetentionDefault,
+		UpdateCheck:             false,
+		TrustedProxies:          []string{},
+		DashboardTrustedProxies: []string{},
 	}
 	if !equalSettings(got, want) {
 		t.Errorf("Settings = %+v, want %+v", got, want)
@@ -34,7 +39,16 @@ func TestUpdateSettingsChangesOnlyWhatItNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := admin.Settings{MaxKeyLifetimeSeconds: 365 * day, DefaultKeyTTLSeconds: 30 * day, SpendTimezone: tz, SoftBudgetPercents: []int{50, 80, 100}, LearningPeriodSeconds: 7 * day}
+	want := admin.Settings{
+		MaxKeyLifetimeSeconds:   365 * day,
+		DefaultKeyTTLSeconds:    30 * day,
+		SpendTimezone:           tz,
+		SoftBudgetPercents:      []int{50, 80, 100},
+		LearningPeriodSeconds:   7 * day,
+		Retention:               admin.RetentionDefault,
+		TrustedProxies:          []string{},
+		DashboardTrustedProxies: []string{},
+	}
 	if !equalSettings(got, want) {
 		t.Errorf("UpdateSettings = %+v, want %+v", got, want)
 	}
@@ -115,7 +129,9 @@ func TestUpdateSettingsRefusesBadValues(t *testing.T) {
 func equalSettings(a, b admin.Settings) bool {
 	return a.MaxKeyLifetimeSeconds == b.MaxKeyLifetimeSeconds && a.DefaultKeyTTLSeconds == b.DefaultKeyTTLSeconds &&
 		a.SpendTimezone == b.SpendTimezone && slices.Equal(a.SoftBudgetPercents, b.SoftBudgetPercents) &&
-		a.ExposeClientAddresses == b.ExposeClientAddresses && a.LearningPeriodSeconds == b.LearningPeriodSeconds
+		a.ExposeClientAddresses == b.ExposeClientAddresses && a.LearningPeriodSeconds == b.LearningPeriodSeconds &&
+		a.Retention == b.Retention && a.UpdateCheck == b.UpdateCheck &&
+		slices.Equal(a.TrustedProxies, b.TrustedProxies) && slices.Equal(a.DashboardTrustedProxies, b.DashboardTrustedProxies)
 }
 
 // The learning period is how long a key's location rules only record (#89). It
@@ -134,5 +150,144 @@ func TestTheLearningPeriodIsASettingThatMayBeZero(t *testing.T) {
 	e := in.latest(t, 1)[0]
 	if e.TargetID != "learning_period" || e.Action != "settings.set" {
 		t.Errorf("audit entry = %+v, want settings.set of learning_period", e)
+	}
+}
+
+func TestRuntimeSettingsPersistValidateAuditAndNotifyOnChange(t *testing.T) {
+	in := newInstall(t)
+	var notified []admin.Settings
+	svc := admin.New(admin.Options{
+		Store:            in.store,
+		Now:              func() time.Time { return in.now },
+		OnSettingsChange: func(s admin.Settings) { notified = append(notified, s) },
+	})
+
+	ret := admin.RetentionKeepEverything
+	uc := true
+	tp := []string{"10.0.0.0/8", "192.0.2.7", "::ffff:192.0.2.9", "fd00::1"}
+	dp := []string{"127.0.0.1", "fd00::/8"}
+	got, err := svc.UpdateSettings(as("owner"), admin.SettingsUpdate{
+		Retention:               &ret,
+		UpdateCheck:             &uc,
+		TrustedProxies:          &tp,
+		DashboardTrustedProxies: &dp,
+	})
+	if err != nil {
+		t.Fatalf("UpdateSettings: %v", err)
+	}
+	if got.Retention != ret || !got.UpdateCheck || !slices.Equal(got.TrustedProxies, tp) || !slices.Equal(got.DashboardTrustedProxies, dp) {
+		t.Errorf("UpdateSettings = %+v", got)
+	}
+	if len(notified) != 1 || !equalSettings(notified[0], got) {
+		t.Fatalf("OnSettingsChange got %+v, want 1 call with %+v", notified, got)
+	}
+
+	// Reload from SQLite via a fresh Service without SettingDefaults.
+	reloaded, err := admin.New(admin.Options{Store: in.store, Now: func() time.Time { return in.now }}).Settings(as("owner"))
+	if err != nil || !equalSettings(reloaded, got) {
+		t.Fatalf("reloaded Settings = %+v, %v; want %+v", reloaded, err, got)
+	}
+
+	// A no-op update neither audits nor triggers OnSettingsChange.
+	beforeAudit := len(in.latest(t, 100))
+	if _, err := svc.UpdateSettings(as("owner"), admin.SettingsUpdate{Retention: &ret}); err != nil {
+		t.Fatal(err)
+	}
+	if len(notified) != 1 {
+		t.Errorf("no-op update triggered OnSettingsChange (%d calls)", len(notified))
+	}
+	if len(in.latest(t, 100)) != beforeAudit {
+		t.Errorf("no-op update wrote audit entries")
+	}
+
+	// All four changes were audited via settings.set.
+	var ids []string
+	for _, e := range in.latest(t, 4) {
+		if e.Action != "settings.set" {
+			t.Errorf("audit action = %q, want settings.set", e.Action)
+		}
+		ids = append(ids, e.TargetID)
+	}
+	if want := []string{"retention", "update_check", "trusted_proxies", "dashboard_trusted_proxies"}; !slices.Equal(ids, want) {
+		t.Errorf("audited targets = %v, want %v", ids, want)
+	}
+
+	// Invalid values are refused and do not notify.
+	s := func(v string) *string { return &v }
+	ps := func(v ...string) *[]string { return &v }
+	for name, bad := range map[string]admin.SettingsUpdate{
+		"empty retention":              {Retention: s("")},
+		"unknown retention":            {Retention: s("forever")},
+		"hostname in trusted_proxies":  {TrustedProxies: ps("proxy.example.com")},
+		"bad prefix in trusted":        {TrustedProxies: ps("10.0.0.0/33")},
+		"empty entry in trusted":       {TrustedProxies: ps("")},
+		"hostname in dashboard_proxies": {DashboardTrustedProxies: ps("dash.example.com")},
+		"bad prefix in dashboard":      {DashboardTrustedProxies: ps("fd00::/129")},
+	} {
+		if _, err := svc.UpdateSettings(as("owner"), bad); code(err) != admin.CodeInvalid {
+			t.Errorf("%s: UpdateSettings = %v, want invalid", name, err)
+		}
+	}
+	if len(notified) != 1 {
+		t.Errorf("invalid updates triggered OnSettingsChange (%d calls)", len(notified))
+	}
+
+	// Empty proxy lists are permitted (clearing proxies).
+	empty := []string{}
+	cleared, err := svc.UpdateSettings(as("owner"), admin.SettingsUpdate{TrustedProxies: &empty, DashboardTrustedProxies: &empty})
+	if err != nil || len(cleared.TrustedProxies) != 0 || len(cleared.DashboardTrustedProxies) != 0 {
+		t.Errorf("clearing proxies = %+v, %v", cleared, err)
+	}
+}
+
+func TestSettingDefaultsServeAsFallbackUntilPersistedInStore(t *testing.T) {
+	in := newInstall(t)
+	defaults := admin.DefaultSettings()
+	defaults.Retention = admin.RetentionKeepEverything
+	defaults.UpdateCheck = true
+	defaults.TrustedProxies = []string{"10.0.0.0/8"}
+	defaults.DashboardTrustedProxies = []string{"127.0.0.1"}
+
+	svc := admin.New(admin.Options{
+		Store:           in.store,
+		Now:             func() time.Time { return in.now },
+		SettingDefaults: &defaults,
+	})
+	got, err := svc.Settings(as("owner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !equalSettings(got, defaults) {
+		t.Fatalf("Settings with fallback defaults = %+v, want %+v", got, defaults)
+	}
+
+	// Updating to the fallback value is a no-op (nothing persisted or audited).
+	before := len(in.latest(t, 100))
+	ucTrue := true
+	if _, err := svc.UpdateSettings(as("owner"), admin.SettingsUpdate{UpdateCheck: &ucTrue}); err != nil {
+		t.Fatal(err)
+	}
+	if len(in.latest(t, 100)) != before {
+		t.Errorf("updating to fallback value wrote audit entries")
+	}
+
+	// Updating away from fallback persists to SQLite and overrides fallback even on restart.
+	ucFalse := false
+	retDefault := admin.RetentionDefault
+	if _, err := svc.UpdateSettings(as("owner"), admin.SettingsUpdate{UpdateCheck: &ucFalse, Retention: &retDefault}); err != nil {
+		t.Fatal(err)
+	}
+	// Fresh service with the same static SettingDefaults still sees persisted values.
+	svc2 := admin.New(admin.Options{
+		Store:           in.store,
+		Now:             func() time.Time { return in.now },
+		SettingDefaults: &defaults,
+	})
+	got2, err := svc2.Settings(as("owner"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2.UpdateCheck || got2.Retention != admin.RetentionDefault || !slices.Equal(got2.TrustedProxies, []string{"10.0.0.0/8"}) {
+		t.Errorf("Settings after persisted override = %+v", got2)
 	}
 }

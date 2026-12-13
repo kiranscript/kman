@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
 	"math"
 	"time"
@@ -120,6 +121,51 @@ func (tx *Tx) SpendSince(day string) ([]SpendRow, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, typed(err, "read spend")
+	}
+	return out, nil
+}
+
+// SpendDailyBucket is aggregated spend across keys (or for one key) on a
+// calendar day in the spend timezone, read from spend_daily.
+type SpendDailyBucket struct {
+	Day            string
+	CostMicro      int64
+	EstimatedMicro int64
+	Requests       int64
+	Unmetered      int64
+}
+
+// SpendDailyRange returns aggregated spend_daily rows with fromDay <= day <= toDay,
+// ordered by day ascending. When keyID is non-empty, only rows for that key are
+// included.
+func (tx *Tx) SpendDailyRange(fromDay, toDay, keyID string) ([]SpendDailyBucket, error) {
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if keyID != "" {
+		rows, err = tx.tx.QueryContext(tx.ctx, `SELECT day, SUM(cost_micro), SUM(estimated_micro), SUM(requests), SUM(unmetered_requests)
+			FROM spend_daily WHERE key_id = ?1 AND day >= ?2 AND day <= ?3 GROUP BY day ORDER BY day`,
+			keyID, fromDay, toDay)
+	} else {
+		rows, err = tx.tx.QueryContext(tx.ctx, `SELECT day, SUM(cost_micro), SUM(estimated_micro), SUM(requests), SUM(unmetered_requests)
+			FROM spend_daily WHERE day >= ?1 AND day <= ?2 GROUP BY day ORDER BY day`,
+			fromDay, toDay)
+	}
+	if err != nil {
+		return nil, typed(err, "read daily spend")
+	}
+	defer rows.Close()
+	var out []SpendDailyBucket
+	for rows.Next() {
+		var b SpendDailyBucket
+		if err := rows.Scan(&b.Day, &b.CostMicro, &b.EstimatedMicro, &b.Requests, &b.Unmetered); err != nil {
+			return nil, typed(err, "read daily spend")
+		}
+		out = append(out, b)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, typed(err, "read daily spend")
 	}
 	return out, nil
 }
