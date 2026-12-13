@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -193,5 +196,130 @@ func TestServeUIAPIWiringAuthStepUpStreamAndIsolation(t *testing.T) {
 	}
 	if !gotInvalidate {
 		t.Fatal("did not receive event: invalidate over /ui/api/stream")
+	}
+}
+
+func TestServeReactDashboardToggleAndSetupToken(t *testing.T) {
+	s, _, _ := testSys(t, map[string]string{"KMAN_REACT_DASHBOARD": "1"})
+	h := newRekeyHome(t, nil, nil)
+	cfgPath := filepath.Join(h.config, configFile)
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yaml := strings.NewReplacer(
+		"proxy_listen: 127.0.0.1:8080", "proxy_listen: 127.0.0.1:0",
+		"admin_listen: 127.0.0.1:8081", "admin_listen: 127.0.0.1:0",
+	).Replace(string(raw))
+	if err := os.WriteFile(cfgPath, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	startServe := func() (adminAddr string, logs *syncBuffer, stop func()) {
+		t.Helper()
+		var buf syncBuffer
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() {
+			done <- serve(ctx, s, slog.New(slog.NewTextHandler(&buf, nil)), h.config, vault.Options{AllowDebug: true})
+		}()
+		stopped := false
+		stop = func() {
+			if stopped {
+				return
+			}
+			stopped = true
+			cancel()
+			if err := <-done; err != nil {
+				t.Errorf("serve: %v\n%s", err, buf.String())
+			}
+		}
+		t.Cleanup(stop)
+		admRe := regexp.MustCompile(`msg="admin listening" addr=(\S+)`)
+		for range 200 {
+			out := buf.String()
+			if m := admRe.FindStringSubmatch(out); m != nil && strings.Contains(out, `msg="kman is running"`) &&
+				(strings.Contains(out, `msg="dashboard setup required"`) || strings.Contains(out, `msg="dashboard ready"`)) {
+				return m[1], &buf, stop
+			}
+			select {
+			case err := <-done:
+				t.Fatalf("serve returned early: %v\n%s", err, buf.String())
+			case <-time.After(25 * time.Millisecond):
+			}
+		}
+		t.Fatalf("serve did not emit dashboard setup/ready log:\n%s", buf.String())
+		return "", nil, nil
+	}
+
+	dialAddr, logs1, stop1 := startServe()
+	setupRe := regexp.MustCompile(`msg="dashboard setup required" url=(http://kman\.localhost:\d+/ui/setup/(\S+))`)
+	m := setupRe.FindStringSubmatch(logs1.String())
+	if m == nil {
+		t.Fatalf("expected setup URL in logs, got:\n%s", logs1.String())
+	}
+	setupURL, setupTok := m[1], m[2]
+	parsed, _ := url.Parse(setupURL)
+	dashBase := parsed.Scheme + "://" + parsed.Host
+
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, dialAddr)
+			},
+		},
+	}
+
+	// SPA route is served (not legacy templ) with strict CSP + Clear-Site-Data.
+	respPage, err := client.Get(setupURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bodyPage, _ := io.ReadAll(respPage.Body)
+	respPage.Body.Close()
+	if respPage.StatusCode != http.StatusOK && respPage.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("GET %s = %d %s", setupURL, respPage.StatusCode, bodyPage)
+	}
+	if strings.Contains(string(bodyPage), "htmx-config") {
+		t.Fatalf("expected React SPA (or placeholder), got legacy templ page")
+	}
+	if respPage.Header.Get("Clear-Site-Data") != `"cache", "storage"` {
+		t.Errorf("Clear-Site-Data = %q", respPage.Header.Get("Clear-Site-Data"))
+	}
+	if respPage.Header.Get("Content-Security-Policy") == "" {
+		t.Errorf("missing CSP header on SPA route")
+	}
+
+	// Setup token validates and completes setup.
+	respChk, err := client.Get(dashBase + "/ui/api/auth/setup/" + setupTok)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respChk.Body.Close()
+	if respChk.StatusCode != http.StatusOK {
+		t.Fatalf("GET setup token = %d, want 200", respChk.StatusCode)
+	}
+
+	reqComplete, _ := http.NewRequest("POST", dashBase+"/ui/api/auth/setup/"+setupTok, strings.NewReader(`{"password":"serve-react-password"}`))
+	reqComplete.Header.Set("Content-Type", "application/json")
+	reqComplete.Header.Set("Sec-Fetch-Site", "same-origin")
+	reqComplete.Header.Set("Origin", dashBase)
+	respComplete, err := client.Do(reqComplete)
+	if err != nil {
+		t.Fatal(err)
+	}
+	respComplete.Body.Close()
+	if respComplete.StatusCode != http.StatusOK {
+		t.Fatalf("POST complete setup = %d, want 200", respComplete.StatusCode)
+	}
+	stop1()
+
+	// Restarting serve after setup logs dashboard ready and emits no setup token.
+	_, logs2, stop2 := startServe()
+	defer stop2()
+	out2 := logs2.String()
+	if strings.Contains(out2, `dashboard setup required`) || !strings.Contains(out2, `msg="dashboard ready"`) {
+		t.Fatalf("restarted serve logs:\n%s", out2)
 	}
 }

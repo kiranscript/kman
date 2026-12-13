@@ -1,0 +1,310 @@
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { createApiClient, type ApiClient, type AuthChallengeHandler } from "../api/client.ts";
+import { subscribeUIStream, type StreamConnectionState } from "../api/sse.ts";
+import type {
+  AuthStatusResponse,
+  BrowserSession,
+  CreatedBrowserSession,
+} from "../api/types.ts";
+
+export type ThemeMode = "light" | "dark";
+
+interface PendingChallenge {
+  resolve: (ok: boolean) => void;
+  promise: Promise<boolean>;
+}
+
+interface AuthContextValue {
+  api: ApiClient;
+  loading: boolean;
+  needsSetup: boolean;
+  authenticated: boolean;
+  signedOutExplicitly: boolean;
+  demo: boolean;
+  session: BrowserSession | null;
+  streamState: StreamConnectionState;
+  theme: ThemeMode;
+  toggleTheme: () => void;
+  reauthOpen: boolean;
+  stepUpOpen: boolean;
+  resolveReauthWithLogin: (password: string, remember: boolean) => Promise<void>;
+  cancelReauth: () => void;
+  resolveStepUpWithPassword: (password: string) => Promise<void>;
+  cancelStepUp: () => void;
+  refreshStatus: () => Promise<AuthStatusResponse>;
+  applyAuthenticatedSession: (session: BrowserSession) => void;
+  logout: () => Promise<void>;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+const THEME_STORAGE_KEY = "kman_ui_theme";
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage?.getItem(THEME_STORAGE_KEY);
+    if (saved === "dark" || saved === "light") {
+      return saved;
+    }
+  } catch {
+    // Ignore restricted storage environments.
+  }
+  return "light";
+}
+
+export function AuthProvider({
+  children,
+  fetchFn,
+  disableSSE = false,
+}: {
+  children: ReactNode;
+  fetchFn?: typeof fetch;
+  disableSSE?: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [loading, setLoading] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [signedOutExplicitly, setSignedOutExplicitly] = useState(false);
+  const [demo, setDemo] = useState(false);
+  const [session, setSession] = useState<BrowserSession | null>(null);
+  const [streamState, setStreamState] = useState<StreamConnectionState>("disconnected");
+  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+
+  const reauthPendingRef = useRef<PendingChallenge | null>(null);
+  const stepUpPendingRef = useRef<PendingChallenge | null>(null);
+  const loggingOutRef = useRef(false);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    try {
+      window.localStorage?.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Non-secret preference only.
+    }
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+  }, []);
+
+  const requireReauth = useCallback(() => {
+    if (reauthPendingRef.current) {
+      return reauthPendingRef.current.promise;
+    }
+    let resolveFn!: (ok: boolean) => void;
+    const promise = new Promise<boolean>((resolve) => {
+      resolveFn = resolve;
+    });
+    reauthPendingRef.current = { resolve: resolveFn, promise };
+    setStepUpOpen(false);
+    setReauthOpen(true);
+    return promise;
+  }, []);
+
+  const requireStepUp = useCallback(() => {
+    if (stepUpPendingRef.current) {
+      return stepUpPendingRef.current.promise;
+    }
+    let resolveFn!: (ok: boolean) => void;
+    const promise = new Promise<boolean>((resolve) => {
+      resolveFn = resolve;
+    });
+    stepUpPendingRef.current = { resolve: resolveFn, promise };
+    setStepUpOpen(true);
+    return promise;
+  }, []);
+
+  const challengeHandler = useMemo<AuthChallengeHandler>(
+    () => ({ requireReauth, requireStepUp }),
+    [requireReauth, requireStepUp],
+  );
+
+  const api = useMemo(
+    () => createApiClient({ fetchFn, challenge: challengeHandler }),
+    [fetchFn, challengeHandler],
+  );
+
+  const refreshStatus = useCallback(async () => {
+    const status = await api.fetchJson<AuthStatusResponse>("/ui/api/auth/status");
+    setNeedsSetup(status.needs_setup);
+    setAuthenticated(status.authenticated);
+    setDemo(Boolean(status.demo));
+    setSession(status.session ?? null);
+    return status;
+  }, [api]);
+
+  useEffect(() => {
+    let active = true;
+    void refreshStatus()
+      .catch(() => {
+        // Leave default state if status request fails.
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [refreshStatus]);
+
+  useEffect(() => {
+    if (disableSSE || !authenticated) {
+      setStreamState("disconnected");
+      return;
+    }
+    return subscribeUIStream({
+      enabled: true,
+      queryClient,
+      onStatusChange: setStreamState,
+      onSessionEnded: () => {
+        if (loggingOutRef.current) return;
+        setSession(null);
+        void requireReauth();
+      },
+    });
+  }, [authenticated, disableSSE, queryClient, requireReauth]);
+
+  const applyAuthenticatedSession = useCallback((nextSession: BrowserSession) => {
+    setNeedsSetup(false);
+    setAuthenticated(true);
+    setSignedOutExplicitly(false);
+    setSession(nextSession);
+  }, []);
+
+  const resolveReauthWithLogin = useCallback(
+    async (password: string, remember: boolean) => {
+      const created = await api.fetchJson<CreatedBrowserSession>("/ui/api/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ password, remember }),
+      });
+      setNeedsSetup(false);
+      setAuthenticated(true);
+      setSignedOutExplicitly(false);
+      setSession(created.session);
+      setReauthOpen(false);
+      const pending = reauthPendingRef.current;
+      reauthPendingRef.current = null;
+      pending?.resolve(true);
+      void queryClient.invalidateQueries();
+    },
+    [api, queryClient],
+  );
+
+  const cancelReauth = useCallback(() => {
+    setReauthOpen(false);
+    setAuthenticated(false);
+    setSession(null);
+    const pending = reauthPendingRef.current;
+    reauthPendingRef.current = null;
+    pending?.resolve(false);
+  }, []);
+
+  const resolveStepUpWithPassword = useCallback(
+    async (password: string) => {
+      const res = await api.fetchJson<{ session: BrowserSession }>("/ui/api/auth/step-up", {
+        method: "POST",
+        body: JSON.stringify({ password }),
+      });
+      setSession(res.session);
+      setStepUpOpen(false);
+      const pending = stepUpPendingRef.current;
+      stepUpPendingRef.current = null;
+      pending?.resolve(true);
+    },
+    [api],
+  );
+
+  const cancelStepUp = useCallback(() => {
+    setStepUpOpen(false);
+    const pending = stepUpPendingRef.current;
+    stepUpPendingRef.current = null;
+    pending?.resolve(false);
+  }, []);
+
+  const logout = useCallback(async () => {
+    loggingOutRef.current = true;
+    try {
+      await api.fetchJson("/ui/api/auth/logout", { method: "POST" });
+    } finally {
+      setSignedOutExplicitly(true);
+      setAuthenticated(false);
+      setSession(null);
+      setReauthOpen(false);
+      setStepUpOpen(false);
+      reauthPendingRef.current?.resolve(false);
+      reauthPendingRef.current = null;
+      stepUpPendingRef.current?.resolve(false);
+      stepUpPendingRef.current = null;
+      queryClient.clear();
+      loggingOutRef.current = false;
+    }
+  }, [api, queryClient]);
+
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      api,
+      loading,
+      needsSetup,
+      authenticated,
+      signedOutExplicitly,
+      demo,
+      session,
+      streamState,
+      theme,
+      toggleTheme,
+      reauthOpen,
+      stepUpOpen,
+      resolveReauthWithLogin,
+      cancelReauth,
+      resolveStepUpWithPassword,
+      cancelStepUp,
+      refreshStatus,
+      applyAuthenticatedSession,
+      logout,
+    }),
+    [
+      api,
+      loading,
+      needsSetup,
+      authenticated,
+      signedOutExplicitly,
+      demo,
+      session,
+      streamState,
+      theme,
+      toggleTheme,
+      reauthOpen,
+      stepUpOpen,
+      resolveReauthWithLogin,
+      cancelReauth,
+      resolveStepUpWithPassword,
+      cancelStepUp,
+      refreshStatus,
+      applyAuthenticatedSession,
+      logout,
+    ],
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    throw new Error("useAuth must be used inside AuthProvider");
+  }
+  return ctx;
+}
