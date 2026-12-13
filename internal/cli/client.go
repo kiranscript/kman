@@ -184,6 +184,24 @@ func (c *client) Exposure(ctx context.Context) (admin.Exposure, error) {
 	return out, c.do(ctx, "GET", "/exposure", nil, nil, &out)
 }
 
+func (c *client) Usage(ctx context.Context, req admin.UsageQuery) (admin.UsageSeries, error) {
+	q := url.Values{}
+	if req.Granularity != "" {
+		q.Set("granularity", req.Granularity)
+	}
+	if req.Days != 0 {
+		q.Set("days", strconv.Itoa(req.Days))
+	}
+	if req.Hours != 0 {
+		q.Set("hours", strconv.Itoa(req.Hours))
+	}
+	if req.KeyID != "" {
+		q.Set("key_id", req.KeyID)
+	}
+	var out admin.UsageSeries
+	return out, c.do(ctx, "GET", "/usage", q, nil, &out)
+}
+
 func (c *client) SetPriceOverride(ctx context.Context, req admin.PriceOverrideSet) (admin.PriceOverride, error) {
 	var out admin.PriceOverride
 	return out, c.do(ctx, "PUT", "/price-overrides", nil, req, &out)

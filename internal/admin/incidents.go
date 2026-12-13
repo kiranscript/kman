@@ -242,7 +242,7 @@ func (s *Service) ListIncidents(ctx context.Context, req IncidentQuery) (Inciden
 func (s *Service) GetIncident(ctx context.Context, req IncidentRef) (IncidentDetail, error) {
 	var out IncidentDetail
 	err := s.read(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}
@@ -629,7 +629,7 @@ func (s *Service) ThisWasMe(ctx context.Context, req ThisWasMeRequest) (ThisWasM
 		if !req.AddKnownSources {
 			return entries, nil
 		}
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return nil, err
 		}

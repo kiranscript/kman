@@ -45,6 +45,10 @@ type Options struct {
 	// (kman.yaml's trusted_proxies). With none, the client address is the
 	// connection's.
 	TrustedProxies []netip.Prefix
+	// TrustedProxiesFunc, when non-nil, supplies trusted proxy prefixes
+	// dynamically per request, overriding TrustedProxies so runtime updates
+	// apply without restarting.
+	TrustedProxiesFunc func() []netip.Prefix
 	// Geo places a client address by country and ASN. It is nil with no GeoIP
 	// database (geoip in kman.yaml), and then a key locked to countries is refused.
 	Geo Geo

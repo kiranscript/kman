@@ -2,94 +2,72 @@ package e2e_test
 
 import (
 	"database/sql"
-	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
+	"github.com/kiranscript/kman/internal/admin"
 	_ "modernc.org/sqlite"
 )
 
-const sentinel = "sk-live-e2e-sentinel-0123456789abcdefWXYZ"
-
-// upstreamShown is what upstream show --json says, as far as these tests look.
-type upstreamShown struct {
-	Name          string
-	Preset        string
-	PresetVersion int `json:"preset_version"`
-	Host          string
-	Credentials   []struct{ ID, Name, Last4 string }
-}
-
-func (h *home) showUpstream(t *testing.T, name string) upstreamShown {
-	t.Helper()
-	out, _ := h.mustRun(t, "upstream", "show", name, "--json")
-	var u upstreamShown
-	if err := json.Unmarshal([]byte(out), &u); err != nil {
-		t.Fatalf("upstream show --json printed %q: %v", out, err)
-	}
-	return u
-}
-
-// addOpenAI adds the openai preset with the sentinel as its credential.
-func (h *home) addOpenAI(t *testing.T) string {
-	t.Helper()
-	stdout, stderr, code := h.runWithInput(t, sentinel+"\n", "upstream", "add", "openai", "--preset", "openai")
-	if code != 0 {
-		t.Fatalf("upstream add exited %d:\n%s%s", code, stdout, stderr)
-	}
-	return stdout + stderr
-}
-
 func TestAnUpstreamFromAPresetSurvivesARestart(t *testing.T) {
 	t.Parallel()
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
+	h, s, api := serveWithAdmin(t)
 
-	said := h.addOpenAI(t)
-	if !strings.Contains(said, "api.openai.com") {
-		t.Errorf("upstream add said:\n%s", said)
+	added := api.mustAddOpenAI(t, sentinel)
+	if added.Host != "api.openai.com" {
+		t.Errorf("AddUpstream host = %q, want api.openai.com", added.Host)
 	}
-	u := h.showUpstream(t, "openai")
+	u := api.mustGetUpstream(t, "openai")
 	if u.Preset != "openai" || u.PresetVersion != 1 || u.Host != "api.openai.com" || len(u.Credentials) != 1 || u.Credentials[0].Last4 != "WXYZ" {
-		t.Errorf("upstream show = %+v", u)
+		t.Errorf("GetUpstream(openai) = %+v", u)
 	}
 
 	stopServer(t, s)
 	restarted := h.serve(t)
-	h.login(t, restarted)
-	if got := h.showUpstream(t, "openai"); got.Host != u.Host || len(got.Credentials) != 1 || got.Credentials[0].ID != u.Credentials[0].ID {
-		t.Errorf("after a restart, upstream show = %+v", got)
+	api = h.adminClient(t, restarted)
+	if got := api.mustGetUpstream(t, "openai"); got.Host != u.Host || len(got.Credentials) != 1 || got.Credentials[0].ID != u.Credentials[0].ID {
+		t.Errorf("after a restart, GetUpstream(openai) = %+v", got)
 	}
 }
 
 func TestACredentialReachesNoOutputOfTheRealBinary(t *testing.T) {
 	t.Parallel()
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
+	h, s, api := serveWithAdmin(t)
 
-	said := h.addOpenAI(t)
-	for _, args := range [][]string{
-		{"upstream", "list"},
-		{"upstream", "list", "--json"},
-		{"upstream", "show", "openai"},
-		{"upstream", "show", "openai", "--json"},
-		{"audit", "--json"},
-		{"audit", "export"},
-	} {
-		out, errOut := h.mustRun(t, args...)
-		said += out + errOut
+	var seen strings.Builder
+	status, _, raw, err := api.doRaw(t.Context(), "POST", "/upstreams", nil, admin.AddUpstreamRequest{
+		Name:       "openai",
+		Preset:     "openai",
+		Credential: &admin.NewCredential{Secret: sentinel},
+	})
+	if err != nil || status != http.StatusCreated {
+		t.Fatalf("POST /upstreams = %d, %v (%s)", status, err, raw)
 	}
-	stdout, stderr, _ := h.runWithInput(t, sentinel+"\n", "credential", "add", "Bad Name", "--upstream", "openai")
-	said += stdout + stderr
+	seen.Write(raw)
+
+	for _, path := range []string{"/upstreams", "/upstreams/openai", "/audit"} {
+		st, _, body, err := api.doRaw(t.Context(), "GET", path, nil, nil)
+		if err != nil || st != http.StatusOK {
+			t.Fatalf("GET %s = %d, %v (%s)", path, st, err, body)
+		}
+		seen.Write(body)
+	}
+	st, _, errBody, err := api.doRaw(t.Context(), "POST", "/credentials", nil, admin.AddCredentialRequest{
+		Name:     "Bad Name",
+		Upstream: "openai",
+		Secret:   sentinel,
+	})
+	if err != nil || st != http.StatusBadRequest {
+		t.Fatalf("POST /credentials invalid name = %d, %v (%s)", st, err, errBody)
+	}
+	seen.Write(errBody)
 	stopServer(t, s)
 
-	if strings.Contains(said, sentinel) {
-		t.Errorf("the CLI printed the credential:\n%s", said)
+	if strings.Contains(seen.String(), sentinel) {
+		t.Errorf("the admin API returned the credential:\n%s", seen.String())
 	}
 	if strings.Contains(s.logs.String(), sentinel) {
 		t.Errorf("the server logged the credential:\n%s", s.logs)
@@ -111,11 +89,8 @@ func TestACredentialReachesNoOutputOfTheRealBinary(t *testing.T) {
 
 func TestServeRefusesACredentialThatDoesNotDecrypt(t *testing.T) {
 	t.Parallel()
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
-	h.addOpenAI(t)
-	id := h.showUpstream(t, "openai").Credentials[0].ID
+	h, s, api := serveWithAdmin(t)
+	id := api.mustAddOpenAI(t, sentinel).Credentials[0].ID
 	stopServer(t, s)
 
 	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(filepath.Join(h.dataDir(), "kman.db")))
@@ -130,20 +105,4 @@ func TestServeRefusesACredentialThatDoesNotDecrypt(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.refused(t, id)
-}
-
-// stopServer stops the server the way an operator would, or kills it where
-// one process cannot signal another. Either way its data is durable.
-func stopServer(t *testing.T, s *server) {
-	t.Helper()
-	var err error
-	if runtime.GOOS == "windows" {
-		err = s.cmd.Process.Kill()
-	} else {
-		err = s.cmd.Process.Signal(os.Interrupt)
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.wait(t)
 }

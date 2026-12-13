@@ -8,11 +8,13 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 func TestARequestThroughKmanReachesTheUpstreamWithTheCredential(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json")
+	p := behindKmanAPI(t, "generic-json")
 
 	const uri = "/v1/things?a=1&a=2&odd=%20+x;y"
 	resp, body := p.send("POST", uri, strings.NewReader(`{"name":"x"}`))
@@ -48,7 +50,7 @@ func TestARequestThroughKmanReachesTheUpstreamWithTheCredential(t *testing.T) {
 
 func TestAStreamPassesThroughTheRealBinary(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-stream")
+	p := behindKmanAPI(t, "generic-stream")
 	resp, body := p.send("POST", "/v1/stream", strings.NewReader("{}"))
 	want := "data: {\"n\":1}\n\ndata: {\"n\":2}\n\ndata: [DONE]\n\n"
 	if resp.StatusCode != 200 || body != want || resp.Header.Get("Content-Type") != "text/event-stream" {
@@ -58,7 +60,7 @@ func TestAStreamPassesThroughTheRealBinary(t *testing.T) {
 
 func TestABadChecksumNeverReachesTheUpstream(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
 	last := "0"
 	if strings.HasSuffix(p.secret, last) {
 		last = "1"
@@ -77,7 +79,7 @@ func TestABadChecksumNeverReachesTheUpstream(t *testing.T) {
 
 func TestAKeyStillWorksAfterARestart(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json")
+	p := behindKmanAPI(t, "generic-json")
 	stopServer(t, p.s)
 	s := p.h.serve(t)
 	resp, body := sendThrough(t, s, "POST", "/v1/things", strings.NewReader("{}"), http.Header{"Authorization": {"Bearer " + p.secret}})
@@ -91,7 +93,7 @@ func TestAKeyStillWorksAfterARestart(t *testing.T) {
 
 func TestABodyOverTheLimitIsRefusedByTheRealBinary(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
 	const limit = 32 << 20
 	resp, body := p.send("POST", "/v1/things", io.LimitReader(zeroes{}, limit+1))
 	wantError(t, resp, body, 413, "request_too_large")
@@ -109,7 +111,7 @@ func (zeroes) Read(p []byte) (int, error) {
 
 func TestARedirectOffTheUpstreamIsBlocked(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "redirect-away")
+	p := behindKmanAPI(t, "redirect-away")
 	resp, body := p.send("GET", "/v1/things", nil)
 	wantError(t, resp, body, 502, "upstream_unavailable")
 	if v := resp.Header.Get("Location"); v != "" {
@@ -135,11 +137,9 @@ func closedPort(t *testing.T) int {
 // When an upstream is down the logs say so, and hold no secret or query string.
 func TestAnUpstreamThatIsDownIsA502AndLeaksNothing(t *testing.T) {
 	t.Parallel()
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
-	h.addUpstream(t, "down", "127.0.0.1", closedPort(t))
-	secret := h.createKey(t, "my-app", "down")
+	_, s, api := serveWithAdmin(t)
+	api.mustAddPlainUpstream(t, "down", "127.0.0.1", closedPort(t), admin.UpstreamSettings{})
+	secret := string(api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "down"}).Secret)
 
 	const query = "sekret=in-the-query"
 	resp, body := sendThrough(t, s, "POST", "/v1/things?"+query, strings.NewReader("the-body"), http.Header{"Authorization": {"Bearer " + secret}})
@@ -172,9 +172,9 @@ func TestTheProxyInTheEnvironmentIsNotUsed(t *testing.T) {
 	h := installed(t)
 	envy := h.with("HTTP_PROXY="+proxy.URL, "HTTPS_PROXY="+proxy.URL, "http_proxy="+proxy.URL, "https_proxy="+proxy.URL)
 	s := envy.serve(t)
-	envy.login(t, s)
-	envy.addUpstream(t, "nowhere", "kman-e2e-no-such-host.invalid", 80)
-	secret := envy.createKey(t, "my-app", "nowhere")
+	api := envy.adminClient(t, s)
+	api.mustAddPlainUpstream(t, "nowhere", "kman-e2e-no-such-host.invalid", 80, admin.UpstreamSettings{})
+	secret := string(api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "nowhere"}).Secret)
 
 	resp, body := sendThrough(t, s, "GET", "/v1/things", nil, http.Header{"Authorization": {"Bearer " + secret}})
 	wantError(t, resp, body, 502, "upstream_unavailable")
@@ -199,7 +199,7 @@ func TestAMeteredResponsePassesThroughTheRealBinaryUnchanged(t *testing.T) {
 		{"anthropic-error", "anthropic", "/v1/messages", `{"model":"m"}`, `{"model":"m"}`, 429},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := behindKmanAs(t, tc.name, tc.profile)
+			p := behindKmanAPIAs(t, tc.name, tc.profile)
 			resp, body := p.send("POST", tc.uri, strings.NewReader(tc.body))
 			if want := strings.Join(p.mock.flows[0].Response.Chunks, ""); resp.StatusCode != tc.status || body != want {
 				t.Errorf("response = %d %q\n want %d %q", resp.StatusCode, body, tc.status, want)
