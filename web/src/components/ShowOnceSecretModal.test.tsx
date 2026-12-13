@@ -82,4 +82,62 @@ describe("ShowOnceSecretModal and useShowOnceSecret", () => {
     expect(screen.queryByText("kmn_re_revealed_999")).not.toBeInTheDocument();
     expect(screen.getByTestId("state-probe")).toHaveTextContent("NULL");
   });
+
+  it("displays multiple rotated key secrets, copies individually, and wipes all on close and pagehide", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+
+    function MultiHarness() {
+      const { value, present, clear } = useShowOnceSecret<
+        Array<{ id: string; label: string; secret: string; badge?: string }>
+      >([
+        { id: "k1", label: "prod-web", secret: "kmn_rot_first_111" },
+        { id: "k2", label: "batch-worker", secret: "kmn_rot_second_222", badge: "disabled" },
+      ]);
+
+      return (
+        <div>
+          <button
+            type="button"
+            onClick={() =>
+              present([
+                { id: "k1", label: "prod-web", secret: "kmn_rot_third_333" },
+              ])
+            }
+          >
+            Present again
+          </button>
+          <ShowOnceSecretModal
+            secrets={value}
+            onClear={clear}
+            title="New secrets for 2 keys on openai-main"
+            description="The old secrets stopped working at once. Save all 2 before closing."
+          />
+          <p data-testid="multi-probe">{value === null ? "NULL" : `COUNT:${value.length}`}</p>
+        </div>
+      );
+    }
+
+    render(<MultiHarness />);
+    expect(screen.getByText("kmn_rot_first_111")).toBeInTheDocument();
+    expect(screen.getByText("kmn_rot_second_222")).toBeInTheDocument();
+    expect(screen.getByText("disabled")).toBeInTheDocument();
+
+    const values = screen.getAllByTestId("show-once-secret-value");
+    expect(values).toHaveLength(2);
+
+    await user.click(screen.getByRole("button", { name: /copy secret for batch-worker/i }));
+    expect(writeText).toHaveBeenCalledWith("kmn_rot_second_222");
+
+    await user.click(screen.getByRole("button", { name: /done/i }));
+    expect(screen.queryByText("kmn_rot_first_111")).not.toBeInTheDocument();
+    expect(screen.queryByText("kmn_rot_second_222")).not.toBeInTheDocument();
+    expect(screen.getByTestId("multi-probe")).toHaveTextContent("NULL");
+
+    await user.click(screen.getByRole("button", { name: /present again/i }));
+    expect(screen.getByText("kmn_rot_third_333")).toBeInTheDocument();
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: true }));
+    expect(screen.queryByText("kmn_rot_third_333")).not.toBeInTheDocument();
+    expect(screen.getByTestId("multi-probe")).toHaveTextContent("NULL");
+  });
 });
