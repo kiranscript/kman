@@ -47,7 +47,7 @@ kman is for people who run their own apps against LLM providers: a solo develope
 
 ## Other ways in
 
-Everything the dashboard changes is also a [command](docs/cli.md). `kman tui` browses keys, exposure, audit activity and upstreams in a terminal, read-only.
+Everything the dashboard changes is also a [command](docs/cli.md).
 
 ## Documentation
 

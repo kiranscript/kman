@@ -21,8 +21,8 @@ type gauge struct {
 	status *look
 }
 
-// nearLimit is the fraction from which a gauge says it is near its limit, the
-// terminal client's threshold for a key at risk.
+// nearLimit is the fraction from which a gauge says it is near its limit and
+// flags a key as at risk.
 const nearLimit = 0.8
 
 // level is how a gauge stands, in the words shown with it and an icon, so that
