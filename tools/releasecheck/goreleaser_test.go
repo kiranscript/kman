@@ -93,9 +93,8 @@ func loadGoreleaser(t *testing.T) goreleaser {
 	return g
 }
 
-// The five release targets of SPEC §3, the same five the cross-compile gate
-// in ci.yml builds.
-var targets = []string{"darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64"}
+// The six release targets, matching the cross-compile gate in ci.yml.
+var targets = []string{"darwin_amd64", "darwin_arm64", "linux_amd64", "linux_arm64", "windows_amd64", "windows_arm64"}
 
 // buildTargets expands the build's goos × goarch minus its ignores.
 func buildTargets(t *testing.T, g goreleaser) []string {
@@ -118,7 +117,7 @@ func buildTargets(t *testing.T, g goreleaser) []string {
 	return out
 }
 
-func TestTheBuildMakesTheFiveStaticTargets(t *testing.T) {
+func TestTheBuildMakesTheSixStaticTargets(t *testing.T) {
 	g := loadGoreleaser(t)
 	if got := buildTargets(t, g); !slices.Equal(got, targets) {
 		t.Errorf("targets = %v, want %v", got, targets)

@@ -103,7 +103,7 @@ func TestPullRequestsTouchingReleaseConfigGetASnapshotDryRun(t *testing.T) {
 		paths[p.(string)] = true
 	}
 	for _, want := range []string{
-		".goreleaser.yaml", "Dockerfile", "install.sh", "go.mod", "go.sum", "scripts/**",
+		".goreleaser.yaml", "Dockerfile", "install.sh", "install.ps1", "go.mod", "go.sum", "scripts/**",
 		".github/workflows/release.yml", ".github/workflows/release-snapshot.yml",
 	} {
 		if !paths[want] {
@@ -132,6 +132,19 @@ func TestPullRequestsTouchingReleaseConfigGetASnapshotDryRun(t *testing.T) {
 	}
 	if runs != 1 {
 		t.Errorf("release-snapshot.yml runs GoReleaser %d times, want once", runs)
+	}
+	var snapScript string
+	for _, s := range w.Jobs["snapshot"].Steps {
+		snapScript += s.Run + "\n"
+	}
+	wantCount := fmt.Sprintf("= %d", len(targets)+1)
+	for _, pat := range []string{
+		`grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" ` + wantCount,
+		`grep -c '\.spdx\.json$' dist/checksums.txt)" ` + wantCount,
+	} {
+		if !strings.Contains(snapScript, pat) {
+			t.Errorf("release-snapshot.yml lacks %q", pat)
+		}
 	}
 }
 
@@ -186,6 +199,31 @@ func TestThePostReleaseJobsCheckThePublishedRelease(t *testing.T) {
 	if gh < 0 || cosign < 0 || !slices.ContainsFunc(install.Steps[cosign:], func(s step) bool { return strings.Contains(s.Run, "sh install.sh") }) {
 		t.Error("job install must run install.sh once with gh only, then again after installing cosign")
 	}
+	win, ok := w.Jobs["install-windows"]
+	if !ok {
+		t.Fatal("release.yml has no install-windows job")
+	}
+	if needs, _ := win.Needs.(string); needs != "release" {
+		t.Errorf("job install-windows needs %v, want release", win.Needs)
+	}
+	if fmt.Sprint(win.RunsOn) != "windows-latest" {
+		t.Errorf("job install-windows runs-on = %v, want windows-latest", win.RunsOn)
+	}
+	if !runs(win, "KMAN_REQUIRE_SIGNATURE") {
+		t.Error("job install-windows must run install.ps1 with KMAN_REQUIRE_SIGNATURE=1")
+	}
+	winGh, winCosign := -1, -1
+	for i, s := range win.Steps {
+		if actionPath(s.Uses) == "sigstore/cosign-installer" {
+			winCosign = i
+		}
+		if strings.Contains(s.Run, "install.ps1") && winGh < 0 && winCosign < 0 {
+			winGh = i
+		}
+	}
+	if winGh < 0 || winCosign < 0 || !slices.ContainsFunc(win.Steps[winCosign:], func(s step) bool { return strings.Contains(s.Run, "install.ps1") }) {
+		t.Error("job install-windows must run install.ps1 once with gh only, then again after installing cosign")
+	}
 }
 
 // GoReleaser takes the version from git describe, which picks one tag at
@@ -206,5 +244,23 @@ func TestEveryGoreleaserRunBuildsThePushedTag(t *testing.T) {
 	}
 	if runs < 2 {
 		t.Errorf("found %d GoReleaser runs, want the release and the rebuild", runs)
+	}
+}
+
+func TestCrossCompileJobBuildsAllReleaseTargets(t *testing.T) {
+	ci := loadWorkflow(t, "ci.yml")
+	j, ok := ci.Jobs["cross-compile"]
+	if !ok {
+		t.Fatal("ci.yml has no cross-compile job")
+	}
+	var script string
+	for _, s := range j.Steps {
+		script += s.Run + "\n"
+	}
+	for _, tg := range targets {
+		want := strings.ReplaceAll(tg, "_", "/")
+		if !strings.Contains(script, want) {
+			t.Errorf("cross-compile job does not build %s", want)
+		}
 	}
 }
