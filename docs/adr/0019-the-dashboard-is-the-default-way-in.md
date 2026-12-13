@@ -1,5 +1,7 @@
 # The dashboard is the default way in
 
+> **Superseded by [ADR 0023](0023-one-command-foreground-launch-to-dashboard.md).** Plain `kman` now auto-initializes, launches the server in the foreground (or attaches to a running local instance), and opens the dashboard directly without minting terminal login links.
+
 kman's operators now mostly work in the browser, and the dashboard can add an upstream, make a key and add an alert channel. But plain `kman` ended in the terminal, every next step it named was a command to type there, and `kman dashboard` was one more thing to know about. This makes the browser where kman leads.
 
 - **Plain `kman` opens the dashboard.** After its summary it does what `kman dashboard` does: it opens the browser, or prints the sign-in link where it cannot (under WSL, or with no desktop session). It goes to the page of the next step, or of the most urgent open incident.

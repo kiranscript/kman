@@ -1,5 +1,7 @@
 # One mutation path, and nothing is dashboard-only
 
+> **Superseded by [ADR 0020](0020-drop-cli-parity-keep-admin-service-and-bearer-api.md).** Operational CLI parity and operational CLI subcommands are dropped; the single `admin` service mutation path and bearer-token-only `/admin/v1` Admin API remain.
+
 Every change to a running kman goes through the admin API's service layer, which commits to the database before it updates memory. The CLI is a typed client of the versioned `/admin/v1` API and covers all of it. The dashboard calls the same service layer in-process and covers only part of it. There is no action you can click that you can't also script. Install-level and offline operations (`init`, `keygen`, `rekey`, admin-token rotation, `geoip update`, `scan`) exist only in the CLI.
 
 keman's beta also had a TUI, the default command, which ran the server inside the terminal. kman v1 drops the TUI. Watching kman over SSH is covered by `kman detections --follow`, `kman audit --follow`, and `kman dashboard` printing a one-time login link plus the matching `ssh -L` command when the host has no display.
