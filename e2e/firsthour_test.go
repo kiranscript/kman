@@ -1,18 +1,19 @@
 package e2e_test
 
 import (
-	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/chromedp/chromedp"
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // The acceptance test of spec #208: the beginner's first hour, replayed on a
@@ -41,14 +42,17 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
-	h.addUpstream(t, "mock", host, number, "--profile", "openai", "--inject-usage")
-	p := &proxied{t: t, h: h, s: s, secret: h.createKey(t, "my-app", "mock")}
-	keyID := h.showKey(t, "my-app").ID
+	h, s, api := serveWithAdmin(t)
+	api.mustAddPlainUpstream(t, "mock", host, number, admin.UpstreamSettings{
+		Profile:     ptr("openai"),
+		InjectUsage: ptr(true),
+	})
+	created := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "mock"})
+	keyID := created.Key.ID
+	p := &proxied{t: t, h: h, s: s, api: api, keyID: keyID, secret: string(created.Secret)}
+	running := h.with("KMAN_ADMIN_URL=http://" + s.admin)
 
-	link := dashboardLink(t, h)
+	link := api.mustDashboardLink(t)
 	origin := link.Scheme + "://" + link.Host
 	// Many steps, each a second after its page.
 	ctx := dashboardBrowserFor(t, 120*time.Second)
@@ -75,7 +79,7 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 
 	// 1. Fresh install, no alert channel: both the terminal and the dashboard say
 	// so, and the terminal names the step to take (#218).
-	bare, _ := h.mustRun(t)
+	bare, _ := running.mustRun(t)
 	wantAll("bare kman", bare, "No alert channel: kman will not tell you about a leak.", "Next: kman dashboard --next /ui/alerts/new", "kman channel add")
 	browserRun(t, ctx, chromedp.Navigate(origin+"/ui/"))
 	until(t, ctx, `document.documentElement.dataset.link === 'live' && document.querySelector('[data-live-list="attention"]')?.textContent.includes('Alerts are off')`)
@@ -83,24 +87,12 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 	// 2. A canary with no name is used, by a program that names itself, from an
 	// address that is hidden and a place that is not known.
 	const planted = "the deploy repo's .env"
-	out, _ := h.mustRun(t, "canary", "create", "--planted", planted, "--json")
-	var canary struct {
-		Canary struct{ ID string }
-		Secret string
-	}
-	if err := json.Unmarshal([]byte(out), &canary); err != nil || canary.Secret == "" {
-		t.Fatalf("canary create --json printed %q: %v", out, err)
-	}
+	canary := api.mustCreateCanary(t, admin.CreateCanaryRequest{Planted: planted})
 	resp, body := sendThrough(t, s, "POST", "/v1/chat/completions", strings.NewReader(`{}`),
-		http.Header{"Authorization": {"Bearer " + canary.Secret}, "User-Agent": {"python-requests/2.31.0"}})
+		http.Header{"Authorization": {"Bearer " + string(canary.Secret)}, "User-Agent": {"python-requests/2.31.0"}})
 	wantError(t, resp, body, http.StatusUnauthorized, "invalid_key")
-	waitFor(t, "the canary's incident", func() bool {
-		for _, i := range h.openIncidents(t) {
-			if i.ID == 1 && i.Severity == "critical" {
-				return true
-			}
-		}
-		return false
+	api.mustWaitIncidents(t, "the canary's incident", func(l []admin.Incident) bool {
+		return slices.ContainsFunc(l, func(i admin.Incident) bool { return i.ID == 1 && i.Severity == "critical" })
 	})
 
 	// The log tells of it, with its id, severity and rule, and no client address (#219).
@@ -118,7 +110,7 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 	}
 
 	// Bare kman leads with the incident, and points to its page (#217).
-	bare, _ = h.mustRun(t)
+	bare, _ = running.mustRun(t)
 	wantAll("bare kman", bare, "kman has 1 open incident: critical, canary planted at "+planted, "Next: kman dashboard --next /ui/incidents/1")
 	if strings.Contains(bare, "kman is ready") {
 		t.Errorf("bare kman says it is ready with a critical incident open:\n%s", bare)
@@ -153,8 +145,10 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 		t.Fatalf("GET /v1/models: %d %s", resp.StatusCode, body)
 	}
 	waitFor(t, "the request in the key's events", func() bool {
-		events, _ := h.mustRun(t, "events", "--key", "my-app")
-		return strings.Contains(events, "/v1/models")
+		events := api.mustListEvents(t, admin.EventQuery{Key: keyID})
+		return slices.ContainsFunc(events.Events, func(e admin.Event) bool {
+			return strings.Contains(e.Operation, "/v1/models")
+		})
 	})
 	browserRun(t, ctx, chromedp.Navigate(origin+"/ui/keys/"+keyID))
 	until(t, ctx, `document.documentElement.dataset.link === 'live'`)
@@ -176,23 +170,23 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 	// than it does of any bad key.
 	old := p.secret
 	_, notAKey := sendThrough(t, s, "GET", "/v1/models", nil, http.Header{"Authorization": {"Bearer kmn_not-a-key"}})
-	h.mustRun(t, "key", "rotate", "my-app")
+	api.mustRotateKey(t, admin.RotateKeyRequest{ID: keyID})
 	resp, body = sendThrough(t, s, "GET", "/v1/models", nil, http.Header{"Authorization": {"Bearer " + old}})
 	wantError(t, resp, body, http.StatusUnauthorized, "invalid_key")
 	if body != notAKey {
 		t.Errorf("the old secret is answered %s, and what is no key %s", body, notAKey)
 	}
 	waitFor(t, "the refusal in the key's events", func() bool {
-		events, _ := h.mustRun(t, "events", "--key", "my-app", "--refused")
-		return strings.Contains(events, "invalid_key")
+		events := api.mustListEvents(t, admin.EventQuery{Key: keyID, Kind: admin.EventRefused})
+		return slices.ContainsFunc(events.Events, func(e admin.Event) bool {
+			return e.RefusalCode == "invalid_key"
+		})
 	})
 	var retired int64
 	waitFor(t, "the retired-secret incident", func() bool {
-		for _, i := range h.openIncidents(t) {
-			for _, rule := range i.Rules {
-				if rule == "retired_secret" {
-					retired = i.ID
-				}
+		for _, i := range api.mustOpenIncidents(t) {
+			if slices.Contains(i.Rules, "retired_secret") {
+				retired = i.ID
 			}
 		}
 		return retired != 0

@@ -263,6 +263,7 @@ func (s *Server) authenticateBrowserSession(w http.ResponseWriter, r *http.Reque
 type uiAuthStatusResponse struct {
 	NeedsSetup    bool                  `json:"needs_setup"`
 	Authenticated bool                  `json:"authenticated"`
+	Demo          bool                  `json:"demo,omitempty"`
 	Session       *admin.BrowserSession `json:"session,omitempty"`
 }
 
@@ -276,7 +277,7 @@ func (s *Server) handleUIAuthStatus(w http.ResponseWriter, r *http.Request) {
 		s.writeUIAdminError(w, r.URL.Path, err)
 		return
 	}
-	resp := uiAuthStatusResponse{NeedsSetup: status.NeedsSetup}
+	resp := uiAuthStatusResponse{NeedsSetup: status.NeedsSetup, Demo: s.demo != nil}
 	if !status.NeedsSetup {
 		session, err := s.auth.PeekBrowserSession(r.Context(), s.cookies(r), s.clientIP(r))
 		if err == nil {

@@ -2,7 +2,6 @@ package e2e_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -13,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // The canary deadline gate (SPEC §17, M2 done criteria): a canary's alert, and a
@@ -39,9 +40,7 @@ func TestCanaryDeadlineGate(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
+	_, s, api := serveWithAdmin(t)
 	host, portText, err := net.SplitHostPort(upstream.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
@@ -50,23 +49,16 @@ func TestCanaryDeadlineGate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.addUpstream(t, "load", host, port)
-	loadKey := h.createKey(t, "load", "load")
-	victimSecret := h.createKey(t, "victim", "load")
-	h.mustRun(t, "key", "disable", "victim")
-	victim := h.showKey(t, "victim")
+	api.mustAddPlainUpstream(t, "load", host, port, admin.UpstreamSettings{})
+	loadKey := string(api.mustCreateKey(t, admin.CreateKeyRequest{Name: "load", Upstream: "load"}).Secret)
+	victim := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "victim", Upstream: "load"})
+	victimSecret := string(victim.Secret)
+	api.mustDisableKey(t, admin.ContainKeyRequest{ID: victim.Key.ID})
 
 	hung, ok := newSink(t, 0), newSink(t, 200)
-	h.addWebhook(t, "hung", hung)
-	h.addWebhook(t, "pager", ok)
-	out, _ := h.mustRun(t, "canary", "create", "decoy", "--planted", "the deploy repo's .env", "--json")
-	var made struct {
-		Canary struct{ ID string }
-		Secret string
-	}
-	if err := json.Unmarshal([]byte(out), &made); err != nil || made.Secret == "" {
-		t.Fatalf("canary create --json printed %q: %v", out, err)
-	}
+	api.mustAddWebhook(t, "hung", hung)
+	api.mustAddWebhook(t, "pager", ok)
+	made := api.mustCreateCanary(t, admin.CreateCanaryRequest{Name: "decoy", Planted: "the deploy repo's .env"})
 	// The setup alerts (a key disabled, a canary made) are not the ones measured.
 	setup := len(ok.received())
 
@@ -103,7 +95,7 @@ func TestCanaryDeadlineGate(t *testing.T) {
 		resp.Body.Close()
 	}
 	start := time.Now()
-	use(made.Secret)
+	use(string(made.Secret))
 	use(victimSecret)
 
 	var sawCanary, sawDisabled time.Duration
@@ -112,7 +104,7 @@ func TestCanaryDeadlineGate(t *testing.T) {
 			switch {
 			case sawCanary == 0 && strings.Contains(r.body, `"kind":"canary"`) && strings.Contains(r.body, made.Canary.ID):
 				sawCanary = r.at.Sub(start)
-			case sawDisabled == 0 && strings.Contains(r.body, `"kind":"disabled_key"`) && strings.Contains(r.body, victim.ID):
+			case sawDisabled == 0 && strings.Contains(r.body, `"kind":"disabled_key"`) && strings.Contains(r.body, victim.Key.ID):
 				sawDisabled = r.at.Sub(start)
 			}
 		}

@@ -320,6 +320,8 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	proxyURL = ls[0].localURL(cfg.ProxyListen)
 	var ui *dashboard.Server
+	reactSPA := dash.addr != "" && strings.TrimSpace(s.getenv("KMAN_REACT_DASHBOARD")) == "1"
+	var setupURL string
 	if dash.addr != "" {
 		origin := dash.origin
 		for _, l := range ls {
@@ -340,9 +342,10 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			break
 		}
 		ui = dashboard.New(origin, svc, dashboard.Options{
-			Log:  log,
-			Now:  s.now,
-			Demo: extras.demo,
+			Log:      log,
+			Now:      s.now,
+			Demo:     extras.demo,
+			ReactSPA: reactSPA,
 			// Not the proxy listener's trusted_proxies: see DashboardConfig.
 			ClientIP: func(r *http.Request) string {
 				if ip := gateway.ClientIP(r, loadPrefixes(&dashPrefixes)); ip.IsValid() {
@@ -360,6 +363,25 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		for _, l := range ls {
 			if l.name == dash.name() {
 				l.srv.Handler = ui.Wrap(l.srv.Handler)
+			}
+		}
+		if reactSPA && dashboardURL != "" {
+			needs, err := svc.NeedsOperatorSetup(ctx)
+			if err != nil {
+				for _, l := range ls {
+					l.l.Close()
+				}
+				return err
+			}
+			if needs {
+				tok, err := svc.CreateSetupToken(ctx, admin.SetupPurposeSetup)
+				if err != nil {
+					for _, l := range ls {
+						l.l.Close()
+					}
+					return err
+				}
+				setupURL = dashboardURL + "/ui/setup/" + tok.Token
 			}
 		}
 	}
@@ -383,7 +405,14 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	dashboardReady.Store(true)
 	log.Info("kman is running")
 	if dash.addr != "" {
-		log.Info("dashboard: run kman dashboard")
+		switch {
+		case reactSPA && setupURL != "":
+			log.Info("dashboard setup required", "url", setupURL)
+		case reactSPA:
+			log.Info("dashboard ready", "url", dashboardURL+"/ui/")
+		default:
+			log.Info("dashboard: run kman dashboard")
+		}
 	}
 	readyCtx, stopReady := context.WithCancel(ctx)
 	defer stopReady()

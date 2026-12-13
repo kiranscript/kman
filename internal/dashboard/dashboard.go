@@ -6,6 +6,7 @@ import (
 	"embed"
 	"errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -104,6 +105,8 @@ type Server struct {
 	riskOf func(admin.Key, bool, time.Time) ([]admin.KeyRisk, error)
 	// demoOpened says the operator of the demo has opened an incident.
 	demoOpened atomic.Bool
+	reactSPA   bool
+	spaFS      fs.FS
 }
 
 // Options supplies the logger, the clock and the connection address policy.
@@ -115,6 +118,9 @@ type Options struct {
 	ClientIP func(*http.Request) string
 	// Demo is set by kman demo, and only by it.
 	Demo *Demo
+	// ReactSPA switches /ui/* from the legacy templ dashboard to the embedded React SPA.
+	ReactSPA bool
+	spaFS    fs.FS
 }
 
 // New makes a dashboard with an asset path and a page-proof key unique to this
@@ -132,10 +138,17 @@ func New(origin Origin, auth dashboardAdmin, opts Options) *Server {
 			return host
 		}
 	}
+	spaFS := opts.spaFS
+	if spaFS == nil {
+		if sub, err := fs.Sub(spaDist, "spadist"); err == nil {
+			spaFS = sub
+		}
+	}
 	s := &Server{
 		origin: origin, auth: auth, log: opts.Log, now: opts.Now, static: "/ui/static/" + rand.Text() + "/",
 		crossOrigin: http.NewCrossOriginProtection(), clientIP: opts.ClientIP,
 		failures: pasteFailures{log: opts.Log}, demo: opts.Demo,
+		reactSPA: opts.ReactSPA, spaFS: spaFS,
 		streams: streams{perSession: streamsPerSession, inAll: streamsInAll}, apiStreams: apiStreams{perSession: uiAPIStreamsPerSession, inAll: uiAPIStreamsInAll}, riskOf: admin.KeyRisks,
 	}
 	rand.Read(s.runKey[:])
@@ -174,6 +187,10 @@ func (s *Server) Wrap(other http.Handler) http.Handler {
 			return
 		}
 		if r.URL.Path == "/ui" || strings.HasPrefix(r.URL.Path, "/ui/") {
+			if s.reactSPA {
+				s.serveSPA(w, r)
+				return
+			}
 			s.serve(w, r)
 			return
 		}
