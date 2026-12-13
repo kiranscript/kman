@@ -777,6 +777,17 @@ func (g *geoIPTracker) updater(cfg Config, now func() time.Time) func(context.Co
 			_ = nextDB.Close()
 			return admin.GeoIPStatus{}, err
 		}
+		countryMarker, asnMarker := geoipOnlineMarkers(cfg)
+		if cfg.GeoIP.CountryDB == "" && countryMarker != "" {
+			if err := os.WriteFile(countryMarker, []byte("online\n"), 0o600); err != nil {
+				return admin.GeoIPStatus{}, err
+			}
+		}
+		if cfg.GeoIP.ASNDB == "" && asnMarker != "" {
+			if err := os.WriteFile(asnMarker, []byte("online\n"), 0o600); err != nil {
+				return admin.GeoIPStatus{}, err
+			}
+		}
 		g.mu.Lock()
 		g.countryPath = countryDest
 		g.asnPath = asnDest

@@ -64,19 +64,29 @@ func openGeoIP(cfg Config) (*geoip.DB, error) {
 	return db, nil
 }
 
-// openGeoIPOnStartup opens configured GeoIP databases, or auto-discovers
-// default DB-IP Lite files in <DataDir>/geoip/ if previously downloaded online.
+func geoipOnlineMarkers(cfg Config) (countryMarker, asnMarker string) {
+	dir := filepath.Join(cfg.DataDir, "geoip")
+	return filepath.Join(dir, ".online-country"), filepath.Join(dir, ".online-asn")
+}
+
+// openGeoIPOnStartup opens configured GeoIP databases, or previously downloaded
+// online DB-IP Lite files in <DataDir>/geoip/ marked by the web UI updater.
 func openGeoIPOnStartup(cfg Config) (db *geoip.DB, countryPath, asnPath string, err error) {
 	defCountry, defASN := geoipTargets(cfg)
+	countryMarker, asnMarker := geoipOnlineMarkers(cfg)
 	countryPath, asnPath = cfg.GeoIP.CountryDB, cfg.GeoIP.ASNDB
 	if countryPath == "" {
-		if _, err := os.Stat(defCountry); err == nil {
-			countryPath = defCountry
+		if _, err := os.Stat(countryMarker); err == nil {
+			if _, err := os.Stat(defCountry); err == nil {
+				countryPath = defCountry
+			}
 		}
 	}
 	if asnPath == "" {
-		if _, err := os.Stat(defASN); err == nil {
-			asnPath = defASN
+		if _, err := os.Stat(asnMarker); err == nil {
+			if _, err := os.Stat(defASN); err == nil {
+				asnPath = defASN
+			}
 		}
 	}
 	if countryPath == "" && asnPath == "" {
