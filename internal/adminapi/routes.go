@@ -151,6 +151,7 @@ var routes = []route{
 	opStream("GET", "/events/stream", "streamEvents", "Follow new events as they happen, as server-sent events, with the filters of the list. A client that cannot keep up loses events and is told how many", Service.StreamEvents),
 
 	op0("GET", "/exposure", "getExposure", "List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with the command that fixes it", Service.Exposure),
+	op("GET", "/usage", "getUsage", "Aggregated spend and request counts by day or hour, install-wide or for one virtual key, backed by usage_hourly and spend_daily", http.StatusOK, Service.Usage),
 }
 
 // docPath serves the OpenAPI document. It needs no token.

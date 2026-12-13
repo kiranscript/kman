@@ -313,3 +313,63 @@ func TestAnEventStoredWithNoClientReadsBackEmpty(t *testing.T) {
 		t.Errorf("an event stored with no client reads back as %+v, want an empty client (an event from before clients were recorded)", got)
 	}
 }
+
+func TestUsageHourlyRangeAggregatesAcrossKeysAndFiltersByKeyAndBounds(t *testing.T) {
+	s := open(t)
+	h09 := time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
+	h10 := h09.Add(time.Hour)
+	h11 := h10.Add(time.Hour)
+	h12 := h11.Add(time.Hour)
+	do(t, s, func(tx *store.Tx) error {
+		return tx.AddEvents([]store.EventRow{
+			{Time: h09.Add(time.Minute), Kind: "request", KeyID: "kkkk1111", Status: 200, CostMicro: 99, CostKnown: true},
+			{Time: h10.Add(time.Minute), Kind: "request", KeyID: "kkkk1111", Status: 200, TokensIn: 10, TokensOut: 20, CostMicro: 100, CostKnown: true},
+			{Time: h10.Add(2 * time.Minute), Kind: "request", KeyID: "kkkk1111", Status: 429, CostKnown: true},
+			{Time: h10.Add(3 * time.Minute), Kind: "request", KeyID: "kkkk1111", Status: 502}, // unmetered
+			{Time: h10.Add(4 * time.Minute), Kind: "blocked", KeyID: "kkkk1111", Status: 403, BlockedCode: "key_disabled"},
+			{Time: h10.Add(5 * time.Minute), Kind: "request", KeyID: "kkkk2222", Status: 200, TokensIn: 5, TokensOut: 8, CostMicro: 40, CostKnown: true},
+			{Time: h11.Add(time.Minute), Kind: "blocked", KeyID: "kkkk2222", Status: 403, BlockedCode: "address_not_allowed"},
+			{Time: h12.Add(time.Minute), Kind: "request", KeyID: "kkkk1111", Status: 200, CostMicro: 500, CostKnown: true},
+		})
+	})
+	// Prune all events to prove UsageHourlyRange reads usage_hourly, not events.
+	do(t, s, func(tx *store.Tx) error {
+		_, err := tx.PruneEvents(h12.Add(time.Hour))
+		return err
+	})
+
+	var all []store.UsageHourlyBucket
+	do(t, s, func(tx *store.Tx) error {
+		var err error
+		all, err = tx.UsageHourlyRange(h10.Add(15*time.Minute), h11.Add(45*time.Minute), "")
+		return err
+	})
+	wantAll := []store.UsageHourlyBucket{
+		{Hour: h10, Requests: 4, Blocked: 1, Errors4xx: 1, Errors5xx: 1, TokensIn: 15, TokensOut: 28, CostMicro: 140, Unmetered: 1},
+		{Hour: h11, Blocked: 1},
+	}
+	if len(all) != len(wantAll) {
+		t.Fatalf("UsageHourlyRange(all) = %+v, want %+v", all, wantAll)
+	}
+	for i := range wantAll {
+		if all[i].Hour != wantAll[i].Hour || all[i].Requests != wantAll[i].Requests || all[i].Blocked != wantAll[i].Blocked ||
+			all[i].Errors4xx != wantAll[i].Errors4xx || all[i].Errors5xx != wantAll[i].Errors5xx ||
+			all[i].TokensIn != wantAll[i].TokensIn || all[i].TokensOut != wantAll[i].TokensOut ||
+			all[i].CostMicro != wantAll[i].CostMicro || all[i].Unmetered != wantAll[i].Unmetered {
+			t.Errorf("all[%d] = %+v, want %+v", i, all[i], wantAll[i])
+		}
+	}
+
+	var one []store.UsageHourlyBucket
+	do(t, s, func(tx *store.Tx) error {
+		var err error
+		one, err = tx.UsageHourlyRange(h10, h11, "kkkk1111")
+		return err
+	})
+	wantOne := []store.UsageHourlyBucket{
+		{Hour: h10, Requests: 3, Blocked: 1, Errors4xx: 1, Errors5xx: 1, TokensIn: 10, TokensOut: 20, CostMicro: 100, Unmetered: 1},
+	}
+	if len(one) != 1 || one[0] != wantOne[0] {
+		t.Fatalf("UsageHourlyRange(kkkk1111) = %+v, want %+v", one, wantOne)
+	}
+}

@@ -87,6 +87,7 @@ type API interface {
 	ImportPriceOverrides(ctx context.Context, req PriceOverrideImport) (PriceOverrideImportResult, error)
 
 	Exposure(ctx context.Context) (Exposure, error)
+	Usage(ctx context.Context, req UsageQuery) (UsageSeries, error)
 
 	Events(ctx context.Context, req EventQuery) (EventPage, error)
 	StreamEvents(ctx context.Context, req EventStreamQuery) (EventStream, error)
@@ -158,6 +159,12 @@ type Options struct {
 	// Update reports what the opt-in update check has learned. The composition
 	// root passes it only when update_check is on; nil says the check is off.
 	Update func() UpdateStatus
+	// SettingDefaults supplies fallback defaults for settings absent from the
+	// store (such as runtime settings read from kman.yaml on upgrade). Nil uses
+	// DefaultSettings().
+	SettingDefaults *Settings
+	// OnSettingsChange is called after UpdateSettings commits a change.
+	OnSettingsChange func(Settings)
 	// Events is the bus the live event stream subscribes to. Nil, for init and
 	// tools that run no request path, has no live events to stream.
 	Events *events.Bus
@@ -182,8 +189,10 @@ type Service struct {
 	publish   func([]PriceOverride) error
 	spend     func(keyID, policy string) KeySpend
 	tryPolicy func(upstreamID string, version int, policy string) func(method, path, model string) string
-	alerts    Alerter
-	update    func() UpdateStatus
+	alerts           Alerter
+	update           func() UpdateStatus
+	settingDefaults  Settings
+	onSettingsChange func(Settings)
 
 	// The proxy address is available once serve has bound its listeners.
 	proxyURL        func() string
@@ -214,6 +223,8 @@ type Service struct {
 func New(opts Options) *Service {
 	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, tryPolicy: opts.TryPolicy, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams(maxEventStreams), watched: newStreams(maxWatchedStreams), argon2: opts.Argon2.withDefaults(), loginLimiter: newLoginBackoff(), browserHub: newBrowserSessionHub()}
 	s.settle = make(chan struct{}, 1)
+	s.settingDefaults = normalizeDefaults(opts.SettingDefaults)
+	s.onSettingsChange = opts.OnSettingsChange
 	s.dashboardOrigin = opts.DashboardOrigin
 	s.geoip = opts.GeoIP
 	s.dashboard.links = make(map[token.Hash]dashboardCredential)
@@ -251,6 +262,8 @@ type effects struct {
 	// overrides is every price override after the command, when it changed
 	// any. Nil means it changed none.
 	overrides []PriceOverride
+	// settings is the updated settings after UpdateSettings committed changes.
+	settings *Settings
 }
 
 // sealedSecret is a sealed credential to cache.
@@ -326,6 +339,9 @@ func (s *Service) commandWith(ctx context.Context, fx *effects, fn func(tx *stor
 		putErr = errors.Join(putErr, s.publish(fx.overrides))
 	}
 	s.apply(fx.change)
+	if fx.settings != nil && s.onSettingsChange != nil {
+		s.onSettingsChange(fx.settings.clone())
+	}
 	for _, id := range fx.wipe {
 		s.vault.Delete(id)
 	}

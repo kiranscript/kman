@@ -79,6 +79,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `PATCH /admin/v1/upstreams/{ref}` | Change some of an upstream's settings |
 | `GET /admin/v1/upstreams/{ref}/sync` | Show how an upstream differs from a newer version of its preset, changing nothing |
 | `POST /admin/v1/upstreams/{ref}/sync` | Apply a sync plan; refused if the upstream or the preset has moved since |
+| `GET /admin/v1/usage` | Aggregated spend and request counts by day or hour, install-wide or for one virtual key, backed by usage_hourly and spend_daily |
 | `GET /admin/v1/whoami` | Name the admin token this request is made with |
 
 ### `GET /admin/v1/admin-tokens`
@@ -683,6 +684,19 @@ Apply a sync plan; refused if the upstream or the preset has moved since. Operat
 Request body: [UpstreamSyncRequest](#upstreamsyncrequest).
 
 Response 200: [Upstream](#upstream).
+
+### `GET /admin/v1/usage`
+
+Aggregated spend and request counts by day or hour, install-wide or for one virtual key, backed by usage_hourly and spend_daily. Operation id `getUsage`.
+
+| Parameter | In | Type | Required | Description |
+|---|---|---|---|---|
+| `granularity` | query | string | no | Bucket granularity: daily (default) or hourly. |
+| `days` | query | integer | no | How many calendar days to return when granularity is daily, 1 to 400. Default 30. |
+| `hours` | query | integer | no | How many UTC hours to return when granularity is hourly, 1 to 168. Default 24. |
+| `key_id` | query | string | no | Filter to a single virtual key id. Absent: every key in the install. |
+
+Response 200: [UsageSeries](#usageseries).
 
 ### `GET /admin/v1/whoami`
 
@@ -1507,23 +1521,31 @@ Response 200: [Whoami](#whoami).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `dashboard_trusted_proxies` | list of string | yes | Addresses or CIDR networks of reverse proxies in front of the dashboard whose X-Forwarded-For kman trusts. Changes apply without restarting. |
 | `default_key_ttl_seconds` | integer | yes | How long a new virtual key stays valid unless told otherwise. At most the maximum key lifetime. Default 90 days. |
 | `expose_client_addresses` | boolean | yes | Whether the admin API may tell which client addresses used a key (GET /keys/{id}/clients), the networks a key was used from (GET /keys/{id}/places), and the client address of each event (GET /events and its stream). Off by default: an address is personal data, and it stays out of the API until an operator turns it on. Turning it on and off is audited. |
 | `learning_period_seconds` | integer | yes | How long, from its first forwarded request, a key's location rules (a new country, ASN, network or client) only record where it is used from, before they raise detections. A key's policy may set its own (learning_period). 0 is no learning period. Default 7 days, at most 90. A change applies at once, to keys that have already learned too: lowering it ends learning for the keys that have passed the shorter period, and raising it puts keys that had finished learning back into learning until the longer period, counted from each key's first forwarded request, has passed. |
 | `max_key_lifetime_seconds` | integer | yes | The longest any virtual key may stay valid. No key is created or extended past it. Default 365 days. |
+| `retention` | string | yes | How long kman keeps events, hourly usage and delivered alerts: default (30 days of events and delivered alerts, 400 days of hourly usage) or keep_everything (never prune automatically). Changes apply without restarting. |
 | `soft_budget_defaults` | list of integer | yes | The percentages of each spend cap or soft budget that raise a warning when crossed, rising, for keys whose policy sets none (soft_budget_percents). Each warns once per day or month. Default 50, 80, 100; an empty list warns for no key that sets none. A change takes effect at the next check, within a minute. |
 | `spend_timezone` | string | yes | The IANA time zone in which daily and monthly spend periods start at 00:00. Default UTC. A change takes effect when kman restarts. |
+| `trusted_proxies` | list of string | yes | Addresses or CIDR networks of reverse proxies in front of the proxy listener whose X-Forwarded-For kman trusts. Changes apply without restarting. |
+| `update_check` | boolean | yes | When true, kman asks the GitHub releases API once a day whether a newer release exists. Off by default. Changes apply without restarting. |
 
 ### `SettingsUpdate`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `dashboard_trusted_proxies` | list of string | no |  |
 | `default_key_ttl_seconds` | integer | no |  |
 | `expose_client_addresses` | boolean | no |  |
 | `learning_period_seconds` | integer | no |  |
 | `max_key_lifetime_seconds` | integer | no |  |
+| `retention` | string | no |  |
 | `soft_budget_defaults` | list of integer | no |  |
 | `spend_timezone` | string | no |  |
+| `trusted_proxies` | list of string | no |  |
+| `update_check` | boolean | no |  |
 
 ### `SourceMatch`
 
@@ -1572,7 +1594,7 @@ Response 200: [Whoami](#whoami).
 | `available` | boolean | yes | Whether Latest is newer than Current. |
 | `checked_at` | string | no | When the last check ran, successful or not. |
 | `current` | string | no | This binary's version, such as v0.1.0, or empty for a build that is not a release. |
-| `enabled` | boolean | yes | Whether update_check is on in kman.yaml. kman asks the GitHub releases API once a day only when it is. |
+| `enabled` | boolean | yes | Whether update_check is enabled. kman asks the GitHub releases API once a day only when it is. |
 | `error` | string | no | Why the last check failed, if it did. Latest is still what an earlier check found. |
 | `latest` | string | no | The newest release the last successful check found. |
 | `url` | string | no | The page of the latest release. |
@@ -1651,6 +1673,33 @@ Response 200: [Whoami](#whoami).
 | `sdk_env` | string | no |  |
 | `server_name` | string | no | The TLS server name, when it is not the host. |
 | `tls` | boolean | no | A custom upstream defaults to true. |
+
+### `UsagePoint`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `blocked` | integer | no | Requests refused by kman in this bucket (hourly granularity). |
+| `bucket` | string | yes | The bucket label: YYYY-MM-DD in spend_timezone when daily, or RFC 3339 UTC hour start when hourly. |
+| `cost_micro` | integer | yes | Cost in microdollars for this bucket. |
+| `errors_4xx` | integer | no | Forwarded requests that answered 4xx (hourly granularity). |
+| `errors_5xx` | integer | no | Forwarded requests that answered 5xx (hourly granularity). |
+| `estimated_micro` | integer | no | The part of cost_micro charged as an estimate (daily granularity). |
+| `requests` | integer | yes | Forwarded requests and realtime sessions in this bucket. |
+| `tokens_in` | integer | no | Input tokens recorded in this bucket (hourly granularity). |
+| `tokens_out` | integer | no | Output tokens recorded in this bucket (hourly granularity). |
+| `unmetered_requests` | integer | yes | Forwarded requests whose cost was unknown. |
+
+### `UsageSeries`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `granularity` | string | yes | Bucket granularity: daily or hourly. |
+| `key_id` | string | no | The virtual key id when filtered to one key. |
+| `points` | list of [UsagePoint](#usagepoint) | yes | Chronologically ordered buckets, gap-filled with zeros where no traffic occurred. |
+| `spend_timezone` | string | yes | The install's spend_timezone setting (IANA name). Daily buckets follow this time zone; hourly buckets are UTC. |
+| `total_blocked` | integer | yes | Total refused requests across the returned points (hourly granularity). |
+| `total_cost_micro` | integer | yes | Total cost across the returned points, in microdollars. |
+| `total_requests` | integer | yes | Total forwarded requests and realtime sessions across the returned points. |
 
 ### `Whoami`
 

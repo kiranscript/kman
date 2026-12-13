@@ -39,7 +39,7 @@ type KeyClient struct {
 func (s *Service) KeyClients(ctx context.Context, req KeyRef) (KeyClients, error) {
 	out := KeyClients{KeyID: req.ID, Clients: []KeyClient{}}
 	err := s.read(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}

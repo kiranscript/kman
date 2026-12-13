@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,7 +21,6 @@ import (
 	"github.com/kiranscript/kman/internal/alerts"
 	"github.com/kiranscript/kman/internal/dashboard"
 	"github.com/kiranscript/kman/internal/detect"
-	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/gateway"
 	"github.com/kiranscript/kman/internal/meter"
 	"github.com/kiranscript/kman/internal/policy/geoip"
@@ -181,21 +181,45 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	defer pipe.stop() // a second time is harmless: the first stop is below
 	// The update check is the one thing kman asks the network by itself, and only
 	// when the operator turned it on (ADR 0008).
-	var updates *updateChecker
+	var proxyPrefixes, dashPrefixes atomic.Pointer[[]netip.Prefix]
+	loadPrefixes := func(p *atomic.Pointer[[]netip.Prefix]) []netip.Prefix {
+		if v := p.Load(); v != nil {
+			return *v
+		}
+		return nil
+	}
+	current, _, _, _ := stamp()
+	hc := releaseClient(s)
+	updates := newLiveUpdateChecker(current, s.now, func(ctx context.Context) (release, error) { return fetchLatest(ctx, hc, current) })
+	retention := newToggleRunner(func(runCtx context.Context) {
+		svc.RunRetention(runCtx, admin.DefaultRetention, retentionReport(log))
+	})
+	applySettings := func(st admin.Settings) {
+		pp := proxyNetworks("trusted_proxies", st.TrustedProxies)
+		proxyPrefixes.Store(&pp)
+		dp := proxyNetworks("dashboard.trusted_proxies", st.DashboardTrustedProxies)
+		dashPrefixes.Store(&dp)
+		updates.SetEnabled(st.UpdateCheck)
+		retention.SetEnabled(st.Retention != retentionKeepEverything)
+	}
+	defaults := cfg.settingDefaults()
 	var proxyURL, dashboardURL, dashboardPort string // assigned after binding, before the first admin request
 	adminOpts := admin.Options{GeoIP: geoIPStatus(geo, extras.geo != nil), ProxyURL: func() string { return proxyURL }, DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
 		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo), TryPolicy: tryPolicy(reg, prices, s.now),
-		Spend: func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) }}
-	if cfg.UpdateCheck {
-		current, _, _, _ := stamp()
-		hc := releaseClient(s)
-		updates = newUpdateChecker(current, s.now, func(ctx context.Context) (release, error) { return fetchLatest(ctx, hc, current) })
-		adminOpts.Update = updates.Status
+		Spend:            func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) },
+		Update:           updates.Status,
+		SettingDefaults:  &defaults,
+		OnSettingsChange: applySettings,
 	}
 	svc = admin.New(adminOpts)
 	if err := svc.Load(ctx); err != nil {
 		return err
 	}
+	initialSettings, err := svc.Settings(admin.WithCaller(ctx, admin.Caller{Actor: "system:serve"}))
+	if err != nil {
+		return err
+	}
+	applySettings(initialSettings)
 	if err := checkCountryLocks(reg.Snapshot(), geo); err != nil {
 		return err
 	}
@@ -211,19 +235,11 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	// Retention prunes at startup and then daily, unless the operator keeps everything.
 	retainCtx, stopRetaining := context.WithCancel(ctx)
 	retainDone := make(chan struct{})
-	if windows, prune := cfg.retention(); prune {
-		go func() { svc.RunRetention(retainCtx, windows, retentionReport(log)); close(retainDone) }()
-	} else {
-		close(retainDone)
-	}
+	go func() { retention.Run(retainCtx); close(retainDone) }()
 	defer func() { stopRetaining(); <-retainDone }()
 	updateCtx, stopUpdates := context.WithCancel(ctx)
 	updateDone := make(chan struct{})
-	if updates != nil {
-		go func() { updates.Run(updateCtx); close(updateDone) }()
-	} else {
-		close(updateDone)
-	}
+	go func() { updates.Run(updateCtx); close(updateDone) }()
 	defer func() { stopUpdates(); <-updateDone }()
 	spend, err = startMeter(ctx, s, log, svc, st, prices)
 	if err != nil {
@@ -242,14 +258,17 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	watchDone := make(chan struct{})
 	go func() { alert.RunWatch(watchCtx); close(watchDone) }()
 	defer func() { stopWatch(); <-watchDone }()
-	var more []events.Metric
-	if updates != nil {
-		more = append(more, updateMetric(updates))
-	}
-	metrics := pipe.handler(s.now, priceDataGenerated(), more...)
-	trustedProxies := cfg.trustedProxies()
-	dashboardProxies := cfg.dashboardTrustedProxies()
-	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus, TrustedProxies: trustedProxies}
+	baseMetrics := pipe.handler(s.now, priceDataGenerated())
+	withUpdateMetrics := pipe.handler(s.now, priceDataGenerated(), updateMetric(updates.checker))
+	metrics := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if updates.Enabled() {
+			withUpdateMetrics.ServeHTTP(w, r)
+			return
+		}
+		baseMetrics.ServeHTTP(w, r)
+	})
+	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus,
+		TrustedProxiesFunc: func() []netip.Prefix { return loadPrefixes(&proxyPrefixes) }}
 	switch {
 	case geo != nil: // a nil *geoip.DB in the interface would be a database that knows nothing
 		gwOpts.Geo = geo
@@ -288,7 +307,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			Demo: extras.demo,
 			// Not the proxy listener's trusted_proxies: see DashboardConfig.
 			ClientIP: func(r *http.Request) string {
-				if ip := gateway.ClientIP(r, dashboardProxies); ip.IsValid() {
+				if ip := gateway.ClientIP(r, loadPrefixes(&dashPrefixes)); ip.IsValid() {
 					return ip.String()
 				}
 				return ""

@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -170,15 +171,24 @@ func proxyNetworks(setting string, list []string) []netip.Prefix {
 }
 
 func parseProxy(setting, s string) (netip.Prefix, error) {
-	if p, err := netip.ParsePrefix(s); err == nil {
-		return p.Masked(), nil
+	return admin.ParseProxy(setting, s)
+}
+
+// settingDefaults turns kman.yaml's runtime settings into initial fallback
+// defaults for installs whose settings table does not hold those keys yet.
+func (c Config) settingDefaults() admin.Settings {
+	d := admin.DefaultSettings()
+	if c.Retention != "" {
+		d.Retention = c.Retention
 	}
-	a, err := netip.ParseAddr(s)
-	if err != nil {
-		return netip.Prefix{}, fmt.Errorf("%s %q: use an address or a network such as 10.0.0.0/8", setting, s)
+	d.UpdateCheck = c.UpdateCheck
+	if len(c.TrustedProxies) > 0 {
+		d.TrustedProxies = slices.Clone(c.TrustedProxies)
 	}
-	a = a.Unmap()
-	return netip.PrefixFrom(a, a.BitLen()), nil
+	if len(c.Dashboard.TrustedProxies) > 0 {
+		d.DashboardTrustedProxies = slices.Clone(c.Dashboard.TrustedProxies)
+	}
+	return d
 }
 
 // TLSConfig turns on TLS per listener.
