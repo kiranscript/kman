@@ -1,79 +1,33 @@
 package e2e_test
 
 import (
-	"bufio"
 	"encoding/json"
 	"net/http"
-	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
+	"github.com/kiranscript/kman/internal/policy/geoip/geoiptest"
 )
 
-// feedEvent is the fields of an event the tests read.
-type feedEvent struct {
-	Kind            string `json:"kind"`
-	KeyID           string `json:"key_id"`
-	KeyName         string `json:"key_name"`
-	UnidentifiedKey bool   `json:"unidentified_key"`
-	Client          string `json:"client"`
-	ClientAddress   string `json:"client_address"`
-	Withheld        bool   `json:"client_address_withheld"`
-	Country         string `json:"country"`
-	ASN             int64  `json:"asn"`
-	ASNLabel        string `json:"asn_label"`
-	Operation       string `json:"operation"`
-	Status          int    `json:"status"`
-	RefusalCode     string `json:"refusal_code"`
-}
-
-// followEvents starts kman events --follow --json and returns what it prints, a
-// line at a time, and the command.
-func followEvents(t *testing.T, h *home, args ...string) (<-chan feedEvent, *exec.Cmd) {
+// nextEvent waits for the next matching event on st, firing try periodically so
+// an event that raced ahead of the stream's subscription doesn't stall the test.
+func nextEvent(t *testing.T, st admin.EventStream, try func(), ok func(admin.Event) bool) admin.Event {
 	t.Helper()
-	cmd := h.command(append([]string{"events", "--follow", "--json", "--limit", "1"}, args...)...)
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	exited := make(chan struct{})
-	t.Cleanup(func() { cmd.Process.Kill(); <-exited })
-	lines := make(chan feedEvent, 100)
-	go func() {
-		defer close(exited)
-		defer close(lines)
-		sc := bufio.NewScanner(out)
-		for sc.Scan() {
-			var e feedEvent
-			if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-				t.Errorf("kman events --follow --json printed %q: %v", sc.Text(), err)
-				continue
-			}
-			lines <- e
-		}
-		cmd.Wait()
-	}()
-	return lines, cmd
-}
-
-// next waits for the next event that is, or until it has been tried too long;
-// try is called each half second to make one, since an event from before the
-// follower subscribed is not in the stream.
-func next(t *testing.T, lines <-chan feedEvent, try func(), ok func(feedEvent) bool) feedEvent {
-	t.Helper()
+	try()
 	deadline := time.After(20 * time.Second)
 	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
+	events := st.Events()
 	for {
 		select {
-		case e, open := <-lines:
+		case e, open := <-events:
 			if !open {
-				t.Fatal("kman events --follow ended")
+				t.Fatalf("event stream ended early (err=%v)", st.Err())
 			}
 			if ok(e) {
 				return e
@@ -81,26 +35,37 @@ func next(t *testing.T, lines <-chan feedEvent, try func(), ok func(feedEvent) b
 		case <-tick.C:
 			try()
 		case <-deadline:
-			t.Fatal("the event never showed in kman events --follow")
+			t.Fatal("the event never showed in GET /admin/v1/events/stream")
 		}
 	}
 }
 
-// kman events --follow shows requests through the real binary as they happen:
+// GET /admin/v1/events/stream shows requests through the real binary as they happen:
 // a forwarded request of a named key, with where it came from, and a request
 // with a key that does not exist, marked as such. It never shows an address
 // until the install turns client addresses on.
 func TestEventsFollowShowsRequestsAsTheyHappenThroughTheRealBinary(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("Windows cannot send SIGINT to another process")
-	}
-	p, h := geoipProxied(t)
-	lines, cmd := followEvents(t, h)
+	h := installed(t)
+	dir := t.TempDir()
+	country := geoiptest.Write(t, dir, "c.mmdb", "DBIP-Country-Lite",
+		geoiptest.Range{Network: "127.0.0.0/8", Country: "US"}, geoiptest.Range{Network: "::1/128", Country: "US"})
+	asnDB := geoiptest.Write(t, dir, "a.mmdb", "DBIP-ASN-Lite",
+		geoiptest.Range{Network: "127.0.0.0/8", ASN: 64500}, geoiptest.Range{Network: "::1/128", ASN: 64500})
+	h.appendConfig(t, "\ngeoip:\n  country_db: "+country+"\n  asn_db: "+asnDB+"\n")
+	s := h.serve(t)
+	api := h.adminClient(t, s)
+	mock := newMock(t, "generic-json-twice")
+	api.mustAddPlainUpstream(t, "mock", mock.host, mock.port, admin.UpstreamSettings{})
+	created := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "mock"})
+	p := &proxied{t: t, h: h, s: s, api: api, keyID: created.Key.ID, mock: mock, secret: string(created.Secret)}
 
-	e := next(t, lines, func() { p.send("POST", "/v1/things?api_key=sk-leaked", strings.NewReader(`{"name":"x"}`)) },
-		func(e feedEvent) bool { return e.Operation == "POST /v1/things" })
-	if e.Kind != "forwarded" || e.KeyName != "my-app" || e.KeyID == "" || e.Status != 201 || e.Country != "US" || e.ASN != 64500 || e.ASNLabel != "Test Network" {
+	st := api.mustStreamEvents(t, admin.EventStreamQuery{})
+	defer st.Close()
+
+	e := nextEvent(t, st, func() { p.send("POST", "/v1/things?api_key=sk-leaked", strings.NewReader(`{"name":"x"}`)) },
+		func(e admin.Event) bool { return e.Operation == "POST /v1/things" })
+	if e.Kind != admin.EventForwarded || e.KeyName != "my-app" || e.KeyID == "" || e.Status != 201 || e.Country != "US" || e.ASN != 64500 || e.ASNLabel != "Test Network" {
 		t.Errorf("a forwarded request = %+v", e)
 	}
 	// What called, which the Go client of the test says it is: shown with client
@@ -108,7 +73,7 @@ func TestEventsFollowShowsRequestsAsTheyHappenThroughTheRealBinary(t *testing.T)
 	if e.Client != "go-http-client/1" {
 		t.Errorf("the client of a forwarded request = %q, want go-http-client/1", e.Client)
 	}
-	if e.ClientAddress != "" || !e.Withheld {
+	if e.ClientAddress != "" || !e.ClientAddressWithheld {
 		t.Errorf("the address of a forwarded request is out with client addresses off: %+v", e)
 	}
 
@@ -116,10 +81,10 @@ func TestEventsFollowShowsRequestsAsTheyHappenThroughTheRealBinary(t *testing.T)
 	// not place a request that proved no key, so it has no country or AS.
 	bad := "kmn_zzzzzzzz_" + strings.Repeat("z", 49)
 	const probingUA = "python-requests/2.31.0 (scanner; probe@example.com)"
-	probe := next(t, lines, func() {
+	probe := nextEvent(t, st, func() {
 		sendThrough(t, p.s, "POST", "/v1/things", strings.NewReader("{}"), http.Header{"Authorization": {"Bearer " + bad}, "User-Agent": {probingUA}})
-	}, func(e feedEvent) bool { return e.RefusalCode == "invalid_key" })
-	if probe.Kind != "refused" || !probe.UnidentifiedKey || probe.KeyID != "" || probe.Status != http.StatusUnauthorized {
+	}, func(e admin.Event) bool { return e.RefusalCode == "invalid_key" })
+	if probe.Kind != admin.EventRefused || !probe.UnidentifiedKey || probe.KeyID != "" || probe.Status != http.StatusUnauthorized {
 		t.Errorf("a request with an invalid key = %+v, want it refused and marked", probe)
 	}
 	// Its client is recorded too, reduced to a product and a major version: probing
@@ -129,53 +94,68 @@ func TestEventsFollowShowsRequestsAsTheyHappenThroughTheRealBinary(t *testing.T)
 	}
 
 	// The list reads the store, which the writer fills every 5 seconds.
-	var listed struct {
-		Events []feedEvent
-		More   bool
-	}
+	var listed admin.EventPage
 	deadline := time.Now().Add(20 * time.Second)
 	for {
-		out, _ := h.mustRun(t, "events", "--refused", "--json")
-		if err := json.Unmarshal([]byte(out), &listed); err != nil {
-			t.Fatalf("kman events --json printed %q: %v", out, err)
-		}
+		listed = api.mustListEvents(t, admin.EventQuery{Kind: admin.EventRefused})
 		if len(listed.Events) > 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("kman events never listed the refused request")
+			t.Fatal("GET /admin/v1/events never listed the refused request")
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
 	if r := listed.Events[0]; r.RefusalCode != "invalid_key" || !r.UnidentifiedKey || r.ClientAddress != "" || r.Client != "python-requests/2" {
-		t.Errorf("kman events --refused = %+v", r)
+		t.Errorf("GET /admin/v1/events?kind=refused = %+v", r)
 	}
-	out, _ := h.mustRun(t, "events")
-	for _, want := range []string{"my-app", "(no key)", "python-requests/2", "go-http-client/1", "AS64500 Test Network", "invalid_key", "POST /v1/things", "expose_client_addresses"} {
-		if !strings.Contains(out, want) {
-			t.Errorf("kman events lacks %q:\n%s", want, out)
+
+	var all admin.EventPage
+	for {
+		all = api.mustListEvents(t, admin.EventQuery{})
+		hasForwarded := slices.ContainsFunc(all.Events, func(ev admin.Event) bool {
+			return ev.KeyName == "my-app" && ev.Client == "go-http-client/1" && ev.ASN == 64500 && ev.ASNLabel == "Test Network" && ev.Operation == "POST /v1/things"
+		})
+		hasRefused := slices.ContainsFunc(all.Events, func(ev admin.Event) bool {
+			return ev.UnidentifiedKey && ev.Client == "python-requests/2" && ev.RefusalCode == "invalid_key" && ev.Operation == "POST /v1/things"
+		})
+		if hasForwarded && hasRefused {
+			break
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("GET /admin/v1/events did not hold both events: %+v", all.Events)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if !all.ClientAddressesWithheld {
+		t.Errorf("ClientAddressesWithheld = false, want true: %+v", all)
+	}
+	rawAll, err := json.Marshal(all)
+	if err != nil {
+		t.Fatal(err)
 	}
 	for _, leak := range []string{"api_key", "sk-leaked", "127.0.0.1", "::1", p.secret, bad, "scanner", "probe@example.com", "2.31"} {
-		if strings.Contains(out, leak) {
-			t.Errorf("kman events printed %q:\n%s", leak, out)
+		if strings.Contains(string(rawAll), leak) {
+			t.Errorf("GET /admin/v1/events leaked %q:\n%s", leak, rawAll)
 		}
 	}
 
 	// With client addresses on, a new follower shows where the request came from.
-	h.mustRun(t, "settings", "set", "expose_client_addresses", "on")
-	lines2, _ := followEvents(t, h, "--key", "my-app")
-	e = next(t, lines2, func() { p.send("POST", "/v1/things", strings.NewReader(`{"name":"x"}`)) },
-		func(e feedEvent) bool { return e.ClientAddress != "" })
-	if e.ClientAddress != "127.0.0.1" && e.ClientAddress != "::1" || e.Withheld {
+	api.mustUpdateSettings(t, admin.SettingsUpdate{ExposeClientAddresses: ptr(true)})
+	st2 := api.mustStreamEvents(t, admin.EventStreamQuery{Key: p.id()})
+	defer st2.Close()
+	e = nextEvent(t, st2, func() { p.send("POST", "/v1/things", strings.NewReader(`{"name":"x"}`)) },
+		func(e admin.Event) bool { return e.ClientAddress != "" })
+	if e.ClientAddress != "127.0.0.1" && e.ClientAddress != "::1" || e.ClientAddressWithheld {
 		t.Errorf("with client addresses on: %+v", e)
 	}
 
-	// Interrupting the follower ends it cleanly.
-	if err := cmd.Process.Signal(syscall.SIGINT); err != nil {
-		t.Fatal(err)
+	// Closing the stream ends it cleanly.
+	st.Close()
+	for range st.Events() {
 	}
-	for range lines {
+	if err := st.Err(); err != nil {
+		t.Errorf("closed stream err = %v", err)
 	}
 }
 
@@ -185,10 +165,10 @@ func TestKmanStopsWhileAClientFollowsTheFeed(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Windows cannot send SIGTERM to another process")
 	}
-	p := behindKman(t, "generic-json")
-	lines, cmd := followEvents(t, p.h)
-	_ = cmd
-	next(t, lines, func() { p.send("POST", "/v1/things", strings.NewReader(`{"name":"x"}`)) }, func(feedEvent) bool { return true })
+	p := behindKmanAPI(t, "generic-json")
+	st := p.admin().mustStreamEvents(t, admin.EventStreamQuery{})
+	defer st.Close()
+	nextEvent(t, st, func() { p.send("POST", "/v1/things", strings.NewReader(`{"name":"x"}`)) }, func(admin.Event) bool { return true })
 	start := time.Now()
 	if err := p.s.cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -199,7 +179,6 @@ func TestKmanStopsWhileAClientFollowsTheFeed(t *testing.T) {
 	if took := time.Since(start); took > 8*time.Second {
 		t.Errorf("kman took %v to stop with a follower, which it should not wait for", took)
 	}
-	for range lines { // the follower ends with kman, and says so
+	for range st.Events() { // the stream ends with kman
 	}
-	_ = cmd
 }

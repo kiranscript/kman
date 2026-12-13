@@ -2,79 +2,43 @@ package e2e_test
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
-	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
-type incidentShown struct {
-	ID             int64
-	State          string
-	Severity       string
-	Resolution     string
-	DetectionCount int64 `json:"detection_count"`
-	Rules          []string
-}
-
-func (h *home) openIncidents(t *testing.T) []incidentShown {
-	t.Helper()
-	out, _ := h.mustRun(t, "incidents", "--open", "--json")
-	var list struct{ Incidents []incidentShown }
-	if err := json.Unmarshal([]byte(out), &list); err != nil {
-		t.Fatalf("incidents --json printed %q: %v", out, err)
-	}
-	return list.Incidents
-}
-
-// #88 end to end, by CLI alone: a canary's use opens a critical incident, its
+// #88 end to end via /admin/v1: a canary's use opens a critical incident, its
 // alert names the incident, a repeat only counts, the incident is acknowledged
 // and resolved, and a later use opens a new one that revoking the canary with
-// --incident resolves as confirmed, with the timeline and audit entries right.
+// incident_id resolves as confirmed, with the timeline and audit entries right.
 func TestACanaryOpensAnIncidentThatIsAcknowledgedAndResolvedByCLI(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
+	api := p.admin()
 	pager := newSink(t, 200)
-	p.h.addWebhook(t, "pager", pager)
-	out, _ := p.h.mustRun(t, "canary", "create", "decoy", "--planted", "the deploy repo's .env", "--json")
-	var created struct {
-		Canary struct{ ID string }
-		Secret string
-	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil {
-		t.Fatal(err)
-	}
+	api.mustAddWebhook(t, "pager", pager)
+	created := api.mustCreateCanary(t, admin.CreateCanaryRequest{Name: "decoy", Planted: "the deploy repo's .env"})
 	use := func() {
 		t.Helper()
-		resp, body := sendThrough(t, p.s, "POST", "/v1/chat/completions", strings.NewReader("{}"), http.Header{"Authorization": {"Bearer " + created.Secret}})
+		resp, body := sendThrough(t, p.s, "POST", "/v1/chat/completions", strings.NewReader("{}"), http.Header{"Authorization": {"Bearer " + string(created.Secret)}})
 		wantError(t, resp, body, 401, "invalid_key")
 	}
-	waitIncidents := func(want func([]incidentShown) bool, what string) []incidentShown {
-		t.Helper()
-		deadline := time.Now().Add(15 * time.Second)
-		for {
-			got := p.h.openIncidents(t)
-			if want(got) {
-				return got
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("%s: incidents = %+v", what, got)
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
-	}
 
-	if got := p.h.openIncidents(t); len(got) != 0 {
+	if got := api.mustOpenIncidents(t); len(got) != 0 {
 		t.Fatalf("incidents before any use: %+v", got)
 	}
 	use()
-	got := waitIncidents(func(l []incidentShown) bool { return len(l) == 1 }, "the use opened no incident")
-	if got[0].ID != 1 || got[0].Severity != "critical" || got[0].State != "open" || len(got[0].Rules) != 1 || got[0].Rules[0] != "canary" {
+	got := api.mustWaitIncidents(t, "the use opened no incident", func(l []admin.Incident) bool { return len(l) == 1 })
+	if got[0].ID != 1 || got[0].Severity != "critical" || got[0].State != admin.IncidentOpen || !slices.Equal(got[0].Rules, []string{"canary"}) {
 		t.Fatalf("incident = %+v, want a critical open incident of the canary rule", got[0])
 	}
 	// The canary's alert names the incident and how to respond.
 	alert := pager.waitFor(t, `"kind":"canary"`, `"incident_id":1`, "kman incident show 1", "kman canary reset "+created.Canary.ID)
-	if strings.Contains(alert.body, created.Secret) {
+	if strings.Contains(alert.body, string(created.Secret)) {
 		t.Errorf("the alert holds the secret:\n%s", alert.body)
 	}
 
@@ -93,67 +57,81 @@ func TestACanaryOpensAnIncidentThatIsAcknowledgedAndResolvedByCLI(t *testing.T) 
 	// More uses are counted on the one incident; none of them is a second incident.
 	use()
 	use()
-	waitIncidents(func(l []incidentShown) bool { return len(l) == 1 && l[0].DetectionCount >= 3 }, "repeats were not counted")
+	api.mustWaitIncidents(t, "repeats were not counted", func(l []admin.Incident) bool { return len(l) == 1 && l[0].DetectionCount >= 3 })
 	if n := pager.count(`"kind":"incident"`); n != 0 {
 		t.Errorf("the incident alerted %d times beside the canary's own alert", n)
 	}
 
-	list, _ := p.h.mustRun(t, "incidents")
-	if !strings.Contains(list, "decoy") || !strings.Contains(list, "critical") || !strings.Contains(list, "canary") {
-		t.Errorf("incidents:\n%s", list)
+	listed, err := api.ListIncidents(t.Context(), admin.IncidentQuery{})
+	if err != nil {
+		t.Fatalf("ListIncidents: %v", err)
 	}
-	show, _ := p.h.mustRun(t, "incident", "show", "1")
-	for _, want := range []string{"decoy", "critical", "canary fired", "opened by system:detect"} {
-		if !strings.Contains(show, want) {
-			t.Errorf("incident show lacks %q:\n%s", want, show)
-		}
+	if !slices.ContainsFunc(listed.Incidents, func(i admin.Incident) bool {
+		return i.KeyName == "decoy" && i.Severity == "critical" && slices.Contains(i.Rules, "canary")
+	}) {
+		t.Errorf("ListIncidents = %+v", listed)
 	}
-	if strings.Contains(show, "127.0.0.1") {
-		t.Errorf("incident show gave out the client address:\n%s", show)
+	detail := api.mustGetIncident(t, 1)
+	if detail.KeyName != "decoy" || detail.Severity != "critical" || detail.Planted != "the deploy repo's .env" ||
+		!slices.ContainsFunc(detail.Detections, func(d admin.IncidentDetection) bool { return d.Rule == "canary" }) ||
+		!slices.ContainsFunc(detail.Actions, func(a admin.AuditEntry) bool { return a.Actor == "system:detect" && a.Action == "incident.open" }) {
+		t.Errorf("GetIncident(1) = %+v", detail)
 	}
-	// It ends with the steps still to take (#229), a canary's with where to look.
-	for _, want := range []string{"Next:\n  1. kman incident ack 1\n", "the deploy repo's .env. Replace every other secret kept there.", "kman incident resolve 1 --as confirmed"} {
-		if !strings.Contains(show, want) {
-			t.Errorf("incident show lacks %q:\n%s", want, show)
-		}
+	detailJSON, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(detailJSON), "127.0.0.1") || !detail.AddressesWithheld {
+		t.Errorf("GetIncident(1) leaked address or failed to mark withheld: %s", detailJSON)
 	}
 
-	p.h.mustRun(t, "incident", "ack", "1")
-	if got := p.h.openIncidents(t); len(got) != 1 || got[0].State != "acknowledged" {
+	api.mustAckIncident(t, 1)
+	if got := api.mustOpenIncidents(t); len(got) != 1 || got[0].State != admin.IncidentAcknowledged {
 		t.Errorf("after ack: %+v", got)
 	}
 	// A canary's incident never expires on its own, and says so by staying open.
-	p.h.mustRun(t, "incident", "resolve", "1", "--as", "false-positive")
-	if got := p.h.openIncidents(t); len(got) != 0 {
+	api.mustResolveIncident(t, admin.ResolveIncidentRequest{ID: 1, As: admin.ResolutionFalsePositive})
+	if got := api.mustOpenIncidents(t); len(got) != 0 {
 		t.Errorf("after resolve: %+v", got)
 	}
 
 	// The next use opens a new incident, and revoking the canary for it resolves it.
-	p.h.mustRun(t, "canary", "reset", "decoy")
+	api.mustResetCanary(t, created.Canary.ID)
 	use()
-	got = waitIncidents(func(l []incidentShown) bool { return len(l) == 1 }, "the next use opened no incident")
+	got = api.mustWaitIncidents(t, "the next use opened no incident", func(l []admin.Incident) bool { return len(l) == 1 })
 	if got[0].ID != 2 {
 		t.Fatalf("incident = %+v, want a new one, 2", got[0])
 	}
-	if _, stderr, code := p.h.run(t, "key", "revoke", "decoy", "--incident", "1"); code == 0 || !strings.Contains(stderr, "already resolved") {
-		t.Errorf("revoking for a resolved incident: exit %d, %s", code, stderr)
+	_, err = api.RevokeKey(t.Context(), admin.ContainKeyRequest{ID: created.Canary.ID, IncidentID: 1})
+	var ae *admin.Error
+	if !errors.As(err, &ae) || ae.Code != admin.CodeConflict || !strings.Contains(ae.Message, "already resolved") {
+		t.Errorf("revoking for a resolved incident: err = %v, want conflict already resolved", err)
 	}
-	p.h.mustRun(t, "key", "revoke", "decoy", "--incident", "2")
-	if got := p.h.openIncidents(t); len(got) != 0 {
+	api.mustRevokeKey(t, admin.ContainKeyRequest{ID: created.Canary.ID, IncidentID: 2})
+	if got := api.mustOpenIncidents(t); len(got) != 0 {
 		t.Errorf("after revoking for it: %+v", got)
 	}
 
 	// The audit log has every state change with the incident id.
-	audit, _ := p.h.mustRun(t, "audit", "--json")
-	for _, want := range []string{`"action":"incident.open"`, `"action":"incident.acknowledge"`, `"action":"incident.resolve"`, `"action":"key.revoke"`, `"incident_id":2`, `"actor":"system:detect"`} {
-		if !strings.Contains(strings.ReplaceAll(audit, ` `, ``), want) {
-			t.Errorf("the audit log lacks %s", want)
+	audit := api.mustListAudit(t, admin.AuditQuery{})
+	for _, want := range []struct {
+		action, actor string
+		incidentID    int64
+	}{
+		{"incident.open", "system:detect", 2},
+		{"incident.acknowledge", "owner", 1},
+		{"incident.resolve", "owner", 1},
+		{"key.revoke", "owner", 2},
+	} {
+		if !slices.ContainsFunc(audit.Entries, func(e admin.AuditEntry) bool {
+			return e.Action == want.action && e.Actor == want.actor && (want.incidentID == 0 || e.IncidentID == want.incidentID)
+		}) {
+			t.Errorf("the audit log lacks %+v: %+v", want, audit.Entries)
 		}
 	}
-	timeline, _ := p.h.mustRun(t, "incident", "show", "2")
-	for _, want := range []string{"resolved", "confirmed", "key.revoke key"} {
-		if !strings.Contains(timeline, want) {
-			t.Errorf("incident 2's timeline lacks %q:\n%s", want, timeline)
-		}
+	timeline := api.mustGetIncident(t, 2)
+	if timeline.State != admin.IncidentResolved || timeline.Resolution != admin.ResolutionConfirmed ||
+		!slices.ContainsFunc(timeline.Actions, func(a admin.AuditEntry) bool { return a.Action == "key.revoke" && a.TargetKind == "key" }) {
+		t.Errorf("incident 2's timeline = %+v", timeline)
 	}
 }

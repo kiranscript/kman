@@ -8,10 +8,13 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // sink is a local alert receiver: a channel's address in these tests. It
@@ -82,32 +85,17 @@ func (k *sink) waitFor(t *testing.T, parts ...string) sunk {
 	}
 }
 
-// addWebhook adds a webhook channel at the sink and returns its signing secret.
-func (h *home) addWebhook(t *testing.T, name string, k *sink) string {
-	t.Helper()
-	out, stderr, code := h.runWithInput(t, k.srv.URL+"/in/TOKEN-"+name+"\n", "channel", "add", name, "--kind", "webhook", "--min-severity", "low", "--json")
-	if code != 0 {
-		t.Fatalf("channel add exited %d:\n%s%s", code, out, stderr)
-	}
-	var created struct {
-		SigningSecret string `json:"signing_secret"`
-	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.SigningSecret == "" {
-		t.Fatalf("channel add --json printed %q: %v", out, err)
-	}
-	return created.SigningSecret
-}
-
 func TestAlertsReachAWebhookSignedAndAHungChannelHoldsUpNoOther(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
+	api := p.admin()
 	hung, ok := newSink(t, 0), newSink(t, 200)
-	p.h.addWebhook(t, "hung", hung)
-	secret := p.h.addWebhook(t, "pager", ok)
+	api.mustAddWebhook(t, "hung", hung)
+	secret := api.mustAddWebhook(t, "pager", ok)
 
 	start := time.Now()
-	id := p.h.showKey(t, "my-app").ID
-	p.h.mustRun(t, "key", "disable", "my-app")
+	id := p.id()
+	api.mustDisableKey(t, admin.ContainKeyRequest{ID: id})
 	r := ok.waitFor(t, "key.disable", id)
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the alert took %v with another channel hung, want under 5s", d)
@@ -149,25 +137,29 @@ func TestAlertsReachAWebhookSignedAndAHungChannelHoldsUpNoOther(t *testing.T) {
 	}
 
 	// The hung channel's alerts are held, not dropped, and kman says so.
-	out, _ := p.h.mustRun(t, "channel", "list")
-	if !strings.Contains(out, "hung") || !strings.Contains(out, "pager") {
-		t.Errorf("channel list:\n%s", out)
+	channels, err := api.ListChannels(t.Context())
+	if err != nil {
+		t.Fatalf("ListChannels: %v", err)
+	}
+	if !slices.ContainsFunc(channels.Channels, func(c admin.Channel) bool { return c.Name == "hung" }) ||
+		!slices.ContainsFunc(channels.Channels, func(c admin.Channel) bool { return c.Name == "pager" }) {
+		t.Errorf("ListChannels = %+v, want hung and pager", channels.Channels)
 	}
 }
 
 func TestAnAlertThatCouldNotBeDeliveredIsSentAfterARestart(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
+	api := p.admin()
 	down := newSink(t, 503)
-	p.h.addWebhook(t, "pager", down)
-	id := p.h.showKey(t, "my-app").ID
-	p.h.mustRun(t, "key", "revoke", "my-app")
+	api.mustAddWebhook(t, "pager", down)
+	id := p.id()
+	api.mustRevokeKey(t, admin.ContainKeyRequest{ID: id})
 	down.waitFor(t, "key.revoke", id) // tried once, refused, so it waits in the outbox
 
 	stopServer(t, p.s)
 	down.setStatus(200)
 	restarted := p.h.serve(t)
-	p.h.login(t, restarted)
 	delivered := func() bool {
 		n := 0
 		for _, r := range down.received() {
@@ -188,18 +180,19 @@ func TestAnAlertThatCouldNotBeDeliveredIsSentAfterARestart(t *testing.T) {
 
 func TestAChannelTestSendsAlertAndSaysWhenItFails(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
+	api := p.admin()
 	ok := newSink(t, 200)
-	p.h.addWebhook(t, "pager", ok)
-	out, _ := p.h.mustRun(t, "channel", "test", "pager")
-	if !strings.Contains(out, "delivered to pager") {
-		t.Errorf("channel test said:\n%s", out)
+	api.mustAddWebhook(t, "pager", ok)
+	res, err := api.TestChannel(t.Context(), admin.ChannelRef{Ref: "pager"})
+	if err != nil || !res.OK || res.Channel != "pager" {
+		t.Errorf("TestChannel = %+v, %v", res, err)
 	}
 	ok.waitFor(t, `"kind":"test"`)
 	ok.setStatus(404)
-	_, stderr, code := p.h.run(t, "channel", "test", "pager")
-	if code != 1 || !strings.Contains(stderr, "404") || strings.Contains(stderr, "TOKEN-pager") {
-		t.Errorf("a refused test: exit %d\n%s", code, stderr)
+	res, err = api.TestChannel(t.Context(), admin.ChannelRef{Ref: "pager"})
+	if err != nil || res.OK || !strings.Contains(res.Error, "404") || strings.Contains(res.Error, "TOKEN-pager") {
+		t.Errorf("a refused test: res = %+v, err = %v", res, err)
 	}
 }
 
@@ -208,9 +201,9 @@ func TestAChannelTestSendsAlertAndSaysWhenItFails(t *testing.T) {
 // and the credential, and holds no secret.
 func TestAProviderRefusingKmansCredentialIsAWarningThatHoldsNoSecret(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "openai-401", "openai")
+	p := behindKmanAPIAs(t, "openai-401", "openai")
 	k := newSink(t, 200)
-	secret := p.h.addWebhook(t, "pager", k)
+	secret := p.admin().mustAddWebhook(t, "pager", k)
 
 	resp, body := p.chat(chatRequest)
 	if resp.StatusCode != 401 {
