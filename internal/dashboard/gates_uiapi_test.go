@@ -21,15 +21,6 @@ func init() {
 		"RevokeBrowserSession",
 		"StepUpWithPassword",
 	)
-	changingCommands = append(changingCommands,
-		"ChangeOperatorPassword",
-		"CompleteSetup",
-		"LoginWithPassword",
-		"LogoutBrowserSession",
-		"RevokeAllBrowserSessions",
-		"RevokeBrowserSession",
-		"StepUpWithPassword",
-	)
 }
 
 func (a readsOnly) CompleteSetup(context.Context, string, string, string, string) (admin.CreatedBrowserSession, error) {
