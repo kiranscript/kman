@@ -376,3 +376,12 @@ func (d *dashboardCredentials) endForToken(name string) {
 		}
 	}
 }
+
+func (d *dashboardCredentials) endAll() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for id := range d.sessions {
+		d.end(id)
+	}
+	clear(d.links)
+}

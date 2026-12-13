@@ -174,6 +174,29 @@ type Options struct {
 	// Argon2 overrides the Argon2id parameters used to hash operator passwords.
 	// Zero fields use the production defaults (time=3, memory=64*1024 KiB, threads=1).
 	Argon2 Argon2Params
+	// Version, Commit, and BuiltAt identify this binary for SystemStatus.
+	Version, Commit, BuiltAt string
+	// Demo reports whether kman is running in demo mode.
+	Demo bool
+	// KeySource supplies the live master key for online restore validation and
+	// online file-based rekeying.
+	KeySource vault.KeySource
+	// KeySourceType names the configured key source: "file", "env",
+	// "systemd-creds", or "passphrase".
+	KeySourceType string
+	// MasterKeyFile is the key file path when KeySourceType is "file" or
+	// "passphrase".
+	MasterKeyFile string
+	// VaultOptions configures vault operations during online restore and rekey.
+	VaultOptions vault.Options
+	// GeoIPStatus returns extended GeoIP status (paths, updated_at). Nil falls
+	// back to GeoIP().
+	GeoIPStatus func() GeoIPStatus
+	// UpdateGeoIP downloads, validates, and hot-swaps GeoIP databases in the
+	// composition root, keeping admin/geoip network-free (ADR 0008).
+	UpdateGeoIP func(ctx context.Context, source string) (GeoIPStatus, error)
+	// ReloadMeter reloads in-memory spend counters after an online DB restore.
+	ReloadMeter func(ctx context.Context, now time.Time) error
 }
 
 // Service runs the admin commands.
@@ -198,6 +221,19 @@ type Service struct {
 	proxyURL        func() string
 	dashboardOrigin func() (origin, listenPort string)
 	geoip           func() GeoIP
+	geoipStatus     func() GeoIPStatus
+	updateGeoIP     func(ctx context.Context, source string) (GeoIPStatus, error)
+	reloadMeter     func(ctx context.Context, now time.Time) error
+	version         string
+	commit          string
+	builtAt         string
+	demo            bool
+	keySource       vault.KeySource
+	keySourceType   string
+	masterKeyFile   string
+	vaultOpts       vault.Options
+	geoipMu         sync.Mutex
+	unpriced        unpricedCache
 	dashboard       dashboardCredentials
 	argon2          Argon2Params
 	loginLimiter    *loginBackoff
@@ -227,6 +263,17 @@ func New(opts Options) *Service {
 	s.onSettingsChange = opts.OnSettingsChange
 	s.dashboardOrigin = opts.DashboardOrigin
 	s.geoip = opts.GeoIP
+	s.geoipStatus = opts.GeoIPStatus
+	s.updateGeoIP = opts.UpdateGeoIP
+	s.reloadMeter = opts.ReloadMeter
+	s.version = opts.Version
+	s.commit = opts.Commit
+	s.builtAt = opts.BuiltAt
+	s.demo = opts.Demo
+	s.keySource = opts.KeySource
+	s.keySourceType = opts.KeySourceType
+	s.masterKeyFile = opts.MasterKeyFile
+	s.vaultOpts = opts.VaultOptions
 	s.dashboard.links = make(map[token.Hash]dashboardCredential)
 	s.dashboard.sessions = make(map[token.Hash]dashboardCredential)
 	if s.rand == nil {
@@ -300,25 +347,8 @@ func (s *Service) commandWith(ctx context.Context, fx *effects, fn func(tx *stor
 			return err
 		}
 		for _, e := range entries {
-			before, err := marshalOrEmpty(e.before)
-			if err != nil {
+			if err := s.appendAuditTx(tx, c, now, e); err != nil {
 				return err
-			}
-			after, err := marshalOrEmpty(e.after)
-			if err != nil {
-				return err
-			}
-			entry := store.AuditEntry{TS: now, Actor: c.Actor, Action: e.action,
-				TargetKind: e.kind, TargetID: e.id, IncidentID: e.incident, BeforeJSON: before, AfterJSON: after, ClientIP: c.ClientIP}
-			if entry.ID, err = tx.AppendAudit(entry); err != nil {
-				return err
-			}
-			// The audit log is an alert producer (SPEC §9): the alert is queued in
-			// this transaction, so it is never lost with a change that committed.
-			if s.alerts != nil {
-				if err := s.alerts.AlertAudit(tx, entry); err != nil {
-					return err
-				}
 			}
 		}
 		published = true
@@ -351,6 +381,28 @@ func (s *Service) commandWith(ctx context.Context, fx *effects, fn func(tx *stor
 	return putErr
 }
 
+func (s *Service) appendAuditTx(tx *store.Tx, c Caller, now time.Time, e audit) error {
+	before, err := marshalOrEmpty(e.before)
+	if err != nil {
+		return err
+	}
+	after, err := marshalOrEmpty(e.after)
+	if err != nil {
+		return err
+	}
+	entry := store.AuditEntry{TS: now, Actor: c.Actor, Action: e.action,
+		TargetKind: e.kind, TargetID: e.id, IncidentID: e.incident, BeforeJSON: before, AfterJSON: after, ClientIP: c.ClientIP}
+	if entry.ID, err = tx.AppendAudit(entry); err != nil {
+		return err
+	}
+	if s.alerts != nil {
+		if err := s.alerts.AlertAudit(tx, entry); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // Load rebuilds what is held in memory from the store, at startup: each
 // credential's plaintext in the vault, the price overrides, then the registry's
 // snapshot, with every key, since the request path answers a revoked key by
@@ -360,9 +412,16 @@ func (s *Service) commandWith(ctx context.Context, fx *effects, fn func(tx *stor
 func (s *Service) Load(ctx context.Context) error {
 	s.publishing.Lock()
 	defer s.publishing.Unlock()
-	var change registry.Change
+	_, _, err := s.loadLocked(ctx, s.vault, false)
+	return err
+}
+
+func (s *Service) loadLocked(ctx context.Context, targetVault *vault.Vault, replaceVault bool) (Settings, bool, error) {
+	change := registry.Change{Reset: replaceVault}
 	var sealed []sealedSecret
 	var overrides []PriceOverride
+	var settings Settings
+	var hasOperator bool
 	err := s.store.Do(ctx, func(tx *store.Tx) error {
 		meta, err := tx.Meta()
 		if err != nil {
@@ -407,21 +466,34 @@ func (s *Service) Load(ctx context.Context) error {
 			change.Keys = append(change.Keys, published)
 		}
 		overrides, err = allOverrides(tx)
+		if err != nil {
+			return err
+		}
+		settings, err = s.loadSettings(tx)
+		if err != nil {
+			return err
+		}
+		hasOperator, err = tx.HasOperatorPassword()
 		return err
 	})
 	if err != nil {
-		return err
+		return Settings{}, false, err
 	}
 	for _, p := range sealed {
-		if err := s.vault.Put(p.id, p.sealed); err != nil {
-			return fmt.Errorf("load secret %s: %w", p.id, err)
+		if err := targetVault.Put(p.id, p.sealed); err != nil {
+			return Settings{}, false, fmt.Errorf("load secret %s: %w", p.id, err)
+		}
+	}
+	if replaceVault {
+		if err := s.vault.Replace(targetVault); err != nil {
+			return Settings{}, false, err
 		}
 	}
 	if err := s.publish(overrides); err != nil {
-		return fmt.Errorf("load price overrides: %w", err)
+		return Settings{}, false, fmt.Errorf("load price overrides: %w", err)
 	}
 	s.apply(change)
-	return nil
+	return settings, hasOperator, nil
 }
 
 // read runs fn in a transaction for a caller, changing nothing.

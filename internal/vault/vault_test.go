@@ -384,3 +384,84 @@ func TestARandomSourceThatFailsFailsTheCall(t *testing.T) {
 		t.Error("Seal with an empty random source succeeded")
 	}
 }
+
+func TestReplaceSwapsDataKeyAndCacheAndWipesPreviousSecrets(t *testing.T) {
+	v1, _ := create(t, newFixedSource(t))
+	put(t, v1, "cr_old", "old-secret")
+	oldSlice, ok := v1.Credential("cr_old")
+	if !ok {
+		t.Fatal("missing cr_old")
+	}
+
+	v2, wk2, err := vault.Create(newFixedSource(t), "dek_222222222222", vault.Options{AllowDebug: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v2.Close()
+	put(t, v2, "cr_new", "new-secret")
+
+	if err := v1.Replace(v2); err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+	if v1.DataKeyID() != wk2.ID {
+		t.Errorf("DataKeyID = %q, want %q", v1.DataKeyID(), wk2.ID)
+	}
+	if !allZero(oldSlice) {
+		t.Errorf("old secret slice was not wiped after Replace: %q", oldSlice)
+	}
+	if _, ok := v1.Credential("cr_old"); ok {
+		t.Error("pre-replace credential still cached")
+	}
+	if got, ok := v1.Credential("cr_new"); !ok || string(got) != "new-secret" {
+		t.Errorf("cr_new = %q, %v, want new-secret", got, ok)
+	}
+	// Closing consumed v2 must not wipe v1's new cache.
+	v2.Close()
+	if got, ok := v1.Credential("cr_new"); !ok || string(got) != "new-secret" {
+		t.Errorf("cr_new after v2.Close = %q, %v, want new-secret", got, ok)
+	}
+	// New Seal works under wk2.ID.
+	sealed, err := v1.Seal("cr_extra", []byte("extra"))
+	if err != nil || sealed.DataKeyID != wk2.ID {
+		t.Fatalf("Seal after Replace = %+v, %v", sealed, err)
+	}
+}
+
+func TestSwapKeyUpdatesDEKWithoutBreakingConcurrentReads(t *testing.T) {
+	from, to := newFixedSource(t), newFixedSource(t)
+	v, oldWK := create(t, from)
+	put(t, v, "cr_live", "sk-live")
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 500 {
+			if got, ok := v.Credential("cr_live"); !ok || string(got) != "sk-live" {
+				t.Errorf("Credential during SwapKey = %q, %v", got, ok)
+				return
+			}
+			_ = v.DataKeyID()
+		}
+	}()
+
+	s, _ := v.Seal("cr_live", []byte("sk-live"))
+	newWK, resealed, nextV, err := vault.RekeyWithVault(from, to, oldWK, "dek_rekeyed000", []vault.Stored{{ID: "cr_live", Sealed: s}}, vault.Options{AllowDebug: true})
+	if err != nil {
+		t.Fatalf("RekeyWithVault: %v", err)
+	}
+	defer nextV.Close()
+
+	if err := v.SwapKey(nextV); err != nil {
+		t.Fatalf("SwapKey: %v", err)
+	}
+	<-done
+	if v.DataKeyID() != newWK.ID {
+		t.Errorf("DataKeyID = %q, want %q", v.DataKeyID(), newWK.ID)
+	}
+	if err := v.Put("cr_live", resealed[0].Sealed); err != nil {
+		t.Fatalf("Put resealed under swapped key: %v", err)
+	}
+	if got, ok := v.Credential("cr_live"); !ok || string(got) != "sk-live" {
+		t.Errorf("Credential after SwapKey = %q, %v", got, ok)
+	}
+}

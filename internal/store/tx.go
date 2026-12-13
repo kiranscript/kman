@@ -36,6 +36,11 @@ func (tx *Tx) AfterCommit(fn func()) { tx.after = append(tx.after, fn) }
 // if fn returns an error, which Do returns unchanged, or panics, which Do
 // re-panics after the rollback. Transactions run one at a time.
 func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
+	s.swapMu.RLock()
+	defer s.swapMu.RUnlock()
+	if s.db == nil {
+		return fmt.Errorf("store: begin: %w", sql.ErrConnDone)
+	}
 	sqlTx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin: %w", err)

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -129,11 +130,13 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		return err
 	}
 
-	geo, err := openGeoIP(cfg)
+	geoDB, countryPath, asnPath, err := openGeoIPOnStartup(cfg)
 	if err != nil {
 		return err
 	}
-	defer geo.Close()
+	geoHolder := geoip.NewHolder(geoDB)
+	defer geoHolder.Close()
+	geoTracker := newGeoIPTracker(geoHolder, countryPath, asnPath, extras.geo != nil)
 
 	st, err := store.Open(ctx, store.Options{Dir: cfg.DataDir, Now: s.now(), Logger: log})
 	if err != nil {
@@ -188,7 +191,10 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		}
 		return nil
 	}
-	current, _, _, _ := stamp()
+	current, commitStamp, builtStamp, modified := stamp()
+	if commitStamp != "" && modified && commit == "" {
+		commitStamp += " (modified)"
+	}
 	hc := releaseClient(s)
 	updates := newLiveUpdateChecker(current, s.now, func(ctx context.Context) (release, error) { return fetchLatest(ctx, hc, current) })
 	retention := newToggleRunner(func(runCtx context.Context) {
@@ -204,9 +210,42 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	defaults := cfg.settingDefaults()
 	var proxyURL, dashboardURL, dashboardPort string // assigned after binding, before the first admin request
-	adminOpts := admin.Options{GeoIP: geoIPStatus(geo, extras.geo != nil), ProxyURL: func() string { return proxyURL }, DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
-		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo), TryPolicy: tryPolicy(reg, prices, s.now),
-		Spend:            func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) },
+	var adminKeySource vault.KeySource
+	if cfg.KeySource != keySourcePassphrase {
+		adminKeySource = src
+	}
+	adminOpts := admin.Options{
+		GeoIP:           geoIPStatus(geoHolder, extras.geo != nil),
+		GeoIPStatus:     geoTracker.status,
+		UpdateGeoIP:     geoTracker.updater(cfg, s.now),
+		ProxyURL:        func() string { return proxyURL },
+		DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort },
+		Events:          pipe.bus,
+		Store:           st,
+		Now:             s.now,
+		Vault:           v,
+		KeySource:       adminKeySource,
+		KeySourceType:   cfg.KeySource,
+		MasterKeyFile:   cfg.MasterKeyFile,
+		VaultOptions:    opts,
+		Version:         current,
+		Commit:          commitStamp,
+		BuiltAt:         builtStamp,
+		Demo:            extras.demo != nil,
+		Presets:         profiles.Presets(),
+		Apply:           reg.Apply,
+		Prices:          builtinPrices,
+		Alerts:          alert,
+		ApplyPrices:     publishOverrides(prices),
+		NormalizePolicy: normalizePolicy(geoHolder),
+		TryPolicy:       tryPolicy(reg, prices, s.now),
+		Spend:           func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) },
+		ReloadMeter: func(ctx context.Context, at time.Time) error {
+			if spend != nil {
+				return spend.Reload(ctx, at)
+			}
+			return nil
+		},
 		Update:           updates.Status,
 		SettingDefaults:  &defaults,
 		OnSettingsChange: applySettings,
@@ -220,7 +259,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		return err
 	}
 	applySettings(initialSettings)
-	if err := checkCountryLocks(reg.Snapshot(), geo); err != nil {
+	if err := checkCountryLocks(reg.Snapshot(), geoHolder); err != nil {
 		return err
 	}
 	settleCtx, stopSettling := context.WithCancel(ctx)
@@ -269,11 +308,10 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	})
 	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus,
 		TrustedProxiesFunc: func() []netip.Prefix { return loadPrefixes(&proxyPrefixes) }}
-	switch {
-	case geo != nil: // a nil *geoip.DB in the interface would be a database that knows nothing
-		gwOpts.Geo = geo
-	case extras.geo != nil:
-		gwOpts.Geo = extras.geo
+	if extras.geo != nil {
+		gwOpts.Geo = fallbackGeo{primary: geoHolder, fallback: extras.geo}
+	} else {
+		gwOpts.Geo = geoHolder
 	}
 	proxy := gateway.New(gwOpts)
 	ls, err := listen(cfg, dash, log, proxy, adminHandler(svc, log, metrics))
@@ -320,6 +358,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			return ui.AuthorizeUIAPIRoute(w, r, info.ID)
 		})
 		ui.MountUIAPI("/ui/api/v1", v1)
+		ui.MountUIAPI("/ui/api/system", ui.SystemHandler(svc))
 		defer ui.Close() // runs after the listeners have stopped
 		for _, l := range ls {
 			if l.name == dash.name() {
@@ -624,11 +663,137 @@ func incidentKeyLabel(tx *store.Tx, keyID string) (string, error) {
 // geoIPStatus says which GeoIP databases kman has, for the pages that show a
 // country or an AS that is not there. A demo's stand-in places every address, so
 // it has both.
-func geoIPStatus(db *geoip.DB, stood bool) func() admin.GeoIP {
+func geoIPStatus(holder *geoip.Holder, stood bool) func() admin.GeoIP {
 	return func() admin.GeoIP {
-		if db == nil {
-			return admin.GeoIP{Country: stood, ASN: stood}
+		if holder.HasCountries() || holder.HasASNs() {
+			return admin.GeoIP{Country: holder.HasCountries(), ASN: holder.HasASNs()}
 		}
-		return admin.GeoIP{Country: db.HasCountries(), ASN: db.HasASNs()}
+		return admin.GeoIP{Country: stood, ASN: stood}
+	}
+}
+
+type fallbackGeo struct {
+	primary  *geoip.Holder
+	fallback gateway.Geo
+}
+
+func (g fallbackGeo) Lookup(a netip.Addr) geoip.Info {
+	if g.primary.HasCountries() || g.primary.HasASNs() {
+		return g.primary.Lookup(a)
+	}
+	if g.fallback != nil {
+		return g.fallback.Lookup(a)
+	}
+	return geoip.Info{}
+}
+
+func (g fallbackGeo) HasCountries() bool {
+	return g.primary.HasCountries() || g.fallback != nil
+}
+
+type geoIPTracker struct {
+	holder      *geoip.Holder
+	stood       bool
+	mu          sync.Mutex
+	countryPath string
+	asnPath     string
+	updatedAt   *time.Time
+}
+
+func newGeoIPTracker(holder *geoip.Holder, countryPath, asnPath string, stood bool) *geoIPTracker {
+	t := &geoIPTracker{
+		holder:      holder,
+		stood:       stood,
+		countryPath: countryPath,
+		asnPath:     asnPath,
+	}
+	t.updatedAt = earliestModTime(countryPath, asnPath)
+	return t
+}
+
+func earliestModTime(paths ...string) *time.Time {
+	var oldest time.Time
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if fi, err := os.Stat(p); err == nil {
+			mt := fi.ModTime().UTC()
+			if oldest.IsZero() || mt.Before(oldest) {
+				oldest = mt
+			}
+		}
+	}
+	if oldest.IsZero() {
+		return nil
+	}
+	return &oldest
+}
+
+func (g *geoIPTracker) status() admin.GeoIPStatus {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	country := g.holder.HasCountries()
+	asn := g.holder.HasASNs()
+	if !country && !asn && g.stood {
+		return admin.GeoIPStatus{Country: true, ASN: true}
+	}
+	var st admin.GeoIPStatus
+	st.Country = country
+	st.ASN = asn
+	if country {
+		st.CountryPath = g.countryPath
+	}
+	if asn {
+		st.ASNPath = g.asnPath
+	}
+	if g.updatedAt != nil {
+		ts := *g.updatedAt
+		st.UpdatedAt = &ts
+	}
+	return st
+}
+
+func (g *geoIPTracker) updater(cfg Config, now func() time.Time) func(context.Context, string) (admin.GeoIPStatus, error) {
+	return func(ctx context.Context, sourceOverride string) (admin.GeoIPStatus, error) {
+		source := sourceOverride
+		if source == "" {
+			source = cfg.GeoIP.Source
+		}
+		if source == "" {
+			source = defaultGeoIPSource
+		}
+		countryDest, asnDest := geoipTargets(cfg)
+		client := &http.Client{Timeout: geoipTimeout}
+		at := now().UTC()
+		if err := downloadGeoIP(ctx, client, source, countryDest, asnDest, at); err != nil {
+			return admin.GeoIPStatus{}, err
+		}
+		nextDB, err := geoip.Open(countryDest, asnDest)
+		if err != nil {
+			return admin.GeoIPStatus{}, err
+		}
+		if err := g.holder.Swap(nextDB); err != nil {
+			_ = nextDB.Close()
+			return admin.GeoIPStatus{}, err
+		}
+		countryMarker, asnMarker := geoipOnlineMarkers(cfg)
+		if cfg.GeoIP.CountryDB == "" && countryMarker != "" {
+			if err := os.WriteFile(countryMarker, []byte("online\n"), 0o600); err != nil {
+				return admin.GeoIPStatus{}, err
+			}
+		}
+		if cfg.GeoIP.ASNDB == "" && asnMarker != "" {
+			if err := os.WriteFile(asnMarker, []byte("online\n"), 0o600); err != nil {
+				return admin.GeoIPStatus{}, err
+			}
+		}
+		g.mu.Lock()
+		g.countryPath = countryDest
+		g.asnPath = asnDest
+		ts := at
+		g.updatedAt = &ts
+		g.mu.Unlock()
+		return g.status(), nil
 	}
 }

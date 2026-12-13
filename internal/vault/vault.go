@@ -187,7 +187,11 @@ func fingerprint(mk []byte) string {
 }
 
 // DataKeyID returns the id of the data key this vault seals under.
-func (v *Vault) DataKeyID() string { return v.dekID }
+func (v *Vault) DataKeyID() string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.dekID
+}
 
 // Seal encrypts plaintext under the data key, bound to id as AAD. It does
 // not cache the plaintext: call Put once the sealed form is stored.
@@ -267,4 +271,77 @@ func (v *Vault) Close() {
 		clear(b)
 	}
 	v.aead = nil
+}
+
+// Replace atomically swaps v's data key and decrypted secret cache with
+// other's, wiping v's previous cached plaintexts and consuming other.
+func (v *Vault) Replace(other *Vault) error {
+	if other == nil {
+		return errors.New("vault: nil replacement")
+	}
+	if other == v {
+		return nil
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.aead == nil {
+		return ErrClosed
+	}
+	other.mu.Lock()
+	defer other.mu.Unlock()
+	if other.aead == nil {
+		return ErrClosed
+	}
+	next := *other.cache.Swap(&map[string][]byte{})
+	v.dekID = other.dekID
+	v.aead = other.aead
+	old := *v.cache.Swap(&next)
+	for _, b := range old {
+		clear(b)
+	}
+	other.aead = nil
+	return nil
+}
+
+// SwapKey atomically updates v's data key and AEAD from other while keeping
+// the live plaintext cache untouched (used for online rekeying where plaintexts
+// did not change), consuming other.
+func (v *Vault) SwapKey(other *Vault) error {
+	if other == nil {
+		return errors.New("vault: nil replacement")
+	}
+	if other == v {
+		return nil
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.aead == nil {
+		return ErrClosed
+	}
+	other.mu.Lock()
+	defer other.mu.Unlock()
+	if other.aead == nil {
+		return ErrClosed
+	}
+	v.dekID = other.dekID
+	v.aead = other.aead
+	oldOther := *other.cache.Swap(&map[string][]byte{})
+	for _, b := range oldOther {
+		clear(b)
+	}
+	other.aead = nil
+	return nil
+}
+
+// Clone returns a fresh Vault holding the same data key and AEAD with an empty
+// plaintext cache.
+func (v *Vault) Clone() (*Vault, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if v.aead == nil {
+		return nil, ErrClosed
+	}
+	c := &Vault{dekID: v.dekID, rand: v.rand, aead: v.aead}
+	c.cache.Store(&map[string][]byte{})
+	return c, nil
 }

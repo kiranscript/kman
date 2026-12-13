@@ -291,3 +291,35 @@ func TestKeysListsEveryKeyOfASnapshot(t *testing.T) {
 		break // a caller may stop early
 	}
 }
+
+func TestApplyResetReplacesSnapshotEvenAtLowerGeneration(t *testing.T) {
+	r := registry.New()
+	r.Apply(registry.Change{
+		Generation:  10,
+		Upstreams:   []registry.Upstream{upstream("up_old", 10)},
+		Credentials: []registry.Credential{{ID: "cr_old", UpstreamID: "up_old", Generation: 10}},
+		Keys:        []registry.Key{{ID: "old_key", CredentialID: "cr_old", Generation: 10}},
+	})
+	r.Apply(registry.Change{
+		Generation:  4,
+		Reset:       true,
+		Upstreams:   []registry.Upstream{upstream("up_new", 4)},
+		Credentials: []registry.Credential{{ID: "cr_new", UpstreamID: "up_new", Generation: 4}},
+		Keys:        []registry.Key{{ID: "new_key", CredentialID: "cr_new", Generation: 4}},
+	})
+	if r.Generation() != 4 {
+		t.Fatalf("Generation = %d, want 4", r.Generation())
+	}
+	if _, ok := r.Lookup("old_key"); ok {
+		t.Error("old_key survived Reset")
+	}
+	if _, ok := r.Upstream("up_old"); ok {
+		t.Error("up_old survived Reset")
+	}
+	if _, ok := r.Credential("cr_old"); ok {
+		t.Error("cr_old survived Reset")
+	}
+	if route, ok := r.Lookup("new_key"); !ok || route.Upstream == nil || route.Upstream.ID != "up_new" {
+		t.Errorf("new_key after Reset = %+v, %v", route, ok)
+	}
+}

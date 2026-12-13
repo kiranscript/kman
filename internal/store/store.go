@@ -51,12 +51,18 @@ type Options struct {
 // Store is kman's SQLite database. It holds one writer connection, so every
 // Do runs one at a time.
 type Store struct {
-	db   *sql.DB
-	path string
-	rand io.Reader
-	log  *slog.Logger
+	db          *sql.DB
+	path        string
+	rand        io.Reader
+	log         *slog.Logger
+	now         time.Time
+	exclusive   bool
+	checkSchema bool
+	migrations  []migration
 
 	closeMu  sync.Mutex
+	closed   bool
+	swapMu   sync.RWMutex
 	watchers watchers
 }
 
@@ -90,7 +96,15 @@ func open(ctx context.Context, opts Options, ms []migration) (*Store, error) {
 	if opts.Now.IsZero() {
 		return nil, errors.New("store: no time given")
 	}
-	s := &Store{path: filepath.Join(opts.Dir, FileName), rand: opts.Rand, log: opts.Logger}
+	s := &Store{
+		path:        filepath.Join(opts.Dir, FileName),
+		rand:        opts.Rand,
+		log:         opts.Logger,
+		now:         opts.Now,
+		exclusive:   opts.exclusive,
+		checkSchema: opts.checkSchema,
+		migrations:  ms,
+	}
 	if s.rand == nil {
 		s.rand = rand.Reader
 	}
@@ -112,17 +126,10 @@ func open(ctx context.Context, opts Options, ms []migration) (*Store, error) {
 	if err := f.Close(); err != nil {
 		return nil, fmt.Errorf("store: create database: %w", err)
 	}
-	source := dsn(s.path)
-	if opts.exclusive {
-		source = exclusiveDSN(s.path)
-	}
-	db, err := sql.Open("sqlite", source)
+	db, err := openSQLDB(s.path, opts.exclusive)
 	if err != nil {
 		return nil, fmt.Errorf("store: open: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-	db.SetConnMaxIdleTime(0)
-	db.SetConnMaxLifetime(0)
 	s.db = db
 	if err := s.start(ctx, opts.Now, ms, opts.exclusive, opts.checkSchema); err != nil {
 		db.Close()
@@ -132,6 +139,35 @@ func open(ctx context.Context, opts Options, ms []migration) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+func openSQLDB(path string, exclusive bool) (*sql.DB, error) {
+	source := dsn(path)
+	if exclusive {
+		source = exclusiveDSN(path)
+	}
+	db, err := sql.Open("sqlite", source)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	db.SetConnMaxIdleTime(0)
+	db.SetConnMaxLifetime(0)
+	return db, nil
+}
+
+func closeSQLDB(db *sql.DB) error {
+	if db == nil {
+		return nil
+	}
+	// database/sql can roll back a canceled transaction in the background,
+	// after Do returns. Take the sole connection once any rollback finishes
+	// and hold it until the pool closes, so a queued writer cannot take it.
+	// Returning the connection to the closed pool runs SQLite's checkpoint.
+	if conn, err := db.Conn(context.Background()); err == nil {
+		defer conn.Close()
+	}
+	return db.Close()
 }
 
 // start connects, migrates, and then tightens the files SQLite created. An
@@ -250,13 +286,9 @@ func (s *Store) Dir() string { return filepath.Dir(s.path) }
 func (s *Store) Close() error {
 	s.closeMu.Lock()
 	defer s.closeMu.Unlock()
-
-	// database/sql can roll back a canceled transaction in the background,
-	// after Do returns. Take the sole connection once any rollback finishes
-	// and hold it until the pool closes, so a queued writer cannot take it.
-	// Returning the connection to the closed pool runs SQLite's checkpoint.
-	if conn, err := s.db.Conn(context.Background()); err == nil {
-		defer conn.Close()
+	if s.closed {
+		return nil
 	}
-	return s.db.Close()
+	s.closed = true
+	return closeSQLDB(s.db)
 }
