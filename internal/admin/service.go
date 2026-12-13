@@ -164,6 +164,9 @@ type Options struct {
 	// StreamBuffer is how many events a live stream holds for a client that is
 	// behind, before it starts losing them. Zero is the default, 256.
 	StreamBuffer int
+	// Argon2 overrides the Argon2id parameters used to hash operator passwords.
+	// Zero fields use the production defaults (time=3, memory=64*1024 KiB, threads=1).
+	Argon2 Argon2Params
 }
 
 // Service runs the admin commands.
@@ -187,6 +190,9 @@ type Service struct {
 	dashboardOrigin func() (origin, listenPort string)
 	geoip           func() GeoIP
 	dashboard       dashboardCredentials
+	argon2          Argon2Params
+	loginLimiter    *loginBackoff
+	browserHub      *browserSessionHub
 
 	// bus is where live event streams subscribe, and streams are the ones open.
 	bus          *events.Bus
@@ -206,7 +212,7 @@ type Service struct {
 
 // New returns the admin service over opts.Store.
 func New(opts Options) *Service {
-	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, tryPolicy: opts.TryPolicy, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams(maxEventStreams), watched: newStreams(maxWatchedStreams)}
+	s := &Service{proxyURL: opts.ProxyURL, store: opts.Store, now: opts.Now, rand: opts.Rand, vault: opts.Vault, presets: opts.Presets, apply: opts.Apply, prices: opts.Prices, policy: opts.NormalizePolicy, publish: opts.ApplyPrices, spend: opts.Spend, tryPolicy: opts.TryPolicy, alerts: opts.Alerts, update: opts.Update, bus: opts.Events, streamBuffer: opts.StreamBuffer, streams: newStreams(maxEventStreams), watched: newStreams(maxWatchedStreams), argon2: opts.Argon2.withDefaults(), loginLimiter: newLoginBackoff(), browserHub: newBrowserSessionHub()}
 	s.settle = make(chan struct{}, 1)
 	s.dashboardOrigin = opts.DashboardOrigin
 	s.geoip = opts.GeoIP
