@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -227,8 +228,38 @@ func httpBearer(secret string) map[string][]string {
 	return map[string][]string{"Authorization": {"Bearer " + secret}}
 }
 
+var (
+	freePortMu   sync.Mutex
+	nextTestPort = 22000 + (os.Getpid()%2000)*4
+	usedTestPort = map[int]bool{}
+)
+
 func freePort(t *testing.T) int {
 	t.Helper()
+	freePortMu.Lock()
+	defer freePortMu.Unlock()
+	for tried := 0; tried < 8000; tried++ {
+		p := nextTestPort
+		nextTestPort++
+		if nextTestPort >= 30000 {
+			nextTestPort = 22000
+		}
+		if usedTestPort[p] {
+			continue
+		}
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+		if err != nil {
+			continue
+		}
+		l.Close()
+		usedTestPort[p] = true
+		t.Cleanup(func() {
+			freePortMu.Lock()
+			delete(usedTestPort, p)
+			freePortMu.Unlock()
+		})
+		return p
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

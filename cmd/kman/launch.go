@@ -74,7 +74,6 @@ func cmdLaunch(ctx context.Context, args []string, s *sys) int {
 
 	log := slog.New(slog.NewTextHandler(s.stderr, nil))
 	extras := serveExtras{
-		reactSPA:      true,
 		autoInitLocal: true,
 		ready: func(_ context.Context, run running) {
 			if run.dashboardURL == "" {

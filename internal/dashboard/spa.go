@@ -100,12 +100,6 @@ func (s *Server) serveSPA(w http.ResponseWriter, r *http.Request) {
 				writeSPABytes(w, r, spaContentType(clean), http.StatusOK, data)
 				return
 			}
-			if clean == "icon.svg" {
-				if data, err := assets.ReadFile("static/icon.svg"); err == nil {
-					writeSPABytes(w, r, "image/svg+xml", http.StatusOK, data)
-					return
-				}
-			}
 		}
 	}
 

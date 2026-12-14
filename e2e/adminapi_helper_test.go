@@ -812,28 +812,6 @@ func (c *adminClient) mustRevokeKey(t *testing.T, req admin.ContainKeyRequest) a
 	return got
 }
 
-func (c *adminClient) mustRotateKey(t *testing.T, req admin.RotateKeyRequest) admin.RotatedKey {
-	t.Helper()
-	got, err := c.RotateKey(t.Context(), req)
-	if err != nil {
-		t.Fatalf("RotateKey(%q): %v", req.ID, err)
-	}
-	return got
-}
-
-func (c *adminClient) mustDashboardLink(t *testing.T) *url.URL {
-	t.Helper()
-	got, err := c.CreateDashboardLoginLink(t.Context(), admin.CreateDashboardLoginLinkRequest{})
-	if err != nil {
-		t.Fatalf("CreateDashboardLoginLink: %v", err)
-	}
-	u, err := url.Parse(got.URL)
-	if err != nil || u.Hostname() != "kman.localhost" || !strings.HasPrefix(u.Path, "/ui/login/") {
-		t.Fatalf("CreateDashboardLoginLink returned invalid URL %q: %v", got.URL, err)
-	}
-	return u
-}
-
 func (c *adminClient) mustWaitPlace(t *testing.T, keyID, kind, value string) {
 	t.Helper()
 	deadline := time.Now().Add(20 * time.Second)

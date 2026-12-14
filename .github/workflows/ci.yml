@@ -66,11 +66,6 @@ jobs:
         run: |
           go mod tidy -diff
           go -C tools mod tidy -diff
-      - name: templ generate has no diff
-        run: |
-          go -C tools tool templ generate -path ../internal/dashboard
-          git diff --exit-code -- internal/dashboard
-          test -z "$(git status --porcelain --untracked-files=all -- internal/dashboard)"
       - uses: ./.github/actions/save-go-cache
 
   test:
@@ -89,6 +84,15 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: test
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - name: Unit, gate and e2e tests
         run: bash .github/scripts/test-go.sh
       - name: Tool tests
@@ -135,7 +139,8 @@ jobs:
                 browser=false
                 while IFS= read -r f; do
                   case "$f" in
-                    internal/*|cmd/*|e2e/*|gates/*) browser=true ;;
+                    docs/admin-api/openapi.json) browser=true ;;
+                    internal/*|cmd/*|e2e/*|gates/*|web/*) browser=true ;;
                     docs/*|*.md|tools/*|scripts/*|examples/*|packaging/*) ;;
                     .github/rulesets/*|.github/workflows/release*.yml|install.sh|install.ps1|Dockerfile|.goreleaser.yaml|LICENSE) ;;
                     *) browser=true ;;
@@ -154,16 +159,6 @@ jobs:
   dashboard-browser:
     needs: changes
     if: needs.changes.outputs.browser == 'true'
-    # The gate took 18 minutes as one job, nearly all of it in the page-state
-    # walks. Each walk reuses Chrome across isolated page states, with up to
-    # two states running at once. Five jobs each
-    # run the internal/dashboard browser tests whose name hashes to their part
-    # (KMAN_BROWSER_SHARD, internal/dashboard/shard_test.go), so each test runs
-    # in exactly one; a sixth runs the browser tests of ./e2e.
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["0/5", "1/5", "2/5", "3/5", "4/5", e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -176,24 +171,29 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: test
-      - name: Dashboard browser gate
-        env:
-          KMAN_E2E_BROWSER: google-chrome
-          KMAN_SCREENSHOTS: ${{ runner.temp }}/dashboard-screenshots
-          PART: ${{ matrix.part }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Dashboard web checks, build, and Playwright browser e2e
         run: |
-          if [ "$PART" = e2e ]; then
-            go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
-          else
-            KMAN_BROWSER_SHARD="$PART" go test -count=1 -parallel 2 -timeout 15m ./internal/dashboard
-          fi
-      - name: Keep the screenshots
-        if: always() && matrix.part != 'e2e'
+          npm --prefix web ci
+          npx --prefix web playwright install --with-deps chromium
+          npm --prefix web run check:api
+          npm --prefix web run typecheck
+          npm --prefix web run test
+          npm --prefix web run build
+          npm --prefix web run test:e2e
+      - name: Keep Playwright failure diagnostics
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dashboard-screenshots-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/dashboard-screenshots
-          if-no-files-found: error
+          name: dashboard-playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          if-no-files-found: ignore
 
   sdk-e2e:
     # SPEC §17: the pinned official SDKs, through the real binary. KMAN_E2E_SDK
@@ -258,6 +258,15 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: race
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - name: go test -race
         env:
           CGO_ENABLED: "1" # -race needs cgo
@@ -278,6 +287,15 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: cross-compile
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - name: Build linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64
         env:
           CGO_ENABLED: "0"

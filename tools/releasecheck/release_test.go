@@ -264,3 +264,104 @@ func TestCrossCompileJobBuildsAllReleaseTargets(t *testing.T) {
 		}
 	}
 }
+
+func TestReleaseRebuildAndSnapshotBuildFrontendWithPinnedNode(t *testing.T) {
+	type checkJob struct {
+		workflow string
+		jobName  string
+		noCache  bool
+	}
+	for _, tc := range []checkJob{
+		{workflow: "release.yml", jobName: "release", noCache: true},
+		{workflow: "release.yml", jobName: "rebuild", noCache: true},
+		{workflow: "release-snapshot.yml", jobName: "snapshot", noCache: false},
+	} {
+		w := loadWorkflow(t, tc.workflow)
+		j, ok := w.Jobs[tc.jobName]
+		if !ok {
+			t.Fatalf("%s has no %s job", tc.workflow, tc.jobName)
+		}
+		nodeIdx, buildIdx, goreleaserIdx := -1, -1, -1
+		hasCI, hasBuild := false, false
+		for i, s := range j.Steps {
+			if actionPath(s.Uses) == "actions/setup-node" {
+				nodeIdx = i
+				if got := s.With["node-version"]; got != "24" {
+					t.Errorf("%s: job %s: setup-node node-version = %q, want 24", tc.workflow, tc.jobName, got)
+				}
+				if tc.noCache && s.With["cache"] != "" {
+					t.Errorf("%s: job %s: release builds must not reuse npm cache (cache=%q)", tc.workflow, tc.jobName, s.With["cache"])
+				}
+			}
+			if strings.Contains(s.Run, "npm --prefix web ci") {
+				hasCI = true
+			}
+			if strings.Contains(s.Run, "npm --prefix web run build") {
+				hasBuild = true
+				buildIdx = i
+			}
+			if actionPath(s.Uses) == "goreleaser/goreleaser-action" {
+				goreleaserIdx = i
+			}
+		}
+		if nodeIdx < 0 {
+			t.Errorf("%s: job %s: missing actions/setup-node step", tc.workflow, tc.jobName)
+		}
+		if !hasCI || !hasBuild {
+			t.Errorf("%s: job %s: must run npm --prefix web ci and npm --prefix web run build", tc.workflow, tc.jobName)
+		}
+		if goreleaserIdx < 0 || nodeIdx > goreleaserIdx || buildIdx > goreleaserIdx {
+			t.Errorf("%s: job %s: setup-node (%d) and web build (%d) must run before goreleaser (%d)", tc.workflow, tc.jobName, nodeIdx, buildIdx, goreleaserIdx)
+		}
+	}
+}
+
+func TestCIWorkflowBuildsWebAndRunsPlaywrightWithoutLegacyTemplOrMatrix(t *testing.T) {
+	ci := loadWorkflow(t, "ci.yml")
+	for _, s := range ci.Jobs["lint"].Steps {
+		if strings.Contains(s.Name+s.Run, "templ") {
+			t.Errorf("ci.yml lint job still mentions templ in step %q", s.Name)
+		}
+	}
+
+	testJob := ci.Jobs["test"]
+	testScript := ""
+	hasNode := false
+	for _, s := range testJob.Steps {
+		if actionPath(s.Uses) == "actions/setup-node" && s.With["node-version"] == "24" {
+			hasNode = true
+		}
+		testScript += s.Run + "\n"
+	}
+	if !hasNode || !strings.Contains(testScript, "npm --prefix web ci") || !strings.Contains(testScript, "npm --prefix web run build") {
+		t.Error("ci.yml test job must install pinned Node 24 and build web before running Go tests")
+	}
+
+	browser := ci.Jobs["dashboard-browser"]
+	if browser.Strategy != nil {
+		t.Errorf("ci.yml dashboard-browser should no longer use legacy chromedp matrix strategy, got %#v", browser.Strategy)
+	}
+	browserScript := ""
+	hasBrowserNode := false
+	for _, s := range browser.Steps {
+		if actionPath(s.Uses) == "actions/setup-node" && s.With["node-version"] == "24" {
+			hasBrowserNode = true
+		}
+		browserScript += s.Run + "\n"
+	}
+	if !hasBrowserNode {
+		t.Error("ci.yml dashboard-browser must use pinned Node 24")
+	}
+	for _, want := range []string{
+		"npm --prefix web ci",
+		"npm --prefix web run check:api",
+		"npm --prefix web run typecheck",
+		"npm --prefix web run test",
+		"npm --prefix web run build",
+		"npm --prefix web run test:e2e",
+	} {
+		if !strings.Contains(browserScript, want) {
+			t.Errorf("ci.yml dashboard-browser lacks %q", want)
+		}
+	}
+}

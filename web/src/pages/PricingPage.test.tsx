@@ -248,7 +248,7 @@ function renderPricingPage(fetchFn: typeof fetch) {
 
 describe("PricingPage", () => {
   it("shows staleness warning, unpriced banner with key link, and one-click Set Price pre-filling & saving override", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     const state: MockBackendState = {
       stale: true,
       overrides: [],
@@ -300,7 +300,12 @@ describe("PricingPage", () => {
   });
 
   it("supports searching built-in prices, editing and deleting overrides, and atomic bulk import", async () => {
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
+    const pasteValue = async (el: HTMLElement, value: string) => {
+      await user.click(el);
+      await user.clear(el);
+      await user.paste(value);
+    };
     const state: MockBackendState = {
       stale: false,
       overrides: [
@@ -324,16 +329,14 @@ describe("PricingPage", () => {
     expect(builtinTable).toHaveTextContent("gpt-4o-mini");
     expect(builtinTable).toHaveTextContent("llama-3.3-70b-versatile");
 
-    await user.type(screen.getByTestId("builtin-search-input"), "llama");
+    await pasteValue(screen.getByTestId("builtin-search-input"), "llama");
     expect(screen.getByTestId("builtin-prices-table")).toHaveTextContent("llama-3.3-70b-versatile");
     expect(screen.getByTestId("builtin-prices-table")).not.toHaveTextContent("gpt-4o-mini");
 
     // Edit existing install-wide override
     await user.click(screen.getByTestId("edit-override-install-gpt-4o-mini"));
     const dialog = await screen.findByTestId("price-override-dialog");
-    const inputEl = within(dialog).getByTestId("override-input-price");
-    await user.clear(inputEl);
-    await user.type(inputEl, "0.25");
+    await pasteValue(within(dialog).getByTestId("override-input-price"), "0.25");
     await user.click(within(dialog).getByTestId("override-submit-button"));
 
     await waitFor(() => {
@@ -345,12 +348,11 @@ describe("PricingPage", () => {
     const importDialog = await screen.findByTestId("bulk-import-dialog");
     const textarea = within(importDialog).getByTestId("bulk-import-textarea");
 
-    await user.type(textarea, "bad csv");
+    await pasteValue(textarea, "bad csv");
     expect(within(importDialog).getByTestId("bulk-import-validation-errors")).toBeInTheDocument();
     expect(within(importDialog).getByTestId("bulk-import-submit")).toBeDisabled();
 
-    await user.clear(textarea);
-    await user.type(
+    await pasteValue(
       textarea,
       "upstream,model,input_usd,output_usd,max_output\nmissing-upstream,test-m,1,2,1024",
     );
@@ -360,8 +362,7 @@ describe("PricingPage", () => {
       "missing-upstream",
     );
 
-    await user.clear(textarea);
-    await user.type(
+    await pasteValue(
       textarea,
       "upstream,model,input_usd,output_usd,max_output\nmock-openai,imported-m,1.25,2.50,8192",
     );
@@ -383,10 +384,10 @@ describe("PricingPage", () => {
     // Inline validation prevents invalid override submission
     await user.click(screen.getByTestId("open-set-override"));
     const validationDialog = await screen.findByTestId("price-override-dialog");
-    await user.type(within(validationDialog).getByTestId("override-model-input"), "bad model");
-    await user.type(within(validationDialog).getByTestId("override-input-price"), "-1");
-    await user.type(within(validationDialog).getByTestId("override-output-price"), "2");
-    await user.type(within(validationDialog).getByTestId("override-max-output"), "0");
+    await pasteValue(within(validationDialog).getByTestId("override-model-input"), "bad model");
+    await pasteValue(within(validationDialog).getByTestId("override-input-price"), "-1");
+    await pasteValue(within(validationDialog).getByTestId("override-output-price"), "2");
+    await pasteValue(within(validationDialog).getByTestId("override-max-output"), "0");
     await user.click(within(validationDialog).getByTestId("override-submit-button"));
 
     expect(within(validationDialog).getByText(/whitespace/i)).toBeInTheDocument();

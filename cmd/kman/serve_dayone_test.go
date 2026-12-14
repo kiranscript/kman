@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -29,6 +28,7 @@ type served struct {
 	proxy string // http://host:port
 	admin string // http://host:port
 	token string
+	logs  *syncBuffer
 	http  *http.Client
 	stop  func()
 }
@@ -81,9 +81,10 @@ func serveHome(t *testing.T, s *sys, extra string, before func(rekeyHome)) *serv
 	proxyAddr := regexp.MustCompile(`msg="proxy listening" addr=(\S+)`)
 	var am, pm []string
 	for range 200 {
-		am = adminAddr.FindStringSubmatch(logs.String())
-		pm = proxyAddr.FindStringSubmatch(logs.String())
-		if am != nil && pm != nil {
+		out := logs.String()
+		am = adminAddr.FindStringSubmatch(out)
+		pm = proxyAddr.FindStringSubmatch(out)
+		if am != nil && pm != nil && strings.Contains(out, `msg="kman is running"`) {
 			break
 		}
 		select {
@@ -95,7 +96,7 @@ func serveHome(t *testing.T, s *sys, extra string, before func(rekeyHome)) *serv
 	if am == nil || pm == nil {
 		t.Fatalf("serve never listened:\n%s", logs.String())
 	}
-	return &served{home: h, proxy: "http://" + pm[1], admin: "http://" + am[1], token: token, http: &http.Client{Timeout: 5 * time.Second}, stop: stop}
+	return &served{home: h, proxy: "http://" + pm[1], admin: "http://" + am[1], token: token, logs: &logs, http: &http.Client{Timeout: 5 * time.Second}, stop: stop}
 }
 
 func (sv *served) do(t *testing.T, method, path, body string) (int, string) {
@@ -388,46 +389,51 @@ func TestServeLiveTrustedProxiesApplyToProxyAndDashboardWithoutRestart(t *testin
 	// Verify dashboard_trusted_proxies updates live without restart as well.
 	_, dashPort, _ := net.SplitHostPort(strings.TrimPrefix(sv.admin, "http://"))
 	dashHost := "kman.localhost:" + dashPort
-	signIn := func() {
-		code, body := sv.do(t, "POST", "/admin/v1/dashboard/login-links", `{}`)
-		if code != 201 {
-			t.Fatalf("login link: %d %s", code, body)
+	setupRe := regexp.MustCompile(`msg="dashboard setup required" url=http://kman\.localhost:\d+/ui/setup/(\S+)`)
+	var setupMatch []string
+	for range 200 {
+		setupMatch = setupRe.FindStringSubmatch(sv.logs.String())
+		if setupMatch != nil {
+			break
 		}
-		var link admin.DashboardLoginLink
-		if err := json.Unmarshal([]byte(body), &link); err != nil {
-			t.Fatal(err)
-		}
-		u, err := url.Parse(link.URL)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req, _ := http.NewRequest("POST", sv.admin+u.RequestURI(), bytes.NewReader(nil))
+		time.Sleep(25 * time.Millisecond)
+	}
+	if setupMatch == nil {
+		t.Fatalf("did not emit setup URL:\n%s", sv.logs.String())
+	}
+	const dashPW = "trusted-proxies-operator-pw"
+	dashPost := func(path, payload string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", sv.admin+path, strings.NewReader(payload))
 		req.Host = dashHost
 		req.Header.Set("Origin", "http://"+dashHost)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-Forwarded-For", "198.51.100.2")
-		noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, err := noRedir.Do(req)
+		resp, err := sv.http.Do(req)
 		if err != nil {
 			t.Fatal(err)
 		}
+		b, _ := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusSeeOther {
-			t.Fatalf("dashboard sign-in = %d, want 303", resp.StatusCode)
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("POST %s = %d %s", path, resp.StatusCode, b)
 		}
 	}
-	signIn()
+	dashPost("/ui/api/auth/setup/"+setupMatch[1], `{"password":"`+dashPW+`"}`)
+	dashPost("/ui/api/auth/login", `{"password":"`+dashPW+`"}`)
 	if code, body := sv.do(t, "PATCH", "/admin/v1/settings", `{"dashboard_trusted_proxies":["127.0.0.1"]}`); code != 200 {
 		t.Fatalf("PATCH dashboard_trusted_proxies: %d %s", code, body)
 	}
-	signIn()
+	dashPost("/ui/api/auth/login", `{"password":"`+dashPW+`"}`)
 
-	_, auditBody := sv.get(t, "/admin/v1/audit?action=dashboard.sign_in&limit=10")
+	_, auditBody := sv.get(t, "/admin/v1/audit?action=dashboard.password_login&limit=10")
 	var page admin.AuditPage
 	if err := json.Unmarshal([]byte(auditBody), &page); err != nil {
 		t.Fatal(err)
 	}
 	if len(page.Entries) != 2 || page.Entries[0].ClientIP != "127.0.0.1" || page.Entries[1].ClientIP != "198.51.100.2" {
-		t.Errorf("dashboard sign-in client_ips = %+v, want [127.0.0.1, 198.51.100.2]", page.Entries)
+		t.Errorf("dashboard password_login client_ips = %+v, want [127.0.0.1, 198.51.100.2]", page.Entries)
 	}
 }
 

@@ -23,6 +23,8 @@ import (
 	"github.com/kiranscript/kman/internal/vault"
 )
 
+const testOrigin = "http://kman.localhost:8081"
+
 type uiInstall struct {
 	now   atomic.Int64
 	db    *store.Store
@@ -254,7 +256,9 @@ func TestUIAPISetupAuthHostCSRFAndStepUp(t *testing.T) {
 		t.Errorf("Clear-Site-Data = %q", wSetup.Header().Get("Clear-Site-Data"))
 	}
 	cookies := wSetup.Result().Cookies()
-	if len(cookies) != 1 || cookies[0].Name != "kman_session_8081" || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode || cookies[0].MaxAge != 0 {
+	if len(cookies) != 1 || cookies[0].Name != "kman_session_8081" || cookies[0].Path != "/" || cookies[0].Domain != "" ||
+		cookies[0].Secure || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode ||
+		cookies[0].MaxAge != 0 || !cookies[0].Expires.IsZero() {
 		t.Fatalf("setup cookies = %+v", cookies)
 	}
 	sessionCookie := cookies[0]
@@ -271,10 +275,17 @@ func TestUIAPISetupAuthHostCSRFAndStepUp(t *testing.T) {
 		t.Fatalf("authenticated status = %+v", st)
 	}
 
-	// 7. /admin/v1/* rejects the browser session cookie.
-	wAdm := in.req("GET", testOrigin+"/admin/v1/keys", "", nil, sessionCookie)
-	if wAdm.Code != http.StatusUnauthorized {
-		t.Errorf("/admin/v1/keys with browser cookie = %d, want 401", wAdm.Code)
+	// 7. /admin/v1/* rejects the browser session cookie on every route.
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/admin/v1/keys"},
+		{"GET", "/admin/v1/whoami"},
+		{"GET", "/admin/v1/settings"},
+		{"POST", "/admin/v1/dashboard/login-links"},
+	} {
+		wAdm := in.req(tc.method, testOrigin+tc.path, "", nil, sessionCookie)
+		if wAdm.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s with browser cookie = %d, want 401", tc.method, tc.path, wAdm.Code)
+		}
 	}
 
 	// 8. Authenticated non-step-up /ui/api/v1/* routes succeed.
@@ -650,9 +661,8 @@ func TestUIAPIDemoLoginEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	demoUI := dashboard.New(origin, demoSvc, dashboard.Options{
-		Now:      in.clock,
-		Demo:     &dashboard.Demo{ConfigDir: t.TempDir()},
-		ReactSPA: true,
+		Now:  in.clock,
+		Demo: &dashboard.Demo{ConfigDir: t.TempDir()},
 	})
 	t.Cleanup(demoUI.Close)
 	h := demoUI.Wrap(http.NotFoundHandler())
@@ -691,5 +701,47 @@ func TestUIAPIDemoLoginEndpoint(t *testing.T) {
 	_ = json.Unmarshal(wStatus.Body.Bytes(), &st)
 	if !st.Authenticated || !st.Demo {
 		t.Fatalf("demo status after login = %+v (%s)", st, wStatus.Body.String())
+	}
+}
+
+func TestUIAPIDashboardLogsNoSecrets(t *testing.T) {
+	in := newUIInstall(t, testOrigin, false)
+	var logBuf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	origin, err := dashboard.ParseOrigin(testOrigin, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.ui = dashboard.New(origin, in.svc, dashboard.Options{Log: log, Now: in.clock})
+	v1 := adminapi.HandlerWith("/ui/api/v1", in.svc, log, func(w http.ResponseWriter, r *http.Request, info adminapi.RouteInfo) (context.Context, bool) {
+		return in.ui.AuthorizeUIAPIRoute(w, r, info.ID)
+	})
+	in.ui.MountUIAPI("/ui/api/v1", v1)
+	in.h = in.ui.Wrap(adminapi.Handler(in.svc, log))
+
+	const opPassword = "super-secret-operator-pw-999"
+	tok, err := in.svc.CreateSetupToken(admin.WithCaller(t.Context(), admin.Caller{Actor: "system:init"}), admin.SetupPurposeSetup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.req("GET", testOrigin+"/ui/setup/"+tok.Token, "", nil)
+	wSetup := in.req("POST", testOrigin+"/ui/api/auth/setup/"+tok.Token, `{"password":"`+opPassword+`"}`, map[string]string{"Sec-Fetch-Site": "same-origin"})
+	if wSetup.Code != http.StatusOK {
+		t.Fatalf("setup = %d %s", wSetup.Code, wSetup.Body.String())
+	}
+	cookie := wSetup.Result().Cookies()[0]
+
+	in.req("POST", testOrigin+"/ui/api/auth/step-up", `{"password":"wrong-stepup-secret-111"}`, map[string]string{"Sec-Fetch-Site": "same-origin"}, cookie)
+	in.req("POST", testOrigin+"/ui/api/auth/step-up", `{"password":"`+opPassword+`"}`, map[string]string{"Sec-Fetch-Site": "same-origin"}, cookie)
+	in.req("POST", testOrigin+"/ui/api/auth/login", `{"password":"wrong-login-secret-222"}`, map[string]string{"Sec-Fetch-Site": "same-origin"})
+	in.req("POST", testOrigin+"/ui/api/auth/login", `{"password":"`+opPassword+`"}`, map[string]string{"Sec-Fetch-Site": "same-origin"})
+	in.req("GET", testOrigin+"/ui/api/v1/keys", "", nil, cookie)
+	in.req("GET", testOrigin+"/sw.js", "", map[string]string{"Service-Worker": "script"})
+
+	logged := logBuf.String()
+	for _, secret := range []string{tok.Token, opPassword, "wrong-stepup-secret-111", "wrong-login-secret-222", cookie.Value, in.owner} {
+		if strings.Contains(logged, secret) {
+			t.Errorf("dashboard log leaked secret %q:\n%s", secret, logged)
+		}
 	}
 }

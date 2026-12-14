@@ -155,7 +155,7 @@ func TestServeSaysHowToOpenTheDashboard(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan int)
 	go func() { done <- run(ctx, []string{"serve", "--config-dir", config, "--allow-debug"}, s) }()
-	waitFor(t, stderr, "dashboard: run kman dashboard", done)
+	waitFor(t, stderr, "dashboard setup required", done)
 	cancel()
 	if code := <-done; code != 0 {
 		t.Fatalf("serve exited %d:\n%s", code, stderr)

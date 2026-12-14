@@ -78,8 +78,6 @@ type serveExtras struct {
 	flushEvery time.Duration
 	// demo makes the dashboard say it is a demo.
 	demo *dashboard.Demo
-	// reactSPA forces serving the embedded React SPA dashboard without KMAN_REACT_DASHBOARD=1.
-	reactSPA bool
 	// autoInitLocal allows plain kman to auto-initialize with a local file master key if uninitialized.
 	autoInitLocal bool
 	// ready is called, in a goroutine of its own, once the listeners serve. It
@@ -350,7 +348,6 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	proxyURL = ls[0].localURL(cfg.ProxyListen)
 	var ui *dashboard.Server
-	reactSPA := dash.addr != "" && (extras.reactSPA || autoInited || strings.TrimSpace(s.getenv("KMAN_REACT_DASHBOARD")) == "1")
 	var setupURL string
 	if dash.addr != "" {
 		origin := dash.origin
@@ -372,10 +369,9 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			break
 		}
 		ui = dashboard.New(origin, svc, dashboard.Options{
-			Log:      log,
-			Now:      s.now,
-			Demo:     extras.demo,
-			ReactSPA: reactSPA,
+			Log:  log,
+			Now:  s.now,
+			Demo: extras.demo,
 			// Not the proxy listener's trusted_proxies: see DashboardConfig.
 			ClientIP: func(r *http.Request) string {
 				if ip := gateway.ClientIP(r, loadPrefixes(&dashPrefixes)); ip.IsValid() {
@@ -395,7 +391,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 				l.srv.Handler = ui.Wrap(l.srv.Handler)
 			}
 		}
-		if reactSPA && dashboardURL != "" && extras.demo == nil {
+		if dashboardURL != "" && extras.demo == nil {
 			needs, err := svc.NeedsOperatorSetup(ctx)
 			if err != nil {
 				for _, l := range ls {
@@ -440,13 +436,10 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	dashboardReady.Store(true)
 	log.Info("kman is running")
 	if dash.addr != "" {
-		switch {
-		case reactSPA && setupURL != "":
+		if setupURL != "" {
 			log.Info("dashboard setup required", "url", setupURL)
-		case reactSPA:
+		} else {
 			log.Info("dashboard ready", "url", dashboardURL+"/ui/")
-		default:
-			log.Info("dashboard: run kman dashboard")
 		}
 	}
 	readyCtx, stopReady := context.WithCancel(ctx)

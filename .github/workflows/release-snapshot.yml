@@ -14,6 +14,7 @@ on:
       - install.ps1
       - go.mod
       - go.sum
+      - web/**
       - scripts/**
       - .github/workflows/release.yml
       - .github/workflows/release-snapshot.yml
@@ -68,6 +69,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.56.0

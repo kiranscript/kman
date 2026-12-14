@@ -153,7 +153,6 @@ func runDemo(ctx context.Context, s *sys, printLink bool) (err error) {
 		geo:        demoGeo{},
 		flushEvery: 100 * time.Millisecond,
 		demo:       &dashboard.Demo{ConfigDir: dir},
-		reactSPA:   true,
 		ready: func(ctx context.Context, run running) {
 			seeded.Add(1)
 			defer seeded.Done()

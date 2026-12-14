@@ -203,7 +203,7 @@ func TestServeUpgradesV031FixturePreservesDataAndEmitsSetupURL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s, _, _ := testSys(t, map[string]string{"KMAN_REACT_DASHBOARD": "1"})
+	s, _, _ := testSys(t, nil)
 	var logs syncBuffer
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)

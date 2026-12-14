@@ -38,10 +38,15 @@ func TestAnAdminTokenIsCreatedUsedRevokedAndAudited(t *testing.T) {
 	page := api.mustListAudit(t, admin.AuditQuery{})
 	var got []string
 	for _, e := range page.Entries {
-		got = append(got, e.Actor+" "+e.Action+" "+e.TargetKind+"/"+e.TargetID)
+		target := e.TargetKind + "/" + e.TargetID
+		if e.Action == "dashboard.setup_token" && strings.HasPrefix(e.TargetID, "st_") {
+			target = "setup_token/st_*"
+		}
+		got = append(got, e.Actor+" "+e.Action+" "+target)
 	}
 	want := []string{
 		"system:init admin_token.create admin_token/owner",
+		"system:setup dashboard.setup_token setup_token/st_*",
 		"owner admin_token.create admin_token/ci",
 		"ci settings.set setting/spend_timezone",
 		"owner admin_token.revoke admin_token/ci",
