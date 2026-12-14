@@ -33,14 +33,17 @@ func TestPlainKmanAutoInitializesOpensSetupAndSecondInvocationOpensUI(t *testing
 	proxyAddr := reserveFreeLoopbackAddr(t)
 	adminAddr := reserveFreeLoopbackAddr(t)
 	env := map[string]string{
-		"HOME":           root,
+		"HOME":            root,
 		"XDG_CONFIG_HOME": filepath.Join(root, "cfg"),
 		"XDG_DATA_HOME":   filepath.Join(root, "data"),
-		proxyListenEnv:   proxyAddr,
-		adminListenEnv:   adminAddr,
+		"APPDATA":         filepath.Join(root, "cfg"),
+		"LOCALAPPDATA":    filepath.Join(root, "data"),
+		proxyListenEnv:    proxyAddr,
+		adminListenEnv:    adminAddr,
 	}
 
 	s, stdout, stderr := testSys(t, env)
+	s.goos = runtime.GOOS
 	s.interactive = true
 	opened := make(chan string, 4)
 	s.openBrowser = func(path string) error {
@@ -117,6 +120,7 @@ func TestPlainKmanAutoInitializesOpensSetupAndSecondInvocationOpensUI(t *testing
 
 	// Second plain kman while already running opens /ui/ cleanly and exits 0 without port conflict!
 	s2, out2, err2 := testSys(t, env)
+	s2.goos = runtime.GOOS
 	s2.interactive = true
 	var opened2 string
 	s2.openBrowser = func(path string) error {
@@ -147,6 +151,7 @@ func TestPlainKmanAutoInitializesOpensSetupAndSecondInvocationOpensUI(t *testing
 	}
 
 	s3, out3, err3 := testSys(t, env)
+	s3.goos = runtime.GOOS
 	ctx3, cancel3 := context.WithCancel(t.Context())
 	done3 := make(chan int, 1)
 	go func() {
