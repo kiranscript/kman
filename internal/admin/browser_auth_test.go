@@ -847,3 +847,28 @@ func TestV031UpgradeWithAdminServiceSetupAndLegacyCoexistence(t *testing.T) {
 		t.Errorf("NeedsOperatorSetup after setup = %v, %v; want false", needs, err)
 	}
 }
+
+func TestCreateDemoSessionRefusesNonDemoAndIssuesSessionInDemo(t *testing.T) {
+	b := newBrowserInstall(t, fastArgon2())
+	if _, err := b.svc.CreateDemoSession(t.Context(), "curl/8", "127.0.0.1"); code(err) != admin.CodeNotFound {
+		t.Fatalf("CreateDemoSession on non-demo service = %v, want not_found", err)
+	}
+
+	demoSvc := admin.New(admin.Options{
+		Store:  b.store,
+		Now:    func() time.Time { return b.now },
+		Argon2: fastArgon2(),
+		Demo:   true,
+	})
+	created, err := demoSvc.CreateDemoSession(t.Context(), "Mozilla/5.0", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("CreateDemoSession on demo service: %v", err)
+	}
+	if created.Token == "" || created.Session.ID == "" {
+		t.Fatalf("CreateDemoSession returned empty token or session: %+v", created)
+	}
+	got, err := demoSvc.CheckBrowserSession(t.Context(), []string{created.Token}, "127.0.0.1")
+	if err != nil || got.ID != created.Session.ID {
+		t.Fatalf("CheckBrowserSession = %+v, %v", got, err)
+	}
+}

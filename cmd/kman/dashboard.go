@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"syscall"
@@ -103,4 +104,29 @@ func bindDashboardListeners(d dashboardPlan, handler http.Handler, log *slog.Log
 		_, port, _ = net.SplitHostPort(l.l.Addr().String())
 	}
 	return bound, nil
+}
+
+// resolveDashboardOrigin returns the canonical dashboard origin for a planned
+// dashboard configuration, falling back to KMAN_ADMIN_URL when the configured
+// listener port is ephemeral ("0").
+func resolveDashboardOrigin(dash dashboardPlan, adminURLEnv string) (dashboard.Origin, error) {
+	if dash.addr == "" {
+		return dashboard.Origin{}, errors.New("the dashboard is disabled in configuration")
+	}
+	if dash.origin.Host != "" {
+		return dash.origin, nil
+	}
+	_, port, err := net.SplitHostPort(dash.addr)
+	if err != nil {
+		return dashboard.Origin{}, err
+	}
+	if (port == "" || port == "0") && adminURLEnv != "" && !strings.HasPrefix(adminURLEnv, unixPrefix) {
+		if u, uerr := url.Parse(adminURLEnv); uerr == nil && u.Port() != "" {
+			port = u.Port()
+		}
+	}
+	if port == "" || port == "0" {
+		return dashboard.Origin{}, errors.New("cannot determine dashboard port when listen address uses port 0; configure a fixed port or set KMAN_ADMIN_URL")
+	}
+	return dashboard.ParseOrigin("http://kman.localhost:"+port, false)
 }

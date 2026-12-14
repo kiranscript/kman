@@ -207,8 +207,8 @@ func TestUpdateCheckTrueMakesServeAskGitHubAtStartupAndNothingElse(t *testing.T)
 	if st, err := api.UpdateStatus(t.Context()); err != nil || !st.Enabled {
 		t.Errorf("UpdateStatus = %+v, %v", st, err)
 	}
-	// The failed check does not stop kman: the summary still answers.
-	if out, _ := h.with("KMAN_ADMIN_URL=http://" + s.admin).mustRun(t); !strings.Contains(out, "kman is running") {
-		t.Errorf("the summary after a failed check:\n%s", out)
+	// The failed check does not stop kman: the launcher still opens the dashboard URL.
+	if out, _ := h.with("KMAN_ADMIN_URL=http://" + s.admin).mustRun(t); !strings.Contains(out, "kman.localhost") || !strings.Contains(out, "/ui/") {
+		t.Errorf("plain kman after a failed update check:\n%s", out)
 	}
 }

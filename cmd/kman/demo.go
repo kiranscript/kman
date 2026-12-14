@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -34,12 +35,13 @@ func cmdDemo(ctx context.Context, args []string, s *sys) int {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	fs.SetOutput(s.stderr)
 	configDir := fs.String("config-dir", "", "refused: the demo makes an install of its own")
-	printLink := fs.Bool("print-link", false, "print the sign-in link and SSH tunnel commands instead of opening a browser")
+	printLink := fs.Bool("print-link", false, "print the dashboard link and SSH tunnel commands instead of opening a browser")
+	noOpen := fs.Bool("no-open", false, "print the dashboard URL instead of opening a browser")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(s.stderr, "usage: kman demo [--print-link]")
+		fmt.Fprintln(s.stderr, "usage: kman demo [--no-open] [--print-link]")
 		return 1
 	}
 	if *configDir != "" {
@@ -50,7 +52,7 @@ func cmdDemo(ctx context.Context, args []string, s *sys) int {
 		fmt.Fprintf(s.stderr, "kman demo: %s: it is a throwaway install, with a mock upstream and fake data, in a temporary directory that it deletes when it stops. Run it with no --config-dir.\n", why)
 		return 1
 	}
-	if err := runDemo(ctx, s, *printLink); err != nil {
+	if err := runDemo(ctx, s, *printLink || *noOpen); err != nil {
 		fmt.Fprintln(s.stderr, "kman demo:", err)
 		return 1
 	}
@@ -151,6 +153,7 @@ func runDemo(ctx context.Context, s *sys, printLink bool) (err error) {
 		geo:        demoGeo{},
 		flushEvery: 100 * time.Millisecond,
 		demo:       &dashboard.Demo{ConfigDir: dir},
+		reactSPA:   true,
 		ready: func(ctx context.Context, run running) {
 			seeded.Add(1)
 			defer seeded.Done()
@@ -165,16 +168,11 @@ func runDemo(ctx context.Context, s *sys, printLink bool) (err error) {
 				return
 			}
 			fmt.Fprintln(s.stdout, "\nThe demo is ready. Press Ctrl+C to stop it and delete it.")
-			flags := []string{"dashboard", "--config-dir", dir}
-			if printLink {
-				flags = append(flags, "--print-link")
+			var listenPort string
+			if u, uerr := url.Parse(run.dashboardURL); uerr == nil {
+				listenPort = u.Port()
 			}
-			env := cliEnv(&ds)
-			env.ConfigDir, env.Stdout = dir, s.stdout
-			if code := cli.Run(ctx, flags, env); code != 0 {
-				story = errors.New("could not open the dashboard")
-				stop()
-			}
+			openDashboardTarget(s, dir, run.dashboardURL+"/ui/", listenPort, printLink)
 		},
 	}
 	err = serveWith(runCtx, &ds, log, dir, vault.Options{AllowDebug: true}, extras)

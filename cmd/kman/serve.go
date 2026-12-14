@@ -57,7 +57,7 @@ func cmdServe(ctx context.Context, args []string, s *sys) int {
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(s.stderr, nil))
-	if err := serve(ctx, s, log, *configDir, vault.Options{AllowDebug: *allowDebug}); err != nil {
+	if err := runServe(ctx, s, log, *configDir, vault.Options{AllowDebug: *allowDebug}); err != nil {
 		fmt.Fprintln(s.stderr, "kman serve:", err)
 		return 1
 	}
@@ -70,7 +70,7 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	return serveWith(ctx, s, log, configDir, opts, serveExtras{})
 }
 
-// serveExtras is what kman demo adds to a run of serve. A real run has none.
+// serveExtras is what kman / kman demo adds to a run of serve. A real run of kman serve has none.
 type serveExtras struct {
 	// geo places client addresses when kman.yaml names no GeoIP database.
 	geo gateway.Geo
@@ -78,6 +78,10 @@ type serveExtras struct {
 	flushEvery time.Duration
 	// demo makes the dashboard say it is a demo.
 	demo *dashboard.Demo
+	// reactSPA forces serving the embedded React SPA dashboard without KMAN_REACT_DASHBOARD=1.
+	reactSPA bool
+	// autoInitLocal allows plain kman to auto-initialize with a local file master key if uninitialized.
+	autoInitLocal bool
 	// ready is called, in a goroutine of its own, once the listeners serve. It
 	// must return soon after ctx ends: serve waits for it before it shuts down.
 	ready func(ctx context.Context, running running)
@@ -88,20 +92,46 @@ type running struct {
 	svc *admin.Service
 	// The addresses a client on this machine reaches each listener at. The
 	// dashboard's is its origin.
-	proxyURL, adminURL, dashboardURL string
+	proxyURL, adminURL, dashboardURL, setupURL string
 }
 
 func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts vault.Options, extras serveExtras) error {
 	if configDir == "" {
 		dir, _, err := defaultDirs(s.goos, s.getenv)
 		if err != nil {
-			return err
+			if cfgEnv := s.getenv("CONFIGURATION_DIRECTORY"); cfgEnv != "" {
+				dir = cfgEnv
+			} else {
+				return err
+			}
 		}
 		configDir = dir
 	}
-	cfg, err := loadConfig(filepath.Join(configDir, configFile), s.getenv)
+	cfgPath := filepath.Join(configDir, configFile)
+	autoInited := false
+	if _, statErr := os.Stat(cfgPath); errors.Is(statErr, os.ErrNotExist) {
+		switch {
+		case extras.autoInitLocal:
+			if err := autoInit(s, configDir, false, opts); err != nil {
+				return err
+			}
+			autoInited = true
+		case hasExternalMasterKey(s.getenv):
+			if err := autoInit(s, configDir, true, opts); err != nil {
+				return err
+			}
+			autoInited = true
+		default:
+			return fmt.Errorf("%s does not exist: run kman or kman init, or supply an external master key (%s, %s, or CREDENTIALS_DIRECTORY)",
+				cfgPath, vault.EnvVar, keyFileEnv)
+		}
+	}
+	cfg, err := loadConfig(cfgPath, s.getenv)
 	if err != nil {
 		return err
+	}
+	if autoInited {
+		log.Info("auto-initialized kman install", "config_dir", configDir, "data_dir", cfg.DataDir, "key_source", cfg.KeySource)
 	}
 	dash, err := cfg.planDashboard()
 	if err != nil {
@@ -320,7 +350,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	proxyURL = ls[0].localURL(cfg.ProxyListen)
 	var ui *dashboard.Server
-	reactSPA := dash.addr != "" && strings.TrimSpace(s.getenv("KMAN_REACT_DASHBOARD")) == "1"
+	reactSPA := dash.addr != "" && (extras.reactSPA || autoInited || strings.TrimSpace(s.getenv("KMAN_REACT_DASHBOARD")) == "1")
 	var setupURL string
 	if dash.addr != "" {
 		origin := dash.origin
@@ -365,7 +395,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 				l.srv.Handler = ui.Wrap(l.srv.Handler)
 			}
 		}
-		if reactSPA && dashboardURL != "" {
+		if reactSPA && dashboardURL != "" && extras.demo == nil {
 			needs, err := svc.NeedsOperatorSetup(ctx)
 			if err != nil {
 				for _, l := range ls {
@@ -402,6 +432,11 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	for _, l := range ls {
 		go func() { errs <- l.serve() }()
 	}
+	if extras.demo == nil {
+		if rtPath := writeRuntimeServeAddr(cfg.DataDir, dash.name(), dash.addr == "", dashboardURL, ls); rtPath != "" {
+			defer os.Remove(rtPath)
+		}
+	}
 	dashboardReady.Store(true)
 	log.Info("kman is running")
 	if dash.addr != "" {
@@ -427,7 +462,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		}
 		go func() {
 			defer close(readyDone)
-			extras.ready(readyCtx, running{svc: svc, proxyURL: proxyURL, adminURL: adminURL, dashboardURL: dashboardURL})
+			extras.ready(readyCtx, running{svc: svc, proxyURL: proxyURL, adminURL: adminURL, dashboardURL: dashboardURL, setupURL: setupURL})
 		}()
 	} else {
 		close(readyDone)

@@ -13,6 +13,7 @@ func init() {
 		"CheckBrowserSession",
 		"CheckSetupToken",
 		"CompleteSetup",
+		"CreateDemoSession",
 		"ListBrowserSessions",
 		"LoginWithPassword",
 		"LogoutBrowserSession",
@@ -30,6 +31,11 @@ func (a readsOnly) CompleteSetup(context.Context, string, string, string, string
 
 func (a readsOnly) LoginWithPassword(context.Context, string, bool, string, string) (admin.CreatedBrowserSession, error) {
 	a.t.Error("read request tried to log in")
+	return admin.CreatedBrowserSession{}, nil
+}
+
+func (a readsOnly) CreateDemoSession(context.Context, string, string) (admin.CreatedBrowserSession, error) {
+	a.t.Error("read request tried to start demo session")
 	return admin.CreatedBrowserSession{}, nil
 }
 

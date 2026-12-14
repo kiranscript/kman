@@ -82,13 +82,44 @@ type initRun struct {
 	proxyListen, adminListen   string // empty: from the environment, else the default
 	allowPlain                 *bool  // nil: from the environment, else false
 	save                       bool
+	auto                       bool // auto-init by kman / kman serve
+	skipOwner                  bool // skip creating owner admin token / credentials.json
+	silent                     bool // suppress CLI report output
+	requireExternalKey         bool // refuse auto-init unless an external master key is supplied
 	opts                       vault.Options
 
 	created []string                // in order of creation
 	owner   admin.CreatedAdminToken // the owner admin token init made
 }
 
+func hasExternalMasterKey(getenv func(string) string) bool {
+	return getenv(keyFileEnv) != "" || getenv(vault.EnvVar) != "" || getenv("CREDENTIALS_DIRECTORY") != ""
+}
+
+func autoInit(s *sys, configDir string, requireExternal bool, opts vault.Options) error {
+	in := &initRun{
+		sys:                s,
+		configDir:          configDir,
+		auto:               true,
+		skipOwner:          true,
+		silent:             true,
+		requireExternalKey: requireExternal,
+		opts:               opts,
+	}
+	if err := in.run(); err != nil {
+		in.rollback()
+		if errors.Is(err, errRefused) {
+			return errors.New("this looks like a container, and no external master key was given")
+		}
+		return err
+	}
+	return nil
+}
+
 func (in *initRun) run() error {
+	if in.requireExternalKey && !hasExternalMasterKey(in.getenv) {
+		return fmt.Errorf("no external master key supplied (%s, %s, or CREDENTIALS_DIRECTORY)", vault.EnvVar, keyFileEnv)
+	}
 	if err := in.resolveDirs(); err != nil {
 		return err
 	}
@@ -148,22 +179,42 @@ func (in *initRun) run() error {
 		return err
 	}
 	in.created = nil // set up: nothing to roll back from here on
-	in.report(cfg, owner, container)
+	if !in.silent {
+		in.report(cfg, owner, container)
+	}
 	return nil
 }
 
 // resolveDirs fills in the default directories and makes both absolute.
 func (in *initRun) resolveDirs() error {
+	if in.auto && in.dataDir == "" {
+		if v := in.getenv("KMAN_DATA_DIR"); v != "" {
+			in.dataDir = v
+		} else if in.getenv("CREDENTIALS_DIRECTORY") != "" && in.getenv("STATE_DIRECTORY") != "" {
+			in.dataDir = in.getenv("STATE_DIRECTORY")
+		}
+	}
 	if in.configDir == "" || in.dataDir == "" {
 		config, data, err := defaultDirs(in.goos, in.getenv)
 		if err != nil {
-			return err
-		}
-		if in.configDir == "" {
-			in.configDir = config
-		}
-		if in.dataDir == "" {
-			in.dataDir = data
+			if in.auto && in.configDir != "" {
+				absCfg, absErr := filepath.Abs(in.configDir)
+				if absErr != nil {
+					return absErr
+				}
+				if in.dataDir == "" {
+					in.dataDir = filepath.Join(filepath.Dir(absCfg), "kman-data")
+				}
+			} else {
+				return err
+			}
+		} else {
+			if in.configDir == "" {
+				in.configDir = config
+			}
+			if in.dataDir == "" {
+				in.dataDir = data
+			}
 		}
 	}
 	var err error
@@ -214,9 +265,9 @@ func (in *initRun) chooseKeySource(cfg *Config, container bool) error {
 		switch {
 		case keyFile != "":
 			src = keySourceFile
-		case container && in.getenv(vault.EnvVar) != "":
+		case (container || in.auto) && in.getenv(vault.EnvVar) != "":
 			src = keySourceEnv
-		case container && in.getenv("CREDENTIALS_DIRECTORY") != "":
+		case (container || in.auto) && in.getenv("CREDENTIALS_DIRECTORY") != "":
 			src = keySourceSystemd
 		default:
 			src = keySourceFile
@@ -330,7 +381,7 @@ func (in *initRun) createStore(wk vault.WrappedKey) (admin.CreatedAdminToken, er
 			KEKFingerprint: wk.Fingerprint, CreatedAt: now})
 	})
 	var owner admin.CreatedAdminToken
-	if err == nil {
+	if err == nil && !in.skipOwner {
 		svc := admin.New(admin.Options{Store: st, Now: in.now})
 		owner, err = svc.CreateAdminToken(admin.WithCaller(ctx, admin.Caller{Actor: initActor}),
 			admin.CreateAdminTokenRequest{Name: ownerToken})

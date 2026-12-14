@@ -44,6 +44,7 @@ export function LoginPage() {
     theme,
     toggleTheme,
     applyAuthenticatedSession,
+    loginDemo,
   } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -195,6 +196,33 @@ export function LoginPage() {
                       ? `Wait ${retryRemaining}s`
                       : "Sign in"}
                 </Button>
+                {demo && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="w-full"
+                    data-testid="demo-continue"
+                    disabled={busy}
+                    onClick={() => {
+                      setError(null);
+                      setBusy(true);
+                      void loginDemo()
+                        .then(() => {
+                          navigate(nextPath, { replace: true });
+                        })
+                        .catch((err) => {
+                          if (err instanceof ApiError) {
+                            setError(err.message);
+                          } else {
+                            setError("Unable to open demo session. Please try again.");
+                          }
+                        })
+                        .finally(() => setBusy(false));
+                    }}
+                  >
+                    Continue to Demo
+                  </Button>
+                )}
               </form>
             )}
           </CardContent>

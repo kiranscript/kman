@@ -40,6 +40,7 @@ func main() {
 		stdout: os.Stdout, stderr: os.Stderr,
 		getenv: os.Getenv, now: time.Now, goos: runtime.GOOS,
 		inContainer: func() bool { return inContainer(os.Getenv) },
+		onWSL:       func() bool { return isWSL(runtime.GOOS, os.Getenv) },
 		passphrase:  func(prompt string) ([]byte, error) { return terminalPassphrase(prompt, os.Stderr) },
 		stdin:       os.Stdin,
 		readSecret:  terminalSecret(os.Stderr),
@@ -52,19 +53,16 @@ func main() {
 // offline lists the commands main runs itself; every other command is one
 // of the CLI's online commands. A new offline command adds its case to run
 // and its name here.
-var offline = []string{"init", "serve", "keygen", "rekey", "restore", "version", "geoip", "scan", "demo"}
-
-// usageLine is the line bare kman ends with: the commands are listed by
-// kman --help.
-const usageLine = "usage: kman <command> [flags]; kman --help lists the commands"
-
-// noOpen keeps plain kman from opening the dashboard after its summary.
-const noOpen = "--no-open"
+var offline = []string{"init", "serve", "service", "reset-password", "keygen", "rekey", "restore", "version", "geoip", "scan", "demo"}
 
 // run runs the command in args. ctx is cancelled by SIGINT or SIGTERM.
 func run(ctx context.Context, args []string, s *sys) int {
-	if len(args) == 0 || slices.Equal(args, []string{noOpen}) {
-		return cli.Status(ctx, cliEnv(s), cli.StatusOptions{Footer: usageLine, NoOpen: slices.Contains(args, noOpen)})
+	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
+		if len(args) > 0 && cli.IsHelp(args[0]) {
+			writeHelp(s.stdout)
+			return 0
+		}
+		return cmdLaunch(ctx, args, s)
 	}
 	if cli.IsHelp(args[0]) {
 		writeHelp(s.stdout)
@@ -75,6 +73,10 @@ func run(ctx context.Context, args []string, s *sys) int {
 		return cmdInit(rest, s)
 	case "serve":
 		return cmdServe(ctx, rest, s)
+	case "service":
+		return cmdService(ctx, rest, s)
+	case "reset-password":
+		return cmdResetPassword(ctx, rest, s)
 	case "version":
 		return cmdVersion(ctx, rest, s)
 	case "keygen":
@@ -105,13 +107,7 @@ func cliEnv(s *sys) cli.Env {
 	}
 	return cli.Env{Stdout: s.stdout, Stderr: s.stderr, Stdin: s.stdin, Getenv: s.getenv,
 		ConfigDir: configDir, ReadSecret: s.readSecret, Interactive: s.interactive,
-		OnWSL: func() bool {
-			if s.goos != "linux" {
-				return false
-			}
-			release, _ := os.ReadFile("/proc/sys/kernel/osrelease")
-			return strings.Contains(strings.ToLower(string(release)), "microsoft")
-		},
+		OnWSL: func() bool { return isWSL(s.goos, s.getenv) },
 		LocalPriceData: func() admin.PriceDataStatus { return builtinPrices().Status(s.now()) },
 		BinaryAge:      func() (time.Time, int, bool) { return binaryAge(s.now()) },
 		Now:            s.now,

@@ -4,6 +4,10 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"os/exec"
@@ -55,7 +59,7 @@ func startDemo(t *testing.T, h *home, args ...string) *demo {
 			if m := demoDir.FindStringSubmatch(line); m != nil {
 				d.dir = m[1]
 			}
-			if strings.Contains(line, "/ui/login/") {
+			if strings.Contains(line, "kman.localhost") && strings.Contains(line, "/ui/") && !strings.Contains(line, "/ui/login/") {
 				links <- strings.TrimSpace(line)
 			}
 		}
@@ -138,6 +142,7 @@ func TestDemoRunsBesideAnInstallAndNeverTouchesIt(t *testing.T) {
 	if strings.Contains(d.output(), "http://"+s.admin) {
 		t.Error("the demo talked of the real install")
 	}
+	demoHTTPTestAuthAndIncidents(t, d.link)
 	// A command for the demo reaches the demo, though the shell names the real install.
 	out, errs, code := real.run(t, "incidents", "--json", "--config-dir", d.dir)
 	if code != 0 || !strings.Contains(errs, "DEMO") {
@@ -185,56 +190,122 @@ func (h *home) dirContents(t *testing.T, config, data string) string {
 	return b.String()
 }
 
-// From the demo's link, an operator who has never seen kman presses "Sign in",
-// is led to the decoy key's use, answers it, and stops the demo, which leaves
-// nothing behind.
+func demoHTTPClient(t *testing.T, link *url.URL) (*http.Client, string) {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	dialAddr := net.JoinHostPort("127.0.0.1", link.Port())
+	client := &http.Client{
+		Jar: jar,
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(dctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(dctx, network, dialAddr)
+			},
+		},
+	}
+	return client, link.Scheme + "://" + link.Host
+}
+
+func demoHTTPTestAuthAndIncidents(t *testing.T, link *url.URL) {
+	t.Helper()
+	client, origin := demoHTTPClient(t, link)
+	resp, err := client.Get(origin + "/ui/api/auth/status")
+	if err != nil {
+		t.Fatalf("GET demo auth status: %v", err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET demo auth status = %d: %s", resp.StatusCode, raw)
+	}
+	var st struct {
+		Demo          bool `json:"demo"`
+		NeedsSetup    bool `json:"needs_setup"`
+		Authenticated bool `json:"authenticated"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatalf("decode demo auth status: %v (%s)", err, raw)
+	}
+	if !st.Demo || st.NeedsSetup || st.Authenticated {
+		t.Fatalf("unexpected demo auth status = %+v (want demo=true needs_setup=false authenticated=false)", st)
+	}
+	loginResp, err := client.Post(origin+"/ui/api/auth/demo", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST demo auth: %v", err)
+	}
+	loginRaw, _ := io.ReadAll(loginResp.Body)
+	loginResp.Body.Close()
+	if loginResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/demo = %d: %s", loginResp.StatusCode, loginRaw)
+	}
+	incResp, err := client.Get(origin + "/ui/api/v1/incidents?open=true")
+	if err != nil {
+		t.Fatalf("GET demo incidents: %v", err)
+	}
+	incRaw, _ := io.ReadAll(incResp.Body)
+	incResp.Body.Close()
+	if incResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET demo /ui/api/v1/incidents = %d: %s", incResp.StatusCode, incRaw)
+	}
+}
+
+// From the demo's link, the React SPA logs straight into demo mode, shows the
+// demo banner and the decoy incident, and lets the operator resolve it before
+// stopping cleanly with nothing left behind.
 func TestDashboardBrowserDemoLeakIsAnswered(t *testing.T) {
 	browserOrSkip(t)
 	if runtime.GOOS != "linux" {
 		t.Skip("the demo is stopped by an interrupt")
 	}
-	ctx := dashboardBrowserFor(t, 90*time.Second)
 	h := newHome(t)
 	d := startDemo(t, h)
 	if _, err := os.Stat(d.dir); err != nil {
 		t.Fatal(err)
 	}
 
-	signInBrowser(t, ctx, d.link)
-	browserRun(t, ctx, chromedp.WaitVisible(chromedp.CSS(`.demo-guide`)))
-	if banner := browserResult(t, ctx, chromedp.Text(chromedp.CSS(`.demo-banner`))); !strings.Contains(banner, "DEMO") {
-		t.Errorf("the banner says %q", banner)
+	client, origin := demoHTTPClient(t, d.link)
+	probeResp, err := client.Get(origin + "/ui/")
+	if err != nil {
+		t.Fatalf("GET %s/ui/: %v", origin, err)
 	}
-	guide := browserResult(t, ctx, chromedp.Text(chromedp.CSS(`.demo-guide`)))
-	if !strings.Contains(guide, "A decoy key was just used from") || !strings.Contains(guide, "NL") {
-		t.Errorf("the first step says %q", guide)
+	probeBody, _ := io.ReadAll(probeResp.Body)
+	probeResp.Body.Close()
+	if probeResp.StatusCode == http.StatusServiceUnavailable && strings.Contains(string(probeBody), "Dashboard assets are not built") {
+		_ = d.interrupt(t)
+		t.Skip("React SPA assets are not built in this binary; full browser demo is verified by web/e2e/demo.spec.ts")
+	}
+
+	ctx := dashboardBrowserFor(t, 90*time.Second)
+	browserRun(t, ctx,
+		chromedp.Navigate(d.link.String()),
+		chromedp.WaitVisible(chromedp.CSS(`[data-testid="demo-banner"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`[data-testid="overview-open-incidents"]`)),
+	)
+	if banner := browserResult(t, ctx, chromedp.Text(chromedp.CSS(`[data-testid="demo-banner"]`))); !strings.Contains(banner, "DEMO") {
+		t.Errorf("the banner says %q", banner)
 	}
 	screenshot(t, ctx, "demo-first-screen")
 
-	// Open it, and answer it: seen it, then close it.
-	browserRun(t, ctx, chromedp.Click(chromedp.CSS(`.demo-guide a.button`)),
-		chromedp.WaitVisible(chromedp.CSS(`.checklist`)))
-	for _, step := range []string{"acknowledge", "resolve"} {
-		browserRun(t, ctx,
-			chromedp.WaitReady(chromedp.CSS(`html[data-settled]`)),
-			chromedp.WaitVisible(chromedp.CSS(`.checklist a.button[href$="/`+step+`"]`)),
-			chromedp.Click(chromedp.CSS(`.checklist a.button[href$="/`+step+`"]`)),
-			chromedp.WaitVisible(chromedp.CSS(`[data-confirm] button[type="submit"]:not([disabled])`)),
-			chromedp.Sleep(300*time.Millisecond),
-			chromedp.Click(chromedp.CSS(`[data-confirm] button[type="submit"]`)),
-			chromedp.WaitNotPresent(chromedp.CSS(`[data-confirm]`)))
+	// Open the decoy-env incident directly and answer it: acknowledge, then resolve.
+	if !browserResult(t, ctx, chromedp.Evaluate[bool](`(() => { const a = [...document.querySelectorAll('[data-testid="overview-open-incidents"] a')].find(el => el.textContent.includes('decoy-env')); if (!a) return false; a.click(); return true; })()`)) {
+		t.Fatal("decoy-env link not found in overview open incidents")
 	}
+	browserRun(t, ctx,
+		chromedp.WaitVisible(chromedp.CSS(`[data-testid="incident-action-acknowledge"]`)),
+		chromedp.Click(chromedp.CSS(`[data-testid="incident-action-acknowledge"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`[data-testid="confirm-acknowledge-dialog"] button[type="submit"]:not([disabled])`)),
+		chromedp.Click(chromedp.CSS(`[data-testid="confirm-acknowledge-dialog"] button[type="submit"]`)),
+		chromedp.WaitNotPresent(chromedp.CSS(`[data-testid="confirm-acknowledge-dialog"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`[data-testid="incident-action-resolve"]`)),
+		chromedp.Click(chromedp.CSS(`[data-testid="incident-action-resolve"]`)),
+		chromedp.WaitVisible(chromedp.CSS(`[data-testid="confirm-resolve-dialog"] button[type="submit"]:not([disabled])`)),
+		chromedp.Click(chromedp.CSS(`[data-testid="confirm-resolve-dialog"] button[type="submit"]`)),
+		chromedp.WaitNotPresent(chromedp.CSS(`[data-testid="confirm-resolve-dialog"]`)),
+	)
 	screenshot(t, ctx, "demo-canary-answered")
 	out, _, code := h.run(t, "incidents", "--json", "--config-dir", d.dir)
 	if code != 0 || !regexp.MustCompile(`(?s)decoy-env.*?"state":\s*"resolved"|"state":\s*"resolved".*?decoy-env`).MatchString(out) {
 		t.Errorf("the decoy's incident is not resolved (exit %d):\n%s", code, out)
-	}
-
-	// Back on Needs attention the first step has done its work.
-	browserRun(t, ctx, chromedp.Click(chromedp.CSS(`.rail-item[data-section="attention"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`#pane .summary`)))
-	if n := browserResult(t, ctx, chromedp.Evaluate[int](`document.querySelectorAll('.demo-guide').length`)); n != 0 {
-		t.Error("the first step stays after an incident was opened")
 	}
 
 	if err := d.interrupt(t); err != nil {

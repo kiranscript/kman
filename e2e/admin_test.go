@@ -102,7 +102,7 @@ func TestPriceListShowsTheEmbeddedTableAndItsAge(t *testing.T) {
 	}
 
 	out, _ := h.with("KMAN_ADMIN_URL=http://" + s.admin).mustRun(t)
-	if !strings.Contains(out, "Price data generated ") || !strings.Contains(out, "usage: kman") {
+	if !strings.Contains(out, "kman.localhost") || !strings.Contains(out, "/ui/") {
 		t.Errorf("plain kman printed:\n%s", out)
 	}
 }

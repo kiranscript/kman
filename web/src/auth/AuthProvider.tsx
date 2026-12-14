@@ -43,6 +43,7 @@ interface AuthContextValue {
   cancelStepUp: () => void;
   refreshStatus: () => Promise<AuthStatusResponse>;
   applyAuthenticatedSession: (session: BrowserSession) => void;
+  loginDemo: () => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -146,9 +147,37 @@ export function AuthProvider({
     return status;
   }, [api]);
 
+  const applyAuthenticatedSession = useCallback((nextSession: BrowserSession) => {
+    setNeedsSetup(false);
+    setAuthenticated(true);
+    setSignedOutExplicitly(false);
+    setSession(nextSession);
+  }, []);
+
+  const loginDemo = useCallback(async () => {
+    const created = await api.fetchJson<CreatedBrowserSession>("/ui/api/auth/demo", {
+      method: "POST",
+    });
+    applyAuthenticatedSession(created.session);
+  }, [api, applyAuthenticatedSession]);
+
   useEffect(() => {
     let active = true;
     void refreshStatus()
+      .then(async (status) => {
+        if (!active || !status.demo || status.needs_setup || status.authenticated) {
+          return;
+        }
+        try {
+          const created = await api.fetchJson<CreatedBrowserSession>("/ui/api/auth/demo", {
+            method: "POST",
+          });
+          if (!active) return;
+          applyAuthenticatedSession(created.session);
+        } catch {
+          // Leave sign-in screen available if demo session creation fails.
+        }
+      })
       .catch(() => {
         // Leave default state if status request fails.
       })
@@ -158,7 +187,7 @@ export function AuthProvider({
     return () => {
       active = false;
     };
-  }, [refreshStatus]);
+  }, [api, applyAuthenticatedSession, refreshStatus]);
 
   useEffect(() => {
     if (disableSSE || !authenticated) {
@@ -176,13 +205,6 @@ export function AuthProvider({
       },
     });
   }, [authenticated, disableSSE, queryClient, requireReauth]);
-
-  const applyAuthenticatedSession = useCallback((nextSession: BrowserSession) => {
-    setNeedsSetup(false);
-    setAuthenticated(true);
-    setSignedOutExplicitly(false);
-    setSession(nextSession);
-  }, []);
 
   const resolveReauthWithLogin = useCallback(
     async (password: string, remember: boolean) => {
@@ -273,6 +295,7 @@ export function AuthProvider({
       cancelStepUp,
       refreshStatus,
       applyAuthenticatedSession,
+      loginDemo,
       logout,
     }),
     [
@@ -294,6 +317,7 @@ export function AuthProvider({
       cancelStepUp,
       refreshStatus,
       applyAuthenticatedSession,
+      loginDemo,
       logout,
     ],
   );
