@@ -111,7 +111,11 @@ test("general and runtime settings validate inline, persist across server restar
     "aria-checked",
     "true",
   );
-  await expect(page.getByTestId("update-status-banner")).toContainText(/update check/i);
+  const updateBanner = page.getByTestId("update-status-banner");
+  await expect(updateBanner).not.toContainText(/disabled/i);
+  await expect(updateBanner).toContainText(
+    /update checks enabled|update check error|up to date|newer release available/i,
+  );
   await expect(page.getByTestId("trusted-proxies-list")).toContainText("10.0.0.0/24");
   await expect(page.getByTestId("dashboard-trusted-proxies-list")).toContainText("127.0.0.1");
 
