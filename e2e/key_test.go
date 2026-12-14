@@ -1,7 +1,6 @@
 package e2e_test
 
 import (
-	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,80 +12,27 @@ import (
 
 var keySecret = regexp.MustCompile(`kmn_[0-9A-Za-z]{8}_[0-9A-Za-z]{49}`)
 
-// plain is plain kman's output, which exits 0 at every stage.
 func (h *home) plain(t *testing.T) string {
 	t.Helper()
 	out, _ := h.mustRun(t)
 	return out
 }
 
-func wantStage(t *testing.T, out, next string) {
-	t.Helper()
-	if !strings.Contains(out, "Next: "+next+"\n") {
-		t.Errorf("want Next: %s, in plain kman's:\n%s", next, out)
-	}
-}
-
-// wantDashboardStage is a next step taken on a page of the dashboard, with the
-// terminal's command for it underneath. A script's plain kman makes no sign-in
-// link.
-func wantDashboardStage(t *testing.T, out, next, terminal string) {
-	t.Helper()
-	wantStage(t, out, next)
-	if !strings.Contains(out, ", or in the terminal: "+terminal+"\n") || strings.Contains(out, "/ui/login/") {
-		t.Errorf("want %s underneath and no sign-in link, in plain kman's:\n%s", terminal, out)
-	}
-}
-
-func TestPlainKmanNamesTheNextCommandFromNothingToReady(t *testing.T) {
+func TestPlainKmanOpensRunningDashboardWithoutRebinding(t *testing.T) {
 	t.Parallel()
 	notInContainer(t)
-	h := newHome(t)
-	wantStage(t, h.plain(t), "kman init")
-
-	h.mustRun(t, "init")
-	h.editConfig(t, "proxy_listen: 127.0.0.1:8080", "proxy_listen: 127.0.0.1:0")
-	h.editConfig(t, "admin_listen: 127.0.0.1:8081", "admin_listen: 127.0.0.1:0")
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	nothing := "KMAN_ADMIN_URL=http://" + l.Addr().String()
-	l.Close()
-	wantStage(t, h.with(nothing).plain(t), "kman serve")
-
+	h := installed(t)
 	s := h.serve(t)
-	api := h.adminClient(t, s)
+	defer stopServer(t, s)
+
 	running := h.with("KMAN_ADMIN_URL=http://" + s.admin)
-	wantDashboardStage(t, running.plain(t), "kman dashboard --next /ui/upstreams/new", "kman upstream add openai --preset openai")
-
-	api.mustAddOpenAI(t, sentinel)
-	wantDashboardStage(t, running.plain(t), "kman dashboard --next /ui/keys/new", "kman key create my-app --upstream openai")
-
-	api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "openai"})
-	// With a key and no alert channel, kman says it will not tell about a leak
-	// and leads with the channel (#218); a channel makes it ready.
-	out := running.plain(t)
-	wantDashboardStage(t, out, "kman dashboard --next /ui/alerts/new", "kman channel add ops --kind slack")
-	if !strings.Contains(out, "ready") || !strings.Contains(out, "No alert channel") {
-		t.Errorf("plain kman with no alert channel:\n%s", out)
+	out, _ := running.mustRun(t)
+	if !strings.Contains(out, "kman.localhost") || !strings.Contains(out, "/ui/") {
+		t.Errorf("plain kman while running should print dashboard URL, got:\n%s", out)
 	}
-	if _, err := api.AddChannel(t.Context(), admin.AddChannelRequest{
-		Name:        "ops",
-		Kind:        "webhook",
-		URL:         admin.Secret(newSink(t, 200).srv.URL + "/in/TOKEN-ops"),
-		MinSeverity: "low",
-	}); err != nil {
-		t.Fatalf("AddChannel: %v", err)
+	if strings.Contains(out, "/ui/login/") {
+		t.Errorf("plain kman should not print a legacy login token link:\n%s", out)
 	}
-	out = running.plain(t)
-	wantDashboardStage(t, out, "kman dashboard", "kman key list")
-	if !strings.Contains(out, "ready") || !strings.Contains(out, "Price data generated ") || !strings.Contains(out, "usage: kman") {
-		t.Errorf("plain kman at ready:\n%s", out)
-	}
-
-	stopServer(t, s)
-	wantStage(t, running.plain(t), "kman serve")
 }
 
 func TestAKeySurvivesARestartAndItsSecretIsShownOnce(t *testing.T) {

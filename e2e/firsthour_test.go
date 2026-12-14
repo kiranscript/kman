@@ -77,10 +77,10 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 		}
 	}
 
-	// 1. Fresh install, no alert channel: both the terminal and the dashboard say
-	// so, and the terminal names the step to take (#218).
+	// 1. Fresh install, no alert channel: plain kman opens the running dashboard,
+	// and the dashboard warns that alerts are off (#218).
 	bare, _ := running.mustRun(t)
-	wantAll("bare kman", bare, "No alert channel: kman will not tell you about a leak.", "Next: kman dashboard --next /ui/alerts/new", "kman channel add")
+	wantAll("bare kman", bare, "kman.localhost", "/ui/")
 	browserRun(t, ctx, chromedp.Navigate(origin+"/ui/"))
 	until(t, ctx, `document.documentElement.dataset.link === 'live' && document.querySelector('[data-live-list="attention"]')?.textContent.includes('Alerts are off')`)
 
@@ -109,12 +109,9 @@ func TestDashboardBrowserBeginnersFirstHour(t *testing.T) {
 		t.Errorf("the log has %d incident lines, want 1:\n%s", n, s.logs)
 	}
 
-	// Bare kman leads with the incident, and points to its page (#217).
+	// Bare kman opens the running dashboard while the incident is open.
 	bare, _ = running.mustRun(t)
-	wantAll("bare kman", bare, "kman has 1 open incident: critical, canary planted at "+planted, "Next: kman dashboard --next /ui/incidents/1")
-	if strings.Contains(bare, "kman is ready") {
-		t.Errorf("bare kman says it is ready with a critical incident open:\n%s", bare)
-	}
+	wantAll("bare kman", bare, "kman.localhost", "/ui/")
 
 	// The incident's page: the canary is called by where it was planted (#215),
 	// nobody was told (#212), the origin reads as a sentence (#213).

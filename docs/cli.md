@@ -9,6 +9,8 @@ Every command that talks to a running kman takes `--config-dir`, the directory h
 |---|---|
 | [`kman init`](#kman-init) | set up an install: the config, the master key, the data directory and the owner admin token |
 | [`kman serve`](#kman-serve) | run the proxy and the admin API |
+| [`kman service`](#kman-service) | install, uninstall, start, stop or inspect kman as an OS background service |
+| [`kman reset-password`](#kman-reset-password) | mint a one-time browser link to reset the operator password |
 | [`kman keygen`](#kman-keygen) | print a new master key and store nothing |
 | [`kman rekey`](#kman-rekey) | replace the master key and the data key, with the server stopped |
 | [`kman restore`](#kman-restore) | replace the database with a backup, with the server stopped |
@@ -68,6 +70,85 @@ Run the proxy and the admin API.
 ```
 usage: kman serve [--config-dir dir] [--allow-debug]
 Run the proxy and the admin API.
+  -allow-debug
+    	skip the process hardening that keeps the master key out of core dumps and debuggers
+  -config-dir string
+    	the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\kman on Windows)
+```
+
+## `kman service`
+
+Install, uninstall, start, stop or inspect kman as an OS background service.
+
+### `kman service install`
+
+```
+usage: kman service install [--config-dir dir] [--name kman] [--system] [--allow-debug]
+  -allow-debug
+    	pass --allow-debug to kman serve
+  -config-dir string
+    	the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\kman on Windows)
+  -name string
+    	service or task name (default "kman")
+  -system
+    	manage a system-wide service (systemd system unit, LaunchDaemon, or Windows Service) instead of a user service
+```
+
+### `kman service uninstall`
+
+```
+usage: kman service uninstall [--config-dir dir] [--name kman] [--system]
+  -config-dir string
+    	the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\kman on Windows)
+  -name string
+    	service or task name (default "kman")
+  -system
+    	manage a system-wide service (systemd system unit, LaunchDaemon, or Windows Service) instead of a user service
+```
+
+### `kman service start`
+
+```
+usage: kman service start [--config-dir dir] [--name kman] [--system]
+  -config-dir string
+    	the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\kman on Windows)
+  -name string
+    	service or task name (default "kman")
+  -system
+    	manage a system-wide service (systemd system unit, LaunchDaemon, or Windows Service) instead of a user service
+```
+
+### `kman service stop`
+
+```
+usage: kman service stop [--config-dir dir] [--name kman] [--system]
+  -config-dir string
+    	the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\kman on Windows)
+  -name string
+    	service or task name (default "kman")
+  -system
+    	manage a system-wide service (systemd system unit, LaunchDaemon, or Windows Service) instead of a user service
+```
+
+### `kman service status`
+
+```
+usage: kman service status [--config-dir dir] [--name kman] [--system]
+  -config-dir string
+    	the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\kman on Windows)
+  -name string
+    	service or task name (default "kman")
+  -system
+    	manage a system-wide service (systemd system unit, LaunchDaemon, or Windows Service) instead of a user service
+```
+
+## `kman reset-password`
+
+Mint a one-time browser link to reset the operator password.
+
+```
+usage: kman reset-password [--config-dir dir] [--allow-debug]
+Mint a one-time browser link to reset the operator password.
   -allow-debug
     	skip the process hardening that keeps the master key out of core dumps and debuggers
   -config-dir string
@@ -167,8 +248,10 @@ Try kman on a throwaway install with a mock upstream and fake data, which a week
 usage: kman demo [flags]
   -config-dir string
     	refused: the demo makes an install of its own
+  -no-open
+    	print the dashboard URL instead of opening a browser
   -print-link
-    	print the sign-in link and SSH tunnel commands instead of opening a browser
+    	print the dashboard link and SSH tunnel commands instead of opening a browser
 ```
 
 ## `kman dashboard`

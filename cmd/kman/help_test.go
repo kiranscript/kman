@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,12 +64,15 @@ func TestAnUnknownCommandSaysSoAndPrintsTheGroupedHelp(t *testing.T) {
 	}
 }
 
-// Plain kman no longer lists 29 names on a line: it points at kman --help.
-func TestPlainKmanPointsAtHelpInsteadOfListingTheCommands(t *testing.T) {
-	s, stdout, _ := testSys(t, map[string]string{"HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()})
-	run(t.Context(), nil, s)
-	if out := stdout.String(); !strings.Contains(out, "kman --help lists the commands") || regexp.MustCompile(`init\|serve`).MatchString(out) {
-		t.Errorf("plain kman printed:\n%s", out)
+// Plain kman --help describes the foreground launcher and omits any TUI command.
+func TestPlainKmanHelpDescribesLauncher(t *testing.T) {
+	s, stdout, _ := testSys(t, nil)
+	if code := run(t.Context(), []string{"--help"}, s); code != 0 {
+		t.Fatalf("kman --help exited %d", code)
+	}
+	out := stdout.String()
+	if !strings.Contains(out, "kman on its own initializes if needed") || regexp.MustCompile(`init\|serve`).MatchString(out) {
+		t.Errorf("kman --help printed:\n%s", out)
 	}
 }
 
@@ -108,11 +113,24 @@ func TestHelpMentionsNoOpenAndOmitsTUI(t *testing.T) {
 }
 
 func TestKmanNoOpenIsPlainKman(t *testing.T) {
-	s, stdout, stderr := testSys(t, map[string]string{"HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()})
-	if code := run(t.Context(), []string{"--no-open"}, s); code != 0 {
-		t.Fatalf("kman --no-open exited %d:\n%s", code, stderr)
-	}
-	if out := stdout.String(); !strings.Contains(out, "Next: kman init\n") || !strings.Contains(out, "usage: kman") {
-		t.Errorf("kman --no-open printed:\n%s", out)
+	root := t.TempDir()
+	adminAddr := reserveFreeLoopbackAddr(t)
+	s, stdout, stderr := testSys(t, map[string]string{
+		"HOME":            root,
+		"XDG_CONFIG_HOME": filepath.Join(root, "cfg"),
+		"XDG_DATA_HOME":   filepath.Join(root, "data"),
+		proxyListenEnv:    "127.0.0.1:0",
+		adminListenEnv:    adminAddr,
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, []string{"--no-open", "--allow-debug"}, s) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	waitFor(t, stdout, "/ui/setup/", done)
+	if !strings.Contains(stdout.String(), "http://kman.localhost:") {
+		t.Errorf("kman --no-open printed:\n%s\nstderr:\n%s", stdout, stderr)
 	}
 }

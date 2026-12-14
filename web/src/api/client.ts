@@ -115,6 +115,7 @@ export function toUIAPIPath(
 function isPublicAuthAttempt(url: string): boolean {
   return (
     url === "/ui/api/auth/login" ||
+    url === "/ui/api/auth/demo" ||
     url === "/ui/api/auth/status" ||
     url.startsWith("/ui/api/auth/setup/")
   );

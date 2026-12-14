@@ -105,8 +105,8 @@ func TestTheQuickstartRunsAsWritten(t *testing.T) {
 		t.Errorf("key create did not say it made my-app:\n%s", after.stdout)
 	}
 
-	// The plain command says where the install stands: ready.
-	if out, _ := h.mustRun(t); !strings.Contains(out, "kman is ready") {
+	// Plain kman against a running server prints its dashboard URL cleanly.
+	if out, _ := h.mustRun(t); !strings.Contains(out, "kman.localhost") || !strings.Contains(out, "/ui/") {
 		t.Errorf("after the quickstart plain kman says:\n%s", out)
 	}
 
@@ -125,7 +125,7 @@ func TestTheQuickstartRunsAsWritten(t *testing.T) {
 	if strings.Contains(told.stdout+told.stderr, "not-a-real-address") {
 		t.Error("the channel's address was echoed back")
 	}
-	if out, _ := h.mustRun(t); strings.Contains(out, "No alert channel") {
+	if out, _ := h.mustRun(t); strings.Contains(out, "No alert channel") || !strings.Contains(out, "/ui/") {
 		t.Errorf("with a channel, plain kman says:\n%s", out)
 	}
 

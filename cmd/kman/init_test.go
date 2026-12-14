@@ -42,6 +42,7 @@ func testSys(t *testing.T, env map[string]string, answers ...string) (*sys, *syn
 		now:         func() time.Time { return time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC) },
 		goos:        "linux",
 		inContainer: func() bool { return false },
+		onWSL:       func() bool { return env["WSL_DISTRO_NAME"] != "" || env["WSL_INTEROP"] != "" },
 		passphrase: func(string) ([]byte, error) {
 			mu.Lock()
 			defer mu.Unlock()

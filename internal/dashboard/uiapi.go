@@ -160,6 +160,7 @@ func (s *Server) newUIAPIMux() *http.ServeMux {
 	mux.HandleFunc("GET /ui/api/auth/setup/{token}", s.handleUISetupCheck)
 	mux.HandleFunc("POST /ui/api/auth/setup/{token}", s.handleUISetupComplete)
 	mux.HandleFunc("POST /ui/api/auth/login", s.handleUILogin)
+	mux.HandleFunc("POST /ui/api/auth/demo", s.handleUIDemoLogin)
 	mux.Handle("POST /ui/api/auth/logout", s.withUIAuth(s.handleUILogout))
 	mux.Handle("GET /ui/api/auth/sessions", s.withUIAuth(s.handleUISessionsList))
 	mux.Handle("DELETE /ui/api/auth/sessions/{id}", s.withUIAuth(s.handleUISessionRevoke))
@@ -278,7 +279,7 @@ func (s *Server) handleUIAuthStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := uiAuthStatusResponse{NeedsSetup: status.NeedsSetup, Demo: s.demo != nil}
-	if !status.NeedsSetup {
+	if !status.NeedsSetup || s.demo != nil {
 		session, err := s.auth.PeekBrowserSession(r.Context(), s.cookies(r), s.clientIP(r))
 		if err == nil {
 			session.Current = true
@@ -354,6 +355,26 @@ func (s *Server) handleUILogin(w http.ResponseWriter, r *http.Request) {
 		maxAge = rememberedMaxAge
 	}
 	s.cookie(w, created.Token, maxAge)
+	created.Session.Current = true
+	writeUIJSON(w, http.StatusOK, created)
+}
+
+func (s *Server) handleUIDemoLogin(w http.ResponseWriter, r *http.Request) {
+	if s.demo == nil {
+		writeUIAPIError(w, http.StatusNotFound, string(admin.CodeNotFound), "demo mode is not enabled")
+		return
+	}
+	if s.auth == nil {
+		writeUIAPIError(w, http.StatusServiceUnavailable, "unavailable", "dashboard service is unavailable")
+		return
+	}
+	clearSite(w)
+	created, err := s.auth.CreateDemoSession(r.Context(), r.UserAgent(), s.clientIP(r))
+	if err != nil {
+		s.writeUIAdminError(w, r.URL.Path, err)
+		return
+	}
+	s.cookie(w, created.Token, 0)
 	created.Session.Current = true
 	writeUIJSON(w, http.StatusOK, created)
 }

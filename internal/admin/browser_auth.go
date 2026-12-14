@@ -665,6 +665,20 @@ func (s *Service) LoginWithPassword(ctx context.Context, password string, rememb
 	}
 
 	s.loginLimiter.succeed(ip)
+	return s.issueBrowserSession(callerCtx, "dashboard.password_login", remember, client, ip)
+}
+
+// CreateDemoSession issues a persistent browser session when Demo mode is
+// enabled on the Service, refusing non-demo installs with CodeNotFound.
+func (s *Service) CreateDemoSession(ctx context.Context, client, ip string) (CreatedBrowserSession, error) {
+	if !s.demo {
+		return CreatedBrowserSession{}, errorf(CodeNotFound, "demo mode is not enabled")
+	}
+	callerCtx := WithCaller(ctx, Caller{Actor: "operator", ClientIP: ip})
+	return s.issueBrowserSession(callerCtx, "dashboard.demo_login", false, client, ip)
+}
+
+func (s *Service) issueBrowserSession(callerCtx context.Context, auditAction string, remember bool, client, ip string) (CreatedBrowserSession, error) {
 	sessionSecret, sessionHash, err := s.dashboardSecret()
 	if err != nil {
 		return CreatedBrowserSession{}, err
@@ -699,7 +713,7 @@ func (s *Service) LoginWithPassword(ctx context.Context, password string, rememb
 		}
 		ended = s.browserHub.watch(created.ID)
 		return []audit{{
-			action: "dashboard.password_login",
+			action: auditAction,
 			kind:   "dashboard_session",
 			id:     created.ID,
 			after:  browserSessionAudit{ID: created.ID, Remembered: remember, Client: reducedClient, ExpiresAt: created.ExpiresAt},

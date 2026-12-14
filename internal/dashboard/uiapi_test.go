@@ -631,3 +631,65 @@ func TestUIAPIBackupPruneDuplicateCookiesAndMountHelper(t *testing.T) {
 		t.Errorf("8 fake cookies + valid = %d, Kman-Session=%q, want 401 ended", w.Code, w.Header().Get("Kman-Session"))
 	}
 }
+
+func TestUIAPIDemoLoginEndpoint(t *testing.T) {
+	in := newUIInstall(t, testOrigin, false)
+	// Non-demo install refuses POST /ui/api/auth/demo with 404.
+	if w := in.req("POST", testOrigin+"/ui/api/auth/demo", "", map[string]string{"Sec-Fetch-Site": "same-origin"}); w.Code != http.StatusNotFound {
+		t.Fatalf("non-demo POST /ui/api/auth/demo = %d, want 404", w.Code)
+	}
+
+	// Demo install enforces CSRF, issues cookie, and returns authenticated demo status.
+	demoSvc := admin.New(admin.Options{
+		Store: in.db,
+		Now:   in.clock,
+		Demo:  true,
+	})
+	origin, err := dashboard.ParseOrigin(testOrigin, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	demoUI := dashboard.New(origin, demoSvc, dashboard.Options{
+		Now:      in.clock,
+		Demo:     &dashboard.Demo{ConfigDir: t.TempDir()},
+		ReactSPA: true,
+	})
+	t.Cleanup(demoUI.Close)
+	h := demoUI.Wrap(http.NotFoundHandler())
+
+	// Cross-site attempt is refused with 403.
+	rCross := httptest.NewRequest("POST", testOrigin+"/ui/api/auth/demo", nil)
+	rCross.Header.Set("Sec-Fetch-Site", "cross-site")
+	wCross := httptest.NewRecorder()
+	h.ServeHTTP(wCross, rCross)
+	if wCross.Code != http.StatusForbidden {
+		t.Fatalf("cross-site demo login = %d, want 403", wCross.Code)
+	}
+
+	// Same-origin succeeds with Clear-Site-Data and session cookie.
+	rOK := httptest.NewRequest("POST", testOrigin+"/ui/api/auth/demo", nil)
+	rOK.Header.Set("Sec-Fetch-Site", "same-origin")
+	rOK.Header.Set("Origin", testOrigin)
+	wOK := httptest.NewRecorder()
+	h.ServeHTTP(wOK, rOK)
+	if wOK.Code != http.StatusOK || wOK.Header().Get("Clear-Site-Data") != `"cache", "storage"` {
+		t.Fatalf("demo login = %d CSD=%q %s", wOK.Code, wOK.Header().Get("Clear-Site-Data"), wOK.Body.String())
+	}
+	cs := wOK.Result().Cookies()
+	if len(cs) != 1 || cs[0].Value == "" {
+		t.Fatalf("demo login cookies = %+v", cs)
+	}
+
+	rStatus := httptest.NewRequest("GET", testOrigin+"/ui/api/auth/status", nil)
+	rStatus.AddCookie(cs[0])
+	wStatus := httptest.NewRecorder()
+	h.ServeHTTP(wStatus, rStatus)
+	var st struct {
+		Authenticated bool `json:"authenticated"`
+		Demo          bool `json:"demo"`
+	}
+	_ = json.Unmarshal(wStatus.Body.Bytes(), &st)
+	if !st.Authenticated || !st.Demo {
+		t.Fatalf("demo status after login = %+v (%s)", st, wStatus.Body.String())
+	}
+}

@@ -54,6 +54,7 @@ type browserAuthAdmin interface {
 	CheckSetupToken(context.Context, string) (admin.SetupToken, error)
 	CompleteSetup(context.Context, string, string, string, string) (admin.CreatedBrowserSession, error)
 	LoginWithPassword(context.Context, string, bool, string, string) (admin.CreatedBrowserSession, error)
+	CreateDemoSession(context.Context, string, string) (admin.CreatedBrowserSession, error)
 	CheckBrowserSession(context.Context, []string, string) (admin.BrowserSession, error)
 	PeekBrowserSession(context.Context, []string, string) (admin.BrowserSession, error)
 	LogoutBrowserSession(context.Context, admin.BrowserSession) error

@@ -18,6 +18,7 @@ var helpGroups = []struct {
 	{"Setup", [][2]string{
 		{"init", "set up an install: config, master key, data directory and your admin token"},
 		{"serve", "run the proxy and the admin API"},
+		{"service", "install, uninstall, start, stop or inspect kman as an OS background service"},
 		{"demo", "try kman on a throwaway install with fake traffic and leaks to answer"},
 		{"upstream", "add, list, show, update or remove the upstreams kman forwards to"},
 		{"credential", "add, update or remove the real upstream credentials kman holds"},
@@ -45,6 +46,7 @@ var helpGroups = []struct {
 		{"settings", "get or set the install's settings"},
 		{"price", "list the price table, and set, remove or import price overrides"},
 		{"admin-token", "create, list, rotate or revoke admin tokens"},
+		{"reset-password", "mint a one-time browser link to reset the operator password"},
 		{"backup", "write a consistent copy of the database while kman runs"},
 		{"restore", "replace the database with a backup, with the server stopped"},
 		{"prune", "delete old events, usage and alerts"},
@@ -71,7 +73,7 @@ func writeHelp(w io.Writer) {
 		}
 	}
 	fmt.Fprint(w, "\nkman <command> --help says what a command takes.\n"+
-		"kman on its own shows the state of this install and, at a terminal, opens the dashboard. kman --no-open leaves it closed.\n")
+		"kman on its own initializes if needed, runs the server in the foreground, and opens the dashboard (or opens it if already running). kman --no-open leaves the browser closed.\n")
 }
 
 // parseFlags parses a command's flags. A request for help prints it and is not
@@ -95,7 +97,9 @@ func parseFlags(fs *flag.FlagSet, args []string, usage, what string, s *sys) (ok
 // usage of the commands main runs itself use them.
 var offlineSummaries = map[string]string{
 	"init":    "set up an install: the config, the master key, the data directory and the owner admin token",
-	"serve":   "run the proxy and the admin API",
+	"serve":          "run the proxy and the admin API",
+	"service":        "install, uninstall, start, stop or inspect kman as an OS background service",
+	"reset-password": "mint a one-time browser link to reset the operator password",
 	"keygen":  "print a new master key and store nothing",
 	"rekey":   "replace the master key and the data key, with the server stopped",
 	"restore": "replace the database with a backup, with the server stopped",

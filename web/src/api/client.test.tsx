@@ -313,4 +313,55 @@ describe("AuthProvider inline overlays preserve form state and retry", () => {
     });
     expect(screen.getByLabelText(/draft value/i)).toHaveValue("new-secret-passphrase");
   });
+
+  it("auto-authenticates demo sessions when demo mode is active", async () => {
+    function DemoProbe() {
+      const { loading, authenticated, demo, session } = useAuth();
+      if (loading) return <div>loading</div>;
+      return (
+        <div data-testid="demo-state">
+          {String(authenticated)}:{String(demo)}:{session?.id ?? "none"}
+        </div>
+      );
+    }
+
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/ui/api/auth/status") {
+        return new Response(
+          JSON.stringify({ needs_setup: false, authenticated: false, demo: true }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/ui/api/auth/demo" && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            session: {
+              id: "ds_demo",
+              created_at: "2026-12-01T00:00:00Z",
+              last_used_at: "2026-12-01T00:00:00Z",
+              idle_until: "2026-12-01T12:00:00Z",
+              expires_at: "2026-12-08T00:00:00Z",
+              remembered: false,
+              client: "Chrome",
+              client_ip: "127.0.0.1",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthProvider fetchFn={fetchFn as typeof fetch} disableSSE>
+          <DemoProbe />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("demo-state")).toHaveTextContent("true:true:ds_demo");
+  });
 });
