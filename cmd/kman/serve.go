@@ -428,7 +428,6 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		}
 	}
 	dashboardReady.Store(true)
-	log.Info("kman is running")
 	if dash.addr != "" {
 		if setupURL != "" {
 			log.Info("dashboard setup required", "url", setupURL)
@@ -436,6 +435,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			log.Info("dashboard ready", "url", dashboardURL+"/ui/")
 		}
 	}
+	log.Info("kman is running")
 	readyCtx, stopReady := context.WithCancel(ctx)
 	defer stopReady()
 	readyDone := make(chan struct{})

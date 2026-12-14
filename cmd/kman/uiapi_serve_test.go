@@ -254,9 +254,13 @@ func TestServeSetupTokenAndSPAWithoutToggle(t *testing.T) {
 
 	dialAddr, logs1, stop1 := startServe()
 	setupRe := regexp.MustCompile(`msg="dashboard setup required" url=(http://kman\.localhost:\d+/ui/setup/(\S+))`)
-	m := setupRe.FindStringSubmatch(logs1.String())
+	out1 := logs1.String()
+	m := setupRe.FindStringSubmatch(out1)
 	if m == nil {
-		t.Fatalf("expected setup URL in logs, got:\n%s", logs1.String())
+		t.Fatalf("expected setup URL in logs, got:\n%s", out1)
+	}
+	if strings.Index(out1, `msg="dashboard setup required"`) > strings.Index(out1, `msg="kman is running"`) {
+		t.Fatalf("expected dashboard setup URL to be logged before kman is running:\n%s", out1)
 	}
 	setupURL, setupTok := m[1], m[2]
 	parsed, _ := url.Parse(setupURL)
@@ -321,5 +325,8 @@ func TestServeSetupTokenAndSPAWithoutToggle(t *testing.T) {
 	out2 := logs2.String()
 	if strings.Contains(out2, `dashboard setup required`) || !strings.Contains(out2, `msg="dashboard ready"`) {
 		t.Fatalf("restarted serve logs:\n%s", out2)
+	}
+	if strings.Index(out2, `msg="dashboard ready"`) > strings.Index(out2, `msg="kman is running"`) {
+		t.Fatalf("expected dashboard ready URL to be logged before kman is running:\n%s", out2)
 	}
 }
