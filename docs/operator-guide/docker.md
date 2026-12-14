@@ -1,80 +1,57 @@
-# Run kman with Docker Compose
+# Docker and Compose
 
-The image is `ghcr.io/kiranscript/kman`: distroless, running as UID 65532, for linux/amd64 and linux/arm64. [Verify it](../verify.md) before you run it.
+Multi-arch container images (`linux/amd64`, `linux/arm64`) ship on GHCR with the release binary (`distroless/static-debian12:nonroot`, user `65532`). Signatures and provenance attestations verify via `cosign` or `gh` ([Verify a kman release](../verify.md)).
 
-The Compose example is [`examples/compose/compose.yaml`](../../examples/compose/compose.yaml). It:
+## Compose quickstart
 
-- mounts the master key as a secret, and points `KMAN_MASTER_KEY_FILE` at it, so the key never lands on the volume;
-- keeps kman's config and data directories on the `kman` volume;
-- runs with a read-only root filesystem, no capabilities, and `no-new-privileges`;
-- publishes the proxy on host `127.0.0.1:8080` and admin on host `127.0.0.1:8081` only.
-
-## Set up
-
-In an empty directory, download the example:
+[`examples/compose/compose.yaml`](../../examples/compose/compose.yaml) runs headless `kman serve` behind a mounted master key secret, persisting state on a named volume (`kman-data`) and listening on `8080` (proxy) and `8081` (admin/dashboard):
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/kiranscript/kman/main/examples/compose/compose.yaml
 ```
 
-Then make a master key, set kman up, and start it. CI runs these exact commands against every change to the image or the example.
+Generate the master key on the host, then start the stack:
 
 <!-- compose:begin -->
 
 ```sh
 docker run --rm ghcr.io/kiranscript/kman keygen > master.key
-docker compose run --rm kman init
 docker compose up -d
 ```
 
 <!-- compose:end -->
 
-`kman init` prints the `owner` admin token to your terminal once. In a container kman never saves it, and it is not in `docker compose logs`. Keep it somewhere safe.
+Read the one-time browser onboarding link from logs (`docker compose logs kman`), open `http://kman.localhost:8081/ui/setup/...` (port-forward `8081` over SSH when running on a remote host; see [Dashboard](dashboard.md)), and complete the setup wizard in your browser.
 
-## Run kman commands against the container
+`master.key` stays on the host beside `compose.yaml` (`0444` inside the container as a Docker secret, outside `/data`). Keep an offline backup of `master.key`; do not delete it.
 
-The admin API is published on host `127.0.0.1:8081`, so a `kman` installed on the host (see [Install](install.md)) manages the container. Tell it where the API is and which token to use:
+## Auto-initialization in containers
 
-```sh
-export KMAN_ADMIN_URL=http://127.0.0.1:8081
-export KMAN_ADMIN_TOKEN=kma_…          # the token init printed
-kman upstream add openai --preset openai
-kman key create my-app --upstream openai
-```
+Inside a container, `kman serve` never creates an ephemeral master key on container-local storage (since losing the container would wipe the key). Supply the key in one of two ways:
 
-**Plain `kman` with no arguments can mislead you here.** Its status summary looks for an install in the *host's* config directory, and the config of a container lives in the volume. Without a token or URL in the environment it says `kman is not initialised: there is no install in ~/.config/kman` and suggests `kman init`, which is not what you want. With `KMAN_ADMIN_URL` and `KMAN_ADMIN_TOKEN` set, as above, it asks the running server and gives the right answer. (Don't run `kman init` on the host to "fix" it: that makes a second, separate install.) The same goes for a [systemd](systemd.md) install.
+- **Mounted file (`KMAN_MASTER_KEY_FILE`):** recommended (as in `compose.yaml`), mounted outside `/data`.
+- **Environment variable (`KMAN_MASTER_KEY`):** supported for managed container orchestrators where file secrets are unavailable (note orchestrator inspection APIs can expose process environment variables).
 
-The proxy is published on `http://127.0.0.1:8080`, so an app on the host uses `OPENAI_BASE_URL=http://127.0.0.1:8080/v1`. CI runs the commands in the Set up block above against the image and the example; it does not run the sections after it.
+Both auto-initialize `/data/kman.db` and `kman.yaml` automatically on first boot. Set `allow_plain_http: true` (or `KMAN_ALLOW_PLAIN_HTTP=1`) when terminating TLS in front of the admin listener inside a private Docker bridge network, and configure `dashboard.url` and `trusted_proxies` / `dashboard.trusted_proxies` when behind Caddy or nginx ([TLS and reverse proxies](tls.md)).
 
-**Back up `master.key` apart from the volume.** The volume holds only ciphertext, and without the key nothing in it can be decrypted. On a shared host, make the key readable by the container's user only: `sudo chown 65532:65532 master.key && sudo chmod 0400 master.key`.
+## Backups and automation
 
-## What the example sets, and why
-
-- **Listeners.** Inside the container kman has to listen on every interface for a published port to reach it. The Compose file says so explicitly (`KMAN_PROXY_LISTEN`, `KMAN_ADMIN_LISTEN` and `KMAN_ALLOW_PLAIN_HTTP`), and `kman init` writes those choices to `kman.yaml`. The port mappings are what keep kman off the network: both publish on `127.0.0.1` only. To reach the proxy from other machines, put a TLS reverse proxy in front of it rather than publishing `8080` more widely.
-- **The volume** is mounted on `/home/nonroot`, the image's home directory, which holds kman's default config directory (`~/.config/kman`) and data directory (`~/.local/share/kman`). Docker gives a new named volume the owner of the directory it is mounted on, which here is UID 65532.
-- **`/tmp`** is a tmpfs, for SQLite's temporary files on a read-only root.
-
-## Replace the master key
-
-`kman rekey` needs the server stopped. In a container it never makes a key, so make the new one on the host and mount it for the one run:
+Use the [dashboard](dashboard.md) **Maintenance** page or an admin token (`kma_…`) against `http://127.0.0.1:8081/admin/v1`:
 
 ```sh
-docker compose stop kman
-docker run --rm ghcr.io/kiranscript/kman keygen > master.key.next
-docker compose run --rm -v "$PWD/master.key.next:/next.key:ro" kman rekey --new-key-file /next.key
-mv master.key.next master.key
-docker compose up -d
+curl -sfS -X POST http://127.0.0.1:8081/admin/v1/backup \
+  -H "Authorization: Bearer $KMAN_ADMIN_TOKEN" \
+  -o kman-backup.db
 ```
-
-The new key must be readable by the container's user. Copies of the volume made before the rekey open only with the old key, so keep that key for as long as you keep them, and if it leaked, destroy them both and replace the real credentials at their providers: see [Upgrade, rekey and old copies](upgrade.md#replace-the-master-key).
 
 ## Upgrade
 
-Set `KMAN_VERSION` to pin a release (such as `KMAN_VERSION=0.3.1`); without it the example runs `latest`. Then:
+Pull the new tag and recreate the container; startup runs any forward schema migration automatically after taking a `kman.db.pre-<NNNN>` snapshot inside `/data`:
 
 ```sh
-docker compose pull
-docker compose up -d
+docker compose pull && docker compose up -d
 ```
 
-When the new version has to migrate the database, kman first copies it to `kman.db.pre-<NNNN>` in the volume (`NNNN` is the schema version it migrates to, and the last two copies are kept). See [Upgrade](upgrade.md#what-a-new-version-does-at-startup). To **back up**, stop the container (`docker compose stop kman`) and copy the volume's contents, keeping `master.key` somewhere else.
+## Replace the master key
+
+When `master.key` is mounted read-only (`/run/secrets/master_key`), generate a replacement key on the host (`docker run --rm ghcr.io/kiranscript/kman keygen > master.key.next`), mount it writable at `/config/master.key` (or copy it over a writable key file location), run **Maintenance → Rekey master key** (or `POST /ui/api/system/rekey`), and restart with the new `master.key` secret mounted (see [Old copies keep the old key](upgrade.md#replace-the-master-key)).

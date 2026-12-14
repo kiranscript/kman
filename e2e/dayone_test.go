@@ -3,8 +3,12 @@ package e2e_test
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"errors"
+	"io"
+	"mime/multipart"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +19,36 @@ import (
 
 	"github.com/kiranscript/kman/internal/admin"
 )
+
+func uiMultipartRestore(t *testing.T, client *http.Client, origin string, data []byte) (int, []byte) {
+	t.Helper()
+	var mp bytes.Buffer
+	mw := multipart.NewWriter(&mp)
+	part, err := mw.CreateFormFile("file", "kman.backup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, origin+"/ui/api/system/restore", &mp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode, raw
+}
 
 func TestBackupAndRestoreRoundTripThroughTheRealBinary(t *testing.T) {
 	t.Parallel()
@@ -35,16 +69,20 @@ func TestBackupAndRestoreRoundTripThroughTheRealBinary(t *testing.T) {
 	}
 	mode(t, file, 0o600)
 
-	// Something made after the backup, which a restore must take away.
+	// Something made after the backup, which an online restore must roll back.
 	api.mustCreateAdminToken(t, "after-the-backup")
 
-	// The server is still running: restore refuses it.
-	if _, stderr, code := h.run(t, "restore", file); code != 1 || !strings.Contains(stderr, "stop kman serve") {
-		t.Fatalf("restore beside a running server exited %d: %s", code, stderr)
+	uiClient, origin := h.uiDashSession(t, s, defaultTestOperatorPassword)
+	status, restoreRaw := uiMultipartRestore(t, uiClient, origin, raw)
+	if status != http.StatusOK {
+		t.Fatalf("POST /ui/api/system/restore = %d: %s", status, restoreRaw)
 	}
-	stopServer(t, s)
-	h.mustRun(t, "restore", file)
+	var restored admin.RestoreResult
+	if err := json.Unmarshal(restoreRaw, &restored); err != nil || !restored.OK {
+		t.Fatalf("restore response = %+v (%v): %s", restored, err, restoreRaw)
+	}
 
+	stopServer(t, s)
 	restarted := h.serve(t)
 	api = h.adminClient(t, restarted)
 	if got := api.mustGetUpstream(t, "openai"); len(got.Credentials) != 1 || got.Credentials[0].Last4 != "WXYZ" {
@@ -59,9 +97,9 @@ func TestBackupAndRestoreRoundTripThroughTheRealBinary(t *testing.T) {
 	}
 	audit := api.mustListAudit(t, admin.AuditQuery{})
 	if !slices.ContainsFunc(audit.Entries, func(e admin.AuditEntry) bool {
-		return e.Actor == "system:restore" && e.Action == "data.restore"
+		return e.Actor == "operator" && e.Action == "data.restore"
 	}) {
-		t.Errorf("audit lacks system:restore / data.restore: %+v", audit.Entries)
+		t.Errorf("audit lacks data.restore: %+v", audit.Entries)
 	}
 }
 
@@ -71,15 +109,20 @@ func TestRestoreWithTheWrongMasterKeyChangesNothing(t *testing.T) {
 	api.mustAddOpenAI(t, sentinel)
 	file := filepath.Join(t.TempDir(), "kman.backup")
 	api.mustBackupToFile(t, file)
-	stopServer(t, s)
-	// A rekey after the backup: the backup needs the key from before it.
-	h.mustRun(t, "rekey")
-	_, stderr, code := h.run(t, "restore", file)
-	if code != 1 || !strings.Contains(stderr, "does not open this backup") {
-		t.Fatalf("restore with the new key exited %d: %s", code, stderr)
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
 	}
-	restarted := h.serve(t) // the install is as the rekey left it
-	api = h.adminClient(t, restarted)
+
+	// Rekey after the backup: the backup needs the key from before it.
+	uiClient, origin := h.uiDashSession(t, s, defaultTestOperatorPassword)
+	if status, body := uiJSONPost(t, uiClient, origin, "/ui/api/system/rekey", "{}"); status != http.StatusOK {
+		t.Fatalf("POST /ui/api/system/rekey = %d: %s", status, body)
+	}
+	status, restoreRaw := uiMultipartRestore(t, uiClient, origin, raw)
+	if status == http.StatusOK || !strings.Contains(string(restoreRaw), "does not open this backup") {
+		t.Fatalf("restore with the new key = %d: %s", status, restoreRaw)
+	}
 	if got := api.mustGetUpstream(t, "openai"); len(got.Credentials) != 1 {
 		t.Errorf("after the refusal, GetUpstream(openai) = %+v", got)
 	}

@@ -6,11 +6,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // The planted-secrets session of the v0.1.0 security review (docs/security-review-v0.1.0.md,
@@ -105,17 +109,10 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 	run := func(args ...string) string {
 		t.Helper()
 		out, errOut, _ := h.run(t, args...)
-		said.add("kman "+strings.Join(args[:min(len(args), 2)], " "), out+errOut)
-		return out
-	}
-	runIn := func(input string, args ...string) string {
-		t.Helper()
-		out, errOut, _ := h.runWithInput(t, input, args...)
-		said.add("kman "+strings.Join(args[:min(len(args), 2)], " "), out+errOut)
+		said.add("kman "+strings.Join(args, " "), out+errOut)
 		return out
 	}
 
-	// The master key, as init wrote it, and the owner token, as init saved it.
 	masterKeyText, err := os.ReadFile(filepath.Join(h.configDir(), "master.key"))
 	if err != nil {
 		t.Fatal(err)
@@ -125,34 +122,59 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 	if err != nil || len(raw) != 32 {
 		t.Fatalf("the master key is not 32 bytes of base64: %v", err)
 	}
-	ownerToken := h.savedToken(t)
 
 	s := h.serve(t)
-	h.login(t, s)
+	const plantedDashPassword = "planted-dash-password-Qx9Wm2Lp7Kr4"
+	dashClient, dashOrigin := h.uiDashSession(t, s, plantedDashPassword)
+	ownerToken := h.mintAdminTokenFromSession(t, dashClient, dashOrigin, plantedDashPassword)
+	api := h.adminClient(t, s)
 	host, port := splitHostPort(t, up.srv.Listener.Addr().String())
-
-	// Credentials: one bearer, one Basic.
-	runIn(plantedCredential+"\n", "upstream", "add", "mock", "--host", host, "--port", port, "--no-tls", "--path", "* /**")
-	runIn(plantedBasicUser+":"+plantedBasicPass+"\n", "upstream", "add", "basic", "--host", host, "--port", port, "--no-tls", "--path", "* /**", "--basic")
+	portNum, _ := strconv.Atoi(port)
 	dh, dp := splitHostPort(t, downAddr)
-	runIn(plantedCredential+"\n", "upstream", "add", "down", "--host", dh, "--port", dp, "--no-tls", "--path", "* /**", "--credential-name", "down-cred")
+	downPortNum, _ := strconv.Atoi(dp)
+
+	// Credentials: bearer and Basic via Admin API.
+	if _, err := api.AddUpstream(t.Context(), admin.AddUpstreamRequest{
+		Name: "mock",
+		UpstreamSettings: admin.UpstreamSettings{
+			Host: ptr(host), Port: ptr(portNum), TLS: ptr(false), Paths: ptr([]string{"* /**"}),
+		},
+		Credential: &admin.NewCredential{Name: "main", Secret: admin.Secret(plantedCredential)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.AddUpstream(t.Context(), admin.AddUpstreamRequest{
+		Name: "basic",
+		UpstreamSettings: admin.UpstreamSettings{
+			Host: ptr(host), Port: ptr(portNum), TLS: ptr(false), Paths: ptr([]string{"* /**"}),
+			Auth: &admin.Auth{Style: "basic"},
+		},
+		Credential: &admin.NewCredential{Name: "basic", Secret: admin.Secret(plantedBasicUser + ":" + plantedBasicPass)},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.AddUpstream(t.Context(), admin.AddUpstreamRequest{
+		Name: "down",
+		UpstreamSettings: admin.UpstreamSettings{
+			Host: ptr(dh), Port: ptr(downPortNum), TLS: ptr(false), Paths: ptr([]string{"* /**"}),
+		},
+		Credential: &admin.NewCredential{Name: "down-cred", Secret: admin.Secret(plantedCredential)},
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	// Virtual keys and admin tokens, each shown once, at creation.
-	vk1 := h.createKey(t, "app-one", "mock")
-	vk2 := h.createKey(t, "app-two", "basic")
-	vk3 := h.createKey(t, "app-down", "down")
-	var created struct{ Secret string }
-	shown, _ := h.mustRun(t, "admin-token", "create", "ci", "--json")
-	if err := json.Unmarshal([]byte(shown), &created); err != nil || created.Secret == "" {
-		t.Fatalf("admin-token create: %v", err)
+	k1 := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "app-one", Upstream: "mock"})
+	k2 := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "app-two", Upstream: "basic"})
+	k3 := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "app-down", Upstream: "down"})
+	vk1, vk2, vk3 := string(k1.Secret), string(k2.Secret), string(k3.Secret)
+	ciCreated := api.mustCreateAdminToken(t, "ci")
+	ci1 := ciCreated.Secret
+	ciRotated, err := api.RotateAdminToken(t.Context(), admin.AdminTokenName{Name: "ci"})
+	if err != nil {
+		t.Fatalf("RotateAdminToken: %v", err)
 	}
-	ci1 := created.Secret
-	created.Secret = ""
-	shown, _ = h.mustRun(t, "admin-token", "rotate", "ci", "--json")
-	if err := json.Unmarshal([]byte(shown), &created); err != nil || created.Secret == "" {
-		t.Fatalf("admin-token rotate: %v", err)
-	}
-	ci2 := created.Secret
+	ci2 := ciRotated.Secret
 
 	// Traffic: good requests, an upstream's refusal, a key that does not exist,
 	// a forged key, a request that must fail, and an upstream that is down.
@@ -173,9 +195,6 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 		resp, body := sendThrough(t, s, c.method, c.path, rd, http.Header{"Authorization": {"Bearer " + c.key}})
 		said.add("proxy response to "+c.method+" "+c.path+" ("+resp.Status+")", resp.Header.Get("X-Kman-Error")+"\n"+headerText(resp.Header)+body)
 	}
-	// What an app puts in its User-Agent. The first, a good request, is forwarded as
-	// the app sent it, as the User-Agent always was; the others carry a key and are
-	// refused before they reach the upstream.
 	for _, c := range []struct{ key, ua string }{
 		{vk1, "planted-app/1.4.2 (" + plantedUserAgent + "; ops@planted.example)"},
 		{badKey, vk1},
@@ -185,41 +204,46 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 		resp, body := sendThrough(t, s, "GET", "/v1/things", nil, http.Header{"Authorization": {"Bearer " + c.key}, "User-Agent": {c.ua}})
 		said.add("proxy response to a request with a User-Agent ("+resp.Status+")", headerText(resp.Header)+body)
 	}
-	// The key in every other place an SDK might put it.
 	for name, v := range map[string]string{"X-Api-Key": vk1, "Api-Key": vk1, "X-Goog-Api-Key": vk1, "X-Postmark-Server-Token": vk1} {
 		resp, body := sendThrough(t, s, "GET", "/v1/other", nil, http.Header{name: {v}})
 		said.add("proxy response ("+name+")", headerText(resp.Header)+body)
 	}
 
-	// Every read the CLI has, in both forms, and every GET of the admin API.
-	for _, args := range [][]string{
-		{"upstream", "list"}, {"upstream", "list", "--json"}, {"upstream", "show", "mock", "--json"}, {"upstream", "show", "basic"},
-		{"key", "list"}, {"key", "list", "--json"}, {"key", "show", "app-one"}, {"key", "show", "app-one", "--json"},
-		{"admin-token", "list"}, {"admin-token", "list", "--json"}, {"settings", "get", "--json"},
-		{"price", "list", "--json"}, {"events", "--json", "--limit", "100"}, {"events", "--limit", "100"}, {"key", "places", "app-one", "--json"}, {"key", "places", "app-one"}, {"audit", "--json"}, {"audit", "export"}, {"audit", "--latest"}, {},
-	} {
-		run(args...)
+	// Minimal CLI commands and Admin API GETs must never leak secrets.
+	run("version")
+	h.with("KMAN_ADMIN_URL=http://"+s.admin).run(t)
+	_, err = api.AddCredential(t.Context(), admin.AddCredentialRequest{Name: "Bad Name", Upstream: "mock", Secret: admin.Secret(plantedCredential)})
+	if err != nil {
+		said.add("admin API error bad cred name", err.Error())
 	}
-	// Failures print errors: make some that mention secrets' neighbours.
-	runIn(plantedCredential+"\n", "credential", "add", "Bad Name", "--upstream", "mock")
-	runIn(plantedCredential+"\n", "credential", "add", "second", "--upstream", "nowhere")
-	runIn("not-a-token\n", "login", "--admin-url", "http://"+s.admin)
-	runIn(ownerToken+"\n", "login", "--admin-url", "http://"+s.admin)
-	runIn(plantedCredential+"\n", "credential", "update", "second", "--secret")
+	_, err = api.AddCredential(t.Context(), admin.AddCredentialRequest{Name: "second", Upstream: "nowhere", Secret: admin.Secret(plantedCredential)})
+	if err != nil {
+		said.add("admin API error missing upstream", err.Error())
+	}
 	adminGETs := adminGetAll(t, s, ownerToken)
 	for from, body := range adminGETs {
 		said.add("admin API "+from, body)
 	}
-	run("key", "revoke", "app-two")
-	run("key", "disable", "app-down")
-	run("settings", "set", "default_key_ttl_seconds=86400")
+	if _, err := api.RevokeKey(t.Context(), admin.ContainKeyRequest{ID: k2.Key.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.DisableKey(t.Context(), admin.ContainKeyRequest{ID: k3.Key.ID}); err != nil {
+		t.Fatal(err)
+	}
+	api.mustUpdateSettings(t, admin.SettingsUpdate{DefaultKeyTTLSeconds: ptr(int64(86400))})
 
-	// The dashboard UI API, signed in via browser setup and inspected across its read endpoints.
-	const plantedDashPassword = "planted-dash-password-Qx9Wm2Lp7Kr4"
-	setupURL, setupTok := waitSetupURL(t, s)
-	dashOrigin := setupURL.Scheme + "://" + setupURL.Host
-	dashClient := uiClientFor(s.admin)
-	dashCookie := uiCompleteSetup(t, dashClient, dashOrigin, setupTok, plantedDashPassword)
+	// The dashboard UI API, inspected across its read endpoints.
+	// Ensure a fresh session cookie is also included in the planted secret sweep.
+	dashOriginURL, err := url.Parse(dashOrigin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dashCookieVal := ""
+	for _, c := range dashClient.Jar.Cookies(dashOriginURL) {
+		if strings.HasPrefix(c.Name, "kman_session_") || strings.HasPrefix(c.Name, "__Host-kman_session_") {
+			dashCookieVal = c.Value
+		}
+	}
 	for _, p := range []string{"/ui/api/auth/status", "/ui/api/auth/sessions", "/ui/api/system/status",
 		"/ui/api/v1/keys", "/ui/api/v1/upstreams", "/ui/api/v1/admin-tokens", "/ui/api/v1/audit?limit=1000", "/ui/api/v1/events?limit=100"} {
 		resp, err := dashClient.Get(dashOrigin + p)
@@ -235,7 +259,7 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 	}
 	dashboardPlanted := []planted{
 		{name: "dashboard password", secret: plantedDashPassword},
-		{name: "dashboard session cookie", secret: dashCookie.Value},
+		{name: "dashboard session cookie", secret: dashCookieVal},
 	}
 
 	stopServer(t, s)
@@ -246,7 +270,6 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 	envKeyHome := h.with("KMAN_MASTER_KEY=" + masterKey)
 	envKeyHome.editConfig(t, "key_source: file", "key_source: env")
 	again := envKeyHome.serve(t)
-	envKeyHome.login(t, again)
 	stopServer(t, again)
 	said.add("kman serve log, key from the environment", again.logs.String())
 
@@ -294,8 +317,8 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(files) < 4 {
-		t.Fatalf("expected the database, the config, the key and the credentials file: %v", keysOf(files))
+	if len(files) < 3 {
+		t.Fatalf("expected the database, the config and the key: %v", keysOf(files))
 	}
 	for path, text := range files {
 		said.add("file "+strings.TrimPrefix(path, h.root+string(filepath.Separator)), text)
@@ -308,7 +331,7 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 		{name: "virtual key app-one", secret: vk1, fragments: []string{secretBody(vk1)}},
 		{name: "virtual key app-two", secret: vk2, fragments: []string{secretBody(vk2)}},
 		{name: "virtual key app-down", secret: vk3, fragments: []string{secretBody(vk3)}},
-		{name: "owner admin token", secret: ownerToken, fragments: []string{secretBody(ownerToken)}, allowedIn: []string{"credentials.json"}},
+		{name: "owner admin token", secret: ownerToken, fragments: []string{secretBody(ownerToken)}},
 		{name: "admin token ci (before rotation)", secret: ci1, fragments: []string{secretBody(ci1)}},
 		{name: "admin token ci (after rotation)", secret: ci2, fragments: []string{secretBody(ci2)}},
 		{name: "master key", secret: masterKey, fragments: []string{masterKey[:40]}, allowedIn: []string{"master.key"}},

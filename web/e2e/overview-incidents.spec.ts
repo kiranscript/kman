@@ -137,7 +137,8 @@ test("Overview charts/warnings and full end-to-end leak response workflow with l
     await page.getByTestId("overview-requests-chart").locator("svg.recharts-surface").hover();
     await page.getByRole("button", { name: /30 days \(daily\)/i }).click();
 
-    // 2. Configure trusted proxy and create upstream + keys + canary via Admin API.
+    // 2. Mint owner admin token, configure trusted proxy, and create upstream + keys + canary via Admin API.
+    await kman.mintOwnerToken(TEST_PASSWORD);
     await adminAPI(kman.adminURL, kman.ownerToken, "PATCH", "/admin/v1/settings", {
       trusted_proxies: ["127.0.0.1"],
     });

@@ -35,6 +35,7 @@ files=$(git grep -lI -F \
 	-e "$old_owner/homebrew-tap" \
 	-e "$old_owner/tap/" \
 	-e "$old_owner/scoop-bucket" \
+	-e "scoop bucket add $old_owner " \
 	-e "$old_owner.$old_name" \
 	-e "Publisher: $old_owner" \
 	-e "PublisherUrl: https://github.com/$old_owner" || true)
@@ -44,6 +45,7 @@ for f in $files; do
 		-e "s#$old_owner/homebrew-tap#$new_owner/homebrew-tap#g" \
 		-e "s#$old_owner/tap/#$new_owner/tap/#g" \
 		-e "s#$old_owner/scoop-bucket#$new_owner/scoop-bucket#g" \
+		-e "s#scoop bucket add $old_owner #scoop bucket add $new_owner #g" \
 		-e "s#$old_owner\\.$old_name#$new_owner.$new_name#g" \
 		-e "s#Publisher: $old_owner#Publisher: $new_owner#g" \
 		-e "s#PublisherUrl: https://github\\.com/$old_owner#PublisherUrl: https://github.com/$new_owner#g" "$f" >"$tmp"

@@ -6,12 +6,12 @@ import (
 )
 
 // Modules lists the packages SPEC §2 allows directly under internal/: the
-// fifteen modules plus token, a leaf package of token types that anything
+// sixteen modules plus token, a leaf package of token types that anything
 // may import.
 var Modules = []string{
 	"gateway", "profiles", "policy", "limiter", "meter", "pricing",
 	"registry", "vault", "store", "events", "detect", "alerts", "sessions",
-	"admin", "adminapi", "dashboard", "cli",
+	"admin", "adminapi", "dashboard",
 	"token",
 }
 

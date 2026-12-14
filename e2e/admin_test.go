@@ -42,11 +42,18 @@ func TestAnAdminTokenIsCreatedUsedRevokedAndAudited(t *testing.T) {
 		if e.Action == "dashboard.setup_token" && strings.HasPrefix(e.TargetID, "st_") {
 			target = "setup_token/st_*"
 		}
+		if strings.HasPrefix(e.TargetID, "ds_") {
+			target = e.TargetKind + "/ds_*"
+		}
 		got = append(got, e.Actor+" "+e.Action+" "+target)
 	}
 	want := []string{
-		"system:init admin_token.create admin_token/owner",
 		"system:setup dashboard.setup_token setup_token/st_*",
+		"system:setup dashboard.setup_token setup_token/st_*",
+		"operator dashboard.setup_complete operator/operator",
+		"operator dashboard.step_up dashboard_session/ds_*",
+		"operator admin_token.create admin_token/owner",
+		"operator dashboard.logout dashboard_session/ds_*",
 		"owner admin_token.create admin_token/ci",
 		"ci settings.set setting/spend_timezone",
 		"owner admin_token.revoke admin_token/ci",

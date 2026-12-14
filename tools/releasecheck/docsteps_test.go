@@ -53,17 +53,16 @@ func TestTheDockerGuideGivesTheSpecsDockerSteps(t *testing.T) {
 	}
 	want := strings.Join([]string{
 		"docker run --rm ghcr.io/kiranscript/kman keygen > master.key",
-		"docker compose run --rm kman init",
 		"docker compose up -d",
 	}, "\n") + "\n"
 	if got != want {
-		t.Errorf("compose steps = %q, want SPEC §3's %q", got, want)
+		t.Errorf("compose steps = %q, want %q", got, want)
 	}
 }
 
 // The systemd guide's steps set up what the packaged unit expects: the
-// encrypted key where LoadCredentialEncrypted= reads it, and kman.yaml and
-// the data directory where the unit and systemd keep them.
+// encrypted key where LoadCredentialEncrypted= reads it, then starting the unit
+// so serve auto-initializes /var/lib/kman.
 func TestTheSystemdGuideSetsUpWhatTheUnitExpects(t *testing.T) {
 	steps, err := docSteps(t, filepath.Join(root, "docs", "operator-guide", "systemd.md"), "systemd")
 	if err != nil {
@@ -73,8 +72,6 @@ func TestTheSystemdGuideSetsUpWhatTheUnitExpects(t *testing.T) {
 	_, cred, _ := strings.Cut(u.one(t, "Service", "LoadCredentialEncrypted"), ":")
 	for _, want := range []string{
 		"systemd-creds encrypt --name=master.key - " + cred,
-		"-p LoadCredentialEncrypted=master.key:" + cred,
-		"kman init --config-dir /etc/kman --data-dir /var/lib/kman --key-source systemd-creds --no-save-token",
 		"systemctl enable --now kman",
 	} {
 		if !strings.Contains(steps, want) {

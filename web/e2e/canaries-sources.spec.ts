@@ -35,6 +35,7 @@ test("canary keys: create with show-once secret & planting snippet, unnamed disp
   kman,
 }) => {
   await completeOnboardingWithKey(page, kman.setupURL!);
+  await kman.mintOwnerToken(TEST_PASSWORD);
 
   await page.getByRole("link", { name: "Canary Keys" }).click();
   await expect(page.getByRole("heading", { name: "Canary Keys", exact: true })).toBeVisible();

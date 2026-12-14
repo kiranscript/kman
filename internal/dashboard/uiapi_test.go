@@ -280,7 +280,6 @@ func TestUIAPISetupAuthHostCSRFAndStepUp(t *testing.T) {
 		{"GET", "/admin/v1/keys"},
 		{"GET", "/admin/v1/whoami"},
 		{"GET", "/admin/v1/settings"},
-		{"POST", "/admin/v1/dashboard/login-links"},
 	} {
 		wAdm := in.req(tc.method, testOrigin+tc.path, "", nil, sessionCookie)
 		if wAdm.Code != http.StatusUnauthorized {

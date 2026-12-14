@@ -6,7 +6,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 
 ## Using it
 
-- Every request, except the OpenAPI document, carries `Authorization: Bearer kma_…`, an [admin token](../cli.md#kman-admin-token-create). A cookie is never accepted.
+- Every request, except the OpenAPI document, carries `Authorization: Bearer kma_…`, an admin token created in the dashboard (**Settings → Admin tokens**) or via `POST /admin/v1/admin-tokens`. A cookie is never accepted.
 - Request and response bodies are JSON. A request body with a field the API does not know is refused.
 - An error is `{"error": {"code": …, "message": …}}` with one of the codes in [Error](#error), and the HTTP status that goes with it (400 `invalid`, 401 `unauthorized`, 404 `not_found`, 409 `conflict`, 500 `internal`).
 - Every response carries `Cache-Control: no-store`.
@@ -36,7 +36,6 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `DELETE /admin/v1/credentials/{ref}` | Delete a credential and wipe its secret; refused while a virtual key that is not revoked depends on it |
 | `PATCH /admin/v1/credentials/{ref}` | Rename a credential or replace its secret |
 | `POST /admin/v1/credentials/{ref}/compromise` | Replace a leaked credential's secret and rotate every virtual key on it, with no grace, in one step; the new key secrets are returned only this once |
-| `POST /admin/v1/dashboard/login-links` | Mint a single-use dashboard sign-in link, valid for 60 seconds; audited |
 | `GET /admin/v1/events` | List stored events, newest first: which key, from where, by what client, what operation, the status and any refusal code, never content; filtered by key, kind, refusal code and time, and paged. A client address is left out unless the expose_client_addresses setting is on |
 | `GET /admin/v1/events/stream` | Follow new events as they happen, as server-sent events, with the filters of the list. A client that cannot keep up loses events and is told how many |
 | `GET /admin/v1/exposure` | List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with the command that fixes it |
@@ -264,14 +263,6 @@ Replace a leaked credential's secret and rotate every virtual key on it, with no
 Request body: [CompromiseCredentialRequest](#compromisecredentialrequest).
 
 Response 200: [CompromisedCredential](#compromisedcredential).
-
-### `POST /admin/v1/dashboard/login-links`
-
-Mint a single-use dashboard sign-in link, valid for 60 seconds; audited. Operation id `createDashboardLoginLink`.
-
-Request body: [CreateDashboardLoginLinkRequest](#createdashboardloginlinkrequest).
-
-Response 201: [DashboardLoginLink](#dashboardloginlink).
 
 ### `GET /admin/v1/events`
 
@@ -915,12 +906,6 @@ Response 200: [Whoami](#whoami).
 | `tags` | list of string | no | At most 32 labels of a-z, 0-9, '.', '_', ':' and '-'. |
 | `var` | string | no | The variable the snippet sets, such as OPENAI_API_KEY (the default). A thief finds a key by the name it is under. |
 
-### `CreateDashboardLoginLinkRequest`
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `next` | string | no | A return path under /ui/. An invalid path returns to /ui/. |
-
 ### `CreateKeyRequest`
 
 | Field | Type | Required | Description |
@@ -984,13 +969,6 @@ Response 200: [Whoami](#whoami).
 |---|---|---|---|
 | `name` | string | no | A new name. |
 | `secret` | string | no | A new secret, which overwrites the old one. The credential keeps its id, so virtual keys on it are not touched. |
-
-### `DashboardLoginLink`
-
-| Field | Type | Required | Description |
-|---|---|---|---|
-| `listen_port` | string | yes | The dashboard listener port, for an SSH tunnel. |
-| `url` | string | yes | A single-use sign-in URL, valid for 60 seconds. Keep it secret. |
 
 ### `Error`
 
@@ -1706,4 +1684,4 @@ Response 200: [Whoami](#whoami).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `actor` | string | yes | The name of the admin token the request was made with. |
-| `dashboard_served` | boolean | no | This server also serves the dashboard, so kman dashboard can sign in to it. |
+| `dashboard_served` | boolean | no | This server also serves the embedded web dashboard. |

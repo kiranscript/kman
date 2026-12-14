@@ -1,17 +1,18 @@
 # Install kman
 
-kman is one static binary, `kman`, with no runtime to install. Pick the channel that fits the machine. Every release is built by one GitHub Actions workflow from a pushed tag, and you can check where it came from: [Verify a kman release](../verify.md).
+kman is one static binary (`kman` / `kman.exe`) with the web dashboard embedded inside it — no runtime dependencies, no Node, no separate UI service. Every release is built reproducibly by one GitHub Actions workflow from a pushed tag: [Verify a kman release](../verify.md).
 
 | Channel | For | Support |
 |---|---|---|
 | [`install.sh`](#linux-and-macos-installsh) | Linux and macOS | First-class |
-| [Release archive](#a-release-archive-by-hand) | Linux, macOS and Windows | First-class |
-| [Docker image and Compose](docker.md) | A server | First-class |
-| [Homebrew](#homebrew) | macOS and Linux with brew | Best effort |
-| [`.deb` and `.rpm`](systemd.md) | A Linux server run by systemd | Best effort |
-| [`go install`](#go-install) | Developers | Best effort, unsigned |
+| [`install.ps1`](#windows-installps1) | Windows (`amd64` and `arm64`) | First-class |
+| [Release archive](#a-release-archive-by-hand) | Linux, macOS, and Windows | First-class |
+| [Docker image and Compose](docker.md) | Containers and servers | First-class |
+| [Homebrew](#homebrew) | macOS and Linux with Homebrew | Best effort |
+| [Scoop](#scoop-and-winget-windows) and [winget](#scoop-and-winget-windows) | Windows package managers | Best effort |
+| [`.deb` and `.rpm`](systemd.md) | Linux servers run by systemd | Best effort |
 
-Releases cover Linux and macOS on amd64 and arm64, and Windows on amd64. The image is for linux/amd64 and linux/arm64.
+Releases cover Linux, macOS, and Windows on both `amd64` and `arm64`. Docker images ship for `linux/amd64` and `linux/arm64`.
 
 ## Linux and macOS: install.sh
 
@@ -19,58 +20,35 @@ Releases cover Linux and macOS on amd64 and arm64, and Windows on amd64. The ima
 curl -fsSL https://raw.githubusercontent.com/kiranscript/kman/main/install.sh | sh
 ```
 
-It finds the latest stable release, downloads the archive for your OS and CPU, and **checks its SHA-256 against the release's `checksums.txt`**. Then it verifies the release's signature, against the exact identity of the release workflow at that tag:
+It fetches the latest stable release, downloads the archive for your OS and CPU, and **verifies its SHA-256 against `checksums.txt`**. Then it verifies the release signature against the release workflow identity at that tag:
 
-- with `cosign` installed, it verifies the signature on `checksums.txt`;
-- otherwise, with `gh` 2.49 or later, it verifies the archive's build attestation, which needs no `gh auth login`;
-- with neither, it **installs anyway, after a loud warning** that only the checksum was checked, and the checksum comes from the same release as the archive. Install `cosign` or `gh` and run it again, or set `KMAN_REQUIRE_SIGNATURE=1` to make it refuse.
+- with `cosign` installed, it checks the signature on `checksums.txt`;
+- otherwise, with `gh` 2.49 or later, it verifies the archive's GitHub build attestation (no `gh auth login` required);
+- with neither, it installs after printing a warning that only the release checksum was verified. Install `cosign` or `gh` and re-run, or set `KMAN_REQUIRE_SIGNATURE=1` to fail closed.
 
-A failed check stops the install; it never falls through to the next verifier.
-
-`kman` goes to `/usr/local/bin` if you can write there, otherwise to `~/.local/bin`, and the script tells you if that directory is not on your `PATH`. These variables change what it does:
+`kman` is installed into `/usr/local/bin` if writable, or `~/.local/bin` otherwise (and warns if missing from `PATH`). Environment variables:
 
 | Variable | Meaning |
 |---|---|
-| `KMAN_VERSION` | Install this tag (such as `v0.3.1`) instead of the latest stable release. |
-| `KMAN_INSTALL_DIR` | Install here. |
-| `KMAN_REQUIRE_SIGNATURE=1` | Refuse to install unless a signature verified. |
+| `KMAN_VERSION` | Install a specific tag (such as `v0.4.0`) instead of the latest stable release. |
+| `KMAN_INSTALL_DIR` | Target bin directory. |
+| `KMAN_REQUIRE_SIGNATURE=1` | Refuse to install unless `cosign` or `gh` verifies the signature. |
 
-`curl … | sh` trusts GitHub and its TLS for the script itself. To avoid that, download `install.sh` from the tag you want, read it, and run it: [Verify a kman release](../verify.md#what-installsh-checks) says how.
-
-## A release archive, by hand
-
-Download the archive for your machine from the [releases page](https://github.com/kiranscript/kman/releases), together with `checksums.txt`, and [verify them](../verify.md): `kman_<version>_<os>_<arch>.tar.gz` for Linux and macOS, and `kman_<version>_windows_amd64.zip` for Windows. Each holds the `kman` binary (`kman.exe` on Windows), the changelog and the README. Put the binary somewhere on your `PATH`.
-
-### macOS: the quarantine flag
-
-kman is **not code-signed or notarized by Apple**. `install.sh` and Homebrew don't hit this, because `curl` and Homebrew don't mark what they download. A file you download **in a browser** is marked with the `com.apple.quarantine` attribute, and Gatekeeper then refuses to open it ("kman cannot be opened because the developer cannot be verified"). After you have verified the archive, remove the flag from the binary:
-
-```sh
-tar -xzf kman_0.3.1_darwin_arm64.tar.gz
-xattr -d com.apple.quarantine kman
-./kman version
-```
-
-If `xattr` says the attribute is not there, the file is not quarantined, and the problem is something else.
-
-### Windows: the SmartScreen warning
-
-kman is **not code-signed by Microsoft**, so Windows treats a downloaded `kman.exe` as an unknown publisher. After you have verified the zip, the cleanest way through is to unblock it before you unpack it, in PowerShell:
+## Windows: install.ps1
 
 ```powershell
-Unblock-File .\kman_0.3.1_windows_amd64.zip
-Expand-Archive .\kman_0.3.1_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\Programs\kman"
+irm https://raw.githubusercontent.com/kiranscript/kman/main/install.ps1 | iex
 ```
 
-If you unpack it first, the first run shows **"Windows protected your PC"**: choose **More info**, then **Run anyway**. (Or right-click the zip or `kman.exe`, choose **Properties**, and tick **Unblock**.) Add the folder to your `PATH`:
+`install.ps1`:
 
-```powershell
-[Environment]::SetEnvironmentVariable("Path", "$env:Path;$env:LOCALAPPDATA\Programs\kman", "User")
-```
+- downloads `kman_<version>_windows_amd64.zip` or `kman_<version>_windows_arm64.zip` and `checksums.txt`,
+- verifies the archive SHA-256 (and verifies the signature when `cosign` or `gh` is on `PATH`, or fails closed when `$env:KMAN_REQUIRE_SIGNATURE = "1"`),
+- unpacks `kman.exe` into `$env:LOCALAPPDATA\Programs\kman` (overridable with `KMAN_INSTALL_DIR`),
+- unblocks the file (`Unblock-File`) so Windows SmartScreen does not prompt on execution, and
+- adds the install directory to your **User** `PATH` if not already present.
 
-then open a new terminal. Everything in the [quickstart](../quickstart.md) after the install line works in PowerShell. kman's files are under `%APPDATA%\kman` (config) and `%LOCALAPPDATA%\kman` (data), and `kman serve` runs in the foreground, so keep that window open or run it as a service of your own choosing. kman has no Windows service of its own.
-
-The `0600` and `0700` file modes kman sets are a Unix idea. On Windows kman creates its files in your profile, which only your account and administrators can normally read, but it does not set access lists itself. **The v0.3.1 security review ran on Linux** and did not cover Windows or macOS behaviour (file modes, the key sources); see [Threat model](../../THREAT-MODEL.md).
+Set `$env:KMAN_VERSION` to install a specific tag. Open a new terminal if needed for the updated `PATH` to apply.
 
 ## Homebrew
 
@@ -78,29 +56,71 @@ The `0600` and `0700` file modes kman sets are a Unix idea. On Windows kman crea
 brew install kiranscript/tap/kman
 ```
 
-This installs the release archive for your machine from a formula pinned to the SHA-256 in the signed `checksums.txt`. It is a formula, not a cask, so macOS does not quarantine the binary. Only stable releases reach the tap, not release candidates.
+Installs the release binary from a formula pinned to the signed `checksums.txt` SHA-256 (not a cask, so macOS does not set `com.apple.quarantine`).
+
+## Scoop and winget (Windows)
+
+```powershell
+scoop bucket add kiranscript https://github.com/kiranscript/scoop-bucket
+scoop install kman
+```
+
+Or with winget:
+
+```powershell
+winget install kiranscript.kman
+```
+
+Both install the `amd64` or `arm64` Windows release zip verified by SHA-256.
+
+## A release archive, by hand
+
+Download the archive for your platform (`kman_<version>_<os>_<arch>.tar.gz` or `kman_<version>_windows_<arch>.zip`) and `checksums.txt` from [GitHub Releases](https://github.com/kiranscript/kman/releases), and [verify them](../verify.md).
+
+### macOS: quarantine attribute
+
+Browser downloads carry `com.apple.quarantine`, causing Gatekeeper to block execution. After verifying the archive checksum and signature:
+
+```sh
+tar -xzf kman_0.4.0_darwin_arm64.tar.gz
+xattr -d com.apple.quarantine kman
+./kman version
+```
+
+### Windows: SmartScreen on manual zip downloads
+
+If you download a zip manually in a browser, unblock it before unpacking:
+
+```powershell
+Unblock-File .\kman_0.4.0_windows_amd64.zip
+Expand-Archive .\kman_0.4.0_windows_amd64.zip -DestinationPath "$env:LOCALAPPDATA\Programs\kman"
+```
 
 ## Docker, and packages for systemd
 
 See [Docker and Compose](docker.md) and [systemd](systemd.md).
 
-## go install
+## Running as a background OS service
+
+`kman` on its own launches in the foreground and opens your browser. To keep kman running continuously in the background using your OS service manager (systemd on Linux, launchd on macOS, or Windows Service / scheduled task):
 
 ```sh
-go install github.com/kiranscript/kman/cmd/kman@latest
+kman service install
+kman service start
+kman service status
 ```
 
-This builds from source with your own Go toolchain (the version `go.mod` names or newer). The result is **unsigned and carries no version stamp**: `kman version` shows the module's pseudo-version and commit. Use a release if you want to verify what you run.
+Pass `--system` (with root/Administrator privileges) to manage a system-wide service instead of a per-user service. Stop or remove it later with `kman service stop` and `kman service uninstall`.
 
 ## Where kman keeps its files
 
-| | Linux and macOS | Windows |
-|---|---|---|
-| Config directory: `kman.yaml`, `master.key`, `credentials.json` | `~/.config/kman` (or under `$XDG_CONFIG_HOME`) | `%APPDATA%\kman` |
-| Data directory: `kman.db` | `~/.local/share/kman` (or under `$XDG_DATA_HOME`) | `%LOCALAPPDATA%\kman` |
+| | Linux | macOS | Windows |
+|---|---|---|---|
+| Config & master key (`kman.yaml`, `master.key`) | `~/.config/kman` (or `$XDG_CONFIG_HOME`) | `~/Library/Application Support/kman` (or `~/.config/kman`) | `%APPDATA%\kman` |
+| Data directory (`kman.db`) | `~/.local/share/kman` (or `$XDG_DATA_HOME`) | `~/Library/Application Support/kman/data` (or `~/.local/share/kman`) | `%LOCALAPPDATA%\kman` |
 
-`kman init --config-dir … --data-dir …` puts them elsewhere, and the other commands take `--config-dir`. The master key is never kept in the data directory, and kman refuses to start if it is: see [Key sources](key-sources.md).
+Pass `--config-dir` to `kman`, `kman serve`, `kman service`, or `kman reset-password` to use an alternate configuration directory (`data_dir` in `kman.yaml` or `KMAN_DATA_DIR` sets the data directory). The master key is never kept inside the data directory, and `kman serve` refuses to start if it is: see [Key sources](key-sources.md).
 
 ## After the install
 
-Follow the [quickstart](../quickstart.md) from `kman init`. To keep kman running, use [systemd](systemd.md) or [Docker](docker.md); to put TLS in front of it, see [TLS and reverse proxies](tls.md).
+Run `kman` (or follow the [quickstart](../quickstart.md)) to start the proxy and open the onboarding wizard. To terminate TLS in front of kman, see [TLS and reverse proxies](tls.md).

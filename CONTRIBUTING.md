@@ -4,11 +4,25 @@ This guide covers local development, testing, code generation, and the checks CI
 
 ## Prerequisites
 
-- **Go** matching [`go.mod`](go.mod) (`toolchain go1.27.5`). Development tools (`templ`, `staticcheck`, `govulncheck`, `benchstat`) are pinned in [`tools/go.mod`](tools/go.mod) and run via `go tool`, so you do not need to install them globally.
-- **Node.js 22+** and `npm` for the Node SDK end-to-end tests.
-- **Optional** (only needed for opt-in suites): Python 3 with `venv`/`pip` (Python SDK e2e), Google Chrome or Chromium on Linux (`chromedp` browser tests), Linux unprivileged user namespaces (`scripts/record-network.sh`), or root + systemd as PID 1 (`systemd-creds` tests).
+- **Go** matching [`go.mod`](go.mod) (`toolchain go1.27.5`). Development tools (`staticcheck`, `govulncheck`, `benchstat`) are pinned in [`tools/go.mod`](tools/go.mod) and run via `go tool`.
+- **Node.js 22+** and `npm` for the React dashboard (`web/`) and Node SDK end-to-end tests.
+- **Optional** (only needed for opt-in suites): Playwright Chromium (`npx playwright install chromium` in `web/`), Python 3 with `venv`/`pip` (Python SDK e2e), Linux unprivileged user namespaces (`scripts/record-network.sh`), or root + systemd as PID 1 (`systemd-creds` tests).
 
 ## Day-to-day testing
+
+### Web dashboard (`web/`)
+
+The embedded React 19 + TypeScript SPA lives in `web/` and builds into `internal/dashboard/spadist/` (gitignored except `.keep`; built before packaging/running full browser tests):
+
+```sh
+npm --prefix web ci --prefer-offline
+npm --prefix web run gen:api        # regenerate src/api/generated.ts from docs/admin-api/openapi.json
+npm --prefix web run check:api      # fail if generated.ts is stale
+npm --prefix web run typecheck
+npm --prefix web run test           # Vitest unit tests
+npm --prefix web run build          # builds SPA into internal/dashboard/spadist/
+npm --prefix web run test:e2e       # Playwright browser & CSP/security suite
+```
 
 ### Go tests, gates, and e2e
 
@@ -29,9 +43,9 @@ go test -count=1 ./gates                              # Architectural gates only
 go test -count=1 -v -run '^TestCanaryDeadlineGate$' ./e2e  # 5s alert-deadline load test
 ```
 
-## Linting, templates, and generated docs
+## Linting and generated docs
 
-These match CI's `lint` and `cross-compile` jobs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). On pull requests, CI also runs `bench` (`benchstat` + `go -C tools run ./benchgate`) and `price-flags` (`internal/pricing/pricegen check`), while `dashboard-browser` skips when changes are docs-only:
+These match CI's `lint` and `cross-compile` jobs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). On pull requests, CI also runs `bench` (`benchstat` + `go -C tools run ./benchgate`) and `price-flags` (`internal/pricing/pricegen check`):
 
 ```sh
 go vet ./... && go -C tools vet ./...
@@ -40,63 +54,41 @@ go tool -modfile=tools/go.mod govulncheck ./...
 go mod tidy -diff && go -C tools mod tidy -diff
 ```
 
-Cross-compile check (`CGO_ENABLED=0`):
+Cross-compile check across all 6 targets (`CGO_ENABLED=0`):
 
 ```sh
-for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
   CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/kman
 done
 ```
 
-### Regenerating `.templ` and committed docs
+### Regenerating committed docs and TypeScript types
 
-If you edit `internal/dashboard/*.templ`, CLI flags/help, admin API routes/schemas, or SDK snippets, regenerate the committed artifacts before committing (tests fail if they are stale):
+If you edit CLI help/flags, admin API routes/schemas, or SDK snippets, regenerate committed artifacts before committing (tests fail when stale):
 
 ```sh
-# Dashboard HTML templates
-go -C tools tool templ generate -path ../internal/dashboard
-
-# Committed docs and OpenAPI spec
-go test ./cmd/kman -run CLIReferenceIsCurrent -update             # docs/cli.md
-go test ./internal/adminapi -run OpenAPIDocumentIsCurrent -update # docs/admin-api/openapi.json
+go test ./cmd/kman -run CLIReferenceIsCurrent -update               # docs/cli.md
+go test ./internal/adminapi -run OpenAPIDocumentIsCurrent -update   # docs/admin-api/openapi.json
 go test ./internal/adminapi -run AdminAPIReferenceIsCurrent -update # docs/admin-api/README.md
-go test ./e2e -run TheSDKDocIsCurrent -update                    # docs/sdks.md
+go test ./e2e -run TheSDKDocIsCurrent -update                       # docs/sdks.md
+npm --prefix web run gen:api                                        # web/src/api/generated.ts
 ```
 
-## Interactive demos
+## Interactive demo (`kman demo`)
 
-- **Dashboard + mock traffic (`kman demo`):**
+```sh
+go run ./cmd/kman demo --print-link
+```
 
-  ```sh
-  go run ./cmd/kman demo --print-link
-  ```
-
-  Omit `--print-link` if you have a local desktop browser; keep `--print-link` under WSL or SSH. It creates a throwaway install in a temporary directory, ignores `KMAN_*` environment variables, seeds fake traffic and incidents, and deletes everything on `Ctrl+C`.
+Omit `--print-link` when running locally with a desktop browser; keep `--print-link` over SSH or WSL. It launches an isolated temporary install with synthetic traffic and deletes everything on `Ctrl+C`.
 
 ## Opt-in test suites
-
-These suites skip automatically unless their environment variable or fixture is present:
-
-- **Dashboard headless browser & accessibility tests (`chromedp` + vendored `axe-core`, Linux only):**
-
-  ```sh
-  KMAN_E2E_BROWSER=google-chrome go test -count=1 -parallel 2 -timeout 30m ./internal/dashboard
-  KMAN_E2E_BROWSER=google-chrome go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
-  ```
-
-  Unsharded `./internal/dashboard` can exceed Go's default 10m timeout; CI splits it across 5 shards (`KMAN_BROWSER_SHARD=0/5` through `4/5`, `-parallel 2 -timeout 15m`). `KMAN_SCREENSHOTS=<dir>` saves screenshots in `./internal/dashboard` (1440, 1024, and 768 px) and `./e2e`.
 
 - **Pinned Python & Node SDK e2e tests:**
 
   ```sh
   e2e/testdata/sdk/install.sh
   KMAN_E2E_SDK=required go test -count=1 -run '^(TestOfficialSDKs|TestTheSDKDocSnippets)' ./e2e
-  ```
-
-- **Dashboard busy-week render performance tests (700k events in `TestPageRenderTimesOnABusyWeek`, 300k in `TestBusyKeyPageIsUnderTheBudget`):**
-
-  ```sh
-  KMAN_PERF=1 go test -v -run 'TestPageRenderTimesOnABusyWeek|TestBusyKeyPageIsUnderTheBudget' ./internal/dashboard
   ```
 
 - **Network-egress check (Linux with unprivileged user namespaces):**
@@ -113,10 +105,10 @@ These suites skip automatically unless their environment variable or fixture is 
 
 - **Quality gates ([`gates/gates_test.go`](gates/gates_test.go), [`SPEC.md` §17](SPEC.md#17-testing-and-quality-gates)):**
   - `internal/` packages follow a strict dependency graph ([ADR 0006](docs/adr/0006-module-map.md)), and every package under `internal/` must have tests.
-  - Only `main` reads the wall clock (`time.Now`, `time.Since`, `time.Until`); timer-driven tests under `internal/` run inside `testing/synctest` instead of calling `time.Sleep`.
+  - Only `main` reads the wall clock (`time.Now`, `time.Since`, `time.Until`); timer-driven tests under `internal/` use deterministic seams (`testing/synctest`) rather than `time.Sleep`.
   - `internal/pricing` ([ADR 0007](docs/adr/0007-price-data-ships-with-releases.md)) and `internal/policy/geoip` ([ADR 0008](docs/adr/0008-no-network-call-unless-configured.md)) must not depend on network packages.
-- **Terminology and ADRs:** Match [`GLOSSARY.md`](GLOSSARY.md) when naming domain concepts, and check [`docs/adr/`](docs/adr) before changing module or API boundaries.
-- **Documentation checks:** [`cmd/kman/docs_test.go`](cmd/kman/docs_test.go) verifies relative Markdown links, heading anchors, and `kman` command/flag references across `README.md`, `SECURITY.md`, `THREAT-MODEL.md`, `CHANGELOG.md`, and `docs/` (excluding `docs/adr/` and `docs/agents/`). [`tools/releasecheck`](tools/releasecheck/reposlug_test.go) also verifies that [`docs/releasing.md`](docs/releasing.md) lists every non-Go file that names the repository slug.
+- **Terminology and ADRs:** Match [`GLOSSARY.md`](GLOSSARY.md) when naming domain concepts, and consult [`docs/adr/`](docs/adr) before altering module boundaries.
+- **Documentation checks:** [`cmd/kman/docs_test.go`](cmd/kman/docs_test.go) verifies relative Markdown links, heading anchors, and `kman` command/flag references across docs; [`tools/releasecheck`](tools/releasecheck/reposlug_test.go) verifies that [`docs/releasing.md`](docs/releasing.md) lists every non-Go file naming the repository slug.
 
 ## Security reports
 

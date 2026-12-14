@@ -1,11 +1,11 @@
 # Using kman from your code
 
-An app uses kman by changing two things and nothing else: the **API key** becomes a virtual key from `kman key create`, and the **base URL** becomes kman's proxy listener, `http://127.0.0.1:8080` by default, plus the path the provider's SDK expects (`/v1` for OpenAI). The official SDKs read both from environment variables, so for most apps no code changes at all.
+An app uses kman by changing two things and nothing else: the **API key** becomes a virtual key created in the dashboard (**Keys → Create key** or via `POST /admin/v1/keys`), and the **base URL** becomes kman's proxy listener (`http://127.0.0.1:8080` by default) plus the path the provider's SDK expects (`/v1` for OpenAI). Official SDKs read both from environment variables, so most apps require zero code changes.
 
-`kman key create` prints the key once, with the `export` lines for the key and the base URL, as the dashboard's new-key dialog does. Paste both and run the app as before:
+The dashboard's **Create key** dialog prints the key once together with copyable `export` lines for your key and base URL. Paste both and run your app:
 
 ```sh
-export OPENAI_API_KEY=kmn_…                      # both lines are printed by kman key create
+export OPENAI_API_KEY=kmn_…                      # printed once when you create the key
 export OPENAI_BASE_URL=http://127.0.0.1:8080/v1
 ```
 
@@ -147,4 +147,4 @@ Each preset names the variable an SDK reads its key from, and the base URL to gi
 | `notion` | Notion (`api.notion.com`) | `NOTION_TOKEN` | `http://127.0.0.1:8080` |
 <!-- /presets -->
 
-For a provider that is not a preset, build an upstream by hand with `kman upstream add <name> --host <host> --path "METHOD /path" …` (see the [CLI reference](cli.md#kman-upstream-add)). Only the OpenAI and Anthropic profiles are metered: a key with a spend cap or a model allowlist cannot send a request to any other upstream. See [Policy](policy.md).
+For a custom provider without a preset, add a generic upstream in the dashboard (**Upstreams → Add upstream**) or via `POST /admin/v1/upstreams` (see [Admin API reference](admin-api/README.md)). Only the OpenAI and Anthropic profiles are metered: a key with a spend cap or a model allowlist cannot send requests to any other upstream. See [Policy](policy.md).

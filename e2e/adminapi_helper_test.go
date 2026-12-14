@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -80,26 +79,125 @@ func (s *server) adminClient(t *testing.T, token string) *adminClient {
 	return newAdminClient(t, s.admin, token)
 }
 
-// savedToken is the owner token init saved to the credentials file.
-func (h *home) savedToken(t *testing.T) string {
+const defaultTestOperatorPassword = "e2e-owner-password-2026"
+
+func uiJSONPost(t *testing.T, client *http.Client, origin, path, body string) (int, []byte) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(h.configDir(), "credentials.json"))
+	var rd io.Reader
+	if body != "" {
+		rd = strings.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, origin+path, rd)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var c struct {
-		Token string `json:"token"`
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
 	}
-	if err := json.Unmarshal(raw, &c); err != nil {
+	resp, err := client.Do(req)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return c.Token
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode, raw
 }
 
-// adminClient returns a /admin/v1 client for s authenticated with h's saved owner token.
+func (h *home) mintAdminTokenFromSession(t *testing.T, client *http.Client, origin, password string) string {
+	t.Helper()
+	if status, raw := uiJSONPost(t, client, origin, "/ui/api/auth/step-up", fmt.Sprintf(`{"password":%q}`, password)); status != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/step-up = %d: %s", status, raw)
+	}
+	status, raw := uiJSONPost(t, client, origin, "/ui/api/v1/admin-tokens", `{"name":"owner"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("POST /ui/api/v1/admin-tokens = %d: %s", status, raw)
+	}
+	var created admin.CreatedAdminToken
+	if err := json.Unmarshal(raw, &created); err != nil || created.Secret == "" {
+		t.Fatalf("decode created admin token (%s): %v", raw, err)
+	}
+	h.adminToken = created.Secret
+	return created.Secret
+}
+
+// ensureAdminToken completes initial browser setup on s if needed and mints an
+// owner admin token for /admin/v1 tests, caching it on h across server restarts.
+func (h *home) ensureAdminToken(t *testing.T, s *server) string {
+	t.Helper()
+	if h.adminToken != "" {
+		return h.adminToken
+	}
+	setupURL, tok := waitSetupURL(t, s)
+	origin := setupURL.Scheme + "://" + setupURL.Host
+	client := uiClientFor(s.admin)
+	uiCompleteSetup(t, client, origin, tok, defaultTestOperatorPassword)
+	defer uiJSONPost(t, client, origin, "/ui/api/auth/logout", "")
+	if status, raw := uiJSONPost(t, client, origin, "/ui/api/auth/step-up", fmt.Sprintf(`{"password":%q}`, defaultTestOperatorPassword)); status != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/step-up = %d: %s", status, raw)
+	}
+	status, raw := uiJSONPost(t, client, origin, "/ui/api/v1/admin-tokens", `{"name":"owner"}`)
+	if status != http.StatusCreated {
+		t.Fatalf("POST /ui/api/v1/admin-tokens = %d: %s", status, raw)
+	}
+	var created admin.CreatedAdminToken
+	if err := json.Unmarshal(raw, &created); err != nil || created.Secret == "" {
+		t.Fatalf("decode created admin token (%s): %v", raw, err)
+	}
+	h.adminToken = created.Secret
+	return created.Secret
+}
+
+// adminClient returns a /admin/v1 client for s authenticated with h's owner token.
 func (h *home) adminClient(t *testing.T, s *server) *adminClient {
 	t.Helper()
-	return s.adminClient(t, h.savedToken(t))
+	return s.adminClient(t, h.ensureAdminToken(t, s))
+}
+
+// uiDashSession ensures initial setup is complete on s, logs in with password
+// (or defaultTestOperatorPassword if empty), performs step-up elevation, and
+// returns an authenticated cookie-jar HTTP client and dashboard origin.
+func (h *home) uiDashSession(t *testing.T, s *server, password string) (*http.Client, string) {
+	t.Helper()
+	if password == "" {
+		password = defaultTestOperatorPassword
+	}
+	client := uiClientFor(s.admin)
+	_, port, err := net.SplitHostPort(s.admin)
+	if err != nil {
+		t.Fatalf("split admin addr %q: %v", s.admin, err)
+	}
+	origin := "http://kman.localhost:" + port
+
+	resp, err := client.Get(origin + "/ui/api/auth/status")
+	if err != nil {
+		t.Fatalf("GET /ui/api/auth/status: %v", err)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /ui/api/auth/status = %d: %s", resp.StatusCode, raw)
+	}
+	var st struct {
+		NeedsSetup bool `json:"needs_setup"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatalf("decode auth status (%s): %v", raw, err)
+	}
+	if st.NeedsSetup {
+		setupURL, tok := waitSetupURL(t, s)
+		origin = setupURL.Scheme + "://" + setupURL.Host
+		uiCompleteSetup(t, client, origin, tok, password)
+	} else {
+		if code, body := uiJSONPost(t, client, origin, "/ui/api/auth/login", fmt.Sprintf(`{"password":%q}`, password)); code != http.StatusOK {
+			t.Fatalf("POST /ui/api/auth/login = %d: %s", code, body)
+		}
+	}
+	if code, body := uiJSONPost(t, client, origin, "/ui/api/auth/step-up", fmt.Sprintf(`{"password":%q}`, password)); code != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/step-up = %d: %s", code, body)
+	}
+	return client, origin
 }
 
 // serveWithAdmin installs a fresh kman home, starts kman serve, and returns an owner adminClient.
@@ -177,11 +275,6 @@ func (c *adminClient) responseError(status int, raw []byte) error {
 		return &e.Error
 	}
 	return fmt.Errorf("%s answered HTTP %d: %s", c.shown, status, raw)
-}
-
-func (c *adminClient) CreateDashboardLoginLink(ctx context.Context, req admin.CreateDashboardLoginLinkRequest) (admin.DashboardLoginLink, error) {
-	var out admin.DashboardLoginLink
-	return out, c.do(ctx, "POST", "/dashboard/login-links", nil, req, &out)
 }
 
 func (c *adminClient) Whoami(ctx context.Context) (admin.Whoami, error) {
@@ -1103,6 +1196,9 @@ func TestAdminAPIHelperAuthAndTransport(t *testing.T) {
 
 	if runtime.GOOS != "windows" {
 		uh := installed(t)
+		usInit := uh.serve(t)
+		uh.ensureAdminToken(t, usInit)
+		stopServer(t, usInit)
 		sock := shortUnixSocketPath(t)
 		uh.editConfig(t, "admin_listen: 127.0.0.1:0", "admin_listen: unix:"+sock)
 		us := uh.serve(t)

@@ -55,25 +55,31 @@ It wins over the sources in both directions, since they overstate (a context win
 
 ## Price overrides
 
-An operator can price a model the table lacks, or correct one, without waiting for a release. An override needs an input price, an output price and a max output, all in one go, and wins until it's removed, even after a release adds the model.
+Operators can price a model missing from the built-in table, or override an existing model's pricing, without waiting for a release. Manage overrides in the dashboard under **Pricing** (`/ui/pricing`) or via `/admin/v1/pricing/overrides` in the [admin API](admin-api/README.md):
 
 ```sh
-kman price set new-model --input 2.50 --output 15 --max-output 128000   # the whole install
-kman price set new-model --upstream eu --input 3 --output 18 --max-output 128000   # one upstream
-kman price rm new-model --upstream eu
-kman price import overrides.json   # all or nothing; - reads stdin
-kman price list   # the overrides follow the table, marked "hides built-in: ..." when they hide an entry
+# Install-wide override (microdollars per million tokens)
+curl -sfS -X PUT "$KMAN_ADMIN_URL/admin/v1/pricing/overrides" \
+  -H "Authorization: Bearer $KMAN_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"new-model","input_micro":2500000,"output_micro":15000000,"max_output":128000}'
+
+# Per-upstream override, or atomic bulk import via POST /admin/v1/pricing/overrides/import
+curl -sfS -X POST "$KMAN_ADMIN_URL/admin/v1/pricing/overrides/import" \
+  -H "Authorization: Bearer $KMAN_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"overrides":[{"model":"new-model","upstream":"eu","input_micro":3000000,"output_micro":18000000,"max_output":128000}]}'
 ```
 
-- **Lookup order:** the upstream's override, the install's override, the preset's built-in entry, the global built-in entry.
-- **An override replaces the whole entry.** The built-in's long-context bands, service tiers and per-call tool fees don't apply under it, so correcting one price of a model that has them means pricing it for its dearest case. Optional prices (`--cached`, `--cache-write`, `--cache-write-1h`, `--audio-input`, `--audio-output`, `--audio-cached`) fall back as the table's do. An override can't express a per-minute voice price yet.
-- **Import format:** `{"overrides": [{"model": "m", "upstream": "eu", "input_micro": 2500000, "output_micro": 15000000, "max_output": 128000}]}`, in microdollars per million tokens, with `upstream` left out for the whole install. `kman price list --json` prints the same shape, so its output imports as it is. Unknown fields are refused.
-- **Changes** go through the admin API, and each one is audited as `price_override.set` or `price_override.delete`, naming its actor. Setting the same prices again records nothing. Removing an upstream removes its overrides, each audited.
+- **Lookup order:** upstream-specific override, install-wide override, preset built-in entry, global built-in entry.
+- **Overrides replace the whole built-in entry.** Long-context bands, service tiers, and per-call tool fees do not inherit when overridden, so price for the highest applicable case (optional cache/audio prices fall back similarly). Per-minute voice pricing cannot be expressed in overrides.
+- **Bulk import format:** JSON `{"overrides": [...]}` matching `GET /admin/v1/pricing/overrides` (`input_micro`, `output_micro`, `max_output`, optional `upstream`, optional cache/audio fields). Unknown JSON fields are rejected.
+- **Auditing:** every creation/replacement records `price_override.set`; deletions record `price_override.delete`. Deleting an upstream removes its upstream-scoped overrides atomically.
 
 ## Price multiplier
 
-`kman upstream update eu --price-multiplier 1.1` (the API's `price_multiplier_ppm`, 1000000 being ×1) scales built-in prices and install-wide overrides on one upstream, for a regional uplift. It's above 0 and at most 100, and defaults to 1. It doesn't touch that upstream's own overrides, which are its price already, or a cost the provider reports. It scales every price of an entry, tool fees and voice minutes included. `kman upstream sync` keeps it.
+`price_multiplier_ppm` (`1000000` = `1.0x`, configurable per upstream in **Upstreams** or via `PATCH /admin/v1/upstreams/{ref}`) scales built-in prices and install-wide overrides for a regional markup (values `> 0` up to `100000000`, i.e., `100x`). Upstream-scoped overrides and provider-reported costs are left unscaled. Upstream preset sync preserves `price_multiplier_ppm`.
 
 ## Staleness
 
-The table carries `generated_at`. `kman price list` and plain `kman` show its age, and past 60 days they say `price data is N days old, upgrade kman`. Age never changes what kman enforces.
+The embedded table records `generated_at`. Both **Pricing** (`/ui/pricing`) and `GET /admin/v1/pricing/status` report its age and warn once older than 60 days so you know to upgrade. Table age never alters enforcement behavior.

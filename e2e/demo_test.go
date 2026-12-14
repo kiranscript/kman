@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // demo is a running kman demo.
@@ -133,27 +135,18 @@ func TestDemoRunsBesideAnInstallAndNeverTouchesIt(t *testing.T) {
 	notInContainer(t)
 	h := installed(t)
 	s := h.serve(t)
-	h.login(t, s)
+	api := h.adminClient(t, s)
 	before := h.dirContents(t, h.configDir(), h.dataDir())
-	real := h.with("KMAN_ADMIN_URL=http://"+s.admin, "KMAN_ADMIN_TOKEN="+h.savedToken(t), "KMAN_PROXY_LISTEN=127.0.0.1:1")
+	real := h.with("KMAN_ADMIN_URL=http://"+s.admin, "KMAN_ADMIN_TOKEN="+h.adminToken, "KMAN_PROXY_LISTEN=127.0.0.1:1")
 	d := startDemo(t, real)
 	if strings.Contains(d.output(), "http://"+s.admin) {
 		t.Error("the demo talked of the real install")
 	}
 	demoHTTPTestAuthAndIncidents(t, d.link)
-	// A command for the demo reaches the demo, though the shell names the real install.
-	out, errs, code := real.run(t, "incidents", "--json", "--config-dir", d.dir)
-	if code != 0 || !strings.Contains(errs, "DEMO") {
-		t.Fatalf("kman incidents --config-dir <the demo> exited %d:\n%s%s", code, out, errs)
-	}
-	var list struct {
-		Incidents []struct{ KeyName string } `json:"incidents"`
-	}
-	if err := json.Unmarshal([]byte(out), &list); err != nil || len(list.Incidents) != 3 {
-		t.Errorf("the demo's incidents: %v %s", err, out)
-	}
-	if realIncidents, _ := h.mustRun(t, "incidents", "--json"); strings.Contains(realIncidents, "decoy-env") {
-		t.Error("the demo's incidents are in the real install")
+	if realIncs, err := api.ListIncidents(t.Context(), admin.IncidentQuery{Open: true}); err != nil {
+		t.Fatalf("ListIncidents on real install: %v", err)
+	} else if len(realIncs.Incidents) != 0 {
+		t.Errorf("the demo's incidents leaked into the real install: %+v", realIncs.Incidents)
 	}
 	if err := d.interrupt(t); err != nil {
 		t.Errorf("kman demo ended with %v", err)
@@ -244,6 +237,12 @@ func demoHTTPTestAuthAndIncidents(t *testing.T, link *url.URL) {
 	incResp.Body.Close()
 	if incResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET demo /ui/api/v1/incidents = %d: %s", incResp.StatusCode, incRaw)
+	}
+	var list struct {
+		Incidents []struct{ KeyName string } `json:"incidents"`
+	}
+	if err := json.Unmarshal(incRaw, &list); err != nil || len(list.Incidents) != 3 {
+		t.Errorf("the demo's incidents = %v (%s)", err, incRaw)
 	}
 }
 

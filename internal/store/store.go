@@ -249,6 +249,7 @@ func dsnParams() url.Values {
 	q.Set("_txlock", "immediate")
 	q.Add("_pragma", "trusted_schema(OFF)")
 	q.Add("_pragma", "journal_size_limit(67108864)")
+	q.Add("_pragma", "secure_delete(ON)")
 	return q
 }
 

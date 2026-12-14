@@ -1,60 +1,64 @@
 # Key sources
 
-kman seals every upstream credential under a **data key**, and the data key under a **master key**. The master key is the one secret that decrypts everything in the data directory, so where it lives is the most important choice you make. A **key source** is where kman reads it from at every start. `kman init --key-source` picks one, and `key_source` in `kman.yaml` records it.
+kman seals every upstream credential under a **data key**, and the data key under a **master key**. The master key is the single secret that decrypts everything in the data directory, so how it is supplied matters most. A **key source** is where kman reads it from on every startup, recorded as `key_source` in `kman.yaml`.
 
-**The master key never lives in the data directory.** `kman serve` refuses to start if the key file is inside it (symlinks followed), because a backup, a copied volume or a snapshot of the data directory would then carry the key that decrypts it. (`allow_key_in_data_dir: true` in `kman.yaml` overrides this, which defeats the point; don't.) Keep a copy of the master key **apart from the data directory**, in a password manager or somewhere offline: without it, nothing in the data directory can be decrypted, and nothing can bring it back.
+**The master key never lives in the data directory.** `kman serve` refuses to start if the key file resolves inside it (symlinks followed), because a backup or volume snapshot of the data directory would otherwise carry the key that decrypts it (`allow_key_in_data_dir: true` overrides this; don't use it in production). Keep an offline backup of the master key apart from `kman.db`: without it, sealed credentials cannot be recovered.
 
-| Source | The key lives in | Good for | Costs |
+| Source | Where the key lives | Good for | Notes |
 |---|---|---|---|
-| `file` (default) | `master.key` in the config directory, `0600` | A laptop, a small server | Anyone who can read the file can read every credential. |
-| `systemd-creds` | An encrypted systemd credential, which systemd decrypts for the service alone | A Linux server run by systemd | Needs systemd 250 or later; the credential is tied to the machine. |
-| `passphrase` | `master.key.sealed` in the config directory, sealed with a passphrase (argon2id) | A machine you start by hand | Asks for the passphrase on every start, on a terminal, so it can't restart unattended. |
-| `env` | The `KMAN_MASTER_KEY` environment variable | Container platforms that inject secrets as variables | The key sits in the process's environment; kman warns every time it reads it. |
+| `file` (default) | `master.key` in the config directory (or `KMAN_MASTER_KEY_FILE`), `0600` | Laptops, VMs, mounted Docker secrets | Anyone who can read the file can read stored credentials. |
+| `systemd-creds` | Encrypted systemd credential (`master.key.cred`) decrypted by systemd | Linux servers run by systemd 250+ | Tied to the host TPM/machine secret; back up the plaintext key separately offline. |
+| `passphrase` | `master.key.sealed` encrypted with Argon2id passphrase | Manually started interactive hosts | Prompts on stderr/stdin at every startup; incompatible with unattended restarts. |
+| `env` | `KMAN_MASTER_KEY` environment variable | Platforms injecting secrets via env vars | Exposed via process environment (`docker inspect`, child inheritance); kman warns at every start. |
 
-## file
+Generate a fresh key offline at any time with:
 
-`kman init` makes the key and writes it to `master.key` (one line of base64) in the config directory. To keep the key somewhere else, such as a mounted secret, point `KMAN_MASTER_KEY_FILE` at a file made with `kman keygen`:
+```sh
+kman keygen
+```
+
+## Auto-selection on first run
+
+When `kman` or `kman serve` starts with an uninitialized config directory, it picks the key source automatically:
+
+1. If `$CREDENTIALS_DIRECTORY/master.key` exists -> `systemd-creds`.
+2. Else if `KMAN_MASTER_KEY_FILE` is set -> `file` pointing to that mounted secret file (refusing if that path is inside the data directory).
+3. Else if `KMAN_MASTER_KEY` is set -> `env`.
+4. Outside containers, with none of those set -> creates a new `master.key` (`0600`) in the config directory (`file`). Inside a container with no mounted key/env provided, `kman serve` refuses to generate an ephemeral key inside the container layer and exits with instructions; see [Docker](docker.md).
+
+## `file`
+
+To supply your own key file (for example a Docker secret or pre-generated host key):
 
 ```sh
 kman keygen > /path/to/master.key
-KMAN_MASTER_KEY_FILE=/path/to/master.key kman init
+chmod 600 /path/to/master.key
 KMAN_MASTER_KEY_FILE=/path/to/master.key kman serve
 ```
 
-`KMAN_MASTER_KEY_FILE` overrides `master_key_file` in `kman.yaml`, for the `file` source. kman does not check the key file's mode, so check it yourself: it should be readable by kman's user alone. (A Docker secret is `0444` by design: see [Docker](docker.md).)
+`KMAN_MASTER_KEY_FILE` overrides `master_key_file` in `kman.yaml` for the `file` source.
 
-## systemd-creds
+## `systemd-creds`
 
-kman reads the key from `master.key` in `$CREDENTIALS_DIRECTORY`, which systemd fills from `LoadCredentialEncrypted=` for the service alone, so the key is never on disk in the clear. The packaged unit does this. See [systemd](systemd.md) for the commands. `systemd-creds` binds the credential to the machine (its TPM, or `/var/lib/systemd/credential.secret`), so the `.cred` file **is not a backup**: save the key itself, offline, as you make it.
+kman reads `master.key` from `$CREDENTIALS_DIRECTORY`, populated by systemd's `LoadCredentialEncrypted=`. See [systemd](systemd.md) for setup commands. Because `.cred` files bind to the machine key, keep a copy of the plaintext key output by `kman keygen` in an offline secret vault.
 
-## passphrase
+## `passphrase`
 
-```sh
-kman init --key-source passphrase
-```
+For installations configured with `key_source: passphrase` and a sealed `master.key.sealed` file (`vault.SealMasterKey`), `kman serve` and `kman reset-password` prompt interactively for the passphrase on startup. Because stdin must be a terminal, background service managers cannot unlock a `passphrase` install automatically.
 
-asks for a passphrase twice and writes `master.key.sealed` to the config directory: the master key, sealed with the passphrase using argon2id. `kman serve` asks for the passphrase on every start and needs a terminal on its standard input, so it can't be started by a service manager without one. Forget the passphrase and the sealed key is useless.
-
-## env
+## `env`
 
 ```sh
-export KMAN_MASTER_KEY="$(kman keygen)"     # make it once, and keep a copy somewhere safe
-kman init --key-source env
-kman serve                                  # every start needs the same variable
+export KMAN_MASTER_KEY="$(kman keygen)"
+kman serve
 ```
 
-reads the key from `KMAN_MASTER_KEY`, one line of base64 as `kman keygen` prints it. The key is in the environment of whatever starts kman, so anything that can see it there can read it: `docker inspect` on a container, an orchestrator's configuration, any program you start from that shell. kman warns each time it reads it, and child processes inherit it.
+Reads one line of base64 from `KMAN_MASTER_KEY`. Because child processes and inspection tools (`ps`, orchestrator UIs, `docker inspect`) can read process environments before process hardening runs, prefer `file` or `systemd-creds` wherever possible.
 
-## In a container
+## Rotating the master key (online rekey)
 
-kman refuses to make a key in a container (it would land on the container's filesystem or on the data volume), and never saves the admin token there. `kman init` needs a key from outside: a secret file named by `KMAN_MASTER_KEY_FILE`, `KMAN_MASTER_KEY`, or a systemd credential. [Docker](docker.md) shows the Compose way.
-
-## Changing the key source, or the key
-
-`kman rekey` replaces the master key and the data key with the server **stopped**, and can move the install to another source with `--new-key-source`. It re-seals every credential in one transaction, and a rekey that fails leaves the database as it was. The details, and what to do with old copies, are in [Upgrade, rekey and old copies](upgrade.md#replace-the-master-key).
-
-`kman keygen` prints a new master key and stores nothing.
+When using file-backed master keys, you can rekey both the master key and the internal data key **online without stopping the proxy** in the dashboard under **Maintenance → Rekey master key** (requires password step-up, writes the new key file, re-seals every credential in one database transaction, swaps the live vault atomically, and destroys residual SQLite pages). See [Upgrade, rekey and old copies](upgrade.md#replace-the-master-key) for rotation and pre-rekey backup disposal.
 
 ## Process hardening
 
-When kman unlocks the master key it turns off core dumps for the process (on Linux it also makes the process non-dumpable, which stops same-user `ptrace` and reads of `/proc/<pid>/mem`), so the key can't leak that way, and it wipes the key from memory after use. On Windows it does neither. `--allow-debug` on `init`, `serve` and `rekey` skips that hardening, for debugging kman itself; don't use it in production. Credentials are held in memory (they have to be, to be sent to the upstream) and wiped when they are replaced or deleted, but copies made while building a request header live in Go strings that kman cannot wipe: see [Threat model](../../THREAT-MODEL.md).
+When unlocking the master key, kman disables OS core dumps and (`prctl(PR_SET_DUMPABLE, 0)` on Linux) blocks same-user `ptrace` / `/proc/<pid>/mem` reads, then wipes key material after unwrapping. Windows does not expose these primitives. Passing `--allow-debug` to `kman`, `kman serve`, `kman service install`, or `kman reset-password` disables this hardening for debugging; never enable it in production. See [Threat model](../../THREAT-MODEL.md).

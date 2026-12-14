@@ -98,6 +98,7 @@ test("pricing search, unpriced-model banner unblocking a capped key, override CR
     await expect(page.getByRole("heading", { name: /connect first upstream/i })).toBeVisible();
     await page.getByRole("button", { name: /skip setup wizard/i }).click();
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await kman.mintOwnerToken(TEST_PASSWORD);
 
     // 2. Provision mock-openai upstream and virtual keys.
     const upstreamRes = await adminAPI(kman, "POST", "/admin/v1/upstreams", {

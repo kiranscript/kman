@@ -313,12 +313,21 @@ func TestBinaryResetPasswordConcurrentAndStopped(t *testing.T) {
 	notInContainer(t)
 
 	proxyPort, adminPort := freeTwoPorts(t)
-	h := newHome(t).with(
+	h := newHome(t)
+	if err := os.MkdirAll(h.configDir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mk, _ := h.mustRun(t, "keygen")
+	mkPath := filepath.Join(h.configDir(), "master.key")
+	if err := os.WriteFile(mkPath, []byte(mk), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := h.with(
+		"KMAN_MASTER_KEY_FILE="+mkPath,
+		"KMAN_DATA_DIR="+h.dataDir(),
 		fmt.Sprintf("KMAN_PROXY_LISTEN=127.0.0.1:%d", proxyPort),
 		fmt.Sprintf("KMAN_ADMIN_LISTEN=127.0.0.1:%d", adminPort),
-	)
-	h.mustRun(t, "init")
-	s := h.serve(t)
+	).serve(t)
 
 	origin := fmt.Sprintf("http://kman.localhost:%d", adminPort)
 	setupMatch := regexp.MustCompile(`url=(http://kman\.localhost:\d+/ui/setup/\S+)`).FindStringSubmatch(s.logs.String())

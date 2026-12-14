@@ -121,7 +121,7 @@ jobs:
           curl -sS -o /dev/null -w 'admin: HTTP %{http_code}\n' http://127.0.0.1:8081/
           curl -sS -o /dev/null -w 'proxy: HTTP %{http_code}\n' http://127.0.0.1:8080/
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$(docker compose ps -q kman)")" = true
-          # init printed the admin token to the terminal; the logs never hold it.
+          # Auto-init never creates admin tokens or writes credentials into logs.
           if docker compose logs kman | grep kma_; then
             echo "the admin token is in docker compose logs" >&2
             exit 1

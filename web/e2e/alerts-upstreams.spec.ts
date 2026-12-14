@@ -330,6 +330,7 @@ test("upstreams and credentials: preset/custom create, step-up edit with redirec
 
   try {
     await setupAndSkipWizard(page, kman.setupURL!);
+    await kman.mintOwnerToken(TEST_PASSWORD);
 
     await page.getByRole("link", { name: "Upstreams" }).click();
     await expect(

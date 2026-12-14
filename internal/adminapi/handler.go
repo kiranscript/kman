@@ -93,9 +93,7 @@ func bearerAuth(svc Service, log *slog.Logger) AuthFunc {
 			}
 			return nil, false
 		}
-		ctx := admin.WithCaller(r.Context(), admin.Caller{Actor: actor, ClientIP: clientIP(r)})
-		ctx = admin.WithAdminTokenProof(ctx, secret)
-		return ctx, true
+		return admin.WithCaller(r.Context(), admin.Caller{Actor: actor, ClientIP: clientIP(r)}), true
 	}
 }
 

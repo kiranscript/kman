@@ -15,8 +15,9 @@ import (
 // config location points into a fresh directory, and no network is
 // reachable.
 type home struct {
-	root string
-	env  []string
+	root       string
+	env        []string
+	adminToken string
 }
 
 func newHome(t *testing.T) *home {
@@ -49,7 +50,7 @@ func notInContainer(t *testing.T) {
 
 // with returns a copy of h whose environment also sets each "NAME=value".
 func (h *home) with(vars ...string) *home {
-	return &home{root: h.root, env: append(append([]string(nil), h.env...), vars...)}
+	return &home{root: h.root, env: append(append([]string(nil), h.env...), vars...), adminToken: h.adminToken}
 }
 
 // configDir and dataDir are where kman keeps its files by default.

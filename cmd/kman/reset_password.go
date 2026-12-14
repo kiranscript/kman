@@ -22,7 +22,7 @@ func cmdResetPassword(ctx context.Context, args []string, s *sys) int {
 	fs.SetOutput(s.stderr)
 	configDir := fs.String("config-dir", "", "the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\\kman on Windows)")
 	allowDebug := fs.Bool("allow-debug", false, "skip the process hardening that keeps the master key out of core dumps and debuggers")
-	if ok, code := parseFlags(fs, args, resetPasswordUsage, offlineSummaries["reset-password"], s); !ok {
+	if ok, code := parseFlags(fs, args, resetPasswordUsage, commandSummaries["reset-password"], s); !ok {
 		return code
 	}
 	if fs.NArg() != 0 {

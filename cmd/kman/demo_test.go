@@ -46,16 +46,17 @@ func TestDemoRefusesAnExistingConfigAndTouchesNothing(t *testing.T) {
 	tmp := demoTemp(t)
 	dir := t.TempDir()
 	config, data := filepath.Join(dir, "config"), filepath.Join(dir, "data")
-	s, stdout, stderr := testSys(t, nil)
-	if code := run(t.Context(), []string{"init", "--config-dir", config, "--data-dir", data}, s); code != 0 {
-		t.Fatalf("init exited %d:\n%s%s", code, stdout, stderr)
+	s, _, _ := testSys(t, nil)
+	in := &initRun{sys: s, configDir: config, dataDir: data, opts: vaultOptionsAllowDebug()}
+	if err := in.run(); err != nil {
+		t.Fatalf("initRun failed: %v", err)
 	}
 	before, err := os.ReadFile(filepath.Join(config, configFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s, stdout, stderr = testSys(t, nil)
+	s, stdout, stderr := testSys(t, nil)
 	if code := run(t.Context(), []string{"demo", "--config-dir", config}, s); code != 1 {
 		t.Fatalf("kman demo --config-dir <an install> exited %d, want 1:\n%s%s", code, stdout, stderr)
 	}
@@ -145,20 +146,45 @@ func TestDemoRunsOnItsOwnAndLeavesNothingBehind(t *testing.T) {
 
 // The demo shows what kman does, so it holds the incidents kman raises, by the
 // rules it has, and nothing it only imagines.
-func TestDemoHoldsTheIncidentsKmanRaisesAndNoOtherAndAnswersCommandsForIt(t *testing.T) {
-	tmp := demoTemp(t)
-	// A shell that holds a real install's settings: a command for the demo must not feel them.
-	env := map[string]string{"HOME": t.TempDir(), "KMAN_ADMIN_URL": "http://127.0.0.1:1", "KMAN_ADMIN_TOKEN": "kma_real"}
-	_, stop, _, _ := startDemo(t, nil)
+func TestDemoHoldsTheIncidentsKmanRaisesAndNoOther(t *testing.T) {
+	demoTemp(t)
+	link, stop, _, _ := startDemo(t, nil)
 	defer stop()
-	dir := filepath.Join(tmp, entries(t, tmp)[0])
 
-	s, stdout, stderr := testSys(t, env)
-	if code := run(t.Context(), []string{"incidents", "--json", "--config-dir", dir}, s); code != 0 {
-		t.Fatalf("kman incidents for the demo exited %d:\n%s%s", code, stdout, stderr)
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatalf("parse demo link %q: %v", link, err)
 	}
-	if !strings.Contains(stderr.String(), "DEMO") {
-		t.Errorf("a command for the demo does not say so:\n%s", stderr)
+	jar, _ := cookiejar.New(nil)
+	dialAddr := net.JoinHostPort("127.0.0.1", u.Port())
+	client := &http.Client{
+		Jar: jar,
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(dctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(dctx, network, dialAddr)
+			},
+		},
+	}
+	origin := u.Scheme + "://" + u.Host
+	demoResp, err := client.Post(origin+"/ui/api/auth/demo", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST /ui/api/auth/demo: %v", err)
+	}
+	demoBody, _ := io.ReadAll(demoResp.Body)
+	demoResp.Body.Close()
+	if demoResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/demo = %d: %s", demoResp.StatusCode, demoBody)
+	}
+
+	incResp, err := client.Get(origin + "/ui/api/v1/incidents?open=true")
+	if err != nil {
+		t.Fatalf("GET /ui/api/v1/incidents: %v", err)
+	}
+	incBody, _ := io.ReadAll(incResp.Body)
+	incResp.Body.Close()
+	if incResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /ui/api/v1/incidents = %d: %s", incResp.StatusCode, incBody)
 	}
 	var list struct {
 		Incidents []struct {
@@ -168,8 +194,8 @@ func TestDemoHoldsTheIncidentsKmanRaisesAndNoOtherAndAnswersCommandsForIt(t *tes
 			Opened   time.Time `json:"opened_at"`
 		} `json:"incidents"`
 	}
-	if err := json.Unmarshal([]byte(stdout.String()), &list); err != nil {
-		t.Fatalf("%v:\n%s", err, stdout)
+	if err := json.Unmarshal(incBody, &list); err != nil {
+		t.Fatalf("%v:\n%s", err, incBody)
 	}
 	got := map[string][]string{}
 	for _, i := range list.Incidents {

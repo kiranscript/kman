@@ -30,7 +30,7 @@ func loadCompose(t *testing.T) compose {
 	var c compose
 	decode(t, composeFile, &c)
 	if _, ok := c.Services["kman"]; !ok || len(c.Services) != 1 {
-		t.Fatalf("services = %v, want one named kman (docker compose run --rm kman init)", c.Services)
+		t.Fatalf("services = %v, want one named kman", c.Services)
 	}
 	return c
 }
@@ -92,8 +92,8 @@ func TestComposeKeepsTheDataOnAVolumeAndTheRootReadOnly(t *testing.T) {
 
 // SPEC §3 and invariant 8: admin is published on host 127.0.0.1:8081 only,
 // and so is the proxy. Inside the container kman listens on every interface,
-// so the port mappings are what keeps it off the network, and init is told
-// so explicitly.
+// so the port mappings are what keeps it off the network, and auto-init writes
+// those settings explicitly.
 func TestComposePublishesOnHostLoopbackOnly(t *testing.T) {
 	k := loadCompose(t).Services["kman"]
 	if !slices.Contains(k.Ports, "127.0.0.1:8081:8081") || !slices.Contains(k.Ports, "127.0.0.1:8080:8080") {

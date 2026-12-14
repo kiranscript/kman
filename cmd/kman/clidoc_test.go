@@ -10,8 +10,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/kiranscript/kman/internal/cli"
 )
 
 var updateCLIReference = flag.Bool("update", false, "rewrite the committed CLI reference")
@@ -23,10 +21,6 @@ var cliReferencePath = filepath.Join("..", "..", "docs", "cli.md")
 var staticUsage = map[string]string{
 	"keygen": "usage: kman keygen\n",
 }
-
-// unlistedSubcommands are subcommands a command's usage does not list in
-// <a|b|c> form.
-var unlistedSubcommands = map[string][]string{"audit": {"export"}}
 
 var subcommands = regexp.MustCompile(`^usage: kman \S+ <([a-z|-]+)>`)
 
@@ -52,18 +46,13 @@ func TestTheCLIReferenceIsCurrent(t *testing.T) {
 }
 
 func TestEveryCommandIsInTheCLIReference(t *testing.T) {
-	for _, name := range offline {
-		if offlineSummaries[name] == "" {
-			t.Errorf("the offline command %s has no summary in offlineSummaries", name)
-		}
-	}
-	for _, name := range cli.Commands() {
-		if cli.Summary(name) == "" {
-			t.Errorf("the command %s has no summary", name)
+	for _, name := range commands {
+		if commandSummaries[name] == "" {
+			t.Errorf("the command %s has no summary in commandSummaries", name)
 		}
 	}
 	ref := cliReference(t)
-	for _, name := range append(slices.Clone(offline), cli.Commands()...) {
+	for _, name := range commands {
 		if !strings.Contains(ref, "\n## `kman "+name+"`\n") {
 			t.Errorf("the CLI reference has no section for %s", name)
 		}
@@ -77,22 +66,15 @@ func cliReference(t *testing.T) string {
 	b.WriteString("# CLI reference\n\n")
 	b.WriteString("Generated from the help each command prints; do not edit by hand. Regenerate it with\n" +
 		"`go test ./cmd/kman -run CLIReferenceIsCurrent -update`. CI fails when it is stale.\n\n")
-	b.WriteString("Every command that talks to a running kman takes `--config-dir`, the directory holding the credentials file `kman init` wrote, " +
-		"and every read command takes `--json`, which prints the admin API's response. `KMAN_ADMIN_URL` and `KMAN_ADMIN_TOKEN` override the credentials file. " +
-		"Exit codes: 0 success, 1 an error (usage errors included), 3 findings: `kman scan` found a key, or `kman exposure --strict` found a key to fix.\n\n")
+	b.WriteString("Running `kman` on its own initializes an install if needed, starts the server in the foreground, and opens the web dashboard " +
+		"(or opens the dashboard of an already-running local server). `kman --no-open` leaves the browser closed. " +
+		"Operational configuration and incident response live in the browser dashboard and the `/admin/v1` API.\n\n")
 	b.WriteString("| Command | What it does |\n|---|---|\n")
-	names := append(slices.Clone(offline), cli.Commands()...)
-	summary := func(name string) string {
-		if s, ok := offlineSummaries[name]; ok {
-			return s
-		}
-		return cli.Summary(name)
+	for _, name := range commands {
+		fmt.Fprintf(&b, "| [`kman %s`](#kman-%s) | %s |\n", name, name, commandSummaries[name])
 	}
-	for _, name := range names {
-		fmt.Fprintf(&b, "| [`kman %s`](#kman-%s) | %s |\n", name, name, summary(name))
-	}
-	for _, name := range names {
-		fmt.Fprintf(&b, "\n## `kman %s`\n\n%s.\n", name, capitalise(summary(name)))
+	for _, name := range commands {
+		fmt.Fprintf(&b, "\n## `kman %s`\n\n%s.\n", name, capitalise(commandSummaries[name]))
 		help := helpFor(t, name)
 		var subs []string
 		if m := subcommands.FindStringSubmatch(help); m != nil {
@@ -100,7 +82,6 @@ func cliReference(t *testing.T) string {
 		} else {
 			fmt.Fprintf(&b, "\n```\n%s```\n", help)
 		}
-		subs = append(subs, unlistedSubcommands[name]...)
 		for _, sub := range subs {
 			fmt.Fprintf(&b, "\n### `kman %s %s`\n\n```\n%s```\n", name, sub, helpFor(t, name, sub))
 		}
@@ -126,6 +107,6 @@ func helpFor(t *testing.T, args ...string) string {
 	}
 	// Windows joins with a backslash, which the flag package's %q doubles.
 	text := strings.NewReplacer(`$HOME\\.config\\kman`, "$HOME/.config/kman", `$HOME\.config\kman`, "$HOME/.config/kman").Replace(out.String())
-	// The flag package heads its own flag sets "Usage of init:".
+	// The flag package heads its own flag sets "Usage of demo:".
 	return strings.Replace(text, "Usage of "+args[0]+":", "usage: kman "+args[0]+" [flags]", 1)
 }

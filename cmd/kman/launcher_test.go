@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kiranscript/kman/internal/store"
+	"github.com/kiranscript/kman/internal/vault"
 )
 
 func reserveFreeLoopbackAddr(t *testing.T) string {
@@ -288,9 +289,17 @@ func TestPlainKmanDetectsRunningServerOnEphemeralPort(t *testing.T) {
 	root := t.TempDir()
 	cfgDir := filepath.Join(root, "config")
 	dataDir := filepath.Join(root, "data")
-	sInit, _, errBuf := testSys(t, nil)
-	if code := run(t.Context(), []string{"init", "--config-dir", cfgDir, "--data-dir", dataDir, "--proxy-listen", "127.0.0.1:0", "--admin-listen", "127.0.0.1:0", "--no-save-token"}, sInit); code != 0 {
-		t.Fatalf("init failed: %s", errBuf)
+	sInit, _, _ := testSys(t, nil)
+	in := &initRun{
+		sys:         sInit,
+		configDir:   cfgDir,
+		dataDir:     dataDir,
+		proxyListen: "127.0.0.1:0",
+		adminListen: "127.0.0.1:0",
+		opts:        vault.Options{AllowDebug: true},
+	}
+	if err := in.run(); err != nil {
+		t.Fatalf("initRun failed: %v", err)
 	}
 
 	sServe, _, serveErr := testSys(t, nil)

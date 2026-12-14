@@ -186,6 +186,10 @@ func TestEveryKmanCommandInTheDocsExists(t *testing.T) {
 		if strings.HasSuffix(file, filepath.Join("docs", "cli.md")) || strings.Contains(file, "CHANGELOG") {
 			continue
 		}
+		if base := filepath.Base(file); base == "v0.1.0-scope.md" || base == "v0.1.0-done.md" ||
+			base == "security-review-v0.1.0.md" || base == "security-review-v0.3.0.md" {
+			continue // historical v0.1.0/v0.3.0 snapshots are frozen; keep their relative links checked above
+		}
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			continue

@@ -57,7 +57,7 @@ func openGeoIP(cfg Config) (*geoip.DB, error) {
 	db, err := geoip.Open(cfg.GeoIP.CountryDB, cfg.GeoIP.ASNDB)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("geoip: %w: run kman geoip update to download the databases, or supply your own .mmdb files", err)
+			return nil, fmt.Errorf("geoip: %w: download the GeoIP databases in the dashboard Maintenance page, or supply your own .mmdb files", err)
 		}
 		return nil, fmt.Errorf("geoip: %w", err)
 	}
@@ -95,7 +95,7 @@ func openGeoIPOnStartup(cfg Config) (db *geoip.DB, countryPath, asnPath string, 
 	db, err = geoip.Open(countryPath, asnPath)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil, "", "", fmt.Errorf("geoip: %w: run kman geoip update to download the databases, or supply your own .mmdb files", err)
+			return nil, "", "", fmt.Errorf("geoip: %w: download the GeoIP databases in the dashboard Maintenance page, or supply your own .mmdb files", err)
 		}
 		return nil, "", "", fmt.Errorf("geoip: %w", err)
 	}
@@ -112,7 +112,7 @@ func hasCountries(db countryChecker) bool {
 
 // errNoCountryDB is what a country lock is refused with when kman has no country database.
 const errNoCountryDB = "allowed_countries needs a GeoIP country database, and this kman has none: " +
-	"run kman geoip update, set geoip.country_db in kman.yaml to the file it wrote, restart kman, and set the policy again"
+	"download GeoIP databases in the dashboard Maintenance page (or set geoip.country_db in kman.yaml and restart kman), then set the policy again"
 
 // normalizePolicy is policy.Normalize, and also refuses a country lock when db
 // holds no countries to check it against: such a lock is refused where it is
@@ -153,5 +153,5 @@ func checkCountryLocks(snap *registry.Snapshot, db countryChecker) error {
 	}
 	slices.Sort(ids)
 	return fmt.Errorf("these keys are locked to countries, and kman.yaml sets no geoip country_db to check them against: %s. "+
-		"Run kman geoip update and set geoip.country_db, or remove the lock with kman key update", strings.Join(ids, ", "))
+		"Download GeoIP databases in the dashboard Maintenance page (or set geoip.country_db), or remove the country lock", strings.Join(ids, ", "))
 }

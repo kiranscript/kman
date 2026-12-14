@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"github.com/kiranscript/kman/internal/admin"
@@ -118,15 +118,18 @@ func (s *Server) handleUIStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	var sending atomic.Bool
+	var mu sync.Mutex
+	var sending bool
 	watched := make(chan struct{})
 	go func() {
 		defer close(watched)
 		select {
 		case <-session.Ended():
-			if sending.Load() {
+			mu.Lock()
+			if sending {
 				_ = rc.SetWriteDeadline(time.Unix(1, 0))
 			}
+			mu.Unlock()
 		case <-ctx.Done():
 		}
 	}()
@@ -135,31 +138,49 @@ func (s *Server) handleUIStream(w http.ResponseWriter, r *http.Request) {
 		<-watched
 	}()
 
-	writeFrame := func(frame string, abortOnEnded bool) bool {
+	type frameOutcome int
+	const (
+		frameSent frameOutcome = iota
+		frameAbortedEnded
+		frameWriteFailed
+	)
+	writeFrame := func(frame string, abortOnEnded bool) frameOutcome {
 		late := time.AfterFunc(apiStreamSendWithin, end)
 		defer late.Stop()
-		sending.Store(true)
-		defer sending.Store(false)
 		if abortOnEnded {
+			mu.Lock()
 			select {
 			case <-session.Ended():
-				return false
+				mu.Unlock()
+				return frameAbortedEnded
 			default:
 			}
+			sending = true
+			mu.Unlock()
+			defer func() {
+				mu.Lock()
+				sending = false
+				mu.Unlock()
+			}()
+		} else {
+			mu.Lock()
+			_ = rc.SetWriteDeadline(time.Time{})
+			mu.Unlock()
 		}
 		if _, err := io.WriteString(w, frame); err != nil {
-			return false
+			return frameWriteFailed
 		}
-		return rc.Flush() == nil
+		if rc.Flush() != nil {
+			return frameWriteFailed
+		}
+		return frameSent
 	}
-	send := func(frame string) bool { return writeFrame(frame, true) }
+	send := func(frame string) frameOutcome { return writeFrame(frame, true) }
 	sendFinal := func(frame string) { _ = writeFrame(frame, false) }
 
-	if !send(": kman stream\n\n") {
-		select {
-		case <-session.Ended():
+	if out := send(": kman stream\n\n"); out != frameSent {
+		if out == frameAbortedEnded {
 			sendFinal("event: session_ended\ndata: {\"reason\":\"revoked\"}\n\n")
-		default:
 		}
 		return
 	}
@@ -174,7 +195,7 @@ func (s *Server) handleUIStream(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		told = n
-		return send(fmt.Sprintf("event: dropped\ndata: {\"missed\":%d}\n\n", n))
+		return send(fmt.Sprintf("event: dropped\ndata: {\"missed\":%d}\n\n", n)) == frameSent
 	}
 
 	tick := time.NewTicker(apiStreamKeepAlive)
@@ -197,11 +218,9 @@ func (s *Server) handleUIStream(w http.ResponseWriter, r *http.Request) {
 			sendFinal("event: session_ended\ndata: {\"reason\":\"revoked\"}\n\n")
 			return
 		case <-changed:
-			if !send("event: invalidate\ndata: {}\n\n") {
-				select {
-				case <-session.Ended():
+			if out := send("event: invalidate\ndata: {}\n\n"); out != frameSent {
+				if out == frameAbortedEnded {
 					sendFinal("event: session_ended\ndata: {\"reason\":\"revoked\"}\n\n")
-				default:
 				}
 				return
 			}
@@ -215,7 +234,7 @@ func (s *Server) handleUIStream(w http.ResponseWriter, r *http.Request) {
 				s.log.Error("ui api stream marshal event failed", "err", err)
 				return
 			}
-			if !send(fmt.Sprintf("event: request\ndata: %s\n\n", data)) || !missed() {
+			if send(fmt.Sprintf("event: request\ndata: %s\n\n", data)) != frameSent || !missed() {
 				return
 			}
 		case <-tick.C:
@@ -232,7 +251,7 @@ func (s *Server) handleUIStream(w http.ResponseWriter, r *http.Request) {
 				sendFinal("event: session_ended\ndata: {\"reason\":\"expired\"}\n\n")
 				return
 			}
-			if !missed() || !send(": keepalive\n\n") {
+			if !missed() || send(": keepalive\n\n") != frameSent {
 				return
 			}
 		}

@@ -208,6 +208,7 @@ func TestDashboardAuditUsesForwardedBrowserAddressOnlyFromATrustedPeer(t *testin
 		if status != http.StatusOK {
 			t.Fatalf("password login = %d, want 200", status)
 		}
+		h.mintAdminTokenFromSession(t, client, origin, pw)
 		api := h.adminClient(t, s)
 		page := api.mustListAudit(t, admin.AuditQuery{Action: "dashboard.password_login", Limit: 10})
 		found := false

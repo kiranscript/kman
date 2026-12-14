@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/kiranscript/kman/internal/cli"
 )
 
 // What a beginner types first: kman --help, kman help or kman -h print every
@@ -20,12 +18,12 @@ func TestHelpGroupsTheCommandsAndSaysWhatEachDoes(t *testing.T) {
 			t.Errorf("kman %s exited %d, want 0", arg, code)
 		}
 		out := stdout.String()
-		for _, want := range []string{"usage: kman <command>", "\nSetup\n", "\nKeys\n", "\nWatching\n", "\nIncidents\n", "\nMaintenance\n"} {
+		for _, want := range []string{"usage: kman <command>", "\nRun\n", "\nMaintenance\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("kman %s lacks %q:\n%s", arg, want, out)
 			}
 		}
-		for _, line := range []*regexp.Regexp{regexp.MustCompile(`\n  serve +run the proxy and the admin API\n`), regexp.MustCompile(`\n  scan +find kman keys in files`)} {
+		for _, line := range []*regexp.Regexp{regexp.MustCompile(`\n  serve +run the proxy and the dashboard\n`), regexp.MustCompile(`\n  demo +try kman on a throwaway install`)} {
 			if !line.MatchString(out) {
 				t.Errorf("kman %s lacks a line matching %s:\n%s", arg, line, out)
 			}
@@ -46,7 +44,7 @@ func TestHelpListsEveryCommandOnceInItsGroup(t *testing.T) {
 			}
 		}
 	}
-	want := append(slices.Clone(offline), cli.Commands()...)
+	want := slices.Clone(commands)
 	slices.Sort(listed)
 	slices.Sort(want)
 	if !slices.Equal(listed, want) {
@@ -59,7 +57,7 @@ func TestAnUnknownCommandSaysSoAndPrintsTheGroupedHelp(t *testing.T) {
 	if code := run(t.Context(), []string{"nonsense"}, s); code != 1 {
 		t.Errorf("exit %d, want 1", code)
 	}
-	if !strings.Contains(stderr.String(), `unknown command "nonsense"`) || !strings.Contains(stderr.String(), "\nKeys\n") || stdout.String() != "" {
+	if !strings.Contains(stderr.String(), `unknown command "nonsense"`) || !strings.Contains(stderr.String(), "\nMaintenance\n") || stdout.String() != "" {
 		t.Errorf("stdout %q, stderr:\n%s", stdout, stderr)
 	}
 }
@@ -85,7 +83,7 @@ func TestServeHelpIsNotAnError(t *testing.T) {
 			t.Errorf("kman serve %s exited %d, want 0", arg, code)
 		}
 		out := stdout.String() + stderr.String()
-		if !strings.HasPrefix(out, "usage: kman serve [--config-dir dir]") || !strings.Contains(out, "Run the proxy and the admin API") || strings.Contains(out, "Usage of serve") {
+		if !strings.HasPrefix(out, "usage: kman serve [--config-dir dir]") || !strings.Contains(out, "Run the proxy and the dashboard") || strings.Contains(out, "Usage of serve") {
 			t.Errorf("kman serve %s printed:\n%s", arg, out)
 		}
 	}

@@ -100,11 +100,8 @@ jobs:
         run: go -C tools test ./...
       - uses: ./.github/actions/save-go-cache
 
-  # The tests that drive headless Chrome. All of internal/dashboard runs, so a
-  # browser test added there needs nothing here. One in e2e runs if it is named
-  # TestDashboardBrowser… or listed below (e2e, TestEveryBrowserTestRunsInCI,
-  # fails otherwise). They skip everywhere else. The screenshots of the gallery and of every page state
-  # at 1440, 1024 and 768 px are kept as an artifact, for review.
+  # Frontend checks, TypeScript OpenAPI codegen sync, Vitest, Vite build, and
+  # Playwright browser e2e / CSP security suite run in dashboard-browser below.
   changes:
     # Whether a pull request can change what the dashboard-browser gate tests.
     # It runs unless every file changed is one no browser test builds from or

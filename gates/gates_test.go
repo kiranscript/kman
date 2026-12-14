@@ -43,10 +43,10 @@ func assertViolations(t *testing.T, got []gates.Violation, want []string) {
 
 func TestImportRuleCatchesPlantedViolations(t *testing.T) {
 	assertViolations(t, gates.CheckImports(planted(t)), []string{
+		"internal/adminapi: imports internal/store (a transport may import only admin and token)",
 		"internal/alerts: imports internal/admin (alerts may import only store, events and token)",
-		"internal/cli: imports internal/store (a transport may import only admin and token)",
 		"internal/gateway: imports internal/admin (gateway may import only registry, policy, limiter, meter, vault, profiles, events, sessions and token)",
-		"internal/policy: imports internal/cli (nothing may import a transport)",
+		"internal/policy: imports internal/adminapi (nothing may import a transport)",
 		"internal/token: imports internal/store (token is a leaf and imports no internal package)",
 	})
 }
@@ -65,7 +65,6 @@ func TestModuleMapCatchesPlantedViolations(t *testing.T) {
 		"internal/vault: is missing",
 		"internal/detect: is missing",
 		"internal/sessions: is missing",
-		"internal/adminapi: is missing",
 		"internal/dashboard: is missing",
 	})
 }
@@ -87,7 +86,7 @@ func TestRepoHasNoUntestedPackage(t *testing.T) {
 
 func TestClockGateCatchesPlantedViolations(t *testing.T) {
 	assertViolations(t, gates.CheckClock(planted(t)), []string{
-		"internal/cli: clock.go:5 uses time.Since (only main reads the clock; take the time as an argument)",
+		"internal/adminapi: clock.go:5 uses time.Since (only main reads the clock; take the time as an argument)",
 		"internal/gateway: clock.go:5 uses time.Now (only main reads the clock; take the time as an argument)",
 		"internal/gateway: dot.go:3 dot-imports time, which hides clock reads from this gate",
 		"internal/admin: sleep_test.go:8 uses time.Sleep outside testing/synctest (timer-driven tests run in a synctest bubble)",
@@ -126,8 +125,8 @@ func TestOfflineGateGivesTheReasonItWasAskedFor(t *testing.T) {
 }
 
 // TestGeoIPCannotReachTheNetwork is ADR 0008 at its root: the code that reads
-// GeoIP databases links nothing that could download one. kman geoip update, in
-// cmd/kman, is the one place that does.
+// GeoIP databases links nothing that could download one. Online GeoIP updates
+// in cmd/kman are the one place that does.
 func TestGeoIPCannotReachTheNetwork(t *testing.T) {
 	deps, err := gates.Deps("..", "./internal/policy/geoip")
 	if err != nil {
@@ -136,5 +135,5 @@ func TestGeoIPCannotReachTheNetwork(t *testing.T) {
 	if !slices.Contains(deps, "net/netip") {
 		t.Fatalf("the dependency list looks wrong: %q", deps)
 	}
-	assertViolations(t, gates.CheckOfflineBecause("internal/policy/geoip", deps, "GeoIP databases are downloaded only by kman geoip update (ADR 0008)"), nil)
+	assertViolations(t, gates.CheckOfflineBecause("internal/policy/geoip", deps, "GeoIP databases are downloaded only outside internal/policy/geoip (ADR 0008)"), nil)
 }

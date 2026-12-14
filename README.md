@@ -1,8 +1,8 @@
 # kman
 
-**A self-hosted proxy that shows you where your API keys are used, alerts you to signs of a leak, and lets you kill a leaked key in one command.**
+**A self-hosted proxy that shows you where your API keys are used, alerts you to signs of a leak, and lets you cap, rotate, or kill a leaked key in one click.**
 
-An API key for OpenAI or Anthropic, pasted into an app, a CI job or a laptop, is a bearer token for your credit card. When it leaks you usually learn about it from the bill. kman sits between your apps and the provider and holds the real key. Each app gets its own **virtual key**, and kman records which key each request used, from where and by what. When a key turns up somewhere new, or a planted decoy is touched, kman raises it, and sends it to the [alert channels](docs/operator-guide/alerts.md) you add (`kman channel add`). One command then stops that virtual key without touching the real key or any other app.
+An API key for OpenAI or Anthropic, pasted into an app, a CI job, or a laptop, is a bearer token for your credit card. When it leaks you usually learn about it from the bill. kman sits between your apps and the provider and holds the real key. Each app gets its own **virtual key**, and kman records which key each request used, from where, and by what client. When a key turns up somewhere new, or a planted decoy is touched, kman raises an incident and notifies the [alert channels](docs/operator-guide/alerts.md) you configure. You can pause, rotate, or kill that virtual key from the web dashboard without touching the real key or any other app.
 
 ```
  your app ──(kmn_… virtual key)──▶  kman  ──(real key)──▶  OpenAI, Anthropic, …
@@ -10,64 +10,65 @@ An API key for OpenAI or Anthropic, pasted into an app, a CI job or a laptop, is
               who used which key, from where, and by what · canaries · incidents
 ```
 
-- **See where a key is used.** `kman key places my-app` lists each country, network provider (ASN) and client (`openai-python/3`, `curl/8`) a key has been used from, with when each first and last appeared, counting refused requests too; each network is listed once you turn client addresses on. Countries and ASNs need a [GeoIP database](docs/operator-guide/geoip.md). `kman events --follow` shows requests as they happen. [Commands](docs/cli.md#kman-events).
-- **Catch a leak.** `kman canary create` makes a decoy key to plant in a repository, a wiki or a CI secret; its use against kman raises a critical alert naming where it was planted and where the request came from. A real key's first use from a new country, ASN, network or client, after its learning period (7 days by default), opens an incident; a new network is low severity, below a channel's default threshold of medium, and countries and ASNs need GeoIP. `kman incidents` lists them; `kman incident this-was-me` clears a false alarm. [Canary keys](docs/operator-guide/canaries.md).
-- **Find a key that got out.** `kman scan` searches files and git history for kman keys, offline, and says which key each is. No other secret scanner detects them by default; [configs for gitleaks, Betterleaks and trufflehog](docs/operator-guide/scan.md#other-secret-scanners) teach them to.
-- **Kill it in one command.** `kman key rotate my-app --incident 3` replaces a key's secret and resolves the incident; `kman key disable` and `kman key revoke` stop it from the next request; if the real key itself leaked, revoke it at the provider first, which is what stops the thief; `kman credential compromise` then replaces it in kman and rotates every virtual key on it in one step. Every virtual key also expires (after 90 days by default, and never later than the maximum key lifetime, 365 days by default); none lasts for ever.
-- **Spend caps bound the loss.** kman prices each response as it passes and refuses a request that would take a key over its daily or monthly cap, so a leaked key can only spend what you allowed. A request kman can't meter is refused on a capped key, never forwarded unmetered.
-- **Drop-in.** The official OpenAI and Anthropic SDKs, curl, and anything that takes a base URL and a key work with no other change. Streaming works. [Snippets](docs/sdks.md).
-- **Private and sealed.** Real keys are encrypted under a master key that is never kept in the data directory, never shown after entry, and never in a log. Both listeners bind to `127.0.0.1`, and kman makes no network call you didn't ask for: no telemetry, no update checks. Client addresses stay out of the admin API unless you turn them on. One static binary, signed releases with provenance and SBOMs, and every change audited with who made it.
+- **See where a key is used.** The [dashboard](docs/operator-guide/dashboard.md) shows each country, network provider (ASN), and client (`openai-python/3`, `curl/8`) a key has been used from, with when each first and last appeared, counting refused requests too; per-IP caller addresses appear once you enable `expose_client_addresses` in **Settings**. Countries and ASNs use a local [GeoIP database](docs/operator-guide/geoip.md) downloadable with one click. Live events stream continuously in the browser.
+- **Catch a leak.** [Canary keys](docs/operator-guide/canaries.md) are decoy keys to plant in a repository, wiki, or CI secret; any use against kman raises a critical alert naming where it was planted and where the request came from. After a key's learning period (7 days by default), a first use from a new country, ASN, network, or client opens an incident; false alarms can be resolved and promoted to **Known sources** directly from the incident page.
+- **Find a key that got out.** [Configs for gitleaks, Betterleaks, and trufflehog](docs/operator-guide/scan.md#other-secret-scanners) teach secret scanners to detect `kmn_` virtual and child keys offline.
+- **Kill or rotate it in one click.** Disable or revoke a virtual key from the dashboard (effective on the very next request), rotate a leaked key while resolving its incident, or handle a compromised provider credential by replacing it and rotating all dependent virtual keys atomically. Every virtual key expires (90 days by default, bounded by `max_key_lifetime` of 365 days).
+- **Spend caps bound the loss.** kman prices each response as it passes and refuses a request that would exceed a key's daily or monthly cap, so a leaked key can spend only what you allow. Requests kman cannot meter are refused on capped keys, never forwarded unmetered.
+- **Drop-in.** The official OpenAI and Anthropic SDKs, `curl`, and anything that accepts a base URL and bearer key work with no code changes. Streaming works. See [Snippets](docs/sdks.md).
+- **Private and sealed.** Real keys are encrypted under a master key stored outside the data directory, never shown after entry, and never logged. Listeners bind to `127.0.0.1` by default, and kman makes no outbound calls unless configured (no telemetry, no automatic update checks). Built as one static Go binary embedding the React dashboard, with signed releases, provenance attestations, SBOMs, Argon2id password auth, persistent revocable sessions, step-up confirmation, and an audited change log.
 
 ## Quickstart
 
-On Linux or macOS, with an OpenAI API key to hand. `kman serve` stays in the foreground, so open a second terminal for the lines after it. [The quickstart](docs/quickstart.md) explains each line; CI runs exactly these.
+On Linux or macOS, run:
 
 <!-- quickstart:begin -->
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kiranscript/kman/main/install.sh | sh
-kman init
-kman serve
-kman upstream add openai --preset openai
-kman key create my-app --upstream openai
-export OPENAI_BASE_URL=http://127.0.0.1:8080/v1
+kman
 ```
 
 <!-- quickstart:end -->
 
-Then paste the two `export` lines (`OPENAI_API_KEY` and `OPENAI_BASE_URL`) `kman key create` printed, and your app is talking to OpenAI through kman. **Or do it all in the browser:** after `kman serve`, run `kman`. It opens the [dashboard](docs/operator-guide/dashboard.md) on the next step, and says where the install stands. **To be told of a leak, add an alert channel** (in the dashboard, or `kman channel add ops --kind slack`): until then kman records it and tells nobody. `kman demo` shows a leak found and answered on a throwaway install before you trust kman with a real key.
+On Windows (PowerShell):
 
-## What v0.3.1 is, and is not
+```powershell
+irm https://raw.githubusercontent.com/kiranscript/kman/main/install.ps1 | iex
+kman
+```
 
-v0.3.1 is kman's first release. (Versions 0.1 and 0.2 were milestones, never tagged, and the v0.3.0 tag has no release.) It holds **Contain**: virtual keys, spend caps, address locks, allowlists, rate limits, expiry and a kill switch, in front of sealed credentials. It holds **the watching**: key places, the live event feed, the calling client, canary keys, incidents with their response loop, the location rules, Slack and webhook alerts (with soft-budget and expiry warnings), `kman scan`, and backup and restore. And it has **the dashboard**, the main way to use it: `kman dashboard` opens it, and [`kman demo`](docs/operator-guide/dashboard.md#try-it-first-kman-demo) shows it on fake data. The [changelog](CHANGELOG.md) lists everything.
+Running `kman` automatically initializes an install if needed, starts the proxy (`127.0.0.1:8080`) and web dashboard (`127.0.0.1:8081`), and opens your browser to the guided setup wizard:
 
-Still to come: the rate and spend baselines and their spike rules, auto-disable and dry-run, `kman detection test`, Discord and ntfy alerts, a kman rule among the default rules of gitleaks or trufflehog (today each needs [a config](docs/operator-guide/scan.md#other-secret-scanners)), and realtime support.
+1. Choose your operator password.
+2. Add your first upstream and provider API key.
+3. Mint a virtual key and copy the `OPENAI_BASE_URL` / `OPENAI_API_KEY` snippet.
+4. Optionally configure a Slack or signed webhook alert channel.
 
-kman is for people who run their own apps against LLM providers: a solo developer, a small team. It is **not** a hosted service, a multi-user system, or a defence against someone who already controls the machine it runs on. [The threat model](THREAT-MODEL.md) is explicit about what it protects and what it doesn't, and it draws on two security reviews: [of the core](docs/security-review-v0.1.0.md) and [of the dashboard](docs/security-review-v0.3.0.md).
+[The quickstart](docs/quickstart.md) walks through every step; CI runs the Linux/macOS flow end-to-end. Want to inspect a simulated week of traffic and an active leak incident before touching a real key? Run `kman demo`.
 
-## Other ways in
+## Programmatic automation
 
-Everything the dashboard changes is also a [command](docs/cli.md).
+Every operational capability is available in the embedded browser dashboard and over the bearer-authenticated HTTP [admin API](docs/admin-api/README.md) (`Authorization: Bearer kma_…`), backed by an OpenAPI 3.1 schema. The CLI stays minimal (`kman`, `serve`, `service`, `reset-password`, `demo`, `keygen`, `version`). See [CLI reference](docs/cli.md).
 
 ## Documentation
 
 | | |
 |---|---|
-| [Quickstart](docs/quickstart.md) | Nothing to a working, metered key in five minutes. |
-| [Using kman from your code](docs/sdks.md) | curl, OpenAI and Anthropic SDKs, and every preset's variable and base URL. |
-| [Keys, policy and spend](docs/policy.md) | Caps, allowlists, rate limits, expiry, what is charged, the errors an app sees. |
-| [The dashboard](docs/operator-guide/dashboard.md) | Opening it, signing in over SSH, turning it off, what it can and cannot do, and `kman demo`. |
-| [Operator guide](docs/operator-guide/README.md) | Install per platform, key sources, systemd, Docker and Compose, TLS behind a reverse proxy, upgrade. |
-| [What the first milestone left out](docs/v0.1.0-scope.md) | As it stood before detection landed, and what to do meanwhile. |
-| [CLI reference](docs/cli.md), [admin API reference](docs/admin-api/README.md) | Generated; CI fails if they are stale. |
-| [Price data](docs/price-data.md) | Where prices come from, overrides, staleness. |
-| [Threat model](THREAT-MODEL.md), [Security policy](SECURITY.md), [Verify a release](docs/verify.md) | |
-| [Changelog](CHANGELOG.md), [Spec](SPEC.md), [Glossary](GLOSSARY.md), [Decisions](docs/adr) | |
+| [Quickstart](docs/quickstart.md) | One-command install to a metered virtual key in two minutes. |
+| [Using kman from your code](docs/sdks.md) | `curl`, OpenAI and Anthropic SDKs, and preset environment variables. |
+| [Keys, policy and spend](docs/policy.md) | Caps, soft budgets, allowlists, rate limits, expiry, metering, and proxy errors. |
+| [The dashboard](docs/operator-guide/dashboard.md) | Onboarding wizard, password auth, persistent sessions, step-up checks, SSH tunnels, and `kman demo`. |
+| [Operator guide](docs/operator-guide/README.md) | Install per platform, key sources, OS services, systemd, Docker Compose, TLS reverse proxies, backup/restore/rekey, upgrade. |
+| [Admin API reference](docs/admin-api/README.md) · [CLI reference](docs/cli.md) | Generated from source; CI fails when stale. |
+| [Price data](docs/price-data.md) | Built-in model pricing, custom overrides, and staleness. |
+| [Threat model](THREAT-MODEL.md) · [Security policy](SECURITY.md) · [Verify a release](docs/verify.md) | Security boundaries, session hardening, and SLSA/cosign verification. |
+| [Changelog](CHANGELOG.md) · [Spec](SPEC.md) · [Glossary](GLOSSARY.md) · [Decisions](docs/adr) | Release history, design invariants, domain vocabulary, and ADRs. |
 
 ## Install
 
-`install.sh` for Linux and macOS, release archives (with macOS and Windows notes), Homebrew, `.deb` and `.rpm`, and a Docker image: [Install](docs/operator-guide/install.md). Every release is built by one workflow from a tag, signed, attested, and rebuildable: [verify it](docs/verify.md).
+Shell installer (`install.sh`) for Linux and macOS, PowerShell installer (`install.ps1`) for Windows (amd64 & arm64), release archives, Homebrew, Scoop, winget, `.deb`/`.rpm`, and Docker images: see [Install](docs/operator-guide/install.md). Every release is built reproducibly from a signed workflow, attested, and verifiable: [verify it](docs/verify.md).
 
 ## Security
 
-Please report a vulnerability privately: see [SECURITY.md](SECURITY.md).
+Please report vulnerabilities privately: see [SECURITY.md](SECURITY.md).

@@ -1,58 +1,42 @@
 # Address locks and GeoIP
 
-A key can be locked to the networks or countries it may be used from, so a stolen key fails from anywhere else. A request from an address the lock does not allow is refused with `403 address_not_allowed`, before kman reads its body.
+A virtual key can be locked to specific IP networks (`allowed_cidrs`) or countries (`allowed_countries`) so a stolen secret fails anywhere else. Disallowed addresses receive `403 address_not_allowed` before the request body is read.
 
 ## Lock a key to networks
 
-No database is needed:
+Network locks work with no GeoIP database: set `allowed_cidrs` in the dashboard under **Keys → Edit policy** or via `PATCH /admin/v1/keys/{id}` (see [Policy](../policy.md)). Bare IP addresses match a single host; malformed prefix bits (`10.0.0.5/8`), `0.0.0.0/0`, and IPv4-mapped IPv6 prefixes are rejected.
 
-```sh
-kman key update my-app --policy '{"allowed_cidrs":["203.0.113.0/24","198.51.100.7"]}'
-```
-
-A bare address is a network of one. kman refuses a network with bits set past its prefix (`10.0.0.5/8`; it names `10.0.0.0/8`), the whole internet (`0.0.0.0/0`: leave the lock out instead) and an IPv4-mapped IPv6 network (write it as IPv4).
-
-Behind a reverse proxy, set `trusted_proxies` in `kman.yaml` first ([TLS and reverse proxies](tls.md)), or every request seems to come from the proxy and a lock either refuses everyone or lets everyone behind it in. kman believes `X-Forwarded-For` only from a trusted proxy, so a thief cannot claim an allowed address.
+Behind a reverse proxy, set `trusted_proxies` in `kman.yaml` ([TLS and reverse proxies](tls.md)) so kman evaluates the client IP rather than the proxy IP.
 
 ## Lock a key to countries
 
-A country lock needs a GeoIP database. kman reads [MaxMind DB](https://maxmind.github.io/MaxMind-DB/) (`.mmdb`) files, from the paths in `kman.yaml`:
+Country locks and GeoIP enrichment on events/incidents read [MaxMind DB](https://maxmind.github.io/MaxMind-DB/) (`.mmdb`) files. Populate them in either of two ways:
+
+- **One-click download & hot reload in the dashboard:** open **Maintenance → GeoIP databases** (`/ui/maintenance`, backed by `POST /ui/api/system/geoip/update`). kman downloads DB-IP Lite country and ASN databases (~10 MB, or from a custom mirror URL you specify), validates that both `.mmdb` databases open, writes them to `<data_dir>/geoip/` (or your configured paths), persists `geoip` paths to `kman.yaml` when unset, and **hot-reloads them into memory with no restart**. Only explicit operator action triggers this download ([ADR 0008](../adr/0008-no-network-call-unless-configured.md)).
+- **Manual `.mmdb` files:** configure paths in `kman.yaml` and restart (or run a hot reload):
 
 ```yaml
 geoip:
-  country_db: /var/lib/kman/geoip/dbip-country-lite.mmdb   # country locks, and the country on events
-  asn_db: /var/lib/kman/geoip/dbip-asn-lite.mmdb           # optional: the ASN on events
+  country_db: /var/lib/kman/geoip/dbip-country-lite.mmdb   # country locks and event countries
+  asn_db: /var/lib/kman/geoip/dbip-asn-lite.mmdb           # optional: ASN enrichment on events
 ```
 
-Both paths are absolute, and both are optional. A database that holds both (a MaxMind GeoLite2 City, say) may be named for both. You get the files one of two ways:
+IP geolocation data by [DB-IP.com](https://db-ip.com), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-- **`kman geoip update`** downloads DB-IP Lite's country and ASN databases (about 10 MB) from `download.db-ip.com`, unpacks them, checks they open, and writes them where `kman.yaml` says, or to `geoip/` in the data directory, printing the lines to add to `kman.yaml` if it names none. It is the **only** thing in kman that contacts DB-IP, and only when you run it ([ADR 0008](../adr/0008-no-network-call-unless-configured.md)). A failed download leaves the databases in use as they were. On a network that cannot reach DB-IP, `--source <url>` takes a mirror that serves the same file names (`dbip-country-lite-YYYY-MM.mmdb.gz`).
-- **Your own `.mmdb` files**, from any provider: put them where `kman.yaml` points. kman never downloads anything for you.
+Once a country database is loaded, set `allowed_countries` using ISO 3166-1 alpha-2 codes (`["US", "DE"]`).
 
-kman reads the databases once, at startup: restart `kman serve` after an update. DB-IP publishes a new month's files at the start of each month; run the command from cron if you want them fresh. IP geolocation data by [DB-IP.com](https://db-ip.com), licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+## Dashboard enrichment
 
-Then:
-
-```sh
-kman key update my-app --policy '{"allowed_countries":["US","DE"]}'
-```
-
-Codes are ISO 3166-1 alpha-2, in either case.
-
-## Where the dashboard shows it
-
-Without a database, a request has no country and no network, and the dashboard shows it as **Unknown**: the *Callers* and *Where it is used* sections of a key's page, and the *Live feed*. Each says once that kman has no GeoIP database (or no country, or no ASN database), and shows `kman geoip update`. With the databases in place it says nothing of them, even for an address they do not hold: that one stays unknown.
+Without GeoIP databases, caller countries and ASNs display as unknown across **Callers**, **Known places**, **Incidents**, and the **Live feed**, and those pages link directly to GeoIP setup. Once loaded, unknown/private IPs simply remain unmapped.
 
 ## GeoIP and the location rules
 
-The [location rules](incidents.md#location-rules) raise `new_country` and `new_asn` from the databases here. **Install them before you create keys.** A key learns where it is used from during its first week, and a key that finished learning with no database has no country or ASN to compare with, so adding a database later opens one incident for each such key, with the `new_country` and `new_asn` rules, at its next request. Nothing is wrong: check the country, and resolve each with `kman incident this-was-me <id>`. This is deliberate. A key used only from private addresses has no country either, and its first country abroad is what a leak looks like.
+The [location rules](incidents.md#location-rules) fire `new_country` and `new_asn` from loaded GeoIP databases. **Load GeoIP before issuing keys whenever possible:** adding GeoIP after existing keys complete their learning period establishes countries/ASNs on their next request, raising initial `new_country` / `new_asn` incidents you can verify and dismiss with **This was me** (`POST /admin/v1/incidents/{id}/this-was-me`).
 
-## What is refused, and never allowed
+## Safety rules and limitations
 
-- **A country lock with no country database is refused where you set it**, with a message saying to run `kman geoip update` and set `geoip.country_db`. It is never stored to fail later, and never read as "no lock".
-- **kman will not start** if a stored key is locked to countries and `kman.yaml` has no `country_db` (say you took `geoip` out of the file), or if a path named in `geoip` is missing or is not a database. It names the keys.
-- **An address no database knows** fails a country lock: a lock never lets through what it can't check.
-- **A key with both locks** must satisfy both: inside a network *and* in a country.
-- A geolocation database is wrong for some addresses, VPNs and cloud ranges. A country lock narrows who can use a stolen key; it is not a boundary on its own. Prefer a network lock where your app has a fixed address.
-
-With a database, each request's country and ASN is also what its event carries.
+- Setting `allowed_countries` without a loaded `country_db` is refused immediately rather than silently ignored.
+- Startup refuses to boot if stored keys require country locks while `geoip.country_db` is missing or unreadable.
+- Addresses unmapped by the database fail country locks (fail closed).
+- When both `allowed_cidrs` and `allowed_countries` are set, requests must match both.
+- GeoIP accuracy varies across VPNs, mobile carriers, and cloud egress; prefer CIDR locks whenever client egress IPs are known.
