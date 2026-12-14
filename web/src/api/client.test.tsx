@@ -7,6 +7,18 @@ import { AuthProvider, useAuth } from "../auth/AuthProvider.tsx";
 import { AuthOverlays } from "../components/AuthOverlays.tsx";
 import { ApiError, createApiClient, type AuthChallengeHandler } from "./client.ts";
 
+async function readBlobBytes(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === "function") {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  return new Promise<Uint8Array>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error ?? new Error("Failed to read Blob"));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
 describe("createApiClient challenge retry queue", () => {
   it("coalesces concurrent step_up_required challenges and retries both requests once", async () => {
     let elevated = false;
@@ -67,6 +79,151 @@ describe("createApiClient challenge retry queue", () => {
       status: 429,
       code: "rate_limited",
       retryAfterSeconds: 12,
+    });
+  });
+
+  it("fetchBlob retries binary download after step_up_required and parses Content-Disposition filename", async () => {
+    let elevated = false;
+    const payload = new Uint8Array([0x53, 0x51, 0x4c, 0x69, 0x74, 0x65]);
+    const fetchFn = vi.fn(async () => {
+      if (!elevated) {
+        return new Response(
+          JSON.stringify({
+            error: {
+              code: "step_up_required",
+              message: "step-up password confirmation is required",
+            },
+          }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(payload, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": 'attachment; filename="kman-backup-20261213T120000Z.db"',
+        },
+      });
+    });
+
+    const requireStepUp = vi.fn(async () => {
+      elevated = true;
+      return true;
+    });
+    const api = createApiClient({
+      fetchFn: fetchFn as typeof fetch,
+      challenge: { requireReauth: vi.fn(async () => false), requireStepUp },
+    });
+
+    const result = await api.fetchBlob("/ui/api/v1/backup", { method: "POST" });
+    expect(requireStepUp).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(result.filename).toBe("kman-backup-20261213T120000Z.db");
+    expect(await readBlobBytes(result.blob)).toEqual(payload);
+  });
+
+  it("fetchJson preserves FormData body across step_up_required and 401 reauth without forcing JSON Content-Type", async () => {
+    let authed = false;
+    let elevated = false;
+    const seenBodies: unknown[] = [];
+    const seenContentTypes: Array<string | null> = [];
+
+    const fetchFn = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      seenContentTypes.push(headers.get("Content-Type"));
+      seenBodies.push(init?.body);
+
+      if (!authed) {
+        return new Response(
+          JSON.stringify({ error: { code: "unauthorized", message: "session ended" } }),
+          {
+            status: 401,
+            headers: { "Content-Type": "application/json", "Kman-Session": "ended" },
+          },
+        );
+      }
+      if (!elevated) {
+        return new Response(
+          JSON.stringify({ error: { code: "step_up_required", message: "step-up required" } }),
+          { status: 403, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          schema_version: 4,
+          install_id: "inst_1",
+          data_key_id: "dek_1",
+          revoked_sessions: 1,
+          needs_setup: false,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const requireReauth = vi.fn(async () => {
+      authed = true;
+      return true;
+    });
+    const requireStepUp = vi.fn(async () => {
+      elevated = true;
+      return true;
+    });
+    const api = createApiClient({
+      fetchFn: fetchFn as typeof fetch,
+      challenge: { requireReauth, requireStepUp },
+    });
+
+    const form = new FormData();
+    form.append("file", new File(["sqlite-bytes"], "backup.db", { type: "application/octet-stream" }));
+
+    const res = await api.fetchJson<{ ok: boolean; install_id: string }>("/ui/api/system/restore", {
+      method: "POST",
+      body: form,
+    });
+
+    expect(res).toMatchObject({ ok: true, install_id: "inst_1" });
+    expect(requireReauth).toHaveBeenCalledTimes(1);
+    expect(requireStepUp).toHaveBeenCalledTimes(1);
+    expect(fetchFn).toHaveBeenCalledTimes(3);
+    expect(seenContentTypes).toEqual([null, null, null]);
+    for (const b of seenBodies) {
+      expect(b).toBeInstanceOf(FormData);
+    }
+  });
+
+  it("fetchBlob decodes UTF-8 Content-Disposition safely and rejects when step-up is cancelled", async () => {
+    const okFetch = vi.fn(async () => {
+      return new Response(new Uint8Array([1, 2]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": "attachment; filename*=UTF-8''dir%2Fkman%20backup.db",
+        },
+      });
+    });
+    const okApi = createApiClient({ fetchFn: okFetch as typeof fetch });
+    const dl = await okApi.fetchBlob("/ui/api/v1/backup", { method: "POST" });
+    expect(dl.filename).toBe("kman backup.db");
+
+    const deniedFetch = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({ error: { code: "step_up_required", message: "step-up required" } }),
+        { status: 403, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    const deniedApi = createApiClient({
+      fetchFn: deniedFetch as typeof fetch,
+      challenge: {
+        requireReauth: vi.fn(async () => false),
+        requireStepUp: vi.fn(async () => false),
+      },
+    });
+    await expect(deniedApi.fetchBlob("/ui/api/v1/backup", { method: "POST" })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 403,
+      code: "step_up_required",
+      isStepUpRequired: true,
     });
   });
 });
