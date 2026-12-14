@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -8,35 +9,28 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // The quickstart, docs/quickstart.md, is run as written: the lines between its
-// quickstart markers are the ones a new operator types, and this test runs
-// exactly those, in order, with nothing added to them and nothing taken away.
-//
-// What it cannot do is reach the internet, so the machine around the lines is
-// made to look like the real one. A shim curl answers the two GitHub URLs the
-// lines use (raw.githubusercontent.com/.../install.sh and the release
-// downloads) from the repository and a release packed from the binary under
-// test; every other URL fails. The proxy and admin listeners are moved off 8080
-// and 8081 with the environment variables `kman init` reads, since a test
-// machine may use those ports. `kman serve` stays in the foreground as it does
-// for an operator, so the test starts it in the background at its line, as a
-// second terminal would. The OpenAI key the line `upstream add` asks for is
-// typed on its standard input.
-//
-// Then the install is used: a second upstream, an OpenAI-profile one on a mock,
-// stands in for api.openai.com, and a request through the quickstart's server is
-// metered.
+// quickstart markers are the ones a new operator types (`curl ... install.sh | sh`,
+// then `kman`). A shim curl serves install.sh and a release packed from the
+// binary under test; running the installed `kman` auto-initializes the config,
+// master key, and SQLite store, emits the one-time browser setup URL, completes
+// onboarding in the browser API, adds an alert channel and upstream/key, and
+// meters a proxy request end-to-end.
 func TestTheQuickstartRunsAsWritten(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("the quickstart is for Linux and macOS; Windows has its own steps")
@@ -49,9 +43,9 @@ func TestTheQuickstartRunsAsWritten(t *testing.T) {
 	}
 
 	lines := docSteps(t, "docs/quickstart.md", "quickstart")
-	serveAt := indexOf(lines, "kman serve")
-	if serveAt < 0 {
-		t.Fatalf("the quickstart has no `kman serve` line: %q", lines)
+	kmanAt := indexOf(lines, "kman")
+	if kmanAt < 1 || kmanAt != len(lines)-1 {
+		t.Fatalf("the quickstart must install and end with `kman`: %q", lines)
 	}
 
 	h := newHome(t)
@@ -64,103 +58,164 @@ func TestTheQuickstartRunsAsWritten(t *testing.T) {
 		fmt.Sprintf("KMAN_ADMIN_LISTEN=127.0.0.1:%d", adminPort),
 	)
 
-	// Everything before `kman serve`: install, then init.
-	before := runScript(t, h, "", lines[:serveAt])
+	// Step 1: install.sh downloads and installs kman.
+	before := runScript(t, h, "", lines[:kmanAt])
 	if !strings.Contains(before.stderr, "installed "+filepath.Join(bin, "kman")) {
 		t.Errorf("the install line did not say it installed into %s:\n%s", bin, before.stderr)
 	}
 	if !strings.Contains(before.stderr, "signature was NOT verified") {
 		t.Errorf("with no cosign or gh the install line must warn that the signature was not checked:\n%s", before.stderr)
 	}
-	if got, err := os.ReadFile(filepath.Join(bin, "kman")); err != nil {
+	installedBin := filepath.Join(bin, "kman")
+	if got, err := os.ReadFile(installedBin); err != nil {
 		t.Fatalf("the install line left no binary: %v", err)
 	} else if want, _ := os.ReadFile(kman); string(got) != string(want) {
 		t.Error("the installed kman is not the release's binary")
 	}
-	if !regexp.MustCompile(`kma_[0-9A-Za-z]{40,}`).MatchString(before.stdout) {
-		t.Errorf("kman init did not print the owner admin token:\n%s", before.stdout)
+
+	// Step 2: run the installed `kman` launcher (--no-open in headless CI).
+	cmd := exec.Command(installedBin, "--no-open")
+	cmd.Dir, cmd.Env = h.root, h.env
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var errBuf bytes.Buffer
+	var errMu sync.Mutex
+	cmd.Stderr = &lockedBuffer{mu: &errMu, b: &errBuf}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
 	}
 
-	s := h.serve(t)
-	if want := fmt.Sprintf("127.0.0.1:%d", proxyPort); s.proxy != want {
-		t.Fatalf("the proxy listens on %s, want %s", s.proxy, want)
+	exited := make(chan struct{})
+	var exitErr error
+	setupRe := regexp.MustCompile(`http://kman\.localhost:` + fmt.Sprint(adminPort) + `/ui/setup/\S+`)
+	setupURLCh := make(chan string, 1)
+	go func() {
+		sc := bufio.NewScanner(stdoutPipe)
+		for sc.Scan() {
+			if m := setupRe.FindString(sc.Text()); m != "" {
+				select {
+				case setupURLCh <- m:
+				default:
+				}
+			}
+		}
+		exitErr = cmd.Wait()
+		close(exited)
+	}()
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		<-exited
+	})
+
+	var setupURL string
+	select {
+	case setupURL = <-setupURLCh:
+	case <-exited:
+		errMu.Lock()
+		es := errBuf.String()
+		errMu.Unlock()
+		t.Fatalf("installed kman exited early (%v):\n%s", exitErr, es)
+	case <-time.After(30 * time.Second):
+		errMu.Lock()
+		es := errBuf.String()
+		errMu.Unlock()
+		t.Fatalf("installed kman did not print setup URL in 30 s:\n%s", es)
 	}
 
-	// Everything after it. The last line is not the quickstart's: it reports
-	// what the export line set.
-	after := runScript(t, h, "sk-quickstart-not-a-real-credential\n",
-		append(append([]string(nil), lines[serveAt+1:]...), `printf 'BASE_URL=%s\n' "$OPENAI_BASE_URL"`))
-	if want := "BASE_URL=http://127.0.0.1:8080/v1"; !strings.Contains(after.stdout, want) {
-		t.Errorf("the quickstart's export line did not set the base URL to kman's default proxy address (%s):\n%s", want, after.stdout)
-	}
-	if strings.Contains(after.stdout+after.stderr, "sk-quickstart-not-a-real-credential") {
-		t.Error("the upstream's credential was echoed back")
-	}
-	m := regexp.MustCompile(`(?m)^\s*export OPENAI_API_KEY=(kmn_\S+)$`).FindStringSubmatch(after.stdout)
-	if m == nil {
-		t.Fatalf("key create did not print an export line for the key:\n%s", after.stdout)
-	}
-	secret := m[1]
-	if !strings.Contains(after.stdout, "Created key my-app") {
-		t.Errorf("key create did not say it made my-app:\n%s", after.stdout)
+	// Second `kman` invocation while running opens /ui/ without a bind conflict.
+	cmd2 := exec.Command(installedBin, "--no-open")
+	cmd2.Dir, cmd2.Env = h.root, h.env
+	out2, err2 := cmd2.CombinedOutput()
+	wantDash := fmt.Sprintf("http://kman.localhost:%d/ui/", adminPort)
+	if err2 != nil || !strings.Contains(string(out2), wantDash) || strings.Contains(string(out2), "/ui/setup/") {
+		t.Fatalf("second `kman --no-open` (%v):\n%s", err2, out2)
 	}
 
-	// The plain command says where the install stands: ready.
-	if out, _ := h.mustRun(t); !strings.Contains(out, "kman is ready") {
-		t.Errorf("after the quickstart plain kman says:\n%s", out)
+	// Guided browser onboarding: set operator password via /ui/api/auth/setup/<tok>.
+	u, err := url.Parse(setupURL)
+	if err != nil {
+		t.Fatal(err)
 	}
+	tok := strings.TrimPrefix(u.Path, "/ui/setup/")
+	origin := fmt.Sprintf("http://kman.localhost:%d", adminPort)
+	client := launcherHTTPClient(t, fmt.Sprint(adminPort))
+	uiCompleteSetup(t, client, origin, tok, defaultTestOperatorPassword)
 
-	// "Get told": a channel, and a test alert that arrives. A server of the
-	// test's own stands in for Slack, and the address is piped to the prompt.
+	// Verify authenticated session reaches the dashboard API and mint an admin token for programmatic checks.
+	keysResp, err := client.Get(origin + "/ui/api/v1/keys")
+	if err != nil {
+		t.Fatalf("GET /ui/api/v1/keys: %v", err)
+	}
+	keysResp.Body.Close()
+	if keysResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /ui/api/v1/keys = %d, want 200", keysResp.StatusCode)
+	}
+	h.mintAdminTokenFromSession(t, client, origin, defaultTestOperatorPassword)
+	s := &server{
+		proxy: fmt.Sprintf("127.0.0.1:%d", proxyPort),
+		admin: fmt.Sprintf("127.0.0.1:%d", adminPort),
+	}
+	api := h.adminClient(t, s)
+
+	// Onboarding step 2 & 3: add OpenAI preset upstream and virtual key.
+	api.mustAddUpstream(t, admin.AddUpstreamRequest{
+		Preset:     "openai",
+		Credential: &admin.NewCredential{Name: "openai", Secret: admin.Secret("sk-quickstart-not-a-real-credential")},
+	})
+	created := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "openai"})
+	secret := string(created.Secret)
+
+	// Onboarding step 4: add Slack alert channel and test delivery.
 	var heard atomic.Int32
 	slack := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.Copy(io.Discard, r.Body)
 		heard.Add(1)
 	}))
 	t.Cleanup(slack.Close)
-	told := runScript(t, h, slack.URL+"/services/T000/B000/not-a-real-address\n", docSteps(t, "docs/quickstart.md", "quickstart-told"))
-	if !strings.Contains(told.stdout, "Test alert delivered to ops.") || heard.Load() == 0 {
-		t.Errorf("the quickstart's channel heard nothing:\n%s", told.stdout)
+	if _, err := api.AddChannel(t.Context(), admin.AddChannelRequest{
+		Name: "ops",
+		Kind: "slack",
+		URL:  admin.Secret(slack.URL + "/services/T000/B000/not-a-real-address"),
+	}); err != nil {
+		t.Fatalf("AddChannel: %v", err)
 	}
-	if strings.Contains(told.stdout+told.stderr, "not-a-real-address") {
-		t.Error("the channel's address was echoed back")
-	}
-	if out, _ := h.mustRun(t); strings.Contains(out, "No alert channel") {
-		t.Errorf("with a channel, plain kman says:\n%s", out)
+	if res, err := api.TestChannel(t.Context(), admin.ChannelRef{Ref: "ops"}); err != nil || !res.OK || heard.Load() == 0 {
+		t.Fatalf("TestChannel (res=%+v, heard=%d): %v", res, heard.Load(), err)
 	}
 
-	// The quickstart's key is a real, working virtual key: kman authenticates it
-	// and then refuses a route the preset does not allow, without a word to OpenAI.
+	// Enforce route policy and kill switch.
 	resp, body := sendThrough(t, s, "POST", "/v1/batches", strings.NewReader(`{}`), httpBearer(secret))
 	wantError(t, resp, body, 403, "path_not_allowed")
 
-	// The next lines of the quickstart: cap the key, look at it, kill it.
-	next := runScript(t, h, "", docSteps(t, "docs/quickstart.md", "quickstart-next"))
-	for _, want := range []string{"spend today:  $0 of $5 cap", "Revoked key my-app"} {
-		if !strings.Contains(next.stdout, want) {
-			t.Errorf("the quickstart's last lines did not print %q:\n%s", want, next.stdout)
-		}
+	if _, err := api.UpdateKey(t.Context(), admin.KeyUpdate{
+		ID:     created.Key.ID,
+		Policy: json.RawMessage(`{"daily_cap_micro":5000000}`),
+	}); err != nil {
+		t.Fatalf("UpdateKey: %v", err)
+	}
+	if _, err := api.RevokeKey(t.Context(), admin.ContainKeyRequest{ID: created.Key.ID}); err != nil {
+		t.Fatalf("RevokeKey: %v", err)
 	}
 	resp, body = sendThrough(t, s, "POST", "/v1/batches", strings.NewReader(`{}`), httpBearer(secret))
 	wantError(t, resp, body, 401, "key_revoked")
 
-	// And a key on an OpenAI-profile upstream is metered. The mock stands in for
-	// api.openai.com, which the test cannot reach.
+	// Mock OpenAI-profile upstream verifies metering end-to-end.
 	mock := newMock(t, "openai-chat")
-	h.addUpstream(t, "mock", mock.host, mock.port, "--profile", "openai")
-	h.mustRun(t, "price", "set", "gpt-4o-mini", "--upstream", "mock", "--input", "1", "--output", "2", "--max-output", "1000")
-	h.mustRun(t, "price", "set", "gpt-4o-mini-2024-07-18", "--upstream", "mock", "--input", "1", "--output", "2", "--max-output", "1000")
-	mockKey := h.createKey(t, "mock-app", "mock")
-	resp, body = sendThrough(t, s, "POST", "/v1/chat/completions", strings.NewReader(chatRequest), httpBearer(mockKey))
+	api.mustAddPlainUpstream(t, "mock", mock.host, mock.port, admin.UpstreamSettings{Profile: ptr("openai")})
+	api.mustSetPriceOverride(t, admin.PriceOverrideSet{Upstream: "mock", Model: "gpt-4o-mini", InputMicro: ptr(int64(1_000_000)), OutputMicro: ptr(int64(2_000_000)), MaxOutput: ptr(int64(1000))})
+	api.mustSetPriceOverride(t, admin.PriceOverrideSet{Upstream: "mock", Model: "gpt-4o-mini-2024-07-18", InputMicro: ptr(int64(1_000_000)), OutputMicro: ptr(int64(2_000_000)), MaxOutput: ptr(int64(1000))})
+	mockCreated := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "mock-app", Upstream: "mock"})
+	resp, body = sendThrough(t, s, "POST", "/v1/chat/completions", strings.NewReader(chatRequest), httpBearer(string(mockCreated.Secret)))
 	if resp.StatusCode != 200 || !strings.Contains(body, "Hello there") {
 		t.Fatalf("the chat request through the quickstart's kman = %d:\n%s", resp.StatusCode, body)
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		out, _ := h.mustRun(t, "key", "show", "mock-app", "--json")
-		var got spendOf
-		if err := json.Unmarshal([]byte(out), &got); err != nil {
-			t.Fatalf("key show --json printed %q: %v", out, err)
+		got, err := api.GetKey(t.Context(), admin.KeyRef{ID: mockCreated.Key.ID})
+		if err != nil {
+			t.Fatalf("GetKey: %v", err)
 		}
 		// 12 input tokens at 1 µ$ and 5 output at 2 µ$, from the transcript.
 		if got.Spend.Today.CostMicro == 22 && got.Spend.Today.ReservedMicro == 0 {
@@ -171,6 +226,8 @@ func TestTheQuickstartRunsAsWritten(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+
+	stopProcess(t, cmd, exited, &exitErr)
 }
 
 // docSteps is the sh lines of the doc at doc (from the repository root) between its <!-- name:begin --> and
@@ -227,8 +284,38 @@ func httpBearer(secret string) map[string][]string {
 	return map[string][]string{"Authorization": {"Bearer " + secret}}
 }
 
+var (
+	freePortMu   sync.Mutex
+	nextTestPort = 22000 + (os.Getpid()%2000)*4
+	usedTestPort = map[int]bool{}
+)
+
 func freePort(t *testing.T) int {
 	t.Helper()
+	freePortMu.Lock()
+	defer freePortMu.Unlock()
+	for tried := 0; tried < 8000; tried++ {
+		p := nextTestPort
+		nextTestPort++
+		if nextTestPort >= 30000 {
+			nextTestPort = 22000
+		}
+		if usedTestPort[p] {
+			continue
+		}
+		l, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", p))
+		if err != nil {
+			continue
+		}
+		l.Close()
+		usedTestPort[p] = true
+		t.Cleanup(func() {
+			freePortMu.Lock()
+			delete(usedTestPort, p)
+			freePortMu.Unlock()
+		})
+		return p
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)

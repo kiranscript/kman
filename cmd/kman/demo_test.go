@@ -3,6 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,16 +46,17 @@ func TestDemoRefusesAnExistingConfigAndTouchesNothing(t *testing.T) {
 	tmp := demoTemp(t)
 	dir := t.TempDir()
 	config, data := filepath.Join(dir, "config"), filepath.Join(dir, "data")
-	s, stdout, stderr := testSys(t, nil)
-	if code := run(t.Context(), []string{"init", "--config-dir", config, "--data-dir", data}, s); code != 0 {
-		t.Fatalf("init exited %d:\n%s%s", code, stdout, stderr)
+	s, _, _ := testSys(t, nil)
+	in := &initRun{sys: s, configDir: config, dataDir: data, opts: vaultOptionsAllowDebug()}
+	if err := in.run(); err != nil {
+		t.Fatalf("initRun failed: %v", err)
 	}
 	before, err := os.ReadFile(filepath.Join(config, configFile))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	s, stdout, stderr = testSys(t, nil)
+	s, stdout, stderr := testSys(t, nil)
 	if code := run(t.Context(), []string{"demo", "--config-dir", config}, s); code != 1 {
 		t.Fatalf("kman demo --config-dir <an install> exited %d, want 1:\n%s%s", code, stdout, stderr)
 	}
@@ -97,6 +103,11 @@ func startDemo(t *testing.T, env map[string]string) (link string, stop func() in
 		}
 		for _, line := range strings.Split(stdout.String(), "\n") {
 			if strings.Contains(line, "/ui/login/") {
+				cancel()
+				<-done
+				t.Fatalf("kman demo printed a legacy login token URL instead of /ui/: %s", strings.TrimSpace(line))
+			}
+			if strings.Contains(line, "kman.localhost") && strings.Contains(line, "/ui/") {
 				return strings.TrimSpace(line), func() int { cancel(); return <-done }, stdout, stderr
 			}
 		}
@@ -112,6 +123,9 @@ func TestDemoRunsOnItsOwnAndLeavesNothingBehind(t *testing.T) {
 	link, stop, stdout, stderr := startDemo(t, env)
 	if !strings.Contains(link, "kman.localhost") {
 		t.Errorf("the link %q is not on the dashboard's own host name", link)
+	}
+	if !strings.HasSuffix(link, "/ui/") {
+		t.Errorf("the link %q does not open /ui/ directly", link)
 	}
 	if !strings.Contains(stdout.String(), "DEMO") {
 		t.Errorf("the demo does not say it is one:\n%s", stdout)
@@ -132,20 +146,45 @@ func TestDemoRunsOnItsOwnAndLeavesNothingBehind(t *testing.T) {
 
 // The demo shows what kman does, so it holds the incidents kman raises, by the
 // rules it has, and nothing it only imagines.
-func TestDemoHoldsTheIncidentsKmanRaisesAndNoOtherAndAnswersCommandsForIt(t *testing.T) {
-	tmp := demoTemp(t)
-	// A shell that holds a real install's settings: a command for the demo must not feel them.
-	env := map[string]string{"HOME": t.TempDir(), "KMAN_ADMIN_URL": "http://127.0.0.1:1", "KMAN_ADMIN_TOKEN": "kma_real"}
-	_, stop, _, _ := startDemo(t, nil)
+func TestDemoHoldsTheIncidentsKmanRaisesAndNoOther(t *testing.T) {
+	demoTemp(t)
+	link, stop, _, _ := startDemo(t, nil)
 	defer stop()
-	dir := filepath.Join(tmp, entries(t, tmp)[0])
 
-	s, stdout, stderr := testSys(t, env)
-	if code := run(t.Context(), []string{"incidents", "--json", "--config-dir", dir}, s); code != 0 {
-		t.Fatalf("kman incidents for the demo exited %d:\n%s%s", code, stdout, stderr)
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatalf("parse demo link %q: %v", link, err)
 	}
-	if !strings.Contains(stderr.String(), "DEMO") {
-		t.Errorf("a command for the demo does not say so:\n%s", stderr)
+	jar, _ := cookiejar.New(nil)
+	dialAddr := net.JoinHostPort("127.0.0.1", u.Port())
+	client := &http.Client{
+		Jar: jar,
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(dctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(dctx, network, dialAddr)
+			},
+		},
+	}
+	origin := u.Scheme + "://" + u.Host
+	demoResp, err := client.Post(origin+"/ui/api/auth/demo", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST /ui/api/auth/demo: %v", err)
+	}
+	demoBody, _ := io.ReadAll(demoResp.Body)
+	demoResp.Body.Close()
+	if demoResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/demo = %d: %s", demoResp.StatusCode, demoBody)
+	}
+
+	incResp, err := client.Get(origin + "/ui/api/v1/incidents?open=true")
+	if err != nil {
+		t.Fatalf("GET /ui/api/v1/incidents: %v", err)
+	}
+	incBody, _ := io.ReadAll(incResp.Body)
+	incResp.Body.Close()
+	if incResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /ui/api/v1/incidents = %d: %s", incResp.StatusCode, incBody)
 	}
 	var list struct {
 		Incidents []struct {
@@ -155,8 +194,8 @@ func TestDemoHoldsTheIncidentsKmanRaisesAndNoOtherAndAnswersCommandsForIt(t *tes
 			Opened   time.Time `json:"opened_at"`
 		} `json:"incidents"`
 	}
-	if err := json.Unmarshal([]byte(stdout.String()), &list); err != nil {
-		t.Fatalf("%v:\n%s", err, stdout)
+	if err := json.Unmarshal(incBody, &list); err != nil {
+		t.Fatalf("%v:\n%s", err, incBody)
 	}
 	got := map[string][]string{}
 	for _, i := range list.Incidents {
@@ -174,5 +213,112 @@ func TestDemoHoldsTheIncidentsKmanRaisesAndNoOtherAndAnswersCommandsForIt(t *tes
 		if i.KeyName == "support-bot" && time.Since(i.Opened) < 12*time.Hour {
 			t.Errorf("the bot's incident opened %v ago: the week of traffic is not in the past", time.Since(i.Opened))
 		}
+	}
+}
+
+func TestDemoDashboardSupportsReactAutoLoginAndNoOpen(t *testing.T) {
+	demoTemp(t)
+	s, stdout, stderr := testSys(t, nil)
+	s.now = time.Now
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, []string{"demo", "--no-open"}, s) }()
+	var exited bool
+	defer func() {
+		cancel()
+		if !exited {
+			<-done
+		}
+	}()
+
+	var link string
+	deadline := time.After(60 * time.Second)
+	for link == "" {
+		select {
+		case code := <-done:
+			exited = true
+			t.Fatalf("kman demo --no-open exited %d:\n%s%s", code, stdout, stderr)
+		case <-deadline:
+			t.Fatalf("kman demo --no-open printed no link:\n%s%s", stdout, stderr)
+		case <-time.After(100 * time.Millisecond):
+		}
+		for _, line := range strings.Split(stdout.String(), "\n") {
+			if strings.Contains(line, "/ui/login/") {
+				t.Fatalf("kman demo --no-open printed a legacy login token URL: %s", line)
+			}
+			if strings.Contains(line, "kman.localhost") && strings.Contains(line, "/ui/") {
+				link = strings.TrimSpace(line)
+				break
+			}
+		}
+	}
+
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatalf("parse demo link %q: %v", link, err)
+	}
+	jar, _ := cookiejar.New(nil)
+	dialAddr := net.JoinHostPort("127.0.0.1", u.Port())
+	client := &http.Client{
+		Jar: jar,
+		Transport: &http.Transport{
+			Proxy: nil,
+			DialContext: func(dctx context.Context, network, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(dctx, network, dialAddr)
+			},
+		},
+	}
+
+	origin := u.Scheme + "://" + u.Host
+	resp, err := client.Get(origin + "/ui/api/auth/status")
+	if err != nil {
+		t.Fatalf("GET auth status: %v", err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET auth status = %d: %s", resp.StatusCode, body)
+	}
+	var st struct {
+		NeedsSetup    bool `json:"needs_setup"`
+		Authenticated bool `json:"authenticated"`
+		Demo          bool `json:"demo"`
+	}
+	if err := json.Unmarshal(body, &st); err != nil {
+		t.Fatalf("decode auth status: %v (%s)", err, body)
+	}
+	if !st.Demo || st.NeedsSetup || st.Authenticated {
+		t.Fatalf("unexpected demo auth status = %+v (want demo=true needs_setup=false authenticated=false)", st)
+	}
+
+	// Verify /ui/ is served by the React SPA mode (either built dist or 503 with React-specific message, NOT legacy templ login form).
+	uiResp, err := client.Get(origin + "/ui/")
+	if err != nil {
+		t.Fatalf("GET /ui/: %v", err)
+	}
+	uiBody, _ := io.ReadAll(uiResp.Body)
+	uiResp.Body.Close()
+	if uiResp.StatusCode != http.StatusOK && !(uiResp.StatusCode == http.StatusServiceUnavailable && strings.Contains(string(uiBody), "Dashboard assets are not built")) {
+		t.Fatalf("GET /ui/ status = %d: %s", uiResp.StatusCode, uiBody)
+	}
+
+	demoResp, err := client.Post(origin+"/ui/api/auth/demo", "application/json", nil)
+	if err != nil {
+		t.Fatalf("POST /ui/api/auth/demo: %v", err)
+	}
+	demoBody, _ := io.ReadAll(demoResp.Body)
+	demoResp.Body.Close()
+	if demoResp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/demo = %d: %s", demoResp.StatusCode, demoBody)
+	}
+
+	incResp, err := client.Get(origin + "/ui/api/v1/incidents?open=true")
+	if err != nil {
+		t.Fatalf("GET /ui/api/v1/incidents: %v", err)
+	}
+	incBody, _ := io.ReadAll(incResp.Body)
+	incResp.Body.Close()
+	if incResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /ui/api/v1/incidents = %d: %s", incResp.StatusCode, incBody)
 	}
 }

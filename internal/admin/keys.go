@@ -255,7 +255,7 @@ func (s *Service) CreateKey(ctx context.Context, req CreateKeyRequest) (CreatedK
 	var out CreatedKey
 	fx := &effects{}
 	err = s.commandWith(ctx, fx, func(tx *store.Tx, now time.Time) ([]audit, error) {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return nil, err
 		}
@@ -327,7 +327,7 @@ func keyCredential(tx *store.Tx, u store.Upstream, ref string) (store.Credential
 	}
 	switch len(on) {
 	case 0:
-		return store.Credential{}, errorf(CodeConflict, "upstream %s has no credential: add one with kman credential add <name> --upstream %s", u.Name, u.Name)
+		return store.Credential{}, errorf(CodeConflict, "upstream %s has no credential: add one in the dashboard Upstreams page or via POST /admin/v1/credentials", u.Name)
 	case 1:
 		return on[0], nil
 	}
@@ -365,7 +365,7 @@ func (s *Service) ListKeys(ctx context.Context, req KeyQuery) (KeyList, error) {
 		}
 		for _, k := range rows {
 			if k.Kind == store.KeyCanary && req.Name == "" {
-				continue // a canary is not a key at risk: kman canary list shows them
+				continue // a canary is not a key at risk: /admin/v1/canaries shows them
 			}
 			dto, err := keyDTO(k, now, names)
 			if err != nil {
@@ -400,7 +400,7 @@ func (s *Service) GetKey(ctx context.Context, req KeyRef) (Key, error) {
 			return err
 		}
 		out = withRevision(withLastSeen(s.withSpend(dto), seen), k)
-		return forecast(tx, &out)
+		return s.forecast(tx, &out)
 	})
 	return out, err
 }
@@ -417,7 +417,7 @@ func (s *Service) withSpend(k Key) Key {
 
 // forecast adds to a key's spend what a read of it alone says: where its month
 // is heading, and the percentages that warn.
-func forecast(tx *store.Tx, k *Key) error {
+func (s *Service) forecast(tx *store.Tx, k *Key) error {
 	if k.Spend == nil || k.Kind == store.KeyCanary {
 		return nil
 	}
@@ -428,7 +428,7 @@ func forecast(tx *store.Tx, k *Key) error {
 		return fmt.Errorf("admin: key %s: policy: %w", k.ID, err)
 	}
 	if k.Spend.WarnPercents = policy.SoftBudgetPercents; len(k.Spend.WarnPercents) == 0 {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}
@@ -515,7 +515,7 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 		}
 		if req.IfRevision != "" && req.IfRevision != revision(before) {
 			return nil, errorf(CodeConflict, "nothing was changed: the policy or expiry of key %s changed since the revision given. "+
-				"Read the key again with kman key show %s, and make the update from what it holds now", req.ID, req.ID)
+				"Read the key again in the dashboard or via GET /admin/v1/keys/%s, and make the update from what it holds now", req.ID, req.ID)
 		}
 		row := before
 		set(&row.Name, req.Name)
@@ -531,7 +531,7 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 			}
 		}
 		if req.TTLSeconds != nil {
-			if row.ExpiresAt, err = extendedExpiry(tx, before, *req.TTLSeconds, now); err != nil {
+			if row.ExpiresAt, err = s.extendedExpiry(tx, before, *req.TTLSeconds, now); err != nil {
 				return nil, err
 			}
 		}
@@ -573,8 +573,8 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 // lifetime counts from the key's creation, so repeated updates cannot keep a
 // key alive past it. A key already past a since-lowered maximum may still be
 // brought closer to it.
-func extendedExpiry(tx *store.Tx, k store.VirtualKey, ttl int64, now time.Time) (time.Time, error) {
-	settings, err := loadSettings(tx)
+func (s *Service) extendedExpiry(tx *store.Tx, k store.VirtualKey, ttl int64, now time.Time) (time.Time, error) {
+	settings, err := s.loadSettings(tx)
 	if err != nil {
 		return time.Time{}, err
 	}

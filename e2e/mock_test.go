@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,58 +147,10 @@ type proxied struct {
 	t      *testing.T
 	h      *home
 	s      *server
+	api    *adminClient
+	keyID  string
 	mock   *mockUpstream
 	secret string // the virtual key
-}
-
-// behindKman starts kman in front of a mock upstream replaying a transcript.
-func behindKman(t *testing.T, name string) *proxied {
-	t.Helper()
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
-	mock := newMock(t, name)
-	h.addUpstream(t, "mock", mock.host, mock.port)
-	return &proxied{t: t, h: h, s: s, mock: mock, secret: h.createKey(t, "my-app", "mock")}
-}
-
-// behindKmanAs is behindKman with an upstream on an LLM profile, which asks
-// streams for their usage on the OpenAI one, as its preset does.
-func behindKmanAs(t *testing.T, name, profile string) *proxied {
-	t.Helper()
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
-	mock := newMock(t, name)
-	flags := []string{"--profile", profile}
-	if profile == "openai" {
-		flags = append(flags, "--inject-usage")
-	}
-	h.addUpstream(t, "mock", mock.host, mock.port, flags...)
-	return &proxied{t: t, h: h, s: s, mock: mock, secret: h.createKey(t, "my-app", "mock")}
-}
-
-// addUpstream adds a plain-HTTP upstream with the sentinel as its credential.
-func (h *home) addUpstream(t *testing.T, name, host string, port int, flags ...string) {
-	t.Helper()
-	args := append([]string{"upstream", "add", name, "--host", host, "--port", strconv.Itoa(port), "--no-tls", "--path", "* /**"}, flags...)
-	stdout, stderr, code := h.runWithInput(t, sentinel+"\n", args...)
-	if code != 0 {
-		t.Fatalf("upstream add exited %d:\n%s%s", code, stdout, stderr)
-	}
-}
-
-// createKey makes a virtual key and returns its secret.
-func (h *home) createKey(t *testing.T, name, upstream string) string {
-	t.Helper()
-	out, _ := h.mustRun(t, "key", "create", name, "--upstream", upstream, "--json")
-	var created struct {
-		Secret string `json:"secret"`
-	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Secret == "" {
-		t.Fatalf("key create --json printed %q: %v", out, err)
-	}
-	return created.Secret
 }
 
 // send makes a request of the proxy listener with the key as a bearer token,
@@ -248,4 +201,22 @@ func wantError(t *testing.T, resp *http.Response, body string, status int, code 
 	if err := json.Unmarshal([]byte(body), &e); err != nil || e.Error.Code != code || e.Error.Message == "" || e.Error.Type == "" {
 		t.Errorf("the body is not an OpenAI-shaped error with code %s: %v\n%s", code, err, body)
 	}
+}
+
+const sentinel = "sk-live-e2e-sentinel-0123456789abcdefWXYZ"
+
+// stopServer stops the server the way an operator would, or kills it where
+// one process cannot signal another. Either way its data is durable.
+func stopServer(t *testing.T, s *server) {
+	t.Helper()
+	var err error
+	if runtime.GOOS == "windows" {
+		err = s.cmd.Process.Kill()
+	} else {
+		err = s.cmd.Process.Signal(os.Interrupt)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.wait(t)
 }

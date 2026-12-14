@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -80,7 +81,7 @@ func TestOpenGeoIPSaysWhatToDoWhenTheFileIsMissing(t *testing.T) {
 	if err == nil {
 		t.Fatal("openGeoIP succeeded")
 	}
-	for _, want := range []string{missing, "kman geoip update"} {
+	for _, want := range []string{missing, "/ui/settings/geoip"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error %q does not mention %q", err, want)
 		}
@@ -94,7 +95,7 @@ func TestACountryLockIsRefusedWhereThereIsNoCountryDatabase(t *testing.T) {
 	if err == nil {
 		t.Fatal("the lock was accepted")
 	}
-	for _, want := range []string{"allowed_countries", "country_db", "kman geoip update"} {
+	for _, want := range []string{"allowed_countries", "country_db", "/ui/settings/geoip"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error %q does not mention %q", err, want)
 		}
@@ -170,4 +171,54 @@ func TestStartupNamesTheKeysLockedToCountriesWithNoDatabase(t *testing.T) {
 	if err := checkCountryLocks(reg.Snapshot(), db); err != nil {
 		t.Errorf("with a database: %v", err)
 	}
+}
+
+func TestOpenGeoIPOnStartupRespectsConfigRemovalAndOnlineMarker(t *testing.T) {
+	data := t.TempDir()
+	geoDir := filepath.Join(data, "geoip")
+	if err := os.MkdirAll(geoDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	csrc := countryDB(t)
+	raw, err := os.ReadFile(csrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cdst := filepath.Join(geoDir, "dbip-country-lite.mmdb")
+	if err := os.WriteFile(cdst, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without config and without an online-update marker, startup must not
+	// silently load files left in DataDir/geoip (e.g. after geoip: is removed
+	// from kman.yaml).
+	cfg := Config{DataDir: data}
+	db, cpath, _, err := openGeoIPOnStartup(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db != nil || cpath != "" {
+		if db != nil {
+			db.Close()
+		}
+		t.Fatalf("openGeoIPOnStartup without config/marker loaded db=%v cpath=%q, want nil", db != nil, cpath)
+	}
+
+	// With the online marker created by online GeoIP update, startup opens
+	// DataDir/geoip automatically even without editing kman.yaml.
+	markerCountry, _ := geoipOnlineMarkers(cfg)
+	if err := os.WriteFile(markerCountry, []byte("enabled\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	db, cpath, _, err = openGeoIPOnStartup(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db == nil || !db.HasCountries() || cpath != cdst {
+		if db != nil {
+			db.Close()
+		}
+		t.Fatalf("openGeoIPOnStartup with marker = (db=%v, cpath=%q), want countries from %q", db != nil, cpath, cdst)
+	}
+	db.Close()
 }

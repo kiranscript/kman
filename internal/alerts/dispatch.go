@@ -281,7 +281,7 @@ func (s *Service) Test(ctx context.Context, channelID string) error {
 	return s.sendNow(ctx, c, Alert{
 		Kind: "test", Severity: Low, Title: "kman test alert", Time: s.o.Now(),
 		Evidence: []Fact{{Label: "Channel", Value: c.Name}},
-		Commands: []string{"kman channel list"},
+		Commands: []string{"Dashboard: /ui/alerts (GET /admin/v1/channels)"},
 	}, "test")
 }
 
@@ -297,7 +297,7 @@ func (s *Service) Removing(ctx context.Context, channelID, actor, from string) e
 	a := Alert{
 		Kind: "audit", Severity: High, Title: "This alert channel is being removed", Time: s.o.Now(),
 		Evidence: []Fact{{Label: "Channel", Value: c.Name}, {Label: "Actor", Value: actor}, {Label: "Action", Value: "alert_channel.delete"}},
-		Commands: []string{"kman channel list", "kman audit --limit 20"},
+		Commands: []string{"Dashboard: /ui/alerts (GET /admin/v1/channels)", "Audit log: /ui/audit (GET /admin/v1/audit?limit=20)"},
 	}
 	if from != "" {
 		a.Evidence = append(a.Evidence, Fact{"From", from})

@@ -78,25 +78,25 @@ func (s *Service) AlertAudit(tx *store.Tx, e store.AuditEntry) error {
 		if err := nameKey(tx, &a); err != nil {
 			return err
 		}
-		a.Commands = append(a.Commands, "kman key show "+e.TargetID)
+		a.Commands = append(a.Commands, "Dashboard: /ui/keys/"+e.TargetID+" (GET /admin/v1/keys/"+e.TargetID+")")
 		if e.Action == "key.disable" {
-			a.Commands = append(a.Commands, "kman key enable "+e.TargetID)
+			a.Commands = append(a.Commands, "Enable key: POST /admin/v1/keys/"+e.TargetID+"/enable")
 		}
 	case "canary":
 		a.KeyID = e.TargetID
 		if err := nameKey(tx, &a); err != nil {
 			return err
 		}
-		a.Commands = append(a.Commands, "kman canary list")
+		a.Commands = append(a.Commands, "Dashboard: /ui/canaries (GET /admin/v1/canaries/"+e.TargetID+")")
 	case "incident":
-		a.Commands = append(a.Commands, "kman incident show "+e.TargetID)
+		a.Commands = append(a.Commands, "Dashboard: /ui/incidents/"+e.TargetID+" (GET /admin/v1/incidents/"+e.TargetID+")")
 	case "alert_channel":
-		a.Commands = append(a.Commands, "kman channel list")
+		a.Commands = append(a.Commands, "Dashboard: /ui/alerts (GET /admin/v1/channels)")
 	case "known_source":
-		a.Commands = append(a.Commands, "kman known-source list")
+		a.Commands = append(a.Commands, "Dashboard: /ui/known-sources (GET /admin/v1/known-sources)")
 	case "admin_token":
-		a.Commands = append(a.Commands, "kman admin-token list")
+		a.Commands = append(a.Commands, "Dashboard: /ui/settings/tokens (GET /admin/v1/admin-tokens)")
 	}
-	a.Commands = append(a.Commands, "kman audit --limit 20")
+	a.Commands = append(a.Commands, "Audit log: /ui/audit (GET /admin/v1/audit?limit=20)")
 	return s.NotifyTx(tx, a)
 }

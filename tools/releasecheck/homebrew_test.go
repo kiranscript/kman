@@ -21,7 +21,7 @@ func checksumsFor(version string) (string, map[string]string) {
 	for i, tg := range append(append([]string{}, targets...), "source") {
 		name := fmt.Sprintf("kman_%s_%s.tar.gz", version, tg)
 		switch tg {
-		case "windows_amd64":
+		case "windows_amd64", "windows_arm64":
 			name = fmt.Sprintf("kman_%s_%s.zip", version, tg)
 		case "source":
 			name = fmt.Sprintf("kman_%s.tar.gz", version)

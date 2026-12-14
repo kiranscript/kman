@@ -2,16 +2,18 @@ package e2e_test
 
 import (
 	"net/http"
-	"strings"
+	"slices"
 	"testing"
-	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // E2E detection (#220): after a rotation, the old secret is refused like any bad
 // key, the refusal is the key's, and an incident opens for it.
 func TestARotatedOutSecretUsedAgainOpensAnIncident(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json-thrice")
+	p := behindKmanAPI(t, "generic-json-thrice")
+	api := p.admin()
 	old := p.secret
 	p.wantThing(old, "the secret before the rotation")
 
@@ -27,20 +29,16 @@ func TestARotatedOutSecretUsedAgainOpensAnIncident(t *testing.T) {
 		t.Errorf("the old secret is answered %s, and what is no key %s", got, notAKey)
 	}
 
-	deadline := time.Now().Add(20 * time.Second)
-	var incidents string
-	for !strings.Contains(incidents, "retired") {
-		if time.Now().After(deadline) {
-			t.Fatalf("no incident for the old secret:\n%s\n%s", incidents, p.s.logs.String())
-		}
-		time.Sleep(200 * time.Millisecond)
-		incidents, _ = p.h.mustRun(t, "incidents", "--open")
+	got := api.mustWaitIncidents(t, "no incident for the old secret", func(l []admin.Incident) bool {
+		return slices.ContainsFunc(l, func(i admin.Incident) bool { return slices.Contains(i.Rules, "retired_secret") })
+	})
+	if !slices.ContainsFunc(got, func(i admin.Incident) bool {
+		return slices.Contains(i.Rules, "retired_secret") && i.KeyName == "my-app" && i.Severity == "high"
+	}) {
+		t.Errorf("incidents = %+v, want high retired_secret incident on my-app", got)
 	}
-	if !strings.Contains(incidents, "my-app") || !strings.Contains(incidents, "high") {
-		t.Errorf("incidents:\n%s", incidents)
-	}
-	events, _ := p.h.mustRun(t, "events", "--key", "my-app")
-	if !strings.Contains(events, "invalid_key") {
-		t.Errorf("the refusal is not the key's:\n%s", events)
+	events := api.mustListEvents(t, admin.EventQuery{Key: p.id()})
+	if !slices.ContainsFunc(events.Events, func(e admin.Event) bool { return e.RefusalCode == "invalid_key" }) {
+		t.Errorf("the refusal is not the key's: %+v", events.Events)
 	}
 }

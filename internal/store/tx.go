@@ -16,10 +16,12 @@ import (
 // methods are the typed repos. A Tx must not be used after that function
 // returns.
 type Tx struct {
-	ctx  context.Context
-	tx   *sql.Tx
-	rand io.Reader
-	gen  int64 // this transaction's generation, once taken; 0 before
+	ctx            context.Context
+	tx             *sql.Tx
+	rand           io.Reader
+	gen            int64 // this transaction's generation, once taken; 0 before
+	watched        bool
+	ignoredChanges int64
 	// after holds what to do once the transaction has committed.
 	after []func()
 }
@@ -34,6 +36,11 @@ func (tx *Tx) AfterCommit(fn func()) { tx.after = append(tx.after, fn) }
 // if fn returns an error, which Do returns unchanged, or panics, which Do
 // re-panics after the rollback. Transactions run one at a time.
 func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
+	s.swapMu.RLock()
+	defer s.swapMu.RUnlock()
+	if s.db == nil {
+		return fmt.Errorf("store: begin: %w", sql.ErrConnDone)
+	}
 	sqlTx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("store: begin: %w", err)
@@ -51,7 +58,7 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 			return fmt.Errorf("store: begin: %w", err)
 		}
 	}
-	t := &Tx{ctx: ctx, tx: sqlTx, rand: s.rand}
+	t := &Tx{ctx: ctx, tx: sqlTx, rand: s.rand, watched: watched}
 	if err := fn(t); err != nil {
 		return err
 	}
@@ -61,7 +68,7 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 		if err != nil {
 			return fmt.Errorf("store: commit: %w", err)
 		}
-		changed = after != before
+		changed = (after - before) > t.ignoredChanges
 	}
 	if err := sqlTx.Commit(); err != nil {
 		return fmt.Errorf("store: commit: %w", err)

@@ -19,9 +19,6 @@ builds:
       - CGO_ENABLED=0
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
-    ignore:
-      - goos: windows
-        goarch: arm64
     flags:
       - -trimpath
     # Symbols are kept so govulncheck can scan a released binary.

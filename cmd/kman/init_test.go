@@ -42,6 +42,7 @@ func testSys(t *testing.T, env map[string]string, answers ...string) (*sys, *syn
 		now:         func() time.Time { return time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC) },
 		goos:        "linux",
 		inContainer: func() bool { return false },
+		onWSL:       func() bool { return env["WSL_DISTRO_NAME"] != "" || env["WSL_INTEROP"] != "" },
 		passphrase: func(string) ([]byte, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -58,9 +59,10 @@ func testSys(t *testing.T, env map[string]string, answers ...string) (*sys, *syn
 func TestInitWithAPassphraseSealsTheKeyAndServeAsksForIt(t *testing.T) {
 	dir := t.TempDir()
 	config, data := filepath.Join(dir, "config"), filepath.Join(dir, "data")
-	s, stdout, stderr := testSys(t, nil, "correct horse", "correct horse")
-	if code := run(t.Context(), []string{"init", "--config-dir", config, "--data-dir", data, "--key-source", "passphrase", "--allow-debug"}, s); code != 0 {
-		t.Fatalf("init exited %d:\n%s%s", code, stdout, stderr)
+	s, _, _ := testSys(t, nil, "correct horse", "correct horse")
+	in := &initRun{sys: s, configDir: config, dataDir: data, source: keySourcePassphrase, opts: vaultOptionsAllowDebug()}
+	if err := in.run(); err != nil {
+		t.Fatalf("initRun failed: %v", err)
 	}
 	sealed, err := os.ReadFile(filepath.Join(config, sealedKeyFile))
 	if err != nil {
@@ -70,12 +72,12 @@ func TestInitWithAPassphraseSealsTheKeyAndServeAsksForIt(t *testing.T) {
 		t.Errorf("%s is not a sealed key file:\n%s", sealedKeyFile, sealed)
 	}
 	if _, err := os.Stat(filepath.Join(config, masterKeyFile)); err == nil {
-		t.Error("init also wrote a plain master key")
+		t.Error("initRun also wrote a plain master key")
 	}
 	freePorts(t, config)
 
 	// The right passphrase starts serve.
-	s, _, stderr = testSys(t, nil, "correct horse")
+	s, _, stderr := testSys(t, nil, "correct horse")
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan int)
 	go func() { done <- run(ctx, []string{"serve", "--config-dir", config, "--allow-debug"}, s) }()
@@ -95,17 +97,20 @@ func TestInitWithAPassphraseSealsTheKeyAndServeAsksForIt(t *testing.T) {
 func TestInitRefusesPassphrasesThatDiffer(t *testing.T) {
 	dir := t.TempDir()
 	config, data := filepath.Join(dir, "config"), filepath.Join(dir, "data")
-	s, _, stderr := testSys(t, nil, "correct horse", "correct hose")
-	if code := run(t.Context(), []string{"init", "--config-dir", config, "--data-dir", data, "--key-source", "passphrase", "--allow-debug"}, s); code != 1 {
-		t.Fatalf("init exited %d, want 1", code)
+	s, _, _ := testSys(t, nil, "correct horse", "correct hose")
+	in := &initRun{sys: s, configDir: config, dataDir: data, source: keySourcePassphrase, opts: vaultOptionsAllowDebug()}
+	err := in.run()
+	if err == nil {
+		t.Fatal("initRun accepted differing passphrases")
 	}
-	if !strings.Contains(stderr.String(), "differ") {
-		t.Errorf("init did not say the passphrases differ:\n%s", stderr)
+	in.rollback()
+	if !strings.Contains(err.Error(), "differ") {
+		t.Errorf("initRun did not say the passphrases differ: %v", err)
 	}
 	// It rolled back, so it can run again.
 	for _, p := range []string{config, data} {
 		if _, err := os.Stat(p); err == nil {
-			t.Errorf("a failed init left %s behind", p)
+			t.Errorf("a failed initRun left %s behind", p)
 		}
 	}
 }
@@ -139,22 +144,20 @@ func waitFor(t *testing.T, w *syncBuffer, want string, done <-chan int) {
 	}
 }
 
-func TestServeSaysHowToOpenTheDashboard(t *testing.T) {
+func TestServeSaysDashboardSetupRequiredOnFirstStart(t *testing.T) {
 	dir := t.TempDir()
 	config, data := filepath.Join(dir, "config"), filepath.Join(dir, "data")
-	s, stdout, stderr := testSys(t, nil)
-	if code := run(t.Context(), []string{"init", "--config-dir", config, "--data-dir", data, "--allow-debug"}, s); code != 0 {
-		t.Fatalf("init exited %d:\n%s%s", code, stdout, stderr)
-	}
-	if !strings.Contains(stdout.String(), "\nNext:\n\n  kman serve\n  kman dashboard\n") {
-		t.Errorf("init's Next does not open the dashboard straight after kman serve:\n%s", stdout)
+	s, _, _ := testSys(t, nil)
+	in := &initRun{sys: s, configDir: config, dataDir: data, opts: vaultOptionsAllowDebug()}
+	if err := in.run(); err != nil {
+		t.Fatalf("initRun failed: %v", err)
 	}
 	freePorts(t, config)
-	s, _, stderr = testSys(t, nil)
+	s, _, stderr := testSys(t, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan int)
 	go func() { done <- run(ctx, []string{"serve", "--config-dir", config, "--allow-debug"}, s) }()
-	waitFor(t, stderr, "dashboard: run kman dashboard", done)
+	waitFor(t, stderr, "dashboard setup required", done)
 	cancel()
 	if code := <-done; code != 0 {
 		t.Fatalf("serve exited %d:\n%s", code, stderr)

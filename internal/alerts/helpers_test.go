@@ -152,6 +152,6 @@ func sample() alerts.Alert {
 		Kind: "audit", Severity: alerts.High, Title: "Key ci-bot was disabled",
 		KeyID: "abcd1234", KeyName: "ci-bot", Time: t0,
 		Evidence: []alerts.Fact{{Label: "Actor", Value: "owner"}, {Label: "Action", Value: "key.disable"}},
-		Commands: []string{"kman key show abcd1234", "kman key enable abcd1234"},
+		Commands: []string{"Dashboard: /ui/keys/abcd1234 (GET /admin/v1/keys/abcd1234)", "Enable key: POST /admin/v1/keys/abcd1234/enable"},
 	}
 }

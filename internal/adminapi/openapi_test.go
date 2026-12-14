@@ -117,7 +117,6 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 		}
 	}
 	for want, id := range map[string]string{
-		"post /admin/v1/dashboard/login-links":        "createDashboardLoginLink",
 		"get /admin/v1/whoami":                        "whoami",
 		"get /admin/v1/admin-tokens":                  "listAdminTokens",
 		"post /admin/v1/admin-tokens":                 "createAdminToken",
@@ -177,6 +176,7 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 		"get /admin/v1/known-sources":                 "listKnownSources",
 		"post /admin/v1/known-sources":                "addKnownSource",
 		"delete /admin/v1/known-sources/{id}":         "removeKnownSource",
+		"get /admin/v1/usage":                         "getUsage",
 	} {
 		if ops[want] != id {
 			t.Errorf("%s has operationId %q, want %q", want, ops[want], id)
@@ -281,6 +281,20 @@ func TestTheOpenAPIDocumentDescribesTheTypes(t *testing.T) {
 	}
 	if _, ok := doc.Components.Schemas["SettingsUpdate"].Properties["soft_budget_defaults"]; !ok {
 		t.Error("SettingsUpdate lacks soft_budget_defaults")
+	}
+	for _, field := range []string{"retention", "update_check", "trusted_proxies", "dashboard_trusted_proxies"} {
+		if _, ok := doc.Components.Schemas["Settings"].Properties[field]; !ok {
+			t.Errorf("Settings lacks %s", field)
+		}
+		if _, ok := doc.Components.Schemas["SettingsUpdate"].Properties[field]; !ok {
+			t.Errorf("SettingsUpdate lacks %s", field)
+		}
+	}
+	if _, ok := doc.Components.Schemas["UsageSeries"].Properties["points"]; !ok {
+		t.Error("UsageSeries lacks points")
+	}
+	if _, ok := doc.Components.Schemas["UsagePoint"].Properties["bucket"]; !ok {
+		t.Error("UsagePoint lacks bucket")
 	}
 	if got := doc.Components.Schemas["SettingsUpdate"].Required; len(got) != 0 {
 		t.Errorf("SettingsUpdate requires %v, want nothing", got)

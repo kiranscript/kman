@@ -11,3 +11,16 @@ __pycache__/
 # SQLite sidecars: a fixture is just the .db file
 internal/store/fixtures/*.db-shm
 internal/store/fixtures/*.db-wal
+
+# Built React SPA bundle (kept out of git; built before release/test)
+internal/dashboard/spadist/*
+!internal/dashboard/spadist/.keep
+
+# Frontend dependencies & test outputs
+/web/node_modules/
+/web/test-results/
+/web/playwright-report/
+/web/blob-report/
+/web/playwright/.cache/
+/web/.vite/
+

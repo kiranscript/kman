@@ -19,17 +19,45 @@ import (
 // maxBody is the largest request body the API reads.
 const maxBody = 1 << 20
 
+// RouteInfo describes one mounted Admin API route for an AuthFunc.
+type RouteInfo struct {
+	ID     string // OpenAPI operationId, e.g. "listKeys"
+	Method string // HTTP method, e.g. "GET", "POST"
+	Path   string // route path under prefix, e.g. "/keys"
+}
+
+// AuthFunc authenticates and authorizes a request for a mounted route. When ok
+// is false, AuthFunc must have written the error response to w. When ok is
+// true, the returned context (carrying admin.Caller) is passed to the handler.
+type AuthFunc func(w http.ResponseWriter, r *http.Request, info RouteInfo) (context.Context, bool)
+
 // Handler serves the API under Prefix. Every route but the OpenAPI document
 // needs an admin token as a bearer token; nothing else, such as a
 // dashboard cookie, is ever accepted. Internal errors are logged to log and
 // answered without detail.
 func Handler(svc Service, log *slog.Logger) http.Handler {
+	return HandlerWith(Prefix, svc, log, bearerAuth(svc, log))
+}
+
+// HandlerWith mounts the shared Admin API route table under prefix using auth
+// to authenticate and authorize each route.
+func HandlerWith(prefix string, svc Service, log *slog.Logger, auth AuthFunc) http.Handler {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	if auth == nil {
+		panic("adminapi: nil AuthFunc")
+	}
+	prefix = strings.TrimRight(prefix, "/")
+	if prefix != "" && !strings.HasPrefix(prefix, "/") {
+		prefix = "/" + prefix
+	}
 	doc, docErr := OpenAPI()
 	mux := http.NewServeMux()
 	for _, rt := range routes {
-		mux.Handle(rt.method+" "+Prefix+rt.path, authenticated(svc, log, rt))
+		mux.Handle(rt.method+" "+prefix+rt.path, serveRoute(svc, log, rt, auth))
 	}
-	mux.HandleFunc("GET "+Prefix+docPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET "+prefix+docPath, func(w http.ResponseWriter, r *http.Request) {
 		if docErr != nil {
 			internalError(w, log, docErr)
 			return
@@ -37,7 +65,7 @@ func Handler(svc Service, log *slog.Logger) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		w.Write(doc)
 	})
-	mux.HandleFunc(Prefix+"/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc(prefix+"/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, &admin.Error{Code: admin.CodeNotFound, Message: "no such admin API route: " + r.Method + " " + r.URL.Path})
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,14 +75,12 @@ func Handler(svc Service, log *slog.Logger) http.Handler {
 	})
 }
 
-// authenticated serves rt for a request with a live admin token, as its
-// actor.
-func authenticated(svc Service, log *slog.Logger, rt route) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+func bearerAuth(svc Service, log *slog.Logger) AuthFunc {
+	return func(w http.ResponseWriter, r *http.Request, _ RouteInfo) (context.Context, bool) {
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok {
 			unauthorized(w, &admin.Error{Code: admin.CodeUnauthorized, Message: "send an admin token as Authorization: Bearer kma_..."})
-			return
+			return nil, false
 		}
 		secret = strings.TrimSpace(secret)
 		actor, err := svc.Authenticate(r.Context(), secret)
@@ -65,12 +91,23 @@ func authenticated(svc Service, log *slog.Logger, rt route) http.Handler {
 			} else {
 				internalError(w, log, err)
 			}
+			return nil, false
+		}
+		return admin.WithCaller(r.Context(), admin.Caller{Actor: actor, ClientIP: clientIP(r)}), true
+	}
+}
+
+// serveRoute authenticates with auth and runs rt.
+func serveRoute(svc Service, log *slog.Logger, rt route, auth AuthFunc) http.Handler {
+	info := RouteInfo{ID: rt.id, Method: rt.method, Path: rt.path}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, ok := auth(w, r, info)
+		if !ok {
 			return
 		}
-		ctx := admin.WithCaller(r.Context(), admin.Caller{Actor: actor, ClientIP: clientIP(r)})
-		ctx = admin.WithAdminTokenProof(ctx, secret)
 		var req any
 		if rt.req != nil {
+			var err error
 			if req, err = bind(r, rt.req); err != nil {
 				writeError(w, http.StatusBadRequest, &admin.Error{Code: admin.CodeInvalid, Message: err.Error()})
 				return

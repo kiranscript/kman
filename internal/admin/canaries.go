@@ -378,7 +378,7 @@ func (s *Service) ListCanaries(ctx context.Context) (CanaryList, error) {
 		out.ProxyURL = s.proxyURL()
 	}
 	err := s.read(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}
@@ -407,7 +407,7 @@ func (s *Service) ListCanaries(ctx context.Context) (CanaryList, error) {
 func (s *Service) GetCanary(ctx context.Context, req CanaryRef) (Canary, error) {
 	var out Canary
 	err := s.read(ctx, func(tx *store.Tx) error {
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}
@@ -442,7 +442,7 @@ func (s *Service) ResetCanary(ctx context.Context, req CanaryRef) (Canary, error
 		if k.Status == store.KeyRevoked {
 			return nil, errorf(CodeConflict, "canary %s is revoked, so it cannot be armed again: create a new one", req.ID)
 		}
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return nil, err
 		}
@@ -506,7 +506,7 @@ func (s *Service) UpdateCanary(ctx context.Context, req CanaryUpdate) (Canary, e
 		if k.Status == store.KeyRevoked {
 			return nil, errorf(CodeConflict, "canary %s is revoked", req.ID)
 		}
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return nil, err
 		}
@@ -565,5 +565,5 @@ func refuseCanary(k store.VirtualKey) error {
 	if k.Kind != store.KeyCanary {
 		return nil
 	}
-	return errorf(CodeConflict, "key %s is a canary: manage it with kman canary list, update or reset, and retire it with kman key revoke", k.ID)
+	return errorf(CodeConflict, "key %s is a canary: manage it in the dashboard Canary Keys page or via /admin/v1/canaries, and retire it via POST /admin/v1/keys/%s/revoke", k.ID, k.ID)
 }

@@ -28,13 +28,23 @@ func (g *Gateway) address(x *exchange) *refusal {
 	if !c.AddressLocked() {
 		return nil
 	}
-	if c.CountryLocked() && g.opts.Geo == nil {
-		g.opts.Log.Error("a key is locked to countries and kman has no GeoIP database, so it refuses the key's requests: set geoip in kman.yaml and run kman geoip update", "key", x.route.Key.ID)
+	if c.CountryLocked() && !g.hasCountryDB() {
+		g.opts.Log.Error("a key is locked to countries and kman has no GeoIP database, so it refuses the key's requests: configure GeoIP in Dashboard Settings -> GeoIP (or set geoip in kman.yaml)", "key", x.route.Key.ID)
 	}
 	if policy.EvaluateOrigin(policy.Origin{Addr: x.ip, Country: x.geo.Country}, c) == policy.AddressNotAllowed {
 		return &refusal{code: codeAddressNotAllowed}
 	}
 	return nil
+}
+
+func (g *Gateway) hasCountryDB() bool {
+	if g.opts.Geo == nil {
+		return false
+	}
+	if hc, ok := g.opts.Geo.(interface{ HasCountries() bool }); ok {
+		return hc.HasCountries()
+	}
+	return true
 }
 
 // place looks up where the request came from, once. A request with no key it

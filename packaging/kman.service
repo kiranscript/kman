@@ -1,6 +1,7 @@
 # kman, as the .deb and .rpm install it (SPEC §3). Set up once with the
 # steps in docs/operator-guide/systemd.md: encrypt a master key to
-# /etc/kman/master.key.cred, run kman init, then enable this unit.
+# /etc/kman/master.key.cred, then enable and start this unit. kman serve
+# auto-initializes /var/lib/kman on first start and logs the setup URL.
 #
 # systemd owns everything here: a dynamic user, /var/lib/kman for the data
 # directory and /etc/kman for the config. The package scripts create nothing.
@@ -17,11 +18,9 @@ ConfigurationDirectory=kman
 # The master key never touches the disk in the clear: systemd decrypts it
 # into the credentials directory, which only this service can read.
 LoadCredentialEncrypted=master.key:/etc/kman/master.key.cred
-# kman init writes kman.yaml 0600 as root, so the dynamic user cannot read
-# /etc/kman/kman.yaml. systemd passes it in as a credential too, and serve
-# reads its config from the credentials directory (%d).
-LoadCredential=kman.yaml:/etc/kman/kman.yaml
-ExecStart=/usr/bin/kman serve --config-dir %d
+# DynamicUser=yes owns StateDirectory=kman (%S/kman -> /var/lib/private/kman),
+# so kman serve auto-initializes kman.yaml and kman.db there on first start.
+ExecStart=/usr/bin/kman serve --config-dir %S/kman
 Restart=on-failure
 RestartSec=5s
 

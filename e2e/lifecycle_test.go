@@ -1,9 +1,12 @@
 package e2e_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // thing is the request every lifecycle test makes of kman.
@@ -13,32 +16,35 @@ func (p *proxied) thing() (status int, errCode string, body string) {
 	return resp.StatusCode, resp.Header.Get("X-Kman-Error"), body
 }
 
-// Each of these is the very next request after the command returns: nothing
+// Each of these is the very next request after the Admin API call returns: nothing
 // waits, and the server is not restarted.
 func TestDisablingAndRevokingAKeyStopTheNextRequest(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json-twice")
+	p := behindKmanAPI(t, "generic-json-twice")
+	api := p.admin()
+	id := p.id()
 	if status, _, _ := p.thing(); status != 201 {
 		t.Fatalf("a good key: %d", status)
 	}
 
-	p.h.mustRun(t, "key", "disable", "my-app")
+	api.mustDisableKey(t, admin.ContainKeyRequest{ID: id})
 	resp, body := p.send("POST", "/v1/things", strings.NewReader("{}"))
 	wantError(t, resp, body, 403, "key_disabled")
 
-	p.h.mustRun(t, "key", "enable", "my-app")
+	api.mustEnableKey(t, id)
 	if status, code, body := p.thing(); status != 201 || code != "" {
 		t.Errorf("after enable: %d %q %s", status, code, body)
 	}
 
-	id := p.h.showKey(t, "my-app").ID
-	p.h.mustRun(t, "key", "revoke", "my-app")
+	api.mustRevokeKey(t, admin.ContainKeyRequest{ID: id})
 	resp, body = p.send("POST", "/v1/things", strings.NewReader("{}"))
 	wantError(t, resp, body, 401, "key_revoked")
 
 	// A revoked key stays revoked.
-	if _, stderr, code := p.h.run(t, "key", "enable", id); code == 0 || !strings.Contains(stderr, "revoked") {
-		t.Errorf("enabling a revoked key: exit %d, %s", code, stderr)
+	_, err := api.EnableKey(t.Context(), admin.KeyRef{ID: id})
+	var ae *admin.Error
+	if !errors.As(err, &ae) || ae.Code != admin.CodeConflict || !strings.Contains(ae.Message, "revoked") {
+		t.Errorf("enabling a revoked key: err = %v, want conflict revoked", err)
 	}
 	resp, body = p.send("POST", "/v1/things", strings.NewReader("{}"))
 	wantError(t, resp, body, 401, "key_revoked")
@@ -50,15 +56,14 @@ func TestDisablingAndRevokingAKeyStopTheNextRequest(t *testing.T) {
 
 func TestAnExpiredKeyStopsTheNextRequest(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "generic-json")
-	p.h.mustRun(t, "key", "update", "my-app", "--ttl", "3s")
+	p := behindKmanAPI(t, "generic-json")
+	api := p.admin()
+	id := p.id()
+	api.mustUpdateKey(t, admin.KeyUpdate{ID: id, TTLSeconds: ptr(int64(3))})
 	if status, _, _ := p.thing(); status != 201 {
 		t.Fatalf("before its expiry: %d", status)
 	}
-	expires, err := time.Parse(time.RFC3339, p.h.showKey(t, "my-app").ExpiresAt)
-	if err != nil {
-		t.Fatal(err)
-	}
+	expires := api.mustGetKey(t, id).ExpiresAt
 	time.Sleep(time.Until(expires) + 200*time.Millisecond)
 
 	resp, body := p.send("POST", "/v1/things", strings.NewReader("{}"))
@@ -70,15 +75,21 @@ func TestAnExpiredKeyStopsTheNextRequest(t *testing.T) {
 
 func TestNoKeyMayBeCreatedOrExtendedPastTheMaximumLifetime(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
-	if _, stderr, code := p.h.run(t, "key", "create", "long", "--upstream", "mock", "--ttl", "400d"); code == 0 || !strings.Contains(stderr, "maximum key lifetime") {
-		t.Errorf("create past the maximum: exit %d, %s", code, stderr)
+	p := behindKmanAPI(t, "")
+	api := p.admin()
+	id := p.id()
+	_, err := api.CreateKey(t.Context(), admin.CreateKeyRequest{Name: "long", Upstream: "mock", TTLSeconds: ptr(int64(400 * 86400))})
+	var ae *admin.Error
+	if !errors.As(err, &ae) || ae.Code != admin.CodeInvalid || !strings.Contains(ae.Message, "maximum key lifetime") {
+		t.Errorf("create past the maximum: err = %v, want invalid maximum key lifetime", err)
 	}
-	if _, stderr, code := p.h.run(t, "key", "update", "my-app", "--ttl", "400d"); code == 0 || !strings.Contains(stderr, "maximum key lifetime") {
-		t.Errorf("extend past the maximum: exit %d, %s", code, stderr)
+	_, err = api.UpdateKey(t.Context(), admin.KeyUpdate{ID: id, TTLSeconds: ptr(int64(400 * 86400))})
+	if !errors.As(err, &ae) || ae.Code != admin.CodeInvalid || !strings.Contains(ae.Message, "maximum key lifetime") {
+		t.Errorf("extend past the maximum: err = %v, want invalid maximum key lifetime", err)
 	}
-	if _, stderr, code := p.h.run(t, "key", "create", "forever", "--upstream", "mock", "--ttl", "never"); code == 0 || !strings.Contains(stderr, "never") {
-		t.Errorf("never: exit %d, %s", code, stderr)
+	_, err = api.CreateKey(t.Context(), admin.CreateKeyRequest{Name: "forever", Upstream: "mock", TTLSeconds: ptr(int64(0))})
+	if !errors.As(err, &ae) || ae.Code != admin.CodeInvalid || !strings.Contains(ae.Message, "every key expires") {
+		t.Errorf("never: err = %v, want invalid every key expires", err)
 	}
-	p.h.mustRun(t, "key", "update", "my-app", "--ttl", "364d")
+	api.mustUpdateKey(t, admin.KeyUpdate{ID: id, TTLSeconds: ptr(int64(364 * 86400))})
 }

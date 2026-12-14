@@ -26,18 +26,26 @@ func TestDashboardRefusesAForeignHost(t *testing.T) {
 	}
 	h := dashboard.New(origin, nil, dashboard.Options{}).Wrap(http.NotFoundHandler())
 	for _, tc := range []struct {
-		host   string
-		status int
+		host      string
+		wantOK    bool
+		wantClear bool
 	}{
-		{"another.example:8081", 421}, {"KMAN.LOCALHOST:8081", 200}, {"127.0.0.1:8081", 200}, {"kman.localhost", 200},
+		{"another.example:8081", false, false},
+		{"KMAN.LOCALHOST:8081", true, true},
+		{"127.0.0.1:8081", true, false},
+		{"kman.localhost", true, false},
 	} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "http://"+tc.host+"/ui/login", nil))
-		if w.Code != tc.status || w.Header().Get("Set-Cookie") != "" {
+		okStatus := w.Code == http.StatusOK || (tc.wantClear && w.Code == http.StatusServiceUnavailable)
+		if (tc.wantOK && !okStatus) || (!tc.wantOK && w.Code != http.StatusMisdirectedRequest) || w.Header().Get("Set-Cookie") != "" {
 			t.Errorf("%s: status %d, headers %v", tc.host, w.Code, w.Header())
 		}
-		if tc.host != "KMAN.LOCALHOST:8081" && w.Header().Get("Clear-Site-Data") != "" {
-			t.Errorf("%s would clear site data", tc.host)
+		if !tc.wantClear && w.Header().Get("Clear-Site-Data") != "" {
+			t.Errorf("%s unexpectedly cleared site data", tc.host)
+		}
+		if tc.wantClear && w.Header().Get("Clear-Site-Data") == "" {
+			t.Errorf("%s did not clear site data", tc.host)
 		}
 	}
 }
@@ -53,7 +61,7 @@ func TestDashboardOriginUsesTheBrowsersIPv6Spelling(t *testing.T) {
 	h := dashboard.New(origin, nil, dashboard.Options{}).Wrap(http.NotFoundHandler())
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, httptest.NewRequest("GET", "http://[::1]:8081/ui/login", nil))
-	if w.Code != 200 || w.Header().Get("Clear-Site-Data") == "" {
+	if (w.Code != http.StatusOK && w.Code != http.StatusServiceUnavailable) || w.Header().Get("Clear-Site-Data") == "" {
 		t.Fatalf("canonical dashboard host: status %d, headers %v", w.Code, w.Header())
 	}
 }

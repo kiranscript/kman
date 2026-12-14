@@ -3,27 +3,13 @@ package e2e_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
-
-type canaryShown struct {
-	ID      string
-	State   string
-	Fires   int64
-	Planted string
-}
-
-func (h *home) showCanary(t *testing.T, ref string) canaryShown {
-	t.Helper()
-	out, _ := h.mustRun(t, "canary", "show", ref, "--json")
-	var c canaryShown
-	if err := json.Unmarshal([]byte(out), &c); err != nil {
-		t.Fatalf("canary show --json printed %q: %v", out, err)
-	}
-	return c
-}
 
 // count is how many of what the sink was sent hold every part.
 func (k *sink) count(parts ...string) int {
@@ -40,47 +26,47 @@ func (k *sink) count(parts ...string) int {
 	return n
 }
 
-// #87 end to end, by CLI alone: a canary is made, it answers like any bad key,
+// #87 end to end via /admin/v1: a canary is made, it answers like any bad key,
 // its use alerts with where it was planted and where it came from (once, then a
 // count), an ignored address does not fire it, and a reset arms it again.
 func TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted(t *testing.T) {
 	t.Parallel()
-	p := behindKman(t, "")
+	p := behindKmanAPI(t, "")
+	api := p.admin()
 	hung, ok := newSink(t, 0), newSink(t, 200)
-	p.h.addWebhook(t, "hung", hung)
-	p.h.addWebhook(t, "pager", ok)
+	api.mustAddWebhook(t, "hung", hung)
+	api.mustAddWebhook(t, "pager", ok)
 
-	out, _ := p.h.mustRun(t, "canary", "create", "decoy", "--planted", "the deploy repo's .env", "--format", "shell",
-		"--ignore", "127.0.0.1", "--json")
-	var created struct {
-		Canary  struct{ ID string }
-		Secret  string
-		Snippet string
-	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.Secret == "" || created.Snippet != "export OPENAI_API_KEY="+created.Secret+"\n" {
-		t.Fatalf("canary create --json printed %q: %v", out, err)
+	created := api.mustCreateCanary(t, admin.CreateCanaryRequest{
+		Name:    "decoy",
+		Planted: "the deploy repo's .env",
+		Format:  admin.FormatShell,
+		Ignore:  []string{"127.0.0.1"},
+	})
+	if created.Secret == "" || created.Snippet != "export OPENAI_API_KEY="+string(created.Secret)+"\n" {
+		t.Fatalf("CreateCanary returned %+v", created)
 	}
 	id := created.Canary.ID
 	use := func() (*http.Response, string) {
-		return sendThrough(t, p.s, "POST", "/v1/chat/completions", strings.NewReader("{}"), http.Header{"Authorization": {"Bearer " + created.Secret}})
+		return sendThrough(t, p.s, "POST", "/v1/chat/completions", strings.NewReader("{}"), http.Header{"Authorization": {"Bearer " + string(created.Secret)}})
 	}
 
 	// The test's own address is on the ignore list: the canary answers like any
 	// bad key and does not fire, but the use is still an event.
 	resp, body := use()
 	wantError(t, resp, body, 401, "invalid_key")
-	if c := p.h.showCanary(t, "decoy"); c.State != "armed" || c.Fires != 0 {
+	if c := api.mustGetCanary(t, id); c.State != admin.CanaryArmed || c.Fires != 0 {
 		t.Errorf("after an ignored use: %+v, want armed", c)
 	}
 	// Events are written in batches, every 5 s at most.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		events, _ := p.h.mustRun(t, "events", "--key", id, "--refused", "--json")
-		if strings.Contains(events, "invalid_key") {
+		events := api.mustListEvents(t, admin.EventQuery{Key: id, Kind: admin.EventRefused})
+		if slices.ContainsFunc(events.Events, func(e admin.Event) bool { return e.RefusalCode == "invalid_key" }) {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the ignored use left no event:\n%s", events)
+			t.Fatalf("the ignored use left no event: %+v", events)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -89,11 +75,11 @@ func TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted(t *testing.T) {
 	}
 
 	// Without the ignore list the same address fires it, with another channel hung.
-	p.h.mustRun(t, "canary", "update", "decoy", "--no-ignore")
+	api.mustUpdateCanary(t, admin.CanaryUpdate{ID: id, Ignore: &[]string{}})
 	start := time.Now()
 	resp, body = use()
 	wantError(t, resp, body, 401, "invalid_key")
-	got := ok.waitFor(t, `"kind":"canary"`, id, "decoy", "the deploy repo's .env", "127.0.0.1", "kman canary reset "+id)
+	got := ok.waitFor(t, `"kind":"canary"`, id, "decoy", "the deploy repo's .env", "127.0.0.1", "POST /admin/v1/canaries/"+id+"/reset")
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the canary alert took %v with another channel hung, want under 5s", d)
 	}
@@ -113,16 +99,23 @@ func TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted(t *testing.T) {
 			t.Errorf("the alert has no %s: %v", label, labels)
 		}
 	}
-	if c := p.h.showCanary(t, "decoy"); c.State != "fired" || c.Fires != 1 {
+	if c := api.mustGetCanary(t, id); c.State != admin.CanaryFired || c.Fires != 1 {
 		t.Errorf("after its use: %+v, want fired once", c)
 	}
-	list, _ := p.h.mustRun(t, "canary", "list")
-	if !strings.Contains(list, "fired") || !strings.Contains(list, "the deploy repo's .env") {
-		t.Errorf("canary list:\n%s", list)
+	list := api.mustListCanaries(t)
+	if !slices.ContainsFunc(list.Canaries, func(c admin.Canary) bool {
+		return c.ID == id && c.State == admin.CanaryFired && c.Planted == "the deploy repo's .env"
+	}) {
+		t.Errorf("ListCanaries = %+v, want fired canary planted at the deploy repo's .env", list)
+	}
+	listJSON, err := json.Marshal(list)
+	if err != nil {
+		t.Fatal(err)
 	}
 	// Neither the alert nor the lists give the secret away.
-	for _, text := range []string{got.body, list} {
-		if strings.Contains(text, created.Secret) || strings.Contains(text, created.Secret[len(created.Secret)-12:]) {
+	secret := string(created.Secret)
+	for _, text := range []string{got.body, string(listJSON)} {
+		if strings.Contains(text, secret) || strings.Contains(text, secret[len(secret)-12:]) {
 			t.Errorf("the secret shows again:\n%s", text)
 		}
 	}
@@ -131,9 +124,9 @@ func TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted(t *testing.T) {
 	use()
 	use()
 	deadline = time.Now().Add(10 * time.Second)
-	for p.h.showCanary(t, "decoy").Fires < 3 {
+	for api.mustGetCanary(t, id).Fires < 3 {
 		if time.Now().After(deadline) {
-			t.Fatalf("uses of a fired canary were not counted: %+v", p.h.showCanary(t, "decoy"))
+			t.Fatalf("uses of a fired canary were not counted: %+v", api.mustGetCanary(t, id))
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
@@ -142,8 +135,8 @@ func TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted(t *testing.T) {
 	}
 
 	// A reset arms it again, and its next use alerts at once.
-	p.h.mustRun(t, "canary", "reset", "decoy")
-	if c := p.h.showCanary(t, "decoy"); c.State != "armed" {
+	api.mustResetCanary(t, id)
+	if c := api.mustGetCanary(t, id); c.State != admin.CanaryArmed {
 		t.Errorf("after a reset: %+v", c)
 	}
 	use()
@@ -156,10 +149,18 @@ func TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted(t *testing.T) {
 	}
 
 	// A canary is not a key at risk, and not in the list of keys.
-	if keys, _ := p.h.mustRun(t, "key", "list"); strings.Contains(keys, "decoy") {
-		t.Errorf("key list shows the canary:\n%s", keys)
+	keys, err := api.ListKeys(t.Context(), admin.KeyQuery{})
+	if err != nil {
+		t.Fatalf("ListKeys: %v", err)
 	}
-	if exposure, _ := p.h.mustRun(t, "exposure"); strings.Contains(exposure, "decoy") || strings.Contains(exposure, id) {
-		t.Errorf("exposure counts the canary:\n%s", exposure)
+	if slices.ContainsFunc(keys.Keys, func(k admin.Key) bool { return k.Name == "decoy" || k.ID == id }) {
+		t.Errorf("ListKeys shows the canary: %+v", keys.Keys)
+	}
+	exp, err := api.Exposure(t.Context())
+	if err != nil {
+		t.Fatalf("Exposure: %v", err)
+	}
+	if slices.ContainsFunc(exp.Findings, func(f admin.ExposureFinding) bool { return f.Name == "decoy" || f.KeyID == id }) {
+		t.Errorf("Exposure counts the canary: %+v", exp.Findings)
 	}
 }

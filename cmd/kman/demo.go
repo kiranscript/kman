@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -16,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kiranscript/kman/internal/cli"
 	"github.com/kiranscript/kman/internal/dashboard"
 	"github.com/kiranscript/kman/internal/vault"
 )
@@ -34,12 +34,13 @@ func cmdDemo(ctx context.Context, args []string, s *sys) int {
 	fs := flag.NewFlagSet("demo", flag.ContinueOnError)
 	fs.SetOutput(s.stderr)
 	configDir := fs.String("config-dir", "", "refused: the demo makes an install of its own")
-	printLink := fs.Bool("print-link", false, "print the sign-in link and SSH tunnel commands instead of opening a browser")
+	printLink := fs.Bool("print-link", false, "print the dashboard link and SSH tunnel commands instead of opening a browser")
+	noOpen := fs.Bool("no-open", false, "print the dashboard URL instead of opening a browser")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintln(s.stderr, "usage: kman demo [--print-link]")
+		fmt.Fprintln(s.stderr, "usage: kman demo [--no-open] [--print-link]")
 		return 1
 	}
 	if *configDir != "" {
@@ -50,7 +51,7 @@ func cmdDemo(ctx context.Context, args []string, s *sys) int {
 		fmt.Fprintf(s.stderr, "kman demo: %s: it is a throwaway install, with a mock upstream and fake data, in a temporary directory that it deletes when it stops. Run it with no --config-dir.\n", why)
 		return 1
 	}
-	if err := runDemo(ctx, s, *printLink); err != nil {
+	if err := runDemo(ctx, s, *printLink || *noOpen); err != nil {
 		fmt.Fprintln(s.stderr, "kman demo:", err)
 		return 1
 	}
@@ -113,7 +114,7 @@ func runDemo(ctx context.Context, s *sys, printLink bool) (err error) {
 	ds.stopSignals = nil // a second interrupt must not end the process before the directory is gone
 	ds.stdout = io.Discard
 
-	in := &initRun{sys: &ds, configDir: dir, dataDir: filepath.Join(dir, "data"), save: false,
+	in := &initRun{sys: &ds, configDir: dir, dataDir: filepath.Join(dir, "data"),
 		proxyListen: "127.0.0.1:0", adminListen: "127.0.0.1:0", opts: vault.Options{AllowDebug: true}}
 	if err := in.run(); err != nil {
 		return err
@@ -154,27 +155,16 @@ func runDemo(ctx context.Context, s *sys, printLink bool) (err error) {
 		ready: func(ctx context.Context, run running) {
 			seeded.Add(1)
 			defer seeded.Done()
-			// Commands for the demo's install, by --config-dir, reach it however the reader's
-			// shell is set (cli.SaveDemoCredentials).
-			if story = cli.SaveDemoCredentials(filepath.Join(dir, cli.CredentialsFile), run.adminURL, in.owner.Secret); story != nil {
-				stop()
-				return
-			}
-			if story = tellTheStory(ctx, demoRun{dir: dir, token: in.owner.Secret, clock: clock, mock: mock, run: run}); story != nil {
+			if story = tellTheStory(ctx, demoRun{dir: dir, clock: clock, mock: mock, run: run}); story != nil {
 				stop()
 				return
 			}
 			fmt.Fprintln(s.stdout, "\nThe demo is ready. Press Ctrl+C to stop it and delete it.")
-			flags := []string{"dashboard", "--config-dir", dir}
-			if printLink {
-				flags = append(flags, "--print-link")
+			var listenPort string
+			if u, uerr := url.Parse(run.dashboardURL); uerr == nil {
+				listenPort = u.Port()
 			}
-			env := cliEnv(&ds)
-			env.ConfigDir, env.Stdout = dir, s.stdout
-			if code := cli.Run(ctx, flags, env); code != 0 {
-				story = errors.New("could not open the dashboard")
-				stop()
-			}
+			openDashboardTarget(s, dir, run.dashboardURL+"/ui/", listenPort, printLink)
 		},
 	}
 	err = serveWith(runCtx, &ds, log, dir, vault.Options{AllowDebug: true}, extras)

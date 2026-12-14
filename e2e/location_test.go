@@ -3,14 +3,15 @@ package e2e_test
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/kiranscript/kman/internal/admin"
 	"github.com/kiranscript/kman/internal/policy/geoip/geoiptest"
 )
 
-// #89 through the real binary: a key used from one country is, during its
+// #89 through the real binary via /admin/v1: a key used from one country is, during its
 // learning period, only recorded when it turns up in a second; once its policy
 // ends the learning period, a third country opens an incident, which alerts a
 // channel with the key, the new place and what is usual, and a refused request
@@ -31,38 +32,23 @@ func TestANewCountryAfterTheLearningPeriodOpensAnIncidentThroughTheRealBinary(t 
 	asnDB := geoiptest.Write(t, dir, "a.mmdb", "DBIP-ASN-Lite", asn...)
 	h.appendConfig(t, "\ngeoip:\n  country_db: "+country+"\n  asn_db: "+asnDB+"\ntrusted_proxies:\n  - 127.0.0.1\n")
 	s := h.serve(t)
-	h.login(t, s)
+	api := h.adminClient(t, s)
 	mock := newMock(t, "generic-json-thrice")
-	h.addUpstream(t, "mock", mock.host, mock.port)
-	secret := h.createKey(t, "my-app", "mock")
+	api.mustAddPlainUpstream(t, "mock", mock.host, mock.port, admin.UpstreamSettings{})
+	created := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "mock"})
+	keyID := created.Key.ID
+	secret := string(created.Secret)
 	pager := newSink(t, 200)
-	h.addWebhook(t, "pager", pager)
+	api.mustAddWebhook(t, "pager", pager)
 
 	from := func(addr string) (*http.Response, string) {
 		t.Helper()
 		return sendThrough(t, s, "POST", "/v1/things", strings.NewReader(`{"name":"x"}`),
 			http.Header{"Authorization": {"Bearer " + secret}, "X-Forwarded-For": {addr}})
 	}
-	// Events reach the store in batches, every 5 seconds.
 	waitPlace := func(kind, value string) {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
-		for {
-			out, _ := h.mustRun(t, "key", "places", "my-app", "--json", "--kind", kind)
-			var got struct{ Places []struct{ Value string } }
-			if err := json.Unmarshal([]byte(out), &got); err != nil {
-				t.Fatalf("key places --json printed %q: %v", out, err)
-			}
-			for _, pl := range got.Places {
-				if pl.Value == value {
-					return
-				}
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the %s %s never became a place: %s", kind, value, out)
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
+		api.mustWaitPlace(t, keyID, kind, value)
 	}
 
 	if resp, body := from("127.0.0.1"); resp.StatusCode != 201 {
@@ -75,51 +61,46 @@ func TestANewCountryAfterTheLearningPeriodOpensAnIncidentThroughTheRealBinary(t 
 		t.Fatalf("= %d %s", resp.StatusCode, body)
 	}
 	waitPlace("country", "DE")
-	if got := h.openIncidents(t); len(got) != 0 {
+	if got := api.mustOpenIncidents(t); len(got) != 0 {
 		t.Fatalf("a new country during the learning period opened %+v", got)
 	}
 
 	// The key's own policy ends the learning period; France is then a detection.
-	h.mustRun(t, "key", "update", "my-app", "--policy", `{"learning_period":"0s"}`)
+	api.mustUpdateKey(t, admin.KeyUpdate{ID: keyID, Policy: json.RawMessage(`{"learning_period":"0s"}`)})
 	if resp, body := from("203.0.113.9"); resp.StatusCode != 201 {
 		t.Fatalf("= %d %s", resp.StatusCode, body)
 	}
 	waitPlace("country", "FR")
-	got := h.openIncidents(t)
-	if len(got) != 1 || got[0].ID != 1 || got[0].Severity != "high" || got[0].State != "open" || len(got[0].Rules) != 2 || got[0].Rules[0] != "new_country" {
+	got := api.mustOpenIncidents(t)
+	if len(got) != 1 || got[0].ID != 1 || got[0].Severity != "high" || got[0].State != admin.IncidentOpen || len(got[0].Rules) != 2 || got[0].Rules[0] != "new_country" {
 		t.Fatalf("incidents = %+v, want incident 1, high, with new_country and new_network", got)
 	}
 	alert := pager.waitFor(t, `"kind":"incident"`, "new_country", "new country FR", "US (1 request)", "203.0.113.9",
-		"kman incident show 1", "kman key disable", "kman key rotate", "kman incident this-was-me 1")
+		"/ui/incidents/1", "POST /admin/v1/keys/"+keyID+"/disable", "POST /admin/v1/keys/"+keyID+"/rotate", "POST /admin/v1/incidents/1/this-was-me")
 	if strings.Contains(alert.body, secret) {
 		t.Errorf("the alert holds the secret:\n%s", alert.body)
 	}
-	show, _ := h.mustRun(t, "incident", "show", "1")
-	for _, want := range []string{"new_country fired (high)", "observed new country FR", "baseline US (1 request)"} {
-		if !strings.Contains(show, want) {
-			t.Errorf("incident show lacks %q:\n%s", want, show)
-		}
+	detail := api.mustGetIncident(t, 1)
+	if !slices.ContainsFunc(detail.Detections, func(d admin.IncidentDetection) bool {
+		return d.Rule == "new_country" && d.Severity == "high" && d.Evidence.Observed == "new country FR" && strings.Contains(d.Evidence.Baseline, "US (1 request)")
+	}) {
+		t.Errorf("GetIncident(1) lacks new_country FR evidence: %+v", detail.Detections)
 	}
-	if strings.Contains(show, "203.0.113.9") {
-		t.Errorf("incident show gave out the client address:\n%s", show)
+	detailJSON, err := json.Marshal(detail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(detailJSON), "203.0.113.9") || !detail.AddressesWithheld {
+		t.Errorf("GetIncident(1) gave out the client address or failed to mark withheld: %s", detailJSON)
 	}
 
 	// An address lock that stops a leak still tells the operator: a refused
 	// request from a fourth country counts on the incident.
-	h.mustRun(t, "key", "update", "my-app", "--policy", `{"learning_period":"0s","allowed_countries":["US"]}`)
+	api.mustUpdateKey(t, admin.KeyUpdate{ID: keyID, Policy: json.RawMessage(`{"learning_period":"0s","allowed_countries":["US"]}`)})
 	resp, body := from("192.0.2.7")
 	wantError(t, resp, body, http.StatusForbidden, "address_not_allowed")
 	waitPlace("country", "NL")
-	out, _ := h.mustRun(t, "incident", "show", "1", "--json")
-	var detail struct {
-		Detections []struct {
-			Rule     string
-			Evidence struct{ Country, Observed, Detail string }
-		}
-	}
-	if err := json.Unmarshal([]byte(out), &detail); err != nil {
-		t.Fatal(err)
-	}
+	detail = api.mustGetIncident(t, 1)
 	var refused bool
 	for _, d := range detail.Detections {
 		if d.Rule == "new_country" && d.Evidence.Country == "NL" && strings.Contains(d.Evidence.Detail, "refused") && strings.Contains(d.Evidence.Detail, "address_not_allowed") {
@@ -127,6 +108,6 @@ func TestANewCountryAfterTheLearningPeriodOpensAnIncidentThroughTheRealBinary(t 
 		}
 	}
 	if !refused {
-		t.Errorf("incident 1 has no new_country detection for the refused request from NL:\n%s", out)
+		t.Errorf("incident 1 has no new_country detection for the refused request from NL: %+v", detail.Detections)
 	}
 }

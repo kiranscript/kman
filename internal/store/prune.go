@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -87,20 +88,36 @@ const reclaimPages = 2000
 func (s *Store) Reclaim(ctx context.Context) error {
 	last := int64(-1)
 	for {
-		var free int64
-		if err := s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&free); err != nil {
-			return typed(err, "reclaim space")
+		done, nextLast, err := s.reclaimStep(ctx, last)
+		if err != nil {
+			return err
 		}
-		// A database that is not in incremental mode frees nothing: stop rather than spin.
-		if free == 0 || (last >= 0 && free >= last) {
+		if done {
 			return nil
 		}
-		last = free
-		if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, reclaimPages)); err != nil {
-			return typed(err, "reclaim space")
-		}
+		last = nextLast
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 	}
+}
+
+func (s *Store) reclaimStep(ctx context.Context, last int64) (done bool, nextLast int64, err error) {
+	s.swapMu.RLock()
+	defer s.swapMu.RUnlock()
+	if s.db == nil {
+		return false, last, typed(sql.ErrConnDone, "reclaim space")
+	}
+	var free int64
+	if err := s.db.QueryRowContext(ctx, `PRAGMA freelist_count`).Scan(&free); err != nil {
+		return false, last, typed(err, "reclaim space")
+	}
+	// A database that is not in incremental mode frees nothing: stop rather than spin.
+	if free == 0 || (last >= 0 && free >= last) {
+		return true, free, nil
+	}
+	if _, err := s.db.ExecContext(ctx, fmt.Sprintf(`PRAGMA incremental_vacuum(%d)`, reclaimPages)); err != nil {
+		return false, free, typed(err, "reclaim space")
+	}
+	return false, free, nil
 }

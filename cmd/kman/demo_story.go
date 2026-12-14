@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -75,10 +76,10 @@ func (u *demoUpstream) Close() { u.srv.Close() }
 
 // demoRun is what the story is told with.
 type demoRun struct {
-	dir, token string
-	clock      *demoClock
-	mock       *demoUpstream
-	run        running
+	dir   string
+	clock *demoClock
+	mock  *demoUpstream
+	run   running
 }
 
 // A call is one request an app, or a thief, makes through the proxy.
@@ -167,7 +168,18 @@ func tellTheStory(ctx context.Context, d demoRun) error {
 	if err := d.send(ctx, []demoCall{{time.Now(), string(decoy.Secret), demoAbroad + ".77", "curl/8.5.0"}}); err != nil {
 		return err
 	}
-	return d.incidents(ctx, owner, 3)
+	if err := d.incidents(ctx, owner, 3); err != nil {
+		return err
+	}
+	tok, err := svc.CreateSetupToken(owner, admin.SetupPurposeSetup)
+	if err != nil {
+		return fmt.Errorf("create the demo setup token: %w", err)
+	}
+	demoPass := rand.Text() + rand.Text()
+	if _, err := svc.CompleteSetup(owner, tok.Token, demoPass, "kman-demo", "127.0.0.1"); err != nil {
+		return fmt.Errorf("complete the demo setup: %w", err)
+	}
+	return nil
 }
 
 var demoClient = &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 15 * time.Second}

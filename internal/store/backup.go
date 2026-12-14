@@ -32,7 +32,7 @@ func (s *Store) copyAside(ctx context.Context, to int) error {
 	if err := os.Remove(dst); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("store: copy before migrating: %w", err)
 	}
-	if err := s.Backup(ctx, dst); err != nil {
+	if err := s.backupUnlocked(ctx, dst); err != nil {
 		return fmt.Errorf("store: copy before migrating: %w", err)
 	}
 	s.log.Info("copied the database before migrating", "copy", dst)
@@ -45,6 +45,15 @@ func (s *Store) copyAside(ctx context.Context, to int) error {
 // so it opens only with the master key. dst is created 0600 and must not exist;
 // a Backup that fails removes what it made.
 func (s *Store) Backup(ctx context.Context, dst string) error {
+	s.swapMu.RLock()
+	defer s.swapMu.RUnlock()
+	return s.backupUnlocked(ctx, dst)
+}
+
+func (s *Store) backupUnlocked(ctx context.Context, dst string) error {
+	if s.db == nil {
+		return fmt.Errorf("store: back up: %w", sql.ErrConnDone)
+	}
 	// VACUUM INTO accepts an empty file, so the copy is created 0600 first.
 	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
 	if err != nil {
@@ -152,6 +161,145 @@ func InspectBackup(ctx context.Context, path string) (BackupInfo, error) {
 	}
 	info.DataKey.CreatedAt = fromMilli(created)
 	return info, nil
+}
+
+// InspectBackupSecrets reads every live sealed secret (credentials and alert
+// channels) from a backup file without altering or migrating it.
+func InspectBackupSecrets(ctx context.Context, path string) ([]SealedSecret, error) {
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("store: %w", err)
+	}
+	db, err := sql.Open("sqlite", fileURI(path)+"?mode=ro&immutable=1")
+	if err != nil {
+		return nil, fmt.Errorf("store: read backup secrets: %w", err)
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `
+		SELECT 1, id, ciphertext, nonce, dek_id FROM credentials WHERE deleted_at IS NULL
+		UNION ALL
+		SELECT 2, id, config_ciphertext, nonce, dek_id FROM alert_channels WHERE deleted_at IS NULL`)
+	if err != nil {
+		return nil, fmt.Errorf("store: read backup secrets: %w", err)
+	}
+	defer rows.Close()
+	var out []SealedSecret
+	for rows.Next() {
+		var s SealedSecret
+		if err := rows.Scan(&s.Kind, &s.ID, &s.Ciphertext, &s.Nonce, &s.DataKeyID); err != nil {
+			return nil, fmt.Errorf("store: read backup secrets: %w", err)
+		}
+		out = append(out, s)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: read backup secrets: %w", err)
+	}
+	return out, nil
+}
+
+// Replace atomically replaces the live database with the validated backup at
+// src while s remains open: in-flight transactions drain before the old
+// connection closes, the replaced database is retained as
+// kman.db.before-restore, stale WAL/SHM files are removed, and the restored
+// database is opened and migrated under s's options. Watchers registered via
+// Watch are preserved and notified on success.
+func (s *Store) Replace(ctx context.Context, src string) error {
+	if _, err := InspectBackup(ctx, src); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.closeMu.Lock()
+	defer s.closeMu.Unlock()
+	if s.closed {
+		return fmt.Errorf("store: replace: %w", sql.ErrConnDone)
+	}
+	s.swapMu.Lock()
+	defer s.swapMu.Unlock()
+
+	if s.db == nil {
+		return fmt.Errorf("store: replace: %w", sql.ErrConnDone)
+	}
+	dir := filepath.Dir(s.path)
+	if err := os.MkdirAll(dir, dirMode); err != nil {
+		return fmt.Errorf("store: replace: %w", err)
+	}
+	staging := s.path + stagingSuffix
+	if err := copyPrivate(src, staging); err != nil {
+		os.Remove(staging)
+		return fmt.Errorf("store: replace: %w", err)
+	}
+
+	if err := closeSQLDB(s.db); err != nil {
+		os.Remove(staging)
+		s.reopenAfterFailure()
+		return fmt.Errorf("store: replace: close live database: %w", err)
+	}
+	s.db = nil
+
+	aside := s.path + beforeRestoreSuffix
+	hadOld := false
+	if err := os.Rename(s.path, aside); err == nil {
+		hadOld = true
+	} else if !errors.Is(err, os.ErrNotExist) {
+		os.Remove(staging)
+		s.reopenAfterFailure()
+		return fmt.Errorf("store: replace: set the database aside: %w", err)
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		os.Remove(s.path + suffix)
+	}
+	if err := os.Rename(staging, s.path); err != nil {
+		if hadOld {
+			_ = os.Rename(aside, s.path)
+		}
+		os.Remove(staging)
+		s.reopenAfterFailure()
+		return fmt.Errorf("store: replace: %w", err)
+	}
+
+	rollback := func() {
+		if s.db != nil {
+			_ = closeSQLDB(s.db)
+			s.db = nil
+		}
+		_ = os.Remove(s.path)
+		for _, suffix := range []string{"-wal", "-shm"} {
+			os.Remove(s.path + suffix)
+		}
+		if hadOld {
+			_ = os.Rename(aside, s.path)
+		}
+		s.reopenAfterFailure()
+	}
+
+	db, err := openSQLDB(s.path, s.exclusive)
+	if err != nil {
+		rollback()
+		return fmt.Errorf("store: replace: open restored database: %w", err)
+	}
+	s.db = db
+	if err := s.start(ctx, s.now, s.migrations, s.exclusive, s.checkSchema); err != nil {
+		rollback()
+		if isBusy(err) {
+			return fmt.Errorf("store: %s: %w", s.path, ErrHeld)
+		}
+		return err
+	}
+	s.watchers.tell()
+	return nil
+}
+
+func (s *Store) reopenAfterFailure() {
+	db, err := openSQLDB(s.path, s.exclusive)
+	if err != nil {
+		return
+	}
+	s.db = db
+	if err := s.start(context.Background(), s.now, s.migrations, s.exclusive, s.checkSchema); err != nil {
+		_ = closeSQLDB(db)
+		s.db = nil
+	}
 }
 
 // Restore replaces the database in dir with the backup at src, with nothing

@@ -156,8 +156,8 @@ func TestOnlyARequestWithoutAKmanKeyIsToldMoreThanThatTheKeyIsNotValid(t *testin
 	}
 	const (
 		usual    = "This is not a valid kman virtual key."
-		noKey    = "No key was sent. Send the kmn_ key that kman key create printed, as a Bearer token."
-		notOurs  = "This is not a kman key. kman takes the kmn_ key that kman key create printed, not the provider's own key."
+		noKey    = "No key was sent. Create a virtual key in the dashboard or via /admin/v1/keys and send its kmn_ secret as a Bearer token."
+		notOurs  = "This is not a kman key. kman takes a kmn_ virtual key created in the dashboard or via /admin/v1/keys, not the upstream credential."
 		provider = "sk-not-a-kman-key"
 	)
 	basic := func(userAndPassword string) string {

@@ -664,17 +664,6 @@
         ],
         "type": "object"
       },
-      "CreateDashboardLoginLinkRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "next": {
-            "description": "A return path under /ui/. An invalid path returns to /ui/.",
-            "type": "string"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
       "CreateKeyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -858,24 +847,6 @@
         "required": [],
         "type": "object"
       },
-      "DashboardLoginLink": {
-        "additionalProperties": false,
-        "properties": {
-          "listen_port": {
-            "description": "The dashboard listener port, for an SSH tunnel.",
-            "type": "string"
-          },
-          "url": {
-            "description": "A single-use sign-in URL, valid for 60 seconds. Keep it secret.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "listen_port"
-        ],
-        "type": "object"
-      },
       "Error": {
         "additionalProperties": false,
         "properties": {
@@ -1051,7 +1022,7 @@
         "additionalProperties": false,
         "properties": {
           "fix": {
-            "description": "The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them.",
+            "description": "Recommended remediation in the dashboard or via the Admin API. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise uses a placeholder.",
             "type": "string"
           },
           "key_id": {
@@ -2683,6 +2654,13 @@
       "Settings": {
         "additionalProperties": false,
         "properties": {
+          "dashboard_trusted_proxies": {
+            "description": "Addresses or CIDR networks of reverse proxies in front of the dashboard whose X-Forwarded-For kman trusts. Changes apply without restarting.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "default_key_ttl_seconds": {
             "description": "How long a new virtual key stays valid unless told otherwise. At most the maximum key lifetime. Default 90 days.",
             "format": "int64",
@@ -2702,6 +2680,10 @@
             "format": "int64",
             "type": "integer"
           },
+          "retention": {
+            "description": "How long kman keeps events, hourly usage and delivered alerts: default (30 days of events and delivered alerts, 400 days of hourly usage) or keep_everything (never prune automatically). Changes apply without restarting.",
+            "type": "string"
+          },
           "soft_budget_defaults": {
             "description": "The percentages of each spend cap or soft budget that raise a warning when crossed, rising, for keys whose policy sets none (soft_budget_percents). Each warns once per day or month. Default 50, 80, 100; an empty list warns for no key that sets none. A change takes effect at the next check, within a minute.",
             "items": {
@@ -2712,6 +2694,17 @@
           "spend_timezone": {
             "description": "The IANA time zone in which daily and monthly spend periods start at 00:00. Default UTC. A change takes effect when kman restarts.",
             "type": "string"
+          },
+          "trusted_proxies": {
+            "description": "Addresses or CIDR networks of reverse proxies in front of the proxy listener whose X-Forwarded-For kman trusts. Changes apply without restarting.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "update_check": {
+            "description": "When true, kman asks the GitHub releases API once a day whether a newer release exists. Off by default. Changes apply without restarting.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2720,13 +2713,23 @@
           "spend_timezone",
           "expose_client_addresses",
           "learning_period_seconds",
-          "soft_budget_defaults"
+          "soft_budget_defaults",
+          "retention",
+          "update_check",
+          "trusted_proxies",
+          "dashboard_trusted_proxies"
         ],
         "type": "object"
       },
       "SettingsUpdate": {
         "additionalProperties": false,
         "properties": {
+          "dashboard_trusted_proxies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "default_key_ttl_seconds": {
             "format": "int64",
             "type": "integer"
@@ -2742,6 +2745,9 @@
             "format": "int64",
             "type": "integer"
           },
+          "retention": {
+            "type": "string"
+          },
           "soft_budget_defaults": {
             "items": {
               "type": "integer"
@@ -2750,6 +2756,15 @@
           },
           "spend_timezone": {
             "type": "string"
+          },
+          "trusted_proxies": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "update_check": {
+            "type": "boolean"
           }
         },
         "required": [],
@@ -2907,7 +2922,7 @@
             "type": "string"
           },
           "enabled": {
-            "description": "Whether update_check is on in kman.yaml. kman asks the GitHub releases API once a day only when it is.",
+            "description": "Whether update_check is enabled. kman asks the GitHub releases API once a day only when it is.",
             "type": "boolean"
           },
           "error": {
@@ -3191,6 +3206,115 @@
         "required": [],
         "type": "object"
       },
+      "UsagePoint": {
+        "additionalProperties": false,
+        "properties": {
+          "blocked": {
+            "description": "Requests refused by kman in this bucket (hourly granularity).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "bucket": {
+            "description": "The bucket label: YYYY-MM-DD in spend_timezone when daily, or RFC 3339 UTC hour start when hourly.",
+            "type": "string"
+          },
+          "cost_micro": {
+            "description": "Cost in microdollars for this bucket.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "errors_4xx": {
+            "description": "Forwarded requests that answered 4xx (hourly granularity).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "errors_5xx": {
+            "description": "Forwarded requests that answered 5xx (hourly granularity).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "estimated_micro": {
+            "description": "The part of cost_micro charged as an estimate (daily granularity).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "requests": {
+            "description": "Forwarded requests and realtime sessions in this bucket.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokens_in": {
+            "description": "Input tokens recorded in this bucket (hourly granularity).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "tokens_out": {
+            "description": "Output tokens recorded in this bucket (hourly granularity).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "unmetered_requests": {
+            "description": "Forwarded requests whose cost was unknown.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bucket",
+          "cost_micro",
+          "requests",
+          "unmetered_requests"
+        ],
+        "type": "object"
+      },
+      "UsageSeries": {
+        "additionalProperties": false,
+        "properties": {
+          "granularity": {
+            "description": "Bucket granularity: daily or hourly.",
+            "type": "string"
+          },
+          "key_id": {
+            "description": "The virtual key id when filtered to one key.",
+            "type": "string"
+          },
+          "points": {
+            "description": "Chronologically ordered buckets, gap-filled with zeros where no traffic occurred.",
+            "items": {
+              "$ref": "#/components/schemas/UsagePoint"
+            },
+            "type": "array"
+          },
+          "spend_timezone": {
+            "description": "The install's spend_timezone setting (IANA name). Daily buckets follow this time zone; hourly buckets are UTC.",
+            "type": "string"
+          },
+          "total_blocked": {
+            "description": "Total refused requests across the returned points (hourly granularity).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total_cost_micro": {
+            "description": "Total cost across the returned points, in microdollars.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "total_requests": {
+            "description": "Total forwarded requests and realtime sessions across the returned points.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "granularity",
+          "spend_timezone",
+          "total_cost_micro",
+          "total_requests",
+          "total_blocked",
+          "points"
+        ],
+        "type": "object"
+      },
       "Whoami": {
         "additionalProperties": false,
         "properties": {
@@ -3199,7 +3323,7 @@
             "type": "string"
           },
           "dashboard_served": {
-            "description": "This server also serves the dashboard, so kman dashboard can sign in to it.",
+            "description": "This server also serves the embedded web dashboard.",
             "type": "boolean"
           }
         },
@@ -4013,44 +4137,6 @@
         "summary": "Replace a leaked credential's secret and rotate every virtual key on it, with no grace, in one step; the new key secrets are returned only this once"
       }
     },
-    "/admin/v1/dashboard/login-links": {
-      "post": {
-        "operationId": "createDashboardLoginLink",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateDashboardLoginLinkRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DashboardLoginLink"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An error"
-          }
-        },
-        "summary": "Mint a single-use dashboard sign-in link, valid for 60 seconds; audited"
-      }
-    },
     "/admin/v1/events": {
       "get": {
         "operationId": "listEvents",
@@ -4232,7 +4318,7 @@
             "description": "An error"
           }
         },
-        "summary": "List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with the command that fixes it"
+        "summary": "List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with its recommended remediation"
       }
     },
     "/admin/v1/incidents": {
@@ -5803,6 +5889,72 @@
           }
         },
         "summary": "Apply a sync plan; refused if the upstream or the preset has moved since"
+      }
+    },
+    "/admin/v1/usage": {
+      "get": {
+        "operationId": "getUsage",
+        "parameters": [
+          {
+            "description": "Bucket granularity: daily (default) or hourly.",
+            "in": "query",
+            "name": "granularity",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many calendar days to return when granularity is daily, 1 to 400. Default 30.",
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many UTC hours to return when granularity is hourly, 1 to 168. Default 24.",
+            "in": "query",
+            "name": "hours",
+            "required": false,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Filter to a single virtual key id. Absent: every key in the install.",
+            "in": "query",
+            "name": "key_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageSeries"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Aggregated spend and request counts by day or hour, install-wide or for one virtual key, backed by usage_hourly and spend_daily"
       }
     },
     "/admin/v1/whoami": {

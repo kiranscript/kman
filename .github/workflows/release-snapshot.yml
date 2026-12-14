@@ -11,8 +11,10 @@ on:
       - .goreleaser.yaml
       - Dockerfile
       - install.sh
+      - install.ps1
       - go.mod
       - go.sum
+      - web/**
       - scripts/**
       - .github/workflows/release.yml
       - .github/workflows/release-snapshot.yml
@@ -67,6 +69,13 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           syft-version: v1.56.0
@@ -76,11 +85,11 @@ jobs:
           distribution: goreleaser
           version: v2.19.0
           args: release --snapshot --clean --skip=sign
-      - name: Five archives and the source, each with an SBOM
+      - name: Six archives and the source, each with an SBOM
         run: |
           ls -l dist
-          test "$(grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" = 6
-          test "$(grep -c '\.spdx\.json$' dist/checksums.txt)" = 6
+          test "$(grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" = 7
+          test "$(grep -c '\.spdx\.json$' dist/checksums.txt)" = 7
       - name: The image runs kman as UID 65532
         run: |
           image=$(docker images ghcr.io/kiranscript/kman --format '{{.Repository}}:{{.Tag}}' | grep -- '-amd64$' | head -n1)
@@ -112,7 +121,7 @@ jobs:
           curl -sS -o /dev/null -w 'admin: HTTP %{http_code}\n' http://127.0.0.1:8081/
           curl -sS -o /dev/null -w 'proxy: HTTP %{http_code}\n' http://127.0.0.1:8080/
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$(docker compose ps -q kman)")" = true
-          # init printed the admin token to the terminal; the logs never hold it.
+          # Auto-init never creates admin tokens or writes credentials into logs.
           if docker compose logs kman | grep kma_; then
             echo "the admin token is in docker compose logs" >&2
             exit 1
@@ -197,3 +206,11 @@ jobs:
           sh scripts/homebrew-formula.sh "$tag" dist/checksums.txt > "$RUNNER_TEMP/kman.rb"
           cat "$RUNNER_TEMP/kman.rb"
           ruby -c "$RUNNER_TEMP/kman.rb"
+      - name: The Scoop and winget manifests render from the snapshot's checksums
+        run: |
+          tag="v$(jq -r .version dist/metadata.json)"
+          sh scripts/scoop-manifest.sh "$tag" dist/checksums.txt > "$RUNNER_TEMP/kman.json"
+          cat "$RUNNER_TEMP/kman.json"
+          jq empty "$RUNNER_TEMP/kman.json"
+          sh scripts/winget-manifest.sh "$tag" dist/checksums.txt "$RUNNER_TEMP/winget"
+          ls -l "$RUNNER_TEMP/winget"

@@ -182,8 +182,8 @@ func TestANameIsOptionalAndUniqueAmongKeysNotRevoked(t *testing.T) {
 func TestAKeyTakesItsUpstreamsOnlyCredentialOrTheOneNamed(t *testing.T) {
 	in := withOpenAI(t)
 	if _, err := in.svc.CreateKey(as("owner"), admin.CreateKeyRequest{Upstream: "openai"}); code(err) != admin.CodeConflict ||
-		!strings.Contains(err.Error(), "kman credential add") {
-		t.Errorf("no credential = %v, want a conflict naming the command", err)
+		!strings.Contains(err.Error(), "POST /admin/v1/credentials") {
+		t.Errorf("no credential = %v, want a conflict explaining how to add a credential", err)
 	}
 	if _, err := in.svc.CreateKey(as("owner"), admin.CreateKeyRequest{Upstream: "nothere"}); code(err) != admin.CodeNotFound {
 		t.Errorf("no upstream = %v, want not found", err)

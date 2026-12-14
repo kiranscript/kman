@@ -3,7 +3,6 @@ package gateway
 import (
 	"errors"
 	"regexp"
-	"strings"
 
 	"github.com/kiranscript/kman/internal/meter"
 	"github.com/kiranscript/kman/internal/profiles"
@@ -88,14 +87,12 @@ func (g *Gateway) settle(x *exchange) {
 // shell: what the providers use, without a quote or a space.
 var safeModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$`)
 
-// unknownPriceMessage says which model has no price, and the command that gives
-// it one. A model name that isn't a plain id is the app's to choose, and isn't
-// repeated.
+// unknownPriceMessage says which model has no price, and where the operator can
+// set a price override. A model name that isn't a plain id is the app's to
+// choose, and isn't repeated.
 func unknownPriceMessage(model, upstream string) string {
-	const set = "--input <dollars per million tokens> --output <dollars per million tokens> --max-output <tokens>"
 	if !safeModel.MatchString(model) {
-		return "kman has no price for this model on upstream " + upstream + ". Ask the operator to set one with kman price set."
+		return "kman has no price for this model on upstream " + upstream + ". Ask the operator to set a price override in the dashboard Pricing page or via PUT /admin/v1/price-overrides."
 	}
-	return "kman has no price for model " + model + " on upstream " + upstream + ". Set one with: " +
-		strings.Join([]string{"kman price set", model, "--upstream", upstream}, " ") + " " + set
+	return "kman has no price for model " + model + " on upstream " + upstream + ". Set a price override in the dashboard Pricing page or via PUT /admin/v1/price-overrides."
 }

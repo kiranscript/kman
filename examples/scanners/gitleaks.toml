@@ -13,7 +13,7 @@ useDefault = true
 
 [[rules]]
 id = "kman-virtual-key"
-description = "kman virtual key (or canary): look it up with `kman key show <the 8 characters after kmn_>`"
+description = "kman virtual key (or canary): look it up in the kman dashboard or via GET /admin/v1/keys/{id}"
 regex = '''\bkmn_[0-9A-Za-z]{8}_[0-9A-Za-z]{49}\b'''
 keywords = ["kmn_"]
 tags = ["high"]

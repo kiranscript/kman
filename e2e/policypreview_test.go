@@ -1,18 +1,23 @@
 package e2e_test
 
 import (
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // A warning before a cap must name exactly what the proxy then refuses.
 func TestKeyUpdateWarnsOfExactlyWhatTheProxyThenRefuses(t *testing.T) {
+	t.Parallel()
 	// The upstream answers under a dated name, as providers do.
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.Copy(io.Discard, r.Body)
@@ -28,11 +33,10 @@ func TestKeyUpdateWarnsOfExactlyWhatTheProxyThenRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := installed(t)
-	s := h.serve(t)
-	h.login(t, s)
-	h.addUpstream(t, "mock", host, number, "--profile", "openai")
-	p := &proxied{t: t, h: h, s: s, secret: h.createKey(t, "my-app", "mock")}
+	h, s, api := serveWithAdmin(t)
+	api.mustAddPlainUpstream(t, "mock", host, number, admin.UpstreamSettings{Profile: ptr("openai")})
+	created := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "mock"})
+	p := &proxied{t: t, h: h, s: s, api: api, keyID: created.Key.ID, secret: string(created.Secret)}
 	p.setPrices("my-model")
 
 	models := func() (*http.Response, string) { return p.send("GET", "/v1/models", nil) }
@@ -48,22 +52,30 @@ func TestKeyUpdateWarnsOfExactlyWhatTheProxyThenRefuses(t *testing.T) {
 	// Events reach the store a moment after the response.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		out, _ := h.mustRun(t, "events", "--limit", "10")
-		if strings.Count(out, "/v1/") >= 3 {
+		page := api.mustListEvents(t, admin.EventQuery{Key: p.keyID, Limit: 10})
+		if len(page.Events) >= 3 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the three requests are not in the events:\n%s", out)
+			t.Fatalf("the three requests are not in the events: %+v", page.Events)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 
-	_, warned := h.mustRun(t, "key", "update", "my-app", "--policy", `{"daily_cap_micro":5000000}`)
-	for _, want := range []string{"this key made 2 requests", "1 × GET /v1/models: unmetered_request", "1 × model my-finetune-xyz: unknown_model_price"} {
-		if !strings.Contains(warned, want) {
-			t.Errorf("no %q in:\n%s", want, warned)
-		}
+	draftPolicy := json.RawMessage(`{"daily_cap_micro":5000000}`)
+	preview, err := api.PreviewKeyPolicy(t.Context(), admin.PolicyPreviewRequest{ID: p.keyID, Policy: draftPolicy})
+	if err != nil {
+		t.Fatalf("PreviewKeyPolicy: %v", err)
 	}
+	wantRefused := []admin.RefusedRequests{
+		{Code: admin.RefusedPrice, Model: "my-finetune-xyz", Requests: 1},
+		{Code: admin.RefusedUnmetered, Operation: "GET /v1/models", Requests: 1},
+	}
+	if preview.KeyID != p.keyID || preview.Requests != 2 || !slices.Equal(preview.Refused, wantRefused) {
+		t.Fatalf("PreviewKeyPolicy = %+v, want requests=2 refused=%+v", preview, wantRefused)
+	}
+
+	api.mustUpdateKey(t, admin.KeyUpdate{ID: p.keyID, Policy: draftPolicy})
 	resp, body := models()
 	wantError(t, resp, body, http.StatusForbidden, "unmetered_request")
 	resp, body = chat("my-finetune-xyz")

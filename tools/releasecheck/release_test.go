@@ -103,7 +103,7 @@ func TestPullRequestsTouchingReleaseConfigGetASnapshotDryRun(t *testing.T) {
 		paths[p.(string)] = true
 	}
 	for _, want := range []string{
-		".goreleaser.yaml", "Dockerfile", "install.sh", "go.mod", "go.sum", "scripts/**",
+		".goreleaser.yaml", "Dockerfile", "install.sh", "install.ps1", "go.mod", "go.sum", "scripts/**",
 		".github/workflows/release.yml", ".github/workflows/release-snapshot.yml",
 	} {
 		if !paths[want] {
@@ -132,6 +132,19 @@ func TestPullRequestsTouchingReleaseConfigGetASnapshotDryRun(t *testing.T) {
 	}
 	if runs != 1 {
 		t.Errorf("release-snapshot.yml runs GoReleaser %d times, want once", runs)
+	}
+	var snapScript string
+	for _, s := range w.Jobs["snapshot"].Steps {
+		snapScript += s.Run + "\n"
+	}
+	wantCount := fmt.Sprintf("= %d", len(targets)+1)
+	for _, pat := range []string{
+		`grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" ` + wantCount,
+		`grep -c '\.spdx\.json$' dist/checksums.txt)" ` + wantCount,
+	} {
+		if !strings.Contains(snapScript, pat) {
+			t.Errorf("release-snapshot.yml lacks %q", pat)
+		}
 	}
 }
 
@@ -186,6 +199,31 @@ func TestThePostReleaseJobsCheckThePublishedRelease(t *testing.T) {
 	if gh < 0 || cosign < 0 || !slices.ContainsFunc(install.Steps[cosign:], func(s step) bool { return strings.Contains(s.Run, "sh install.sh") }) {
 		t.Error("job install must run install.sh once with gh only, then again after installing cosign")
 	}
+	win, ok := w.Jobs["install-windows"]
+	if !ok {
+		t.Fatal("release.yml has no install-windows job")
+	}
+	if needs, _ := win.Needs.(string); needs != "release" {
+		t.Errorf("job install-windows needs %v, want release", win.Needs)
+	}
+	if fmt.Sprint(win.RunsOn) != "windows-latest" {
+		t.Errorf("job install-windows runs-on = %v, want windows-latest", win.RunsOn)
+	}
+	if !runs(win, "KMAN_REQUIRE_SIGNATURE") {
+		t.Error("job install-windows must run install.ps1 with KMAN_REQUIRE_SIGNATURE=1")
+	}
+	winGh, winCosign := -1, -1
+	for i, s := range win.Steps {
+		if actionPath(s.Uses) == "sigstore/cosign-installer" {
+			winCosign = i
+		}
+		if strings.Contains(s.Run, "install.ps1") && winGh < 0 && winCosign < 0 {
+			winGh = i
+		}
+	}
+	if winGh < 0 || winCosign < 0 || !slices.ContainsFunc(win.Steps[winCosign:], func(s step) bool { return strings.Contains(s.Run, "install.ps1") }) {
+		t.Error("job install-windows must run install.ps1 once with gh only, then again after installing cosign")
+	}
 }
 
 // GoReleaser takes the version from git describe, which picks one tag at
@@ -206,5 +244,124 @@ func TestEveryGoreleaserRunBuildsThePushedTag(t *testing.T) {
 	}
 	if runs < 2 {
 		t.Errorf("found %d GoReleaser runs, want the release and the rebuild", runs)
+	}
+}
+
+func TestCrossCompileJobBuildsAllReleaseTargets(t *testing.T) {
+	ci := loadWorkflow(t, "ci.yml")
+	j, ok := ci.Jobs["cross-compile"]
+	if !ok {
+		t.Fatal("ci.yml has no cross-compile job")
+	}
+	var script string
+	for _, s := range j.Steps {
+		script += s.Run + "\n"
+	}
+	for _, tg := range targets {
+		want := strings.ReplaceAll(tg, "_", "/")
+		if !strings.Contains(script, want) {
+			t.Errorf("cross-compile job does not build %s", want)
+		}
+	}
+}
+
+func TestReleaseRebuildAndSnapshotBuildFrontendWithPinnedNode(t *testing.T) {
+	type checkJob struct {
+		workflow string
+		jobName  string
+		noCache  bool
+	}
+	for _, tc := range []checkJob{
+		{workflow: "release.yml", jobName: "release", noCache: true},
+		{workflow: "release.yml", jobName: "rebuild", noCache: true},
+		{workflow: "release-snapshot.yml", jobName: "snapshot", noCache: false},
+	} {
+		w := loadWorkflow(t, tc.workflow)
+		j, ok := w.Jobs[tc.jobName]
+		if !ok {
+			t.Fatalf("%s has no %s job", tc.workflow, tc.jobName)
+		}
+		nodeIdx, buildIdx, goreleaserIdx := -1, -1, -1
+		hasCI, hasBuild := false, false
+		for i, s := range j.Steps {
+			if actionPath(s.Uses) == "actions/setup-node" {
+				nodeIdx = i
+				if got := s.With["node-version"]; got != "24" {
+					t.Errorf("%s: job %s: setup-node node-version = %q, want 24", tc.workflow, tc.jobName, got)
+				}
+				if tc.noCache && s.With["cache"] != "" {
+					t.Errorf("%s: job %s: release builds must not reuse npm cache (cache=%q)", tc.workflow, tc.jobName, s.With["cache"])
+				}
+			}
+			if strings.Contains(s.Run, "npm --prefix web ci") {
+				hasCI = true
+			}
+			if strings.Contains(s.Run, "npm --prefix web run build") {
+				hasBuild = true
+				buildIdx = i
+			}
+			if actionPath(s.Uses) == "goreleaser/goreleaser-action" {
+				goreleaserIdx = i
+			}
+		}
+		if nodeIdx < 0 {
+			t.Errorf("%s: job %s: missing actions/setup-node step", tc.workflow, tc.jobName)
+		}
+		if !hasCI || !hasBuild {
+			t.Errorf("%s: job %s: must run npm --prefix web ci and npm --prefix web run build", tc.workflow, tc.jobName)
+		}
+		if goreleaserIdx < 0 || nodeIdx > goreleaserIdx || buildIdx > goreleaserIdx {
+			t.Errorf("%s: job %s: setup-node (%d) and web build (%d) must run before goreleaser (%d)", tc.workflow, tc.jobName, nodeIdx, buildIdx, goreleaserIdx)
+		}
+	}
+}
+
+func TestCIWorkflowBuildsWebAndRunsPlaywrightWithoutLegacyTemplOrMatrix(t *testing.T) {
+	ci := loadWorkflow(t, "ci.yml")
+	for _, s := range ci.Jobs["lint"].Steps {
+		if strings.Contains(s.Name+s.Run, "templ") {
+			t.Errorf("ci.yml lint job still mentions templ in step %q", s.Name)
+		}
+	}
+
+	testJob := ci.Jobs["test"]
+	testScript := ""
+	hasNode := false
+	for _, s := range testJob.Steps {
+		if actionPath(s.Uses) == "actions/setup-node" && s.With["node-version"] == "24" {
+			hasNode = true
+		}
+		testScript += s.Run + "\n"
+	}
+	if !hasNode || !strings.Contains(testScript, "npm --prefix web ci") || !strings.Contains(testScript, "npm --prefix web run build") {
+		t.Error("ci.yml test job must install pinned Node 24 and build web before running Go tests")
+	}
+
+	browser := ci.Jobs["dashboard-browser"]
+	if browser.Strategy != nil {
+		t.Errorf("ci.yml dashboard-browser should no longer use legacy chromedp matrix strategy, got %#v", browser.Strategy)
+	}
+	browserScript := ""
+	hasBrowserNode := false
+	for _, s := range browser.Steps {
+		if actionPath(s.Uses) == "actions/setup-node" && s.With["node-version"] == "24" {
+			hasBrowserNode = true
+		}
+		browserScript += s.Run + "\n"
+	}
+	if !hasBrowserNode {
+		t.Error("ci.yml dashboard-browser must use pinned Node 24")
+	}
+	for _, want := range []string{
+		"npm --prefix web ci",
+		"npm --prefix web run check:api",
+		"npm --prefix web run typecheck",
+		"npm --prefix web run test",
+		"npm --prefix web run build",
+		"npm --prefix web run test:e2e",
+	} {
+		if !strings.Contains(browserScript, want) {
+			t.Errorf("ci.yml dashboard-browser lacks %q", want)
+		}
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kiranscript/kman/internal/admin"
 	"github.com/kiranscript/kman/internal/store"
 )
 
@@ -71,12 +72,16 @@ func TestMetricsAreServedBehindTheAdminTokenAndOnTheOptInListener(t *testing.T) 
 	h := installed(t)
 	h.appendConfig(t, "metrics_listen: 127.0.0.1:0\n")
 	s := h.serve(t)
-	h.login(t, s)
+	api := h.adminClient(t, s)
 	mock := newMock(t, "openai-chat")
-	h.addUpstream(t, "mock", mock.host, mock.port, "--profile", "openai", "--inject-usage")
-	p := &proxied{t: t, h: h, s: s, mock: mock, secret: h.createKey(t, "my-app", "mock")}
+	api.mustAddPlainUpstream(t, "mock", mock.host, mock.port, admin.UpstreamSettings{
+		Profile:     ptr("openai"),
+		InjectUsage: ptr(true),
+	})
+	created := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "mock"})
+	p := &proxied{t: t, h: h, s: s, api: api, keyID: created.Key.ID, mock: mock, secret: string(created.Secret)}
 	p.setPrices("gpt-4o-mini", "gpt-4o-mini-2024-07-18")
-	token := h.savedToken(t)
+	token := h.adminToken
 	open := s.metricsAddr(t)
 
 	// The admin listener needs the admin token; the opt-in listener needs nothing.

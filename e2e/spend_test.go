@@ -8,6 +8,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/kiranscript/kman/internal/admin"
 )
 
 // The prices the spend tests set, so that what they expect doesn't move with the
@@ -15,53 +17,37 @@ import (
 // run to 1000 of them. A reservation for a request of n bytes is ⌈n/4⌉ + 2000.
 const reservedOutput = 2000
 
-// spendOf is what kman key show --json says a key has spent.
-type spendOf struct {
-	Spend struct {
-		Today, Month period
-	} `json:"spend"`
-	Policy json.RawMessage `json:"policy"`
-}
-
-type period struct {
-	Period            string `json:"period"`
-	CostMicro         int64  `json:"cost_micro"`
-	EstimatedMicro    int64  `json:"estimated_micro"`
-	ReservedMicro     int64  `json:"reserved_micro"`
-	Requests          int64  `json:"requests"`
-	UnmeteredRequests int64  `json:"unmetered_requests"`
-	CapMicro          int64  `json:"cap_micro"`
-}
-
 func (p *proxied) setPrices(models ...string) {
 	p.t.Helper()
+	api := p.admin()
 	for _, m := range models {
-		p.h.mustRun(p.t, "price", "set", m, "--upstream", "mock", "--input", "1", "--output", "2", "--max-output", "1000")
+		api.mustSetPriceOverride(p.t, admin.PriceOverrideSet{
+			Upstream:    "mock",
+			Model:       m,
+			InputMicro:  ptr(int64(1_000_000)),
+			OutputMicro: ptr(int64(2_000_000)),
+			MaxOutput:   ptr(int64(1000)),
+		})
 	}
 }
 
-func (p *proxied) spend() spendOf {
+func (p *proxied) spend() admin.Key {
 	p.t.Helper()
-	out, _ := p.h.mustRun(p.t, "key", "show", "my-app", "--json")
-	var got spendOf
-	if err := json.Unmarshal([]byte(out), &got); err != nil {
-		p.t.Fatalf("key show --json printed %q: %v", out, err)
-	}
-	return got
+	return p.admin().mustGetKey(p.t, p.id())
 }
 
 // settled waits for the request just answered to be settled, which happens
 // as its handler ends, a moment after the app has the last of the response.
-func (p *proxied) settled(requests int64) spendOf {
+func (p *proxied) settled(requests int64) admin.Key {
 	p.t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		got := p.spend()
-		if got.Spend.Today.Requests >= requests && got.Spend.Today.ReservedMicro == 0 {
+		if got.Spend != nil && got.Spend.Today.Requests >= requests && got.Spend.Today.ReservedMicro == 0 {
 			return got
 		}
 		if time.Now().After(deadline) {
-			p.t.Fatalf("the spend never settled: %+v", got.Spend.Today)
+			p.t.Fatalf("the spend never settled: %+v", got.Spend)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -78,7 +64,7 @@ func (p *proxied) chat(body string) (*http.Response, string) {
 
 func TestSpendIsMeteredAndShownBesideTheCaps(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "openai-chat", "openai")
+	p := behindKmanAPIAs(t, "openai-chat", "openai")
 	p.setPrices("gpt-4o-mini", "gpt-4o-mini-2024-07-18")
 	p.setPolicy(`{"daily_cap_micro":5000000,"monthly_cap_micro":50000000}`)
 
@@ -88,24 +74,23 @@ func TestSpendIsMeteredAndShownBesideTheCaps(t *testing.T) {
 	}
 	// 8 input + 4 cached (at the input price) + 5 output at 2 = 22 µ$.
 	got := p.settled(1)
-	if got.Spend.Today.CostMicro != 22 || got.Spend.Month.CostMicro != 22 || got.Spend.Today.EstimatedMicro != 0 ||
+	if got.Spend == nil || got.Spend.Today.CostMicro != 22 || got.Spend.Month.CostMicro != 22 || got.Spend.Today.EstimatedMicro != 0 ||
 		got.Spend.Today.CapMicro != 5_000_000 || got.Spend.Month.CapMicro != 50_000_000 {
 		t.Errorf("spend = %+v", got.Spend)
 	}
-	out, _ := p.h.mustRun(t, "key", "show", "my-app")
-	if !strings.Contains(out, "spend today:") || !strings.Contains(out, "$0.000022 of $5 cap") || !strings.Contains(out, "spend month:") {
-		t.Errorf("key show:\n%s", out)
+	list, err := p.admin().ListKeys(t.Context(), admin.KeyQuery{})
+	if err != nil {
+		t.Fatalf("ListKeys: %v", err)
 	}
-	list, _ := p.h.mustRun(t, "key", "list", "--json")
-	if !strings.Contains(list, `"cost_micro": 22`) && !strings.Contains(list, `"cost_micro":22`) {
-		t.Errorf("key list --json does not carry the spend:\n%s", list)
+	if len(list.Keys) != 1 || list.Keys[0].Spend == nil || list.Keys[0].Spend.Today.CostMicro != 22 {
+		t.Errorf("ListKeys does not carry the spend: %+v", list.Keys)
 	}
 }
 
 // Spend reaches the store when kman stops, and is read back when it starts.
 func TestSpendSurvivesARestart(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "openai-chat", "openai")
+	p := behindKmanAPIAs(t, "openai-chat", "openai")
 	p.setPrices("gpt-4o-mini", "gpt-4o-mini-2024-07-18")
 	p.chat(chatRequest)
 	p.settled(1)
@@ -115,9 +100,9 @@ func TestSpendSurvivesARestart(t *testing.T) {
 	if code := p.s.wait(t); code != 0 {
 		t.Fatalf("kman serve exited %d:\n%s", code, p.s.logs)
 	}
-	s := p.h.serve(t)
-	p.h.login(t, s)
-	if got := p.spend(); got.Spend.Today.CostMicro != 22 || got.Spend.Month.Requests != 1 {
+	p.s = p.h.serve(t)
+	p.api = p.h.adminClient(t, p.s)
+	if got := p.spend(); got.Spend == nil || got.Spend.Today.CostMicro != 22 || got.Spend.Month.Requests != 1 {
 		t.Errorf("after a restart: %+v", got.Spend)
 	}
 }
@@ -125,7 +110,7 @@ func TestSpendSurvivesARestart(t *testing.T) {
 // F1 through the real binary: no top-level model is not a way past a cap.
 func TestRegression_F1_ANoModelRequestIsRefusedOnACappedKey(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "", "openai")
+	p := behindKmanAPIAs(t, "", "openai")
 	p.setPolicy(`{"daily_cap_micro":5000000}`)
 	for _, body := range []string{`{"messages":[]}`, `[{"model":"gpt-4o-mini"}]`, `not json`} {
 		resp, b := p.chat(body)
@@ -140,19 +125,19 @@ func TestRegression_F1_ANoModelRequestIsRefusedOnACappedKey(t *testing.T) {
 
 func TestAnUnpricedModelIsRefusedWithTheCommandToPriceIt(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "", "openai")
+	p := behindKmanAPIAs(t, "", "openai")
 	p.setPolicy(`{"daily_cap_micro":5000000}`)
 	resp, b := p.chat(`{"model":"gpt-unpriced-1"}`)
 	wantError(t, resp, b, 403, "unknown_model_price")
-	if !strings.Contains(b, "kman price set gpt-unpriced-1 --upstream mock") {
-		t.Errorf("the refusal does not give the command: %s", b)
+	if !strings.Contains(b, "Pricing") || !strings.Contains(b, "gpt-unpriced-1") || !strings.Contains(b, "PUT /admin/v1/price-overrides") {
+		t.Errorf("the refusal does not say how to set the price: %s", b)
 	}
 }
 
 // F2 through the real binary: a flood of 429s doesn't use up a cap.
 func TestRegression_F2_UpstreamErrorsDoNotChargeACap(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "openai-429", "openai")
+	p := behindKmanAPIAs(t, "openai-429", "openai")
 	p.setPrices("gpt-4o-mini")
 	p.setPolicy(`{"daily_cap_micro":2100}`) // room for one reservation, and no more
 	for i := range 3 {
@@ -160,8 +145,8 @@ func TestRegression_F2_UpstreamErrorsDoNotChargeACap(t *testing.T) {
 			t.Fatalf("request %d: %d %s", i, resp.StatusCode, b)
 		}
 	}
-	if got := p.settled(0); got.Spend.Today.CostMicro != 0 || got.Spend.Today.ReservedMicro != 0 {
-		t.Errorf("spend after three 429s = %+v", got.Spend.Today)
+	if got := p.settled(0); got.Spend == nil || got.Spend.Today.CostMicro != 0 || got.Spend.Today.ReservedMicro != 0 {
+		t.Errorf("spend after three 429s = %+v", got.Spend)
 	}
 }
 
@@ -169,7 +154,7 @@ func TestRegression_F2_UpstreamErrorsDoNotChargeACap(t *testing.T) {
 // it runs through a cap and can't be a way round one.
 func TestASuccessWithNoUsageIsChargedAsAnEstimateAndRunsDownTheCap(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "openai-no-usage", "openai")
+	p := behindKmanAPIAs(t, "openai-no-usage", "openai")
 	p.setPrices("gpt-4o-mini")
 	want := reservationFor(chatRequest)
 	p.setPolicy(`{"daily_cap_micro":` + itoa(want+100) + `}`)
@@ -177,8 +162,8 @@ func TestASuccessWithNoUsageIsChargedAsAnEstimateAndRunsDownTheCap(t *testing.T)
 		t.Fatalf("first: %d %s", resp.StatusCode, b)
 	}
 	got := p.settled(1)
-	if got.Spend.Today.CostMicro != want || got.Spend.Today.EstimatedMicro != want {
-		t.Errorf("spend = %+v, want %d, estimated", got.Spend.Today, want)
+	if got.Spend == nil || got.Spend.Today.CostMicro != want || got.Spend.Today.EstimatedMicro != want {
+		t.Errorf("spend = %+v, want %d, estimated", got.Spend, want)
 	}
 	resp, b := p.chat(chatRequest)
 	wantError(t, resp, b, 403, "spend_cap_reached")
@@ -192,7 +177,7 @@ func TestASuccessWithNoUsageIsChargedAsAnEstimateAndRunsDownTheCap(t *testing.T)
 // the whole reservation as an estimate.
 func TestAStreamKilledMidwayCutsTheAppAndChargesTheReservation(t *testing.T) {
 	t.Parallel()
-	p := behindKmanAs(t, "openai-killed", "openai")
+	p := behindKmanAPIAs(t, "openai-killed", "openai")
 	p.setPrices("gpt-4o-mini")
 	body := `{"model":"gpt-4o-mini","stream":true,"messages":[{"role":"user","content":"Say hello"}]}`
 	req, err := http.NewRequestWithContext(t.Context(), "POST", "http://"+p.s.proxy+"/v1/chat/completions", strings.NewReader(body))
@@ -210,8 +195,8 @@ func TestAStreamKilledMidwayCutsTheAppAndChargesTheReservation(t *testing.T) {
 	}
 	got := p.settled(1)
 	want := reservationFor(body)
-	if got.Spend.Today.CostMicro != want || got.Spend.Today.EstimatedMicro != want {
-		t.Errorf("spend = %+v, want the whole reservation %d, estimated", got.Spend.Today, want)
+	if got.Spend == nil || got.Spend.Today.CostMicro != want || got.Spend.Today.EstimatedMicro != want {
+		t.Errorf("spend = %+v, want the whole reservation %d, estimated", got.Spend, want)
 	}
 }
 

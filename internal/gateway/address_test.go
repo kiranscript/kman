@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/kiranscript/kman/internal/events"
@@ -71,6 +72,33 @@ func TestTheLockHoldsTheClientAddressFromTrustedProxiesOnly(t *testing.T) {
 		wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
 		up.none(t)
 	})
+	t.Run("trusted proxies update live without restart", func(t *testing.T) {
+		var trusted atomic.Pointer[[]netip.Prefix]
+		s, up, secret := guarded(t, lock, []string{"* /**"}, func(o *gateway.Options) {
+			o.TrustedProxiesFunc = func() []netip.Prefix {
+				if p := trusted.Load(); p != nil {
+					return *p
+				}
+				return nil
+			}
+		})
+		resp, body := s.send("GET", "/v1/x", "", forwardedFor(secret, "203.0.113.7"))
+		wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
+		up.none(t)
+
+		next := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+		trusted.Store(&next)
+		if resp, body := s.send("GET", "/v1/x", "", forwardedFor(secret, "203.0.113.7")); resp.StatusCode != 200 {
+			t.Fatalf("after enabling trusted proxy live = %d %s", resp.StatusCode, body)
+		}
+		up.next(t)
+
+		empty := []netip.Prefix{}
+		trusted.Store(&empty)
+		resp, body = s.send("GET", "/v1/x", "", forwardedFor(secret, "203.0.113.7"))
+		wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
+		up.none(t)
+	})
 }
 
 func TestAKeyLockedToCountriesFailsFromAnywhereElse(t *testing.T) {
@@ -95,6 +123,17 @@ func TestAKeyLockedToCountriesFailsFromAnywhereElse(t *testing.T) {
 // A country lock the gateway cannot check is not a lock that lets everything in.
 func TestACountryLockWithNoDatabaseRefusesEveryRequest(t *testing.T) {
 	s, up, secret := guarded(t, `{"allowed_countries":["US"]}`, []string{"* /**"})
+	resp, body := s.send("GET", "/v1/x", "", withBearer(secret))
+	wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
+	up.none(t)
+	if !strings.Contains(s.logs.String(), "GeoIP") {
+		t.Errorf("the log does not say why: %s", s.logs)
+	}
+}
+
+func TestACountryLockWithEmptyGeoIPHolderLogsWhyAndRefuses(t *testing.T) {
+	h := geoip.NewHolder(nil)
+	s, up, secret := guarded(t, `{"allowed_countries":["US"]}`, []string{"* /**"}, withGeo(h))
 	resp, body := s.send("GET", "/v1/x", "", withBearer(secret))
 	wantRefusal(t, resp, body, http.StatusForbidden, "address_not_allowed")
 	up.none(t)

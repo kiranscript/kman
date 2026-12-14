@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"testing"
 
 	"github.com/kiranscript/kman/internal/store"
@@ -216,4 +217,203 @@ func emptyDatabase(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return p
+}
+
+func TestStoreReplaceSwapsLiveDatabaseRetainsBackupWakesWatchersAndDrainsWrites(t *testing.T) {
+	backup := backupOf(t, installWith(t, "from-backup"))
+	dir := installWith(t, "current")
+
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	watchCtx, cancelWatch := context.WithCancel(t.Context())
+	defer cancelWatch()
+	changed := s.Watch(watchCtx)
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				err := s.Do(t.Context(), func(tx *store.Tx) error {
+					us, err := tx.Upstreams()
+					if err != nil {
+						return err
+					}
+					if len(us) != 1 || (us[0].Name != "current" && us[0].Name != "from-backup") {
+						t.Errorf("unexpected upstreams during Replace: %+v", us)
+					}
+					return nil
+				})
+				if err != nil {
+					t.Errorf("concurrent Do failed during Replace: %v", err)
+					return
+				}
+			}
+		}()
+	}
+
+	if err := s.Replace(t.Context(), backup); err != nil {
+		close(stop)
+		wg.Wait()
+		t.Fatalf("Replace: %v", err)
+	}
+	close(stop)
+	wg.Wait()
+
+	select {
+	case <-changed:
+	default:
+		t.Error("Watch channel was not notified by Replace")
+	}
+
+	do(t, s, func(tx *store.Tx) error {
+		us, err := tx.Upstreams()
+		if err != nil {
+			return err
+		}
+		if len(us) != 1 || us[0].Name != "from-backup" {
+			t.Fatalf("upstreams after Replace = %+v, want [from-backup]", us)
+		}
+		// Subsequent mutation still wakes the watcher registered before Replace.
+		_, err = tx.CreateUpstream(openai("after-replace"))
+		return err
+	})
+	select {
+	case <-changed:
+	default:
+		t.Error("Watch channel registered before Replace did not fire on subsequent commit")
+	}
+
+	aside := t.TempDir()
+	copyFile(t, filepath.Join(dir, store.FileName+".before-restore"), filepath.Join(aside, store.FileName))
+	if got := upstreamNames(t, aside); len(got) != 1 || got[0] != "current" {
+		t.Errorf("before-restore copy holds %v, want [current]", got)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(filepath.Join(dir, store.FileName)); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Errorf("restored database mode = %v, %v, want 0600", fi.Mode(), err)
+		}
+	}
+	if m, _ := filepath.Glob(filepath.Join(dir, "*.restoring")); len(m) != 0 {
+		t.Errorf("staging files left behind: %v", m)
+	}
+}
+
+func TestStoreReplaceRefusesBadFilesAndMigratesOlderFixture(t *testing.T) {
+	dir := installWith(t, "current")
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	junk := filepath.Join(t.TempDir(), "junk.db")
+	if err := os.WriteFile(junk, []byte("not a sqlite file"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Replace(t.Context(), junk); err == nil {
+		t.Fatal("Replace accepted junk file")
+	}
+	if err := s.Replace(t.Context(), filepath.Join(t.TempDir(), "missing.db")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("Replace missing file = %v, want ErrNotExist", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, store.FileName+".before-restore")); err == nil {
+		t.Error("failed Replace left a before-restore copy")
+	}
+	do(t, s, func(tx *store.Tx) error {
+		us, err := tx.Upstreams()
+		if err != nil {
+			return err
+		}
+		if len(us) != 1 || us[0].Name != "current" {
+			t.Fatalf("failed Replace modified live upstreams: %+v", us)
+		}
+		return nil
+	})
+
+	// Restore an older v0.3.1 fixture and confirm migration 0004 runs automatically.
+	v31, err := os.ReadFile(filepath.Join("fixtures", "v0.3.1.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v31Path := filepath.Join(t.TempDir(), "v0.3.1.db")
+	if err := os.WriteFile(v31Path, v31, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Replace(t.Context(), v31Path); err != nil {
+		t.Fatalf("Replace(v0.3.1.db): %v", err)
+	}
+	do(t, s, func(tx *store.Tx) error {
+		has, err := tx.HasOperatorPassword()
+		if err != nil {
+			return err
+		}
+		if has {
+			t.Error("migrated v0.3.1 fixture unexpectedly has operator password")
+		}
+		return nil
+	})
+}
+
+func TestInspectBackupSecretsReadsCredentialsAndAlertChannels(t *testing.T) {
+	dir := installWith(t, "with-secrets")
+	s, err := store.Open(t.Context(), store.Options{Dir: dir, Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var credID, chanID string
+	do(t, s, func(tx *store.Tx) error {
+		us, err := tx.Upstreams()
+		if err != nil {
+			return err
+		}
+		c, err := tx.CreateCredential(store.Credential{
+			UpstreamID: us[0].ID, Name: "cred1",
+			Ciphertext: []byte("ct-cred"), Nonce: []byte("n-cred"), DataKeyID: "dek_with-secrets", CreatedAt: now,
+		})
+		if err != nil {
+			return err
+		}
+		credID = c.ID
+		ch, err := tx.CreateAlertChannel(store.AlertChannel{
+			Name: "ops", Kind: "slack", DisplayHost: "hooks.slack.com", MinSeverity: "medium",
+			ConfigCiphertext: []byte("ct-chan"), Nonce: []byte("n-chan"), DataKeyID: "dek_with-secrets", CreatedAt: now,
+		})
+		if err != nil {
+			return err
+		}
+		chanID = ch.ID
+		return nil
+	})
+	dst := filepath.Join(t.TempDir(), "backup.db")
+	if err := s.Backup(t.Context(), dst); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+
+	secrets, err := store.InspectBackupSecrets(t.Context(), dst)
+	if err != nil {
+		t.Fatalf("InspectBackupSecrets: %v", err)
+	}
+	if len(secrets) != 2 {
+		t.Fatalf("InspectBackupSecrets returned %d secrets, want 2: %+v", len(secrets), secrets)
+	}
+	seen := map[string]bool{}
+	for _, sec := range secrets {
+		seen[sec.ID] = true
+	}
+	if !seen[credID] || !seen[chanID] {
+		t.Errorf("secrets = %+v, want %q and %q", secrets, credID, chanID)
+	}
 }

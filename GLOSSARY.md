@@ -53,57 +53,45 @@ Where kman keeps its database. Anything in it may end up backed up, synced, or s
 _Avoid_: State dir
 
 **Config directory**:
-Where kman keeps its settings, the master key file, and the CLI's saved admin token, apart from the data directory.
+Where kman keeps its configuration (`kman.yaml`) and file-based master key, apart from the data directory.
 
 **Admin API**:
-The single interface through which every change to a running kman is made. The CLI and the dashboard are both clients of it.
+The single interface through which every change to a running kman is made. Programmatic clients authenticate with an **admin token**, while the **dashboard** uses the same underlying service path.
 _Avoid_: Management API, control plane
 
 **Audit log**:
 The append-only record of every change made to a kman install, each entry naming its actor.
 
 **Actor**:
-Who made a change: an admin token, by name, or kman itself acting on a detection.
+Who made a change: the **operator** in the **dashboard**, an **admin token** by name, or kman itself acting on a detection.
 _Avoid_: User, admin (too vague)
 
 **Dashboard**:
-The web interface, served by kman itself, for watching keys and responding to leaks, and the default way in. `kman dashboard` opens it, as plain `kman` does at a terminal; it is operated by one person on their own machine.
-_Avoid_: Web UI, console, TUI (the TUI is a separate client; see below)
+The web interface, served by kman itself, through which an **operator** manages an install, watches keys, and responds to leaks. Plain `kman` launches and opens it directly, and the operator signs in using browser-native password authentication.
+_Avoid_: Web UI, console
 
 **Demo**:
-A throwaway install made by `kman demo` in a temporary directory, with a mock upstream and fake data, a week of traffic behind it and a few leaks to answer. It is never an install of the operator's: it reads and writes nothing of one, shows "DEMO" on every dashboard page and every command for it, and is deleted when it stops.
+A throwaway install made by `kman demo` in a temporary directory, with a mock upstream and fake data, a week of traffic behind it and a few leaks to answer. It is never an install of the operator's: it reads and writes nothing of one, shows "DEMO" on every dashboard page, and is deleted when it stops.
 _Avoid_: Sandbox, trial, test install
 
-**Login link**:
-The single-use address `kman dashboard`, or plain `kman` at a terminal, gives an operator to sign a browser in. It works once, for 60 seconds, and only its page's "Sign in" button uses it.
-_Avoid_: Magic link, token (a login link is not an admin token)
-
 **Dashboard session**:
-A browser's signed-in state, made by a login link or a pasted admin token, acting under that admin token's name. kman holds it only in memory: it ends after 12 hours idle or 7 days, on sign-out, when its admin token is rotated or revoked, and when kman stops.
+A browser's signed-in state, created by browser-native password authentication and persisted in the database so it survives restarts. Each session is revocable and ends on expiry, sign-out, password change or reset, or a **restore**.
 _Avoid_: Session (alone it means a realtime session)
 
-**TUI**:
-A terminal client of the admin API that watches a running kman. `kman tui` is read-only and part of the binary; the one in `tui/` also shows recent requests, flagging those that used a canary, look like an open incident or were refused, and can disable, enable, revoke and create virtual keys and answer an incident (acknowledge it, say it was you, resolve it, rotate its key or arm its canary again), and is a separate package. Neither runs the server.
-_Avoid_: Dashboard (the dashboard is the web interface served by kman)
-
 **Exposure**:
-How easy a working virtual key would be to abuse if it leaked: open to every address, never expiring, or unused for 30 days. `kman exposure` lists each finding with the command that fixes it.
+How easy a working virtual key would be to abuse if it leaked: open to every address, never expiring, or unused for 30 days. The dashboard's **Exposure** view and `GET /admin/v1/exposure` list each finding with its recommended remediation.
 _Avoid_: Risk score, key at risk (that is the state of a key, and an exposure finding is one rule it breaks)
-
-**Scan**:
-Searching files or standard input for virtual keys that ended up where they should not be, offline and by the key's checksum. It reports where a key is and which key id to look up, never the secret.
-_Avoid_: Leak check (a scan cannot say whether a key is still live)
 
 **Backup**:
 A consistent copy of the database, taken while kman runs. It holds ciphertext only and opens only with the master key it was made under, which is not in it.
 _Avoid_: Export, dump, snapshot
 
 **Restore**:
-Replacing the database with a backup, offline. Everything written after the backup is gone, and the database it replaced is kept aside.
+Replacing the database online with a **backup** while kman runs, verified against the active **master key** before live data changes. Everything written after the backup is gone, the replaced database is kept aside, and active **dashboard sessions** are ended.
 _Avoid_: Import, recover
 
 **Retention**:
-How long kman keeps the data that grows: events, hourly usage and delivered alerts are pruned past their windows, and daily spend, key places, incidents and the audit log are kept forever. `kman prune --before` prunes by a date of the operator's own.
+How long kman keeps the data that grows: events, hourly usage and delivered alerts are pruned past their windows, and daily spend, key places, incidents and the audit log are kept forever. Manual pruning (`POST /admin/v1/prune` or **Maintenance → Prune** in the dashboard) prunes by a date of the operator's own.
 _Avoid_: Cleanup, expiry (that is a key's)
 
 ### Upstreams and credentials
@@ -166,11 +154,11 @@ The record of one request or realtime session through kman: which key sent it, w
 _Avoid_: Log line, request log
 
 **Event feed**:
-The events as they happen, or the recent ones: `kman events`, and `kman events --follow` for the live stream (`GET /admin/v1/events` and `/events/stream`). A request that presented no key kman could identify appears in it marked as having no key, which is how probing shows. A reader that cannot keep up loses events, is told how many, and never slows requests down.
+The events as they happen, or the recent ones: viewed on the dashboard's **Live feed** and served via `GET /admin/v1/events` and `/events/stream` (and `/ui/api/stream`). A request that presented no key kman could identify appears in it marked as having no key, which is how probing shows. A reader that cannot keep up loses events, is told how many, and never slows requests down.
 _Avoid_: Request log, activity log
 
 **Place**:
-Where a virtual key has been used from, at one of three grains: a country, an autonomous system (ASN), or a network (an IPv4 /24 or an IPv6 /64); and, listed with them, the **client** that used it. A place is **new** the first time a key turns up at it, once its learning period is over, and that is what the location rules raise. kman keeps each place a key turns up at, with when it was first and last seen and how many requests it forwarded and refused, forever. `kman key places` lists them.
+Where a virtual key has been used from, at one of three grains: a country, an autonomous system (ASN), or a network (an IPv4 /24 or an IPv6 /64); and, listed with them, the **client** that used it. A place is **new** the first time a key turns up at it, once its learning period is over, and that is what the location rules raise. kman keeps each place a key turns up at, with when it was first and last seen and how many requests it forwarded and refused, forever (shown on a key's dashboard page and `GET /admin/v1/keys/{id}/places`).
 _Avoid_: Source (a known source is an operator's label for a place), location
 
 **Client**:
@@ -178,7 +166,7 @@ What is calling a key: the request's `User-Agent` reduced to a product and its m
 _Avoid_: User agent, UA, caller for the program alone (a **caller** is the program together with where it called from)
 
 **Caller**:
-Who called a virtual key over the last 7 days, as one line of `kman key callers` and of the dashboard's key page: a **client** from a country and an autonomous system, and from a client address where those are shown. It counts the requests kman forwarded and refused. It comes from the events kept, so unlike a **place** it does not last.
+Who called a virtual key over the last 7 days, as shown on the dashboard's key page and returned by `GET /admin/v1/keys/{id}/callers`: a **client** from a country and an autonomous system, and from a client address where those are shown. It counts the requests kman forwarded and refused. It comes from the events kept, so unlike a **place** it does not last.
 
 **Client address**:
 The IP address a request came from: the connection's, or `X-Forwarded-For` only through `trusted_proxies`. It is stored on each event, and it is personal data, so the admin API shows which addresses used a key, and the address of each event in the event feed, only when the `expose_client_addresses` setting is on.
@@ -224,7 +212,7 @@ A labelled CIDR, country, ASN or client that the operator has said is legitimate
 _Avoid_: Allowlist (an allowlist refuses everything else; a known source refuses nothing)
 
 **This was me**:
-The answer to an incident that the operator caused: it resolves the incident as a false positive and, if asked, adds the places the incident saw as known sources, for the key or for every key. `kman incident this-was-me`. It never adds a known source for a canary's incident.
+The answer to an incident that the operator caused: it resolves the incident as a false positive and, if asked, adds the places the incident saw as known sources, for the key or for every key (`POST /admin/v1/incidents/{id}/this-was-me` or the **This was me** action in the dashboard). It never adds a known source for a canary's incident.
 
 **Auto-disable**:
 kman disabling a virtual key by itself when an incident looks like an attack. It never revokes. A key can have it off, on, or in dry-run.

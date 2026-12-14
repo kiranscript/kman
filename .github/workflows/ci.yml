@@ -66,11 +66,6 @@ jobs:
         run: |
           go mod tidy -diff
           go -C tools mod tidy -diff
-      - name: templ generate has no diff
-        run: |
-          go -C tools tool templ generate -path ../internal/dashboard
-          git diff --exit-code -- internal/dashboard
-          test -z "$(git status --porcelain --untracked-files=all -- internal/dashboard)"
       - uses: ./.github/actions/save-go-cache
 
   test:
@@ -89,6 +84,15 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: test
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - name: Unit, gate and e2e tests
         run: bash .github/scripts/test-go.sh
       - name: Tool tests
@@ -96,15 +100,12 @@ jobs:
         run: go -C tools test ./...
       - uses: ./.github/actions/save-go-cache
 
-  # The tests that drive headless Chrome. All of internal/dashboard runs, so a
-  # browser test added there needs nothing here. One in e2e runs if it is named
-  # TestDashboardBrowser… or listed below (e2e, TestEveryBrowserTestRunsInCI,
-  # fails otherwise). They skip everywhere else. The screenshots of the gallery and of every page state
-  # at 1440, 1024 and 768 px are kept as an artifact, for review.
+  # Frontend checks, TypeScript OpenAPI codegen sync, Vitest, Vite build, and
+  # Playwright browser e2e / CSP security suite run in dashboard-browser below.
   changes:
     # Whether a pull request can change what the dashboard-browser gate tests.
     # It runs unless every file changed is one no browser test builds from or
-    # reads: docs, Markdown outside the code, tools/, tui/, scripts/, examples/,
+    # reads: docs, Markdown outside the code, tools/, scripts/, examples/,
     # packaging/ and the release config. A push to main always runs it.
     runs-on: ubuntu-latest
     permissions:
@@ -135,9 +136,10 @@ jobs:
                 browser=false
                 while IFS= read -r f; do
                   case "$f" in
-                    internal/*|cmd/*|e2e/*|gates/*) browser=true ;;
-                    docs/*|*.md|tools/*|tui/*|scripts/*|examples/*|packaging/*) ;;
-                    .github/rulesets/*|.github/workflows/release*.yml|install.sh|Dockerfile|.goreleaser.yaml|LICENSE) ;;
+                    docs/admin-api/openapi.json) browser=true ;;
+                    internal/*|cmd/*|e2e/*|gates/*|web/*) browser=true ;;
+                    docs/*|*.md|tools/*|scripts/*|examples/*|packaging/*) ;;
+                    .github/rulesets/*|.github/workflows/release*.yml|install.sh|install.ps1|Dockerfile|.goreleaser.yaml|LICENSE) ;;
                     *) browser=true ;;
                   esac
                   if [ "$browser" = true ]; then break; fi
@@ -154,16 +156,6 @@ jobs:
   dashboard-browser:
     needs: changes
     if: needs.changes.outputs.browser == 'true'
-    # The gate took 18 minutes as one job, nearly all of it in the page-state
-    # walks. Each walk reuses Chrome across isolated page states, with up to
-    # two states running at once. Five jobs each
-    # run the internal/dashboard browser tests whose name hashes to their part
-    # (KMAN_BROWSER_SHARD, internal/dashboard/shard_test.go), so each test runs
-    # in exactly one; a sixth runs the browser tests of ./e2e.
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["0/5", "1/5", "2/5", "3/5", "4/5", e2e]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -176,24 +168,29 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: test
-      - name: Dashboard browser gate
-        env:
-          KMAN_E2E_BROWSER: google-chrome
-          KMAN_SCREENSHOTS: ${{ runner.temp }}/dashboard-screenshots
-          PART: ${{ matrix.part }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Dashboard web checks, build, and Playwright browser e2e
         run: |
-          if [ "$PART" = e2e ]; then
-            go test -count=1 -run '^(TestDashboardBrowser.*|TestCrossSiteDeepLinkKeepsTheSession|TestSignInClearsTheBrowsersCacheAndStorage|TestAServiceWorkerCheckGetsOneThatUnregisters|TestPlainHTTPNeverCarriesThePastedAdminToken|TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo)$' ./e2e
-          else
-            KMAN_BROWSER_SHARD="$PART" go test -count=1 -parallel 2 -timeout 15m ./internal/dashboard
-          fi
-      - name: Keep the screenshots
-        if: always() && matrix.part != 'e2e'
+          npm --prefix web ci
+          npx --prefix web playwright install --with-deps chromium
+          npm --prefix web run check:api
+          npm --prefix web run typecheck
+          npm --prefix web run test
+          npm --prefix web run build
+          npm --prefix web run test:e2e
+      - name: Keep Playwright failure diagnostics
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dashboard-screenshots-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/dashboard-screenshots
-          if-no-files-found: error
+          name: dashboard-playwright-report
+          path: |
+            web/playwright-report
+            web/test-results
+          if-no-files-found: ignore
 
   sdk-e2e:
     # SPEC §17: the pinned official SDKs, through the real binary. KMAN_E2E_SDK
@@ -258,6 +255,15 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: race
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - name: go test -race
         env:
           CGO_ENABLED: "1" # -race needs cgo
@@ -265,7 +271,7 @@ jobs:
       - uses: ./.github/actions/save-go-cache
 
   cross-compile:
-    # One job for the five targets: with the cache each build takes seconds,
+    # One job for the six targets: with the cache each build takes seconds,
     # less than starting a runner for it.
     runs-on: ubuntu-latest
     steps:
@@ -278,11 +284,20 @@ jobs:
       - uses: ./.github/actions/setup-go
         with:
           cache: cross-compile
-      - name: Build linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+      - name: Build linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64
         env:
           CGO_ENABLED: "0"
         run: |
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64; do
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             echo "::group::$target"
             GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/kman
             echo "::endgroup::"
@@ -454,69 +469,9 @@ jobs:
           docker logs systemd 2>&1 | tail -100
           docker exec systemd journalctl --no-pager -n 100 || true
 
-  tui:
-    # ADR 0009: the terminal client builds, type-checks and tests on its own, and its
-    # API client is run against the real binary so its types cannot drift from the API.
-    # A pull request that touches neither the client nor the Go that serves the
-    # API (docs alone, say) has nothing to test here, and the steps skip.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
-        with:
-          egress-policy: audit
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 2
-      - name: Does the change reach the client?
-        id: changed
-        run: |
-          # On a pull request HEAD is the merge commit, and HEAD^1 the base.
-          if [ "$GITHUB_EVENT_NAME" = pull_request ] &&
-            git diff --quiet HEAD^1 HEAD -- tui cmd internal go.mod go.sum .github/workflows/ci.yml .github/actions; then
-            echo "The change does not reach the client or the admin API."
-            echo "tui=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "tui=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.changed.outputs.tui == 'true'
-        uses: ./.github/actions/setup-go
-        with:
-          cache: test
-      - if: steps.changed.outputs.tui == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: tui/package-lock.json
-      - name: Install, type-check, build, test
-        if: steps.changed.outputs.tui == 'true'
-        working-directory: tui
-        run: |
-          npm ci --prefer-offline
-          npm run typecheck
-          npm run build
-          npm test
-      - name: The client against a real kman
-        if: steps.changed.outputs.tui == 'true'
-        working-directory: tui
-        run: |
-          # Match the e2e build so this job can reuse the Linux test cache.
-          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/kman" ../cmd/kman
-          cfg="$RUNNER_TEMP/cfg"; data="$RUNNER_TEMP/data"
-          "$RUNNER_TEMP/kman" init --config-dir "$cfg" --data-dir "$data" \
-            --admin-listen 127.0.0.1:18081 --proxy-listen 127.0.0.1:18080 --no-save-token > "$RUNNER_TEMP/init.out"
-          token="$(grep -o 'kma_[A-Za-z0-9_-]*' "$RUNNER_TEMP/init.out" | head -1)"
-          echo "::add-mask::$token"
-          "$RUNNER_TEMP/kman" serve --config-dir "$cfg" > "$RUNNER_TEMP/serve.log" 2>&1 &
-          for _ in $(seq 1 50); do curl -fs http://127.0.0.1:18081/admin/v1/openapi.json > /dev/null && break; sleep 0.2; done
-          export KMAN_ADMIN_URL=http://127.0.0.1:18081 KMAN_ADMIN_TOKEN="$token"
-          FAKE=sk-ci-not-a-real-credential "$RUNNER_TEMP/kman" upstream add openai --preset openai --credential-env FAKE --config-dir "$cfg"
-          KMAN_TUI_LIVE_URL="$KMAN_ADMIN_URL" KMAN_TUI_LIVE_TOKEN="$token" npm test -- test/live.test.ts
-
   required:
     if: always()
-    needs: [lint, test, changes, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench, tui]
+    needs: [lint, test, changes, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0

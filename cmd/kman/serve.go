@@ -9,9 +9,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,7 +22,6 @@ import (
 	"github.com/kiranscript/kman/internal/alerts"
 	"github.com/kiranscript/kman/internal/dashboard"
 	"github.com/kiranscript/kman/internal/detect"
-	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/gateway"
 	"github.com/kiranscript/kman/internal/meter"
 	"github.com/kiranscript/kman/internal/policy/geoip"
@@ -48,7 +49,7 @@ func cmdServe(ctx context.Context, args []string, s *sys) int {
 	fs.SetOutput(s.stderr)
 	configDir := fs.String("config-dir", "", "the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\\kman on Windows)")
 	allowDebug := fs.Bool("allow-debug", false, "skip the process hardening that keeps the master key out of core dumps and debuggers")
-	if ok, code := parseFlags(fs, args, serveUsage, offlineSummaries["serve"], s); !ok {
+	if ok, code := parseFlags(fs, args, serveUsage, commandSummaries["serve"], s); !ok {
 		return code
 	}
 	if fs.NArg() != 0 {
@@ -56,7 +57,7 @@ func cmdServe(ctx context.Context, args []string, s *sys) int {
 		return 1
 	}
 	log := slog.New(slog.NewTextHandler(s.stderr, nil))
-	if err := serve(ctx, s, log, *configDir, vault.Options{AllowDebug: *allowDebug}); err != nil {
+	if err := runServe(ctx, s, log, *configDir, vault.Options{AllowDebug: *allowDebug}); err != nil {
 		fmt.Fprintln(s.stderr, "kman serve:", err)
 		return 1
 	}
@@ -69,7 +70,7 @@ func serve(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts
 	return serveWith(ctx, s, log, configDir, opts, serveExtras{})
 }
 
-// serveExtras is what kman demo adds to a run of serve. A real run has none.
+// serveExtras is what kman / kman demo adds to a run of serve. A real run of kman serve has none.
 type serveExtras struct {
 	// geo places client addresses when kman.yaml names no GeoIP database.
 	geo gateway.Geo
@@ -77,6 +78,8 @@ type serveExtras struct {
 	flushEvery time.Duration
 	// demo makes the dashboard say it is a demo.
 	demo *dashboard.Demo
+	// autoInitLocal allows plain kman to auto-initialize with a local file master key if uninitialized.
+	autoInitLocal bool
 	// ready is called, in a goroutine of its own, once the listeners serve. It
 	// must return soon after ctx ends: serve waits for it before it shuts down.
 	ready func(ctx context.Context, running running)
@@ -87,20 +90,40 @@ type running struct {
 	svc *admin.Service
 	// The addresses a client on this machine reaches each listener at. The
 	// dashboard's is its origin.
-	proxyURL, adminURL, dashboardURL string
+	proxyURL, adminURL, dashboardURL, setupURL string
 }
 
 func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts vault.Options, extras serveExtras) error {
-	if configDir == "" {
-		dir, _, err := defaultDirs(s.goos, s.getenv)
-		if err != nil {
-			return err
-		}
-		configDir = dir
-	}
-	cfg, err := loadConfig(filepath.Join(configDir, configFile), s.getenv)
+	var err error
+	configDir, err = resolveConfigDir(configDir, s)
 	if err != nil {
 		return err
+	}
+	cfgPath := filepath.Join(configDir, configFile)
+	autoInited := false
+	if _, statErr := os.Stat(cfgPath); errors.Is(statErr, os.ErrNotExist) {
+		switch {
+		case extras.autoInitLocal:
+			if err := autoInit(s, configDir, false, opts); err != nil {
+				return err
+			}
+			autoInited = true
+		case hasExternalMasterKey(s.getenv):
+			if err := autoInit(s, configDir, true, opts); err != nil {
+				return err
+			}
+			autoInited = true
+		default:
+			return fmt.Errorf("%s does not exist: run kman to initialize, or supply an external master key (%s, %s, or CREDENTIALS_DIRECTORY)",
+				cfgPath, vault.EnvVar, keyFileEnv)
+		}
+	}
+	cfg, err := loadConfig(cfgPath, s.getenv)
+	if err != nil {
+		return err
+	}
+	if autoInited {
+		log.Info("auto-initialized kman install", "config_dir", configDir, "data_dir", cfg.DataDir, "key_source", cfg.KeySource)
 	}
 	dash, err := cfg.planDashboard()
 	if err != nil {
@@ -108,7 +131,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	// serve never initialises an empty data directory: store.Open would.
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, store.FileName)); err != nil {
-		return fmt.Errorf("%s holds no kman database (%v): run kman init to set up an install; serve never creates one", cfg.DataDir, err)
+		return fmt.Errorf("%s holds no kman database (%v): kman serve never creates a database when kman.yaml already exists", cfg.DataDir, err)
 	}
 	if cfg.MasterKeyFile != "" {
 		within, err := inside(cfg.DataDir, cfg.MasterKeyFile)
@@ -129,11 +152,13 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		return err
 	}
 
-	geo, err := openGeoIP(cfg)
+	geoDB, countryPath, asnPath, err := openGeoIPOnStartup(cfg)
 	if err != nil {
 		return err
 	}
-	defer geo.Close()
+	geoHolder := geoip.NewHolder(geoDB)
+	defer geoHolder.Close()
+	geoTracker := newGeoIPTracker(geoHolder, countryPath, asnPath, extras.geo != nil)
 
 	st, err := store.Open(ctx, store.Options{Dir: cfg.DataDir, Now: s.now(), Logger: log})
 	if err != nil {
@@ -181,22 +206,82 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	defer pipe.stop() // a second time is harmless: the first stop is below
 	// The update check is the one thing kman asks the network by itself, and only
 	// when the operator turned it on (ADR 0008).
-	var updates *updateChecker
+	var proxyPrefixes, dashPrefixes atomic.Pointer[[]netip.Prefix]
+	loadPrefixes := func(p *atomic.Pointer[[]netip.Prefix]) []netip.Prefix {
+		if v := p.Load(); v != nil {
+			return *v
+		}
+		return nil
+	}
+	current, commitStamp, builtStamp, modified := stamp()
+	if commitStamp != "" && modified && commit == "" {
+		commitStamp += " (modified)"
+	}
+	hc := releaseClient(s)
+	updates := newLiveUpdateChecker(current, s.now, func(ctx context.Context) (release, error) { return fetchLatest(ctx, hc, current) })
+	retention := newToggleRunner(func(runCtx context.Context) {
+		svc.RunRetention(runCtx, admin.DefaultRetention, retentionReport(log))
+	})
+	applySettings := func(st admin.Settings) {
+		pp := proxyNetworks("trusted_proxies", st.TrustedProxies)
+		proxyPrefixes.Store(&pp)
+		dp := proxyNetworks("dashboard.trusted_proxies", st.DashboardTrustedProxies)
+		dashPrefixes.Store(&dp)
+		updates.SetEnabled(st.UpdateCheck)
+		retention.SetEnabled(st.Retention != retentionKeepEverything)
+	}
+	defaults := cfg.settingDefaults()
 	var proxyURL, dashboardURL, dashboardPort string // assigned after binding, before the first admin request
-	adminOpts := admin.Options{GeoIP: geoIPStatus(geo, extras.geo != nil), ProxyURL: func() string { return proxyURL }, DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort }, Events: pipe.bus, Store: st, Now: s.now, Vault: v, Presets: profiles.Presets(), Apply: reg.Apply, Prices: builtinPrices, Alerts: alert,
-		ApplyPrices: publishOverrides(prices), NormalizePolicy: normalizePolicy(geo), TryPolicy: tryPolicy(reg, prices, s.now),
-		Spend: func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) }}
-	if cfg.UpdateCheck {
-		current, _, _, _ := stamp()
-		hc := releaseClient(s)
-		updates = newUpdateChecker(current, s.now, func(ctx context.Context) (release, error) { return fetchLatest(ctx, hc, current) })
-		adminOpts.Update = updates.Status
+	var adminKeySource vault.KeySource
+	if cfg.KeySource != keySourcePassphrase {
+		adminKeySource = src
+	}
+	adminOpts := admin.Options{
+		GeoIP:           geoIPStatus(geoHolder, extras.geo != nil),
+		GeoIPStatus:     geoTracker.status,
+		UpdateGeoIP:     geoTracker.updater(cfg, s.now),
+		ProxyURL:        func() string { return proxyURL },
+		DashboardOrigin: func() (string, string) { return dashboardURL, dashboardPort },
+		Events:          pipe.bus,
+		Store:           st,
+		Now:             s.now,
+		Vault:           v,
+		KeySource:       adminKeySource,
+		KeySourceType:   cfg.KeySource,
+		MasterKeyFile:   cfg.MasterKeyFile,
+		VaultOptions:    opts,
+		Version:         current,
+		Commit:          commitStamp,
+		BuiltAt:         builtStamp,
+		Demo:            extras.demo != nil,
+		Presets:         profiles.Presets(),
+		Apply:           reg.Apply,
+		Prices:          builtinPrices,
+		Alerts:          alert,
+		ApplyPrices:     publishOverrides(prices),
+		NormalizePolicy: normalizePolicy(geoHolder),
+		TryPolicy:       tryPolicy(reg, prices, s.now),
+		Spend:           func(keyID, policyJSON string) admin.KeySpend { return keySpend(spend, s.now(), keyID, policyJSON) },
+		ReloadMeter: func(ctx context.Context, at time.Time) error {
+			if spend != nil {
+				return spend.Reload(ctx, at)
+			}
+			return nil
+		},
+		Update:           updates.Status,
+		SettingDefaults:  &defaults,
+		OnSettingsChange: applySettings,
 	}
 	svc = admin.New(adminOpts)
 	if err := svc.Load(ctx); err != nil {
 		return err
 	}
-	if err := checkCountryLocks(reg.Snapshot(), geo); err != nil {
+	initialSettings, err := svc.Settings(admin.WithCaller(ctx, admin.Caller{Actor: "system:serve"}))
+	if err != nil {
+		return err
+	}
+	applySettings(initialSettings)
+	if err := checkCountryLocks(reg.Snapshot(), geoHolder); err != nil {
 		return err
 	}
 	settleCtx, stopSettling := context.WithCancel(ctx)
@@ -211,19 +296,11 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	// Retention prunes at startup and then daily, unless the operator keeps everything.
 	retainCtx, stopRetaining := context.WithCancel(ctx)
 	retainDone := make(chan struct{})
-	if windows, prune := cfg.retention(); prune {
-		go func() { svc.RunRetention(retainCtx, windows, retentionReport(log)); close(retainDone) }()
-	} else {
-		close(retainDone)
-	}
+	go func() { retention.Run(retainCtx); close(retainDone) }()
 	defer func() { stopRetaining(); <-retainDone }()
 	updateCtx, stopUpdates := context.WithCancel(ctx)
 	updateDone := make(chan struct{})
-	if updates != nil {
-		go func() { updates.Run(updateCtx); close(updateDone) }()
-	} else {
-		close(updateDone)
-	}
+	go func() { updates.Run(updateCtx); close(updateDone) }()
 	defer func() { stopUpdates(); <-updateDone }()
 	spend, err = startMeter(ctx, s, log, svc, st, prices)
 	if err != nil {
@@ -242,19 +319,21 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	watchDone := make(chan struct{})
 	go func() { alert.RunWatch(watchCtx); close(watchDone) }()
 	defer func() { stopWatch(); <-watchDone }()
-	var more []events.Metric
-	if updates != nil {
-		more = append(more, updateMetric(updates))
-	}
-	metrics := pipe.handler(s.now, priceDataGenerated(), more...)
-	trustedProxies := cfg.trustedProxies()
-	dashboardProxies := cfg.dashboardTrustedProxies()
-	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus, TrustedProxies: trustedProxies}
-	switch {
-	case geo != nil: // a nil *geoip.DB in the interface would be a database that knows nothing
-		gwOpts.Geo = geo
-	case extras.geo != nil:
-		gwOpts.Geo = extras.geo
+	baseMetrics := pipe.handler(s.now, priceDataGenerated())
+	withUpdateMetrics := pipe.handler(s.now, priceDataGenerated(), updateMetric(updates.checker))
+	metrics := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if updates.Enabled() {
+			withUpdateMetrics.ServeHTTP(w, r)
+			return
+		}
+		baseMetrics.ServeHTTP(w, r)
+	})
+	gwOpts := gateway.Options{Routes: reg, Vault: v, Now: s.now, Log: log, Meter: spend, Events: pipe.bus,
+		TrustedProxiesFunc: func() []netip.Prefix { return loadPrefixes(&proxyPrefixes) }}
+	if extras.geo != nil {
+		gwOpts.Geo = fallbackGeo{primary: geoHolder, fallback: extras.geo}
+	} else {
+		gwOpts.Geo = geoHolder
 	}
 	proxy := gateway.New(gwOpts)
 	ls, err := listen(cfg, dash, log, proxy, adminHandler(svc, log, metrics))
@@ -263,6 +342,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	proxyURL = ls[0].localURL(cfg.ProxyListen)
 	var ui *dashboard.Server
+	var setupURL string
 	if dash.addr != "" {
 		origin := dash.origin
 		for _, l := range ls {
@@ -288,16 +368,40 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			Demo: extras.demo,
 			// Not the proxy listener's trusted_proxies: see DashboardConfig.
 			ClientIP: func(r *http.Request) string {
-				if ip := gateway.ClientIP(r, dashboardProxies); ip.IsValid() {
+				if ip := gateway.ClientIP(r, loadPrefixes(&dashPrefixes)); ip.IsValid() {
 					return ip.String()
 				}
 				return ""
 			},
 		})
+		v1 := adminapi.HandlerWith("/ui/api/v1", svc, log, func(w http.ResponseWriter, r *http.Request, info adminapi.RouteInfo) (context.Context, bool) {
+			return ui.AuthorizeUIAPIRoute(w, r, info.ID)
+		})
+		ui.MountUIAPI("/ui/api/v1", v1)
+		ui.MountUIAPI("/ui/api/system", ui.SystemHandler(svc))
 		defer ui.Close() // runs after the listeners have stopped
 		for _, l := range ls {
 			if l.name == dash.name() {
 				l.srv.Handler = ui.Wrap(l.srv.Handler)
+			}
+		}
+		if dashboardURL != "" && extras.demo == nil {
+			needs, err := svc.NeedsOperatorSetup(ctx)
+			if err != nil {
+				for _, l := range ls {
+					l.l.Close()
+				}
+				return err
+			}
+			if needs {
+				tok, err := svc.CreateSetupToken(ctx, admin.SetupPurposeSetup)
+				if err != nil {
+					for _, l := range ls {
+						l.l.Close()
+					}
+					return err
+				}
+				setupURL = dashboardURL + "/ui/setup/" + tok.Token
 			}
 		}
 	}
@@ -318,10 +422,19 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	for _, l := range ls {
 		go func() { errs <- l.serve() }()
 	}
+	if extras.demo == nil {
+		if rtPath := writeRuntimeServeAddr(cfg.DataDir, dash.name(), dash.addr == "", dashboardURL, ls); rtPath != "" {
+			defer os.Remove(rtPath)
+		}
+	}
 	dashboardReady.Store(true)
 	log.Info("kman is running")
 	if dash.addr != "" {
-		log.Info("dashboard: run kman dashboard")
+		if setupURL != "" {
+			log.Info("dashboard setup required", "url", setupURL)
+		} else {
+			log.Info("dashboard ready", "url", dashboardURL+"/ui/")
+		}
 	}
 	readyCtx, stopReady := context.WithCancel(ctx)
 	defer stopReady()
@@ -336,7 +449,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 		}
 		go func() {
 			defer close(readyDone)
-			extras.ready(readyCtx, running{svc: svc, proxyURL: proxyURL, adminURL: adminURL, dashboardURL: dashboardURL})
+			extras.ready(readyCtx, running{svc: svc, proxyURL: proxyURL, adminURL: adminURL, dashboardURL: dashboardURL, setupURL: setupURL})
 		}()
 	} else {
 		close(readyDone)
@@ -572,11 +685,137 @@ func incidentKeyLabel(tx *store.Tx, keyID string) (string, error) {
 // geoIPStatus says which GeoIP databases kman has, for the pages that show a
 // country or an AS that is not there. A demo's stand-in places every address, so
 // it has both.
-func geoIPStatus(db *geoip.DB, stood bool) func() admin.GeoIP {
+func geoIPStatus(holder *geoip.Holder, stood bool) func() admin.GeoIP {
 	return func() admin.GeoIP {
-		if db == nil {
-			return admin.GeoIP{Country: stood, ASN: stood}
+		if holder.HasCountries() || holder.HasASNs() {
+			return admin.GeoIP{Country: holder.HasCountries(), ASN: holder.HasASNs()}
 		}
-		return admin.GeoIP{Country: db.HasCountries(), ASN: db.HasASNs()}
+		return admin.GeoIP{Country: stood, ASN: stood}
+	}
+}
+
+type fallbackGeo struct {
+	primary  *geoip.Holder
+	fallback gateway.Geo
+}
+
+func (g fallbackGeo) Lookup(a netip.Addr) geoip.Info {
+	if g.primary.HasCountries() || g.primary.HasASNs() {
+		return g.primary.Lookup(a)
+	}
+	if g.fallback != nil {
+		return g.fallback.Lookup(a)
+	}
+	return geoip.Info{}
+}
+
+func (g fallbackGeo) HasCountries() bool {
+	return g.primary.HasCountries() || g.fallback != nil
+}
+
+type geoIPTracker struct {
+	holder      *geoip.Holder
+	stood       bool
+	mu          sync.Mutex
+	countryPath string
+	asnPath     string
+	updatedAt   *time.Time
+}
+
+func newGeoIPTracker(holder *geoip.Holder, countryPath, asnPath string, stood bool) *geoIPTracker {
+	t := &geoIPTracker{
+		holder:      holder,
+		stood:       stood,
+		countryPath: countryPath,
+		asnPath:     asnPath,
+	}
+	t.updatedAt = earliestModTime(countryPath, asnPath)
+	return t
+}
+
+func earliestModTime(paths ...string) *time.Time {
+	var oldest time.Time
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		if fi, err := os.Stat(p); err == nil {
+			mt := fi.ModTime().UTC()
+			if oldest.IsZero() || mt.Before(oldest) {
+				oldest = mt
+			}
+		}
+	}
+	if oldest.IsZero() {
+		return nil
+	}
+	return &oldest
+}
+
+func (g *geoIPTracker) status() admin.GeoIPStatus {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	country := g.holder.HasCountries()
+	asn := g.holder.HasASNs()
+	if !country && !asn && g.stood {
+		return admin.GeoIPStatus{Country: true, ASN: true}
+	}
+	var st admin.GeoIPStatus
+	st.Country = country
+	st.ASN = asn
+	if country {
+		st.CountryPath = g.countryPath
+	}
+	if asn {
+		st.ASNPath = g.asnPath
+	}
+	if g.updatedAt != nil {
+		ts := *g.updatedAt
+		st.UpdatedAt = &ts
+	}
+	return st
+}
+
+func (g *geoIPTracker) updater(cfg Config, now func() time.Time) func(context.Context, string) (admin.GeoIPStatus, error) {
+	return func(ctx context.Context, sourceOverride string) (admin.GeoIPStatus, error) {
+		source := sourceOverride
+		if source == "" {
+			source = cfg.GeoIP.Source
+		}
+		if source == "" {
+			source = defaultGeoIPSource
+		}
+		countryDest, asnDest := geoipTargets(cfg)
+		client := &http.Client{Timeout: geoipTimeout}
+		at := now().UTC()
+		if err := downloadGeoIP(ctx, client, source, countryDest, asnDest, at); err != nil {
+			return admin.GeoIPStatus{}, err
+		}
+		nextDB, err := geoip.Open(countryDest, asnDest)
+		if err != nil {
+			return admin.GeoIPStatus{}, err
+		}
+		if err := g.holder.Swap(nextDB); err != nil {
+			_ = nextDB.Close()
+			return admin.GeoIPStatus{}, err
+		}
+		countryMarker, asnMarker := geoipOnlineMarkers(cfg)
+		if cfg.GeoIP.CountryDB == "" && countryMarker != "" {
+			if err := os.WriteFile(countryMarker, []byte("online\n"), 0o600); err != nil {
+				return admin.GeoIPStatus{}, err
+			}
+		}
+		if cfg.GeoIP.ASNDB == "" && asnMarker != "" {
+			if err := os.WriteFile(asnMarker, []byte("online\n"), 0o600); err != nil {
+				return admin.GeoIPStatus{}, err
+			}
+		}
+		g.mu.Lock()
+		g.countryPath = countryDest
+		g.asnPath = asnDest
+		ts := at
+		g.updatedAt = &ts
+		g.mu.Unlock()
+		return g.status(), nil
 	}
 }

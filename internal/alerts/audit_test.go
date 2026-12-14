@@ -53,7 +53,7 @@ func TestTheAuditLogIsAnAlertProducerAndNamesTheKeyAndWhatToTypeNext(t *testing.
 			t.Fatalf("%d alerts, want 1", len(got))
 		}
 		for _, want := range []string{"MEDIUM", "ci-bot", "abcd1234", "system:detect", "key.disable", "203.0.113.9",
-			"kman key show abcd1234", "kman key enable abcd1234", "kman audit"} {
+			"/ui/keys/abcd1234", "POST /admin/v1/keys/abcd1234/enable", "/ui/audit"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
@@ -133,13 +133,13 @@ func TestTheAuditLogAlertsOnCanariesByTheirOwnCommands(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%d alerts, want only the reset's", len(got))
 		}
-		for _, want := range []string{"MEDIUM", "Canary armed again", "decoy", "cafe0001", "owner", "kman canary list", "kman audit"} {
+		for _, want := range []string{"MEDIUM", "Canary armed again", "decoy", "cafe0001", "owner", "/ui/canaries", "GET /admin/v1/canaries/cafe0001", "/ui/audit"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
 		}
-		if strings.Contains(got[0].Body, "kman key show") {
-			t.Errorf("a canary is not shown with the key commands:\n%s", got[0].Body)
+		if strings.Contains(got[0].Body, "/ui/keys/") {
+			t.Errorf("a canary is not shown with the key URLs:\n%s", got[0].Body)
 		}
 	})
 }
@@ -159,7 +159,7 @@ func TestAChangeOfAlertChannelsIsHigh(t *testing.T) {
 		if len(got) != 2 {
 			t.Fatalf("%d alerts, want 2", len(got))
 		}
-		if !strings.Contains(got[0].Body, "kman channel list") {
+		if !strings.Contains(got[0].Body, "/ui/alerts") || !strings.Contains(got[0].Body, "GET /admin/v1/channels") {
 			t.Errorf("the alert does not say how to look:\n%s", got[0].Body)
 		}
 	})

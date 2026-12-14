@@ -49,7 +49,7 @@ func TestTheUseOfADisabledKeyAlertsThroughThePriorityLane(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%d alerts, want 1", len(got))
 		}
-		for _, want := range []string{"HIGH", "ci-bot", "abcd1234", "203.0.113.7", "POST", "disabled", "kman key show abcd1234"} {
+		for _, want := range []string{"HIGH", "ci-bot", "abcd1234", "203.0.113.7", "POST", "disabled", "/ui/keys/abcd1234"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
@@ -148,8 +148,9 @@ func TestAPriorityAlertNeverCarriesTheRequestPath(t *testing.T) {
 			t.Fatalf("%d alerts, want 2", len(got))
 		}
 		for _, a := range got {
+			bodyNoAdminPrefix := strings.ReplaceAll(a.Body, "/admin/v1/", "")
 			for _, bad := range []string{"FAKESECRET", "<b>", "*bold*", "/v1/", "chat/completions"} {
-				if strings.Contains(a.Body, bad) {
+				if strings.Contains(bodyNoAdminPrefix, bad) {
 					t.Errorf("the alert carries the caller's path (%q):\n%s", bad, a.Body)
 				}
 			}
@@ -241,7 +242,7 @@ func TestACanaryAlertNamesTheCanaryWhereItWasPlantedAndWhereTheRequestCameFrom(t
 			t.Fatalf("%d alerts, want 1", len(got))
 		}
 		for _, want := range []string{"CRITICAL", "canary", "decoy", "cafe0001", "the deploy repo's .env", "203.0.113.7", "DE",
-			"AS3320", "Deutsche Telekom AG", "curl/8", "POST", "kman canary reset cafe0001", "kman key places cafe0001"} {
+			"AS3320", "Deutsche Telekom AG", "curl/8", "POST", "POST /admin/v1/canaries/cafe0001/reset", "GET /admin/v1/keys/cafe0001/places"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
@@ -538,8 +539,8 @@ func TestAHammeredCanaryUnderLoadHoldsUpNeitherTheWriterNorAnotherCanary(t *test
 		}
 		var first, second, disabled bool
 		for _, r := range in.net.received("ok.test") {
-			first = first || strings.Contains(r.Body, "kman canary reset cafe0001")
-			second = second || strings.Contains(r.Body, "kman canary reset cafe0002")
+			first = first || strings.Contains(r.Body, "POST /admin/v1/canaries/cafe0001/reset")
+			second = second || strings.Contains(r.Body, "POST /admin/v1/canaries/cafe0002/reset")
 			disabled = disabled || (strings.Contains(r.Body, "A disabled key was used") && strings.Contains(r.Body, "abcd1234"))
 		}
 		if !first || !second || !disabled {

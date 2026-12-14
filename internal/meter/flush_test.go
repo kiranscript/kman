@@ -3,6 +3,7 @@ package meter_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -196,4 +197,84 @@ func TestRunFlushesEveryFiveSecondsAndNotBefore(t *testing.T) {
 		stop()
 		<-done
 	})
+}
+
+type swappableCounters struct {
+	mu sync.RWMutex
+	c  meter.Counters
+}
+
+func (s *swappableCounters) Since(ctx context.Context, day string) ([]meter.Row, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.c.Since(ctx, day)
+}
+
+func (s *swappableCounters) Add(ctx context.Context, rows []meter.Row) error {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.c.Add(ctx, rows)
+}
+
+func (s *swappableCounters) set(next meter.Counters) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.c = next
+}
+
+func TestReloadRebuildsSpendFromCountersAndClearsPriorAccounts(t *testing.T) {
+	c1 := meter.NewMemory()
+	c2 := meter.NewMemory()
+	// Pre-populate c2 with restored spend for k-restored only.
+	if err := c2.Add(t.Context(), []meter.Row{{KeyID: "k-restored", Day: "2026-11-11", CostMicro: 500, Requests: 4}}); err != nil {
+		t.Fatal(err)
+	}
+	sc := &swappableCounters{c: c1}
+	m, _ := newMeter(t, func(o *meter.Options) { o.Counters = sc })
+
+	spendOnce(t, m, "k-current", t0)
+	if err := m.Flush(t.Context(), t0); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_ = m.Spend("k-restored", t0)
+					_ = m.Spend("k-current", t0)
+				}
+			}
+		}()
+	}
+
+	sc.set(c2)
+	if err := m.Reload(t.Context(), t0); err != nil {
+		close(stop)
+		wg.Wait()
+		t.Fatalf("Reload: %v", err)
+	}
+	close(stop)
+	wg.Wait()
+
+	if got := m.Spend("k-current", t0); got.Day.CostMicro != 0 || got.Month.CostMicro != 0 {
+		t.Errorf("k-current after Reload = %+v, want zero", got)
+	}
+	if got := m.Spend("k-restored", t0); got.Day.CostMicro != 500 || got.Day.Requests != 4 || got.Month.CostMicro != 500 {
+		t.Errorf("k-restored after Reload = %+v, want 500/4", got)
+	}
+	// Reloaded spend must not be double-flushed.
+	if err := m.Flush(t.Context(), t0); err != nil {
+		t.Fatal(err)
+	}
+	if got := rowsOf(t, c2)["k-restored 2026-11-11"]; got.CostMicro != 500 || got.Requests != 4 {
+		t.Errorf("c2 after Flush = %+v, want 500/4 unchanged", got)
+	}
 }

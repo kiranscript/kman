@@ -28,5 +28,4 @@ func fuzzDashboardSecret(f *testing.F) {
 	})
 }
 
-func FuzzLoginToken(f *testing.F)    { fuzzDashboardSecret(f) }
 func FuzzSessionCookie(f *testing.F) { fuzzDashboardSecret(f) }

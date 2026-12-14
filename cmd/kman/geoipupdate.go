@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,9 +15,8 @@ import (
 	"github.com/kiranscript/kman/internal/policy/geoip"
 )
 
-// defaultGeoIPSource is where kman geoip update downloads DB-IP Lite from. It is
-// the one address kman reaches by this command, and only when the operator runs
-// it (ADR 0008).
+// defaultGeoIPSource is where online GeoIP updates download DB-IP Lite from
+// when the operator requests an update from the dashboard (ADR 0008).
 const defaultGeoIPSource = "https://download.db-ip.com/free"
 
 // geoipMaxSize is the most a database may unpack to. DB-IP Lite's are tens of
@@ -28,44 +26,6 @@ const geoipMaxSize = 512 << 20
 // geoipTimeout is how long one download may take.
 const geoipTimeout = 10 * time.Minute
 
-// geoipUsage is what `kman geoip` with no or an unknown subcommand prints.
-const geoipUsage = "usage: kman geoip <update>"
-
-// cmdGeoIP runs kman geoip.
-func cmdGeoIP(ctx context.Context, args []string, s *sys) int {
-	if len(args) == 0 || args[0] != "update" {
-		if len(args) > 0 && (args[0] == "-h" || args[0] == "-help" || args[0] == "--help") {
-			fmt.Fprintln(s.stderr, geoipUsage)
-			return 0
-		}
-		fmt.Fprintln(s.stderr, geoipUsage)
-		return 1
-	}
-	fs := flag.NewFlagSet("geoip update", flag.ContinueOnError)
-	fs.SetOutput(s.stderr)
-	fs.Usage = func() {
-		fmt.Fprintln(s.stderr, "usage: kman geoip update [--config-dir dir] [--source url]")
-		fs.PrintDefaults()
-	}
-	configDir := fs.String("config-dir", "", "the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\\kman on Windows)")
-	source := fs.String("source", defaultGeoIPSource, "the address to download DB-IP Lite from, which serves dbip-country-lite-YYYY-MM.mmdb.gz and dbip-asn-lite-YYYY-MM.mmdb.gz: a mirror, for a network that cannot reach DB-IP")
-	if err := fs.Parse(args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 1
-	}
-	if fs.NArg() != 0 {
-		fs.Usage()
-		return 1
-	}
-	if err := geoipUpdate(ctx, s, *configDir, *source); err != nil {
-		fmt.Fprintln(s.stderr, "kman geoip update:", err)
-		return 1
-	}
-	return 0
-}
-
 // geoipDownload is one database to fetch: the DB-IP file, and where it goes.
 type geoipDownload struct {
 	name string // as DB-IP names it, without the month
@@ -73,31 +33,26 @@ type geoipDownload struct {
 	tmp  string
 }
 
-func geoipUpdate(ctx context.Context, s *sys, configDir, source string) error {
-	if configDir == "" {
-		dir, _, err := defaultDirs(s.goos, s.getenv)
-		if err != nil {
-			return err
-		}
-		configDir = dir
+func geoipTargets(cfg Config) (countryDest, asnDest string) {
+	countryDest = cfg.GeoIP.CountryDB
+	if countryDest == "" {
+		countryDest = filepath.Join(cfg.DataDir, "geoip", "dbip-country-lite.mmdb")
 	}
-	cfg, err := loadConfig(filepath.Join(configDir, configFile), s.getenv)
-	if err != nil {
-		return err
+	asnDest = cfg.GeoIP.ASNDB
+	if asnDest == "" {
+		asnDest = filepath.Join(cfg.DataDir, "geoip", "dbip-asn-lite.mmdb")
 	}
-	configured := cfg.GeoIP
-	if configured.CountryDB == "" {
-		configured.CountryDB = filepath.Join(cfg.DataDir, "geoip", "dbip-country-lite.mmdb")
-	}
-	if configured.ASNDB == "" {
-		configured.ASNDB = filepath.Join(cfg.DataDir, "geoip", "dbip-asn-lite.mmdb")
-	}
+	return countryDest, asnDest
+}
+
+// downloadGeoIP downloads, unpacks, and validates DB-IP Lite country and ASN
+// databases into staging files beside their destinations before atomically
+// replacing them.
+func downloadGeoIP(ctx context.Context, client *http.Client, source, countryDest, asnDest string, now time.Time) error {
 	downloads := []*geoipDownload{
-		{name: "dbip-country-lite", dest: configured.CountryDB},
-		{name: "dbip-asn-lite", dest: configured.ASNDB},
+		{name: "dbip-country-lite", dest: countryDest},
+		{name: "dbip-asn-lite", dest: asnDest},
 	}
-	client := &http.Client{Timeout: geoipTimeout}
-	now := s.now().UTC()
 	defer func() {
 		for _, d := range downloads {
 			if d.tmp != "" {
@@ -117,13 +72,8 @@ func geoipUpdate(ctx context.Context, s *sys, configDir, source string) error {
 			return fmt.Errorf("replacing %s: %w (on Windows, stop kman serve first: it holds the file open)", d.dest, err)
 		}
 		d.tmp = ""
-		fmt.Fprintln(s.stdout, "wrote", d.dest)
+		_ = os.Chtimes(d.dest, now, now)
 	}
-	fmt.Fprintln(s.stdout, "IP geolocation data by DB-IP.com (https://db-ip.com), licensed CC BY 4.0.")
-	if !cfg.GeoIP.enabled() {
-		fmt.Fprintf(s.stdout, "kman does not read them until kman.yaml names them. Add:\n\ngeoip:\n  country_db: %s\n  asn_db: %s\n\n", configured.CountryDB, configured.ASNDB)
-	}
-	fmt.Fprintln(s.stdout, "kman reads GeoIP databases at startup: restart kman serve to use them.")
 	return nil
 }
 

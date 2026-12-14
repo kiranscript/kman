@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -12,26 +11,39 @@ import (
 	"github.com/kiranscript/kman/internal/store"
 )
 
-func TestAnUnknownCommandIsAUsageErrorNamingEveryCommand(t *testing.T) {
+func TestAnUnknownCommandIsAUsageErrorNamingOnlyMinimalCommands(t *testing.T) {
 	s, _, stderr := testSys(t, nil)
 	if code := run(t.Context(), []string{"nonsense"}, s); code != 1 {
 		t.Errorf("kman nonsense exited %d, want 1 (SPEC §12: usage errors are errors)", code)
 	}
-	for _, name := range []string{"init", "serve", "keygen", "rekey", "version", "login", "logout", "admin-token", "settings", "audit", "price", "scan", "exposure"} {
+	for _, name := range []string{"serve", "service", "reset-password", "demo", "keygen", "version"} {
 		if !strings.Contains(stderr.String(), name) {
 			t.Errorf("the usage line lacks %s: %s", name, stderr)
 		}
 	}
 }
 
-func TestOnlineCommandsReadTheCredentialsFileInTheDefaultConfigDir(t *testing.T) {
-	home := t.TempDir()
-	s, _, stderr := testSys(t, map[string]string{"HOME": home})
-	if code := run(t.Context(), []string{"admin-token", "list"}, s); code != 1 {
-		t.Fatalf("admin-token list with no credentials exited %d, want 1", code)
+func TestRemovedOperationalCommandsAreRejected(t *testing.T) {
+	removed := []string{
+		"init", "rekey", "restore", "geoip", "scan",
+		"login", "logout", "dashboard", "upstream", "credential",
+		"key", "canary", "exposure", "events", "audit",
+		"channel", "known-source", "incidents", "incident",
+		"settings", "price", "admin-token", "backup", "prune", "tui",
 	}
-	if !strings.Contains(stderr.String(), "kman login") {
-		t.Errorf("stderr %q does not say to log in", stderr)
+	for _, name := range removed {
+		t.Run(name, func(t *testing.T) {
+			s, stdout, stderr := testSys(t, nil)
+			if code := run(t.Context(), []string{name}, s); code != 1 {
+				t.Fatalf("kman %s exited %d, want 1", name, code)
+			}
+			if !strings.Contains(stderr.String(), `unknown command "`+name+`"`) {
+				t.Errorf("kman %s stderr = %q, want unknown command", name, stderr)
+			}
+			if stdout.String() != "" {
+				t.Errorf("kman %s wrote to stdout: %q", name, stdout)
+			}
+		})
 	}
 }
 
@@ -63,51 +75,31 @@ func TestTheBuiltinPricesReachAdmin(t *testing.T) {
 	}
 }
 
-func TestPlainKmanShowsThisBinarysPriceDataAndTheCommands(t *testing.T) {
+func TestBuiltinPricesStatusAgeAndStaleness(t *testing.T) {
 	now := pricing.Builtin().GeneratedAt().AddDate(0, 0, 2)
-	s, stdout, _ := testSys(t, map[string]string{"HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()})
-	s.now = func() time.Time { return now }
-	if code := run(context.Background(), nil, s); code != 0 {
-		t.Fatalf("plain kman exited %d", code)
+	if st := builtinPrices().Status(now); st.AgeDays != 2 || st.Stale {
+		t.Errorf("2 days old status = %+v, want AgeDays=2 Stale=false", st)
 	}
-	if out := stdout.String(); !strings.Contains(out, "2 days old") || !strings.Contains(out, "usage: kman") {
-		t.Errorf("plain kman printed:\n%s", out)
+	staleAt := pricing.Builtin().GeneratedAt().AddDate(0, 0, 61)
+	if st := builtinPrices().Status(staleAt); st.AgeDays != 61 || !st.Stale {
+		t.Errorf("61 days old status = %+v, want AgeDays=61 Stale=true", st)
 	}
 }
 
-// The date a release build stamps is the commit's, and plain kman counts its age
-// from it (SPEC §12).
-func TestPlainKmanShowsHowOldThisBinaryIs(t *testing.T) {
+func TestBinaryAgeFromBuildDate(t *testing.T) {
 	old := date
 	t.Cleanup(func() { date = old })
+
 	date = "2026-10-30T08:00:00Z"
 	now := time.Date(2026, 11, 5, 12, 0, 0, 0, time.UTC)
-	s, stdout, _ := testSys(t, map[string]string{"HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()})
-	s.now = func() time.Time { return now }
-	run(context.Background(), nil, s)
-	if out := stdout.String(); !strings.Contains(out, "This kman binary was built 2026-10-30, 6 days old.\n") {
-		t.Errorf("plain kman printed:\n%s", out)
+	built, days, ok := binaryAge(now)
+	if !ok || days != 6 || built.UTC().Format(time.DateOnly) != "2026-10-30" {
+		t.Errorf("binaryAge = (%v, %d, %v), want (2026-10-30, 6, true)", built, days, ok)
 	}
-}
 
-func TestPlainKmanSaysWhenThisBinaryHasNoBuildDate(t *testing.T) {
-	old := date
-	t.Cleanup(func() { date = old })
 	date = "not a date"
-	s, stdout, _ := testSys(t, map[string]string{"HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()})
-	run(context.Background(), nil, s)
-	if out := stdout.String(); !strings.Contains(out, "age is unknown") {
-		t.Errorf("plain kman printed:\n%s", out)
-	}
-}
-
-func TestPlainKmanAsksForAnUpgradePastSixtyDays(t *testing.T) {
-	now := pricing.Builtin().GeneratedAt().AddDate(0, 0, 61)
-	s, stdout, _ := testSys(t, map[string]string{"HOME": t.TempDir(), "XDG_CONFIG_HOME": t.TempDir()})
-	s.now = func() time.Time { return now }
-	run(context.Background(), nil, s)
-	if out := stdout.String(); !strings.Contains(out, "price data is 61 days old, upgrade kman") {
-		t.Errorf("plain kman printed:\n%s", out)
+	if _, _, ok := binaryAge(now); ok {
+		t.Error("binaryAge accepted invalid build date")
 	}
 }
 

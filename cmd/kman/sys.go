@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"time"
@@ -32,4 +33,13 @@ type sys struct {
 	// --check and the opt-in update check. Nil is a default client; tests give
 	// one that reaches a local server, so nothing in a test leaves the machine.
 	http *http.Client
+	// openBrowser opens a local forwarding HTML file in the operator's browser.
+	// Nil uses the OS opener when interactive and a graphical session exists.
+	openBrowser func(path string) error
+	// onWSL reports whether kman is running inside Windows Subsystem for Linux.
+	// Nil checks WSL environment variables and /proc/sys/kernel/osrelease.
+	onWSL func() bool
+	// serviceExec runs OS service manager commands (systemctl, launchctl, schtasks, sc).
+	// Nil executes the real command via exec.CommandContext.
+	serviceExec func(ctx context.Context, name string, args ...string) ([]byte, error)
 }

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/kiranscript/kman/internal/store"
@@ -30,8 +29,8 @@ const unusedAfter = 30 * 24 * time.Hour
 // more roams, and a list that long is not one an operator can check.
 const maxNamedNetworks = 16
 
-// Exposure is the keys that would be easy to abuse, each with the command that
-// fixes it. It is empty when there is nothing to fix.
+// Exposure is the keys that would be easy to abuse, each with its recommended
+// remediation. It is empty when there is nothing to fix.
 type Exposure struct {
 	Findings    []ExposureFinding `json:"findings"`
 	KeysChecked int               `json:"keys_checked" doc:"How many keys were looked at: the keys that work now. A disabled, revoked or expired key cannot be abused, and a canary is meant to be left alone."`
@@ -44,7 +43,7 @@ type ExposureFinding struct {
 	Rule       string     `json:"rule" doc:"open_to_every_address, never_expires or unused."`
 	Message    string     `json:"message"`
 	LastUsedAt *time.Time `json:"last_used_at,omitempty" doc:"For unused: the start of the last hour in which the key forwarded a request. Absent if it never has."`
-	Fix        string     `json:"fix" doc:"The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them."`
+	Fix        string     `json:"fix" doc:"Recommended remediation in the dashboard or via the Admin API. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise uses a placeholder."`
 }
 
 // Exposure finds the keys that work now and would be easy to abuse if they
@@ -73,7 +72,7 @@ func (s *Service) Exposure(ctx context.Context) (Exposure, error) {
 		// Traffic from before usage was recorded left no row, so a key with none
 		// is idle only if usage has been recorded for the whole window.
 		recordedWindow := !recordedSince.IsZero() && now.Sub(recordedSince) >= unusedAfter
-		settings, err := loadSettings(tx)
+		settings, err := s.loadSettings(tx)
 		if err != nil {
 			return err
 		}
@@ -117,7 +116,7 @@ func (s *Service) Exposure(ctx context.Context) (Exposure, error) {
 				idleSince = last
 			}
 			if idle := now.Sub(idleSince); idle >= unusedAfter && (!last.IsZero() || recordedWindow) {
-				f := found(ExposureUnused, "", "kman key disable "+ref)
+				f := found(ExposureUnused, "", "Disable key "+ref+" in the dashboard or via POST /admin/v1/keys/"+ref+"/disable")
 				days := int(idle / (24 * time.Hour))
 				if last.IsZero() {
 					f.Message = fmt.Sprintf("It has never been used, and it was created %d days ago.", days)
@@ -172,9 +171,9 @@ func usedFrom(tx *store.Tx, keyID string) ([]string, error) {
 	return out, nil
 }
 
-// lockFix is the command that locks a key to networks, or to a placeholder when
-// none is named: its policy with allowed_cidrs added, since --policy replaces
-// the whole policy.
+// lockFix describes the remediation that locks a key to networks, or to a
+// placeholder when none is named: its policy with allowed_cidrs added, since
+// PATCH /admin/v1/keys/{id} replaces the whole policy.
 func lockFix(ref, policy string, networks []string) (string, error) {
 	p := map[string]json.RawMessage{}
 	if err := json.Unmarshal([]byte(policy), &p); err != nil {
@@ -192,11 +191,11 @@ func lockFix(ref, policy string, networks []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "kman key update " + ref + " --policy " + shellQuote(string(raw)), nil
+	return "Update key " + ref + " policy in the dashboard or via PATCH /admin/v1/keys/" + ref + " with policy " + string(raw), nil
 }
 
-// unescapedJSON is v as JSON for a person to read in a terminal: <, > and & are
-// left as they are, where json.Marshal escapes them for HTML.
+// unescapedJSON is v as JSON for a person to read: <, > and & are left as they
+// are, where json.Marshal escapes them for HTML.
 func unescapedJSON(v any) ([]byte, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -207,22 +206,19 @@ func unescapedJSON(v any) ([]byte, error) {
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
-// shellQuote quotes s for a POSIX shell.
-func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
-
 // neverExpiresFix is what to tell the operator of a key with no expiry. The
 // key can be given the default TTL, or what is left of the maximum key
 // lifetime if that is less, and when none is left it can only be replaced.
 func neverExpiresFix(ref string, k store.VirtualKey, s Settings, now time.Time) (message, fix string) {
 	ttl := min(seconds(s.DefaultKeyTTLSeconds), k.CreatedAt.Add(seconds(s.MaxKeyLifetimeSeconds)).Sub(now))
 	if ttl < time.Hour {
-		return "It never expires, and it is older than the maximum key lifetime, so it cannot be given an expiry. Revoke it and create a replacement with kman key create.",
-			"kman key revoke " + ref
+		return "It never expires, and it is older than the maximum key lifetime, so it cannot be given an expiry. Revoke it and create a replacement in the dashboard or via /admin/v1/keys.",
+			"Revoke key " + ref + " in the dashboard or via POST /admin/v1/keys/" + ref + "/revoke and create a replacement"
 	}
 	hours := int64(ttl / time.Hour)
 	text := fmt.Sprintf("%dh", hours)
 	if hours%24 == 0 {
 		text = fmt.Sprintf("%dd", hours/24)
 	}
-	return "It never expires. Give it an expiry.", "kman key update " + ref + " --ttl " + text
+	return "It never expires. Give it an expiry.", "Set an expiry (" + text + ") for key " + ref + " in the dashboard or via PATCH /admin/v1/keys/" + ref
 }

@@ -91,7 +91,7 @@ func reference(t *testing.T, raw []byte) string {
 		"CI fails when it is stale. The same document in OpenAPI 3.1 form is [openapi.json](openapi.json), and a running kman serves it at `/admin/v1/openapi.json`, with no token.\n\n")
 	fmt.Fprintf(&b, "%s\n\n", info["description"])
 	b.WriteString("## Using it\n\n" +
-		"- Every request, except the OpenAPI document, carries `Authorization: Bearer kma_…`, an [admin token](../cli.md#kman-admin-token-create). A cookie is never accepted.\n" +
+		"- Every request, except the OpenAPI document, carries `Authorization: Bearer kma_…`, an admin token created in the dashboard (**Settings → Admin tokens**) or via `POST /admin/v1/admin-tokens`. A cookie is never accepted.\n" +
 		"- Request and response bodies are JSON. A request body with a field the API does not know is refused.\n" +
 		"- An error is `{\"error\": {\"code\": …, \"message\": …}}` with one of the codes in [Error](#error), and the HTTP status that goes with it (400 `invalid`, 401 `unauthorized`, 404 `not_found`, 409 `conflict`, 500 `internal`).\n" +
 		"- Every response carries `Cache-Control: no-store`.\n" +

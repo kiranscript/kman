@@ -70,16 +70,16 @@ func TestTheUnitRunsKmanAsADynamicUserWithAnEncryptedKey(t *testing.T) {
 	}
 }
 
-// init writes /etc/kman/kman.yaml 0600 as root, which the dynamic user
-// cannot read. systemd hands it to the service as a credential instead, so
-// serve reads its config from the credentials directory (%d).
-func TestTheUnitServesTheConfigFromTheCredentialsDirectory(t *testing.T) {
+// On systemd, DynamicUser=yes gives the unit /var/lib/kman (StateDirectory=kman)
+// as a writable directory and passes the encrypted master key in $CREDENTIALS_DIRECTORY.
+// serve auto-initializes kman.yaml and kman.db there on first start.
+func TestTheUnitUsesStateDirAndEncryptedMasterKeyCredential(t *testing.T) {
 	u := loadUnit(t, unitFile)
-	if got := u.one(t, "Service", "LoadCredential"); got != "kman.yaml:/etc/kman/kman.yaml" {
-		t.Errorf("[Service] LoadCredential = %q, want kman.yaml:/etc/kman/kman.yaml", got)
+	if _, ok := u["Service"]["LoadCredential"]; ok {
+		t.Error("[Service] LoadCredential should not pre-mount kman.yaml")
 	}
-	if got := u.one(t, "Service", "ExecStart"); got != "/usr/bin/kman serve --config-dir %d" {
-		t.Errorf("[Service] ExecStart = %q, want /usr/bin/kman serve --config-dir %%d", got)
+	if got := u.one(t, "Service", "ExecStart"); got != "/usr/bin/kman serve --config-dir %S/kman" {
+		t.Errorf("[Service] ExecStart = %q, want /usr/bin/kman serve --config-dir %%S/kman", got)
 	}
 }
 
@@ -194,7 +194,7 @@ func TestThePackagesHaveNoScriptsAndCreateNothing(t *testing.T) {
 			t.Errorf("content %s has type %q; the packages ship files only", c.Dst, c.Type)
 		}
 		if strings.HasPrefix(c.Dst, "/etc/") || strings.HasPrefix(c.Dst, "/var/") {
-			t.Errorf("content %s: /etc/kman and /var/lib/kman belong to systemd and kman init", c.Dst)
+			t.Errorf("content %s: /etc/kman and /var/lib/kman belong to systemd and kman auto-init", c.Dst)
 		}
 	}
 }

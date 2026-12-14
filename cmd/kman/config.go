@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -27,6 +28,9 @@ const (
 // keyFileEnv overrides master_key_file for the file key source, such as a
 // Docker or Kubernetes secret mount.
 const keyFileEnv = "KMAN_MASTER_KEY_FILE"
+
+// geoipSourceEnv overrides geoip.source when set.
+const geoipSourceEnv = "KMAN_GEOIP_SOURCE"
 
 // Default listeners: loopback only (invariant 8).
 const (
@@ -77,7 +81,7 @@ type Config struct {
 
 	// Retention is "default" (or absent): events 30 days, hourly usage 400 days,
 	// delivered alerts 30 days after delivery, as SPEC §14 says. "keep_everything"
-	// turns pruning off; kman prune --before still works.
+	// turns pruning off.
 	Retention string `yaml:"retention,omitempty"`
 	// UpdateCheck, when true, makes kman ask the GitHub releases API once a day
 	// whether a newer release exists. It is off by default and is the only way kman
@@ -170,15 +174,24 @@ func proxyNetworks(setting string, list []string) []netip.Prefix {
 }
 
 func parseProxy(setting, s string) (netip.Prefix, error) {
-	if p, err := netip.ParsePrefix(s); err == nil {
-		return p.Masked(), nil
+	return admin.ParseProxy(setting, s)
+}
+
+// settingDefaults turns kman.yaml's runtime settings into initial fallback
+// defaults for installs whose settings table does not hold those keys yet.
+func (c Config) settingDefaults() admin.Settings {
+	d := admin.DefaultSettings()
+	if c.Retention != "" {
+		d.Retention = c.Retention
 	}
-	a, err := netip.ParseAddr(s)
-	if err != nil {
-		return netip.Prefix{}, fmt.Errorf("%s %q: use an address or a network such as 10.0.0.0/8", setting, s)
+	d.UpdateCheck = c.UpdateCheck
+	if len(c.TrustedProxies) > 0 {
+		d.TrustedProxies = slices.Clone(c.TrustedProxies)
 	}
-	a = a.Unmap()
-	return netip.PrefixFrom(a, a.BitLen()), nil
+	if len(c.Dashboard.TrustedProxies) > 0 {
+		d.DashboardTrustedProxies = slices.Clone(c.Dashboard.TrustedProxies)
+	}
+	return d
 }
 
 // TLSConfig turns on TLS per listener.
@@ -204,7 +217,7 @@ func loadConfig(path string, getenv func(string) string) (Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return Config{}, fmt.Errorf("%s does not exist: run kman init first", path)
+			return Config{}, fmt.Errorf("%s does not exist: start kman or kman serve to initialize it", path)
 		}
 		return Config{}, err
 	}
@@ -216,6 +229,9 @@ func loadConfig(path string, getenv func(string) string) (Config, error) {
 	}
 	if f := getenv(keyFileEnv); f != "" && c.KeySource == keySourceFile {
 		c.MasterKeyFile = f
+	}
+	if gs := getenv(geoipSourceEnv); gs != "" {
+		c.GeoIP.Source = gs
 	}
 	if err := c.check(); err != nil {
 		return Config{}, fmt.Errorf("%s: %w", path, err)
