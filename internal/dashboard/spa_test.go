@@ -18,23 +18,30 @@ func testOriginForSPA(t *testing.T) Origin {
 	return o
 }
 
-func TestSPADefaultToggleKeepsLegacyTempl(t *testing.T) {
+func TestSPAServedByDefaultWithNoLegacyToggle(t *testing.T) {
 	srv := New(testOriginForSPA(t), nil, Options{})
 	h := srv.Wrap(http.NotFoundHandler())
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, httptest.NewRequest("GET", "http://kman.localhost:8081/ui/login", nil))
-	if w.Code != http.StatusOK {
-		t.Fatalf("legacy /ui/login = %d, want 200", w.Code)
-	}
-	if !strings.Contains(w.Body.String(), "htmx-config") {
-		t.Fatalf("expected legacy templ page when ReactSPA=false, got:\n%s", w.Body.String())
+	for _, path := range []string{"/ui/", "/ui/login", "/ui/setup/tok_abc"} {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://kman.localhost:8081"+path, nil))
+		if w.Code != http.StatusOK && w.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET %s = %d, want 200 or 503", path, w.Code)
+		}
+		if strings.Contains(w.Body.String(), "htmx-config") {
+			t.Fatalf("GET %s unexpectedly served legacy templ page", path)
+		}
+		if got := w.Header().Get("Content-Security-Policy"); got != csp {
+			t.Errorf("GET %s CSP = %q, want %q", path, got, csp)
+		}
+		if isSPAAuthPath(path) && w.Header().Get("Clear-Site-Data") != `"cache", "storage"` {
+			t.Errorf("GET %s Clear-Site-Data = %q", path, w.Header().Get("Clear-Site-Data"))
+		}
 	}
 }
 
 func TestSPAPlaceholderWhenDistMissing(t *testing.T) {
 	srv := New(testOriginForSPA(t), nil, Options{
-		ReactSPA: true,
-		spaFS:    fstest.MapFS{".keep": {Data: nil}},
+		spaFS: fstest.MapFS{".keep": {Data: nil}},
 	})
 	h := srv.Wrap(http.NotFoundHandler())
 	w := httptest.NewRecorder()
@@ -70,8 +77,7 @@ func TestSPARoutingAssetsSecurityHeadersAndClearSiteData(t *testing.T) {
 		},
 	}
 	srv := New(testOriginForSPA(t), nil, Options{
-		ReactSPA: true,
-		spaFS:    fakeFS,
+		spaFS: fakeFS,
 	})
 	h := srv.Wrap(http.NotFoundHandler())
 
@@ -168,13 +174,16 @@ func TestSPARoutingAssetsSecurityHeadersAndClearSiteData(t *testing.T) {
 		t.Errorf("POST /ui/login = %d, want 405", wPost.Code)
 	}
 
-	// 7. Service worker self-unregistration still works.
-	wSW := httptest.NewRecorder()
-	rSW := httptest.NewRequest("GET", "http://kman.localhost:8081/sw.js", nil)
-	rSW.Header.Set("Service-Worker", "script")
-	h.ServeHTTP(wSW, rSW)
-	if wSW.Code != http.StatusOK || !strings.Contains(wSW.Body.String(), "registration.unregister") {
-		t.Errorf("service worker = %d %s", wSW.Code, wSW.Body.String())
+	// 7. Service worker self-unregistration works on every path of the listener.
+	for _, swPath := range []string{"/sw.js", "/ui/", "/ui/login", "/admin/v1/whoami", "/metrics", "/old.js"} {
+		wSW := httptest.NewRecorder()
+		rSW := httptest.NewRequest("GET", "http://kman.localhost:8081"+swPath, nil)
+		rSW.Header.Set("Service-Worker", "script")
+		h.ServeHTTP(wSW, rSW)
+		if wSW.Code != http.StatusOK || !strings.Contains(wSW.Body.String(), "registration.unregister") ||
+			!strings.Contains(wSW.Header().Get("Content-Type"), "javascript") {
+			t.Errorf("service worker %s = %d %s", swPath, wSW.Code, wSW.Body.String())
+		}
 	}
 }
 

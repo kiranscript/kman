@@ -214,8 +214,29 @@ func TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo(t *testing.T) {
 	run("key", "disable", "app-down")
 	run("settings", "set", "default_key_ttl_seconds=86400")
 
-	// The dashboard, signed in with a pasted admin token (secrets_dashboard_test.go).
-	dashboardPlanted := dashboardSecretSession(t, h, s, said, ci2)
+	// The dashboard UI API, signed in via browser setup and inspected across its read endpoints.
+	const plantedDashPassword = "planted-dash-password-Qx9Wm2Lp7Kr4"
+	setupURL, setupTok := waitSetupURL(t, s)
+	dashOrigin := setupURL.Scheme + "://" + setupURL.Host
+	dashClient := uiClientFor(s.admin)
+	dashCookie := uiCompleteSetup(t, dashClient, dashOrigin, setupTok, plantedDashPassword)
+	for _, p := range []string{"/ui/api/auth/status", "/ui/api/auth/sessions", "/ui/api/system/status",
+		"/ui/api/v1/keys", "/ui/api/v1/upstreams", "/ui/api/v1/admin-tokens", "/ui/api/v1/audit?limit=1000", "/ui/api/v1/events?limit=100"} {
+		resp, err := dashClient.Get(dashOrigin + p)
+		if err != nil {
+			t.Fatalf("GET %s: %v", p, err)
+		}
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d: %s", p, resp.StatusCode, b)
+		}
+		said.add("ui API "+p, headerText(resp.Header)+string(b))
+	}
+	dashboardPlanted := []planted{
+		{name: "dashboard password", secret: plantedDashPassword},
+		{name: "dashboard session cookie", secret: dashCookie.Value},
+	}
 
 	stopServer(t, s)
 	said.add("kman serve log", s.logs.String())

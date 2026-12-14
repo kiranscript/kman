@@ -1,87 +1,55 @@
 package e2e_test
 
 import (
-	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
 
-// browserJobRun is the pattern by which the dashboard-browser job selects the
-// tests of this package it runs with a browser.
-var browserJobRun = regexp.MustCompile(`-run '([^']+)' \./e2e`)
-
-// A test that drives a browser skips wherever none is named, which is
-// everywhere but the dashboard-browser job: one that job does not select never
-// runs, and shows as passed. So every test of this package that can reach for
-// the browser is selected there. (All of internal/dashboard runs in that job.)
-func TestEveryBrowserTestRunsInCI(t *testing.T) {
-	workflow, err := os.ReadFile("../.github/workflows/ci.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A Windows checkout ends its lines in CR LF.
-	_, job, found := strings.Cut(strings.ReplaceAll(string(workflow), "\r\n", "\n"), "\n  dashboard-browser:\n")
-	m := browserJobRun.FindStringSubmatch(job)
-	if !found || m == nil {
-		t.Fatal("the dashboard-browser job selects no test of ./e2e")
-	}
-	selected := regexp.MustCompile(m[1])
-
+// TestNoLegacyBrowserOrTemplTestsRemainInE2E verifies that legacy chromedp
+// browser tests are gone from ./e2e and Playwright runs in CI's dashboard-browser job.
+func TestNoLegacyBrowserOrTemplTestsRemainInE2E(t *testing.T) {
 	files, err := filepath.Glob("*_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// uses is, for each function of this package, the names it mentions.
-	uses := map[string]map[string]bool{}
+	fset := token.NewFileSet()
 	for _, file := range files {
-		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		parsed, err := parser.ParseFile(fset, file, nil, parser.ImportsOnly)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, decl := range parsed.Decls {
-			f, ok := decl.(*ast.FuncDecl)
-			if !ok || f.Body == nil {
-				continue
-			}
-			names := map[string]bool{}
-			ast.Inspect(f.Body, func(n ast.Node) bool {
-				if id, ok := n.(*ast.Ident); ok {
-					names[id.Name] = true
-				}
-				return true
-			})
-			if f.Recv == nil {
-				uses[f.Name.Name] = names
+		for _, imp := range parsed.Imports {
+			if strings.Contains(imp.Path.Value, "chromedp") || strings.Contains(imp.Path.Value, "a-h/templ") {
+				t.Errorf("%s still imports %s", file, imp.Path.Value)
 			}
 		}
 	}
-	// A function reaches the browser if it asks for it, or mentions one that does.
-	reaches := map[string]bool{"browserOrSkip": true, "browserNamed": true}
-	for grew := true; grew; {
-		grew = false
-		for name, names := range uses {
-			for other := range names {
-				if reaches[other] && !reaches[name] {
-					reaches[name], grew = true, true
-				}
-			}
-		}
+
+	workflow, err := os.ReadFile("../.github/workflows/ci.yml")
+	if err != nil {
+		t.Fatal(err)
 	}
-	found = false
-	for name := range uses {
-		if strings.HasPrefix(name, "Test") && name != "TestEveryBrowserTestRunsInCI" && reaches[name] {
-			found = true
-			if !selected.MatchString(name) {
-				t.Errorf("%s drives a browser, and the dashboard-browser job in ci.yml does not run it: name it TestDashboardBrowser…, or add it to the job's -run pattern", name)
-			}
-		}
+	norm := strings.ReplaceAll(string(workflow), "\r\n", "\n")
+	if strings.Contains(norm, "templ generate") {
+		t.Error(".github/workflows/ci.yml still runs templ generate")
 	}
+	_, job, found := strings.Cut(norm, "\n  dashboard-browser:\n")
 	if !found {
-		t.Error("no test was seen to drive a browser: this gate reads nothing")
+		t.Fatal(".github/workflows/ci.yml has no dashboard-browser job")
+	}
+	for _, line := range strings.Split(job, "\n") {
+		if strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "   ") && strings.TrimSpace(line) != "" && strings.HasSuffix(strings.TrimSpace(line), ":") {
+			job, _, _ = strings.Cut(job, "\n"+line)
+			break
+		}
+	}
+	for _, want := range []string{"npm --prefix web ci", "npm --prefix web run test:e2e"} {
+		if !strings.Contains(job, want) {
+			t.Errorf("dashboard-browser job in ci.yml lacks %q", want)
+		}
 	}
 }

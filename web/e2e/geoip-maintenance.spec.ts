@@ -421,7 +421,7 @@ test("external env key source displays read-only rekey guidance and disables onl
 
     let setupURL: string | null = null;
     proc = spawn(binPath, ["serve", "--config-dir", configDir, "--allow-debug"], {
-      env: { ...envWithKey, KMAN_REACT_DASHBOARD: "1" },
+      env: envWithKey,
       stdio: ["ignore", "pipe", "pipe"],
     });
 

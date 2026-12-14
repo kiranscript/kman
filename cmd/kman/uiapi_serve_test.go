@@ -199,8 +199,8 @@ func TestServeUIAPIWiringAuthStepUpStreamAndIsolation(t *testing.T) {
 	}
 }
 
-func TestServeReactDashboardToggleAndSetupToken(t *testing.T) {
-	s, _, _ := testSys(t, map[string]string{"KMAN_REACT_DASHBOARD": "1"})
+func TestServeSetupTokenAndSPAWithoutToggle(t *testing.T) {
+	s, _, _ := testSys(t, nil)
 	h := newRekeyHome(t, nil, nil)
 	cfgPath := filepath.Join(h.config, configFile)
 	raw, err := os.ReadFile(cfgPath)

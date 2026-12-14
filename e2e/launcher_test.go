@@ -60,13 +60,18 @@ func stopProcess(t *testing.T, cmd *exec.Cmd, exited <-chan struct{}, exitErr *e
 	}
 }
 
+func freeTwoPorts(t *testing.T) (int, int) {
+	t.Helper()
+	return freePort(t), freePort(t)
+}
+
 func TestBinaryPlainKmanFreshAutoInitAndAlreadyRunning(t *testing.T) {
 	t.Parallel()
 	notInContainer(t)
 
-	adminPort := freePort(t)
+	proxyPort, adminPort := freeTwoPorts(t)
 	h := newHome(t).with(
-		"KMAN_PROXY_LISTEN=127.0.0.1:0",
+		fmt.Sprintf("KMAN_PROXY_LISTEN=127.0.0.1:%d", proxyPort),
 		fmt.Sprintf("KMAN_ADMIN_LISTEN=127.0.0.1:%d", adminPort),
 	)
 
@@ -192,13 +197,13 @@ func TestBinaryServeAutoInitEnvAndV031Upgrade(t *testing.T) {
 	t.Parallel()
 
 	t.Run("serve auto-init from KMAN_MASTER_KEY", func(t *testing.T) {
-		adminPort := freePort(t)
+		proxyPort, adminPort := freeTwoPorts(t)
 		keyHome := newHome(t)
 		masterKeyOut, _ := keyHome.mustRun(t, "keygen")
 		masterKey := strings.TrimSpace(masterKeyOut)
 		h := newHome(t).with(
 			"KMAN_MASTER_KEY="+masterKey,
-			"KMAN_PROXY_LISTEN=127.0.0.1:0",
+			fmt.Sprintf("KMAN_PROXY_LISTEN=127.0.0.1:%d", proxyPort),
 			fmt.Sprintf("KMAN_ADMIN_LISTEN=127.0.0.1:%d", adminPort),
 		)
 		s := h.serve(t)
@@ -259,14 +264,14 @@ func TestBinaryServeAutoInitEnvAndV031Upgrade(t *testing.T) {
 		if err := os.WriteFile(keyPath, rawKey, 0o600); err != nil {
 			t.Fatal(err)
 		}
-		adminPort := freePort(t)
-		cfgYAML := fmt.Sprintf("data_dir: %s\nkey_source: file\nmaster_key_file: %s\nproxy_listen: 127.0.0.1:0\nadmin_listen: 127.0.0.1:%d\n",
-			dataDir, keyPath, adminPort)
+		proxyPort, adminPort := freeTwoPorts(t)
+		cfgYAML := fmt.Sprintf("data_dir: %s\nkey_source: file\nmaster_key_file: %s\nproxy_listen: 127.0.0.1:%d\nadmin_listen: 127.0.0.1:%d\n",
+			dataDir, keyPath, proxyPort, adminPort)
 		if err := os.WriteFile(filepath.Join(cfgDir, "kman.yaml"), []byte(cfgYAML), 0o600); err != nil {
 			t.Fatal(err)
 		}
 
-		s := h.with("KMAN_REACT_DASHBOARD=1").serve(t)
+		s := h.serve(t)
 		defer stopServer(t, s)
 
 		m := regexp.MustCompile(`url=(http://kman\.localhost:\d+/ui/setup/\S+)`).FindStringSubmatch(s.logs.String())
@@ -307,11 +312,10 @@ func TestBinaryResetPasswordConcurrentAndStopped(t *testing.T) {
 	t.Parallel()
 	notInContainer(t)
 
-	adminPort := freePort(t)
+	proxyPort, adminPort := freeTwoPorts(t)
 	h := newHome(t).with(
-		"KMAN_PROXY_LISTEN=127.0.0.1:0",
+		fmt.Sprintf("KMAN_PROXY_LISTEN=127.0.0.1:%d", proxyPort),
 		fmt.Sprintf("KMAN_ADMIN_LISTEN=127.0.0.1:%d", adminPort),
-		"KMAN_REACT_DASHBOARD=1",
 	)
 	h.mustRun(t, "init")
 	s := h.serve(t)

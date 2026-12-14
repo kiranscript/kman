@@ -19,8 +19,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/chromedp/chromedp"
 )
 
 // demo is a running kman demo.
@@ -246,89 +244,6 @@ func demoHTTPTestAuthAndIncidents(t *testing.T, link *url.URL) {
 	incResp.Body.Close()
 	if incResp.StatusCode != http.StatusOK {
 		t.Fatalf("GET demo /ui/api/v1/incidents = %d: %s", incResp.StatusCode, incRaw)
-	}
-}
-
-// From the demo's link, the React SPA logs straight into demo mode, shows the
-// demo banner and the decoy incident, and lets the operator resolve it before
-// stopping cleanly with nothing left behind.
-func TestDashboardBrowserDemoLeakIsAnswered(t *testing.T) {
-	browserOrSkip(t)
-	if runtime.GOOS != "linux" {
-		t.Skip("the demo is stopped by an interrupt")
-	}
-	h := newHome(t)
-	d := startDemo(t, h)
-	if _, err := os.Stat(d.dir); err != nil {
-		t.Fatal(err)
-	}
-
-	client, origin := demoHTTPClient(t, d.link)
-	probeResp, err := client.Get(origin + "/ui/")
-	if err != nil {
-		t.Fatalf("GET %s/ui/: %v", origin, err)
-	}
-	probeBody, _ := io.ReadAll(probeResp.Body)
-	probeResp.Body.Close()
-	if probeResp.StatusCode == http.StatusServiceUnavailable && strings.Contains(string(probeBody), "Dashboard assets are not built") {
-		_ = d.interrupt(t)
-		t.Skip("React SPA assets are not built in this binary; full browser demo is verified by web/e2e/demo.spec.ts")
-	}
-
-	ctx := dashboardBrowserFor(t, 90*time.Second)
-	browserRun(t, ctx,
-		chromedp.Navigate(d.link.String()),
-		chromedp.WaitVisible(chromedp.CSS(`[data-testid="demo-banner"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`[data-testid="overview-open-incidents"]`)),
-	)
-	if banner := browserResult(t, ctx, chromedp.Text(chromedp.CSS(`[data-testid="demo-banner"]`))); !strings.Contains(banner, "DEMO") {
-		t.Errorf("the banner says %q", banner)
-	}
-	screenshot(t, ctx, "demo-first-screen")
-
-	// Open the decoy-env incident directly and answer it: acknowledge, then resolve.
-	if !browserResult(t, ctx, chromedp.Evaluate[bool](`(() => { const a = [...document.querySelectorAll('[data-testid="overview-open-incidents"] a')].find(el => el.textContent.includes('decoy-env')); if (!a) return false; a.click(); return true; })()`)) {
-		t.Fatal("decoy-env link not found in overview open incidents")
-	}
-	browserRun(t, ctx,
-		chromedp.WaitVisible(chromedp.CSS(`[data-testid="incident-action-acknowledge"]`)),
-		chromedp.Click(chromedp.CSS(`[data-testid="incident-action-acknowledge"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`[data-testid="confirm-acknowledge-dialog"] button[type="submit"]:not([disabled])`)),
-		chromedp.Click(chromedp.CSS(`[data-testid="confirm-acknowledge-dialog"] button[type="submit"]`)),
-		chromedp.WaitNotPresent(chromedp.CSS(`[data-testid="confirm-acknowledge-dialog"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`[data-testid="incident-action-resolve"]`)),
-		chromedp.Click(chromedp.CSS(`[data-testid="incident-action-resolve"]`)),
-		chromedp.WaitVisible(chromedp.CSS(`[data-testid="confirm-resolve-dialog"] button[type="submit"]:not([disabled])`)),
-		chromedp.Click(chromedp.CSS(`[data-testid="confirm-resolve-dialog"] button[type="submit"]`)),
-		chromedp.WaitNotPresent(chromedp.CSS(`[data-testid="confirm-resolve-dialog"]`)),
-	)
-	screenshot(t, ctx, "demo-canary-answered")
-	out, _, code := h.run(t, "incidents", "--json", "--config-dir", d.dir)
-	if code != 0 || !regexp.MustCompile(`(?s)decoy-env.*?"state":\s*"resolved"|"state":\s*"resolved".*?decoy-env`).MatchString(out) {
-		t.Errorf("the decoy's incident is not resolved (exit %d):\n%s", code, out)
-	}
-
-	if err := d.interrupt(t); err != nil {
-		t.Errorf("kman demo ended with %v", err)
-	}
-	if _, err := os.Stat(d.dir); !os.IsNotExist(err) {
-		t.Errorf("the demo's install is still at %s", d.dir)
-	}
-}
-
-// screenshot saves what the browser shows when KMAN_SCREENSHOTS names a directory.
-func screenshot(t *testing.T, ctx context.Context, name string) {
-	t.Helper()
-	dir := os.Getenv("KMAN_SCREENSHOTS")
-	if dir == "" {
-		return
-	}
-	shot := browserResult(t, ctx, chromedp.FullScreenshot(100))
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, name+".png"), shot, 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 

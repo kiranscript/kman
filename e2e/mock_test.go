@@ -344,39 +344,3 @@ type period struct {
 	UnmeteredRequests int64  `json:"unmetered_requests"`
 	CapMicro          int64  `json:"cap_micro"`
 }
-
-// incidentShown and openIncidents are preserved for unmigrated legacy dashboard tests until #267.
-type incidentShown struct {
-	ID             int64
-	State          string
-	Severity       string
-	Resolution     string
-	DetectionCount int64 `json:"detection_count"`
-	Rules          []string
-}
-
-func (h *home) openIncidents(t *testing.T) []incidentShown {
-	t.Helper()
-	out, _ := h.mustRun(t, "incidents", "--open", "--json")
-	var list struct{ Incidents []incidentShown }
-	if err := json.Unmarshal([]byte(out), &list); err != nil {
-		t.Fatalf("incidents --json printed %q: %v", out, err)
-	}
-	return list.Incidents
-}
-
-// addWebhook is preserved for unmigrated legacy dashboard tests until #267.
-func (h *home) addWebhook(t *testing.T, name string, k *sink) string {
-	t.Helper()
-	out, stderr, code := h.runWithInput(t, k.srv.URL+"/in/TOKEN-"+name+"\n", "channel", "add", name, "--kind", "webhook", "--min-severity", "low", "--json")
-	if code != 0 {
-		t.Fatalf("channel add exited %d:\n%s%s", code, out, stderr)
-	}
-	var created struct {
-		SigningSecret string `json:"signing_secret"`
-	}
-	if err := json.Unmarshal([]byte(out), &created); err != nil || created.SigningSecret == "" {
-		t.Fatalf("channel add --json printed %q: %v", out, err)
-	}
-	return created.SigningSecret
-}

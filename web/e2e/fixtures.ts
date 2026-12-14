@@ -177,10 +177,7 @@ export class KmanInstance {
       this.binPath,
       ["serve", "--config-dir", this.configDir, "--allow-debug"],
       {
-        env: {
-          ...cleanEnv(),
-          KMAN_REACT_DASHBOARD: "1",
-        },
+        env: cleanEnv(),
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
