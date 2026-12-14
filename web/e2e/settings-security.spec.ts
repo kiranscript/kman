@@ -130,12 +130,8 @@ test("step-up admin tokens lifecycle: create show-once, rotate show-once, revoke
   await page.goto(`${kman.dashboardURL}/ui/settings/tokens`);
   await expect(page.getByRole("heading", { name: /create admin token/i })).toBeVisible();
 
-  const ownerRow = page.getByTestId("admin-token-row-owner");
-  await expect(ownerRow).toContainText("Live");
-  await expect(ownerRow.getByRole("button", { name: /revoke/i })).toBeDisabled();
-
-  // Create new token behind step-up confirmation.
-  await page.getByLabel(/token name/i).fill("ci-deploy");
+  // Create initial "owner" token behind step-up confirmation.
+  await page.getByLabel(/token name/i).fill("owner");
   await page.getByRole("button", { name: /create admin token/i }).click();
 
   const stepUpOverlay = page.getByTestId("step-up-overlay");
@@ -143,6 +139,23 @@ test("step-up admin tokens lifecycle: create show-once, rotate show-once, revoke
   await stepUpOverlay.getByLabel(/current password/i).fill(TEST_PASSWORD);
   await stepUpOverlay.getByRole("button", { name: /confirm and continue/i }).click();
   await expect(stepUpOverlay).toBeHidden();
+
+  const ownerModal = page.getByTestId("show-once-secret-modal");
+  await expect(ownerModal).toBeVisible();
+  const ownerSecret =
+    (await page.getByTestId("show-once-secret-value").textContent())?.trim() ?? "";
+  expect(ownerSecret).toMatch(/^kma_/);
+  await ownerModal.getByRole("button", { name: /done/i }).click();
+  await expect(ownerModal).toBeHidden();
+  expect(await whoamiStatus(kman, ownerSecret)).toEqual({ status: 200, actor: "owner" });
+
+  const ownerRow = page.getByTestId("admin-token-row-owner");
+  await expect(ownerRow).toContainText("Live");
+  await expect(ownerRow.getByRole("button", { name: /revoke/i })).toBeDisabled();
+
+  // Create second token within the active step-up window -> show-once modal.
+  await page.getByLabel(/token name/i).fill("ci-deploy");
+  await page.getByRole("button", { name: /create admin token/i }).click();
 
   const createModal = page.getByTestId("show-once-secret-modal");
   await expect(createModal).toBeVisible();

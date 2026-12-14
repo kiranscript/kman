@@ -81,7 +81,7 @@ type Config struct {
 
 	// Retention is "default" (or absent): events 30 days, hourly usage 400 days,
 	// delivered alerts 30 days after delivery, as SPEC §14 says. "keep_everything"
-	// turns pruning off; kman prune --before still works.
+	// turns pruning off.
 	Retention string `yaml:"retention,omitempty"`
 	// UpdateCheck, when true, makes kman ask the GitHub releases API once a day
 	// whether a newer release exists. It is off by default and is the only way kman
@@ -217,7 +217,7 @@ func loadConfig(path string, getenv func(string) string) (Config, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return Config{}, fmt.Errorf("%s does not exist: run kman init first", path)
+			return Config{}, fmt.Errorf("%s does not exist: start kman or kman serve to initialize it", path)
 		}
 		return Config{}, err
 	}

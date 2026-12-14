@@ -76,10 +76,10 @@ func (u *demoUpstream) Close() { u.srv.Close() }
 
 // demoRun is what the story is told with.
 type demoRun struct {
-	dir, token string
-	clock      *demoClock
-	mock       *demoUpstream
-	run        running
+	dir   string
+	clock *demoClock
+	mock  *demoUpstream
+	run   running
 }
 
 // A call is one request an app, or a thief, makes through the proxy.

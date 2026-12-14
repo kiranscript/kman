@@ -1,103 +1,88 @@
 # Quickstart
 
-From nothing to a working, metered virtual key, in about five minutes. You need Linux or macOS, a terminal, and an API key from OpenAI. (Windows, Docker, packages and other providers: see [install](operator-guide/install.md) and [SDKs](sdks.md).)
+From nothing to a working, metered virtual key, in about two minutes. You need Linux, macOS, or Windows, a browser, and an API key from OpenAI. (Docker, packages, systemd/launchd/Windows services, and other providers: see [install](operator-guide/install.md) and [SDKs](sdks.md).)
 
-kman holds your real API key. Your apps get a **virtual key** instead: one you can cap, watch and kill without touching the real one.
+kman holds your real API key. Your apps get a **virtual key** instead: one you can cap, watch, and kill without touching the real one.
 
 ## Set up
 
-Run these in order. `kman serve` stays in the foreground, so open a second terminal for the lines after it.
+On Linux or macOS, run:
 
 <!-- quickstart:begin -->
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/kiranscript/kman/main/install.sh | sh
-kman init
-kman serve
-kman upstream add openai --preset openai
-kman key create my-app --upstream openai
-export OPENAI_BASE_URL=http://127.0.0.1:8080/v1
+kman
 ```
 
 <!-- quickstart:end -->
 
-What each line does:
+On Windows (PowerShell):
 
-1. **`install.sh`** downloads the latest release for your machine, checks its SHA-256, and verifies its signature if `cosign` or `gh` is installed. It installs `kman` to `/usr/local/bin` if you can write there, otherwise to `~/.local/bin`, and tells you if that is not on your `PATH`. Without `cosign` or `gh` it warns that the signature was not checked and carries on; read [Verify a kman release](verify.md) to check it yourself.
-2. **`kman init`** asks nothing. It writes `kman.yaml` and a master key (`0600`) to `~/.config/kman/`, creates the data directory `~/.local/share/kman/`, and prints the **owner admin token** once. It also saves that token to `~/.config/kman/credentials.json` (`0600`), so the commands on this machine can use it. **Back up `master.key` apart from the data directory**: without it nothing in the data directory can be decrypted.
-3. **`kman serve`** starts kman. The proxy listens on `127.0.0.1:8080` and the admin API on `127.0.0.1:8081`, and both stay on your machine.
-4. **`kman upstream add openai --preset openai`** adds OpenAI as an upstream, and asks for your real OpenAI API key. Type or paste it; nothing is echoed. kman seals it under the master key and never shows it again.
-5. **`kman key create my-app --upstream openai`** makes a virtual key for an app. It prints the key once, with ready-made `export OPENAI_API_KEY=kmn_…` and `export OPENAI_BASE_URL=…` lines. **Copy them now**: kman stores only a hash and cannot show it again. The key expires in 90 days by default (`--ttl` changes that).
-6. **Paste the two `export` lines** from the previous step. `OPENAI_BASE_URL` points the OpenAI SDK at kman; if your app runs on another machine, use the address it reaches kman at in place of `127.0.0.1`. Any code that uses the official OpenAI SDKs now talks to kman, with the virtual key in place of the real one and no other change. [SDKs](sdks.md) has snippets for curl, Python and Node, and for Anthropic.
-
-**Rather click than type?** After `kman serve`, run `kman` and do steps 4 and 5 in the [dashboard](operator-guide/dashboard.md) it opens.
-
-Plain `kman`, with no arguments, says where the install stands and names the next step at every stage, with the terminal's command for it underneath. At a terminal it then opens the dashboard on that step (`kman --no-open` does not). An open incident comes first: it names the most severe one and opens it (`kman dashboard --next /ui/incidents/N`, or `kman incident show N` when this server serves no dashboard). After the last step it says `kman is ready`, and that no alert channel exists yet.
-
-## Get told
-
-kman records a leak, but with no [alert channel](operator-guide/alerts.md) it **tells nobody**. Add one now. For Slack, [make an incoming webhook](https://api.slack.com/messaging/webhooks) and paste its address when asked:
-
-<!-- quickstart-told:begin -->
-
-```sh
-kman channel add ops --kind slack
-kman channel test ops
+```powershell
+irm https://raw.githubusercontent.com/kiranscript/kman/main/install.ps1 | iex
+kman
 ```
 
-<!-- quickstart-told:end -->
+What each line does:
 
-The address is a secret: it is not echoed, kman seals it, and nothing shows it again. `channel test` sends one test alert, so you know it arrives. No Slack? `--kind webhook` posts signed JSON to any `https` address of yours, which can pass it on. The same can be done in the dashboard, under **Needs attention → Alert channels**.
+1. **The installer** downloads the latest release for your machine, checks its SHA-256, and verifies its signature when `cosign` or `gh` is available (`install.ps1` also unblocks the binary and adds it to your user `PATH`). On Linux/macOS, `install.sh` installs to `/usr/local/bin` if writable or `~/.local/bin` otherwise. Without `cosign` or `gh`, it warns that the signature was not checked and continues; see [Verify a kman release](verify.md).
+2. **`kman`** auto-initializes a fresh install (`kman.yaml`, a `master.key` sealed `0600` outside the data directory, and the SQLite store), starts the proxy on `127.0.0.1:8080` and the dashboard on `127.0.0.1:8081`, and opens your browser to the **onboarding wizard** using a one-time setup link (`kman --no-open` prints the URL instead of opening a browser).
+   - **Back up `master.key` apart from the data directory** (`~/.config/kman/master.key` on Linux, `~/Library/Application Support/kman/master.key` on macOS, `%APPDATA%\kman\master.key` on Windows): without it nothing in the data directory can be decrypted.
+   - Running `kman` again while the server is already running opens the running dashboard instead of failing on a port conflict. To run kman continuously in the background, register it with `kman service install` or run headless `kman serve`.
+
+## Guided browser onboarding
+
+The one-time setup link opens a four-step wizard in the [dashboard](operator-guide/dashboard.md):
+
+1. **Set operator password.** Stored as an Argon2id hash; dashboard sessions persist across restarts and high-risk actions ask for step-up password confirmation. If you ever forget it on the host, run `kman reset-password`.
+2. **Connect first upstream & credential.** Choose **OpenAI** (or another preset) and paste your real API key. kman seals it under `master.key` and never reveals it again.
+3. **Create first virtual key.** Name it (for example `my-app`) and copy the generated `OPENAI_BASE_URL` and `OPENAI_API_KEY` snippet. **Copy the `kmn_…` key now**: kman stores only a hash and cannot display it again. New keys expire in 90 days by default.
+4. **Get told (optional).** Add a Slack incoming webhook or signed `https` webhook under [alert channels](operator-guide/alerts.md) and send a test alert so kman notifies you when a leak or budget threshold fires.
 
 ## Use it
 
+Export the two variables the wizard printed (see [SDKs](sdks.md) for Python, Node, and Anthropic):
+
 ```sh
+export OPENAI_BASE_URL=http://127.0.0.1:8080/v1
+export OPENAI_API_KEY=kmn_...
 curl http://127.0.0.1:8080/v1/chat/completions \
   -H "Authorization: Bearer $OPENAI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Say hello"}]}'
 ```
 
-kman checks the key, forwards the request to OpenAI with your real key, and passes the answer back as it arrives, streams included. It reads the response's usage as it passes and charges it to the virtual key.
+kman checks the virtual key, forwards the request to OpenAI with your real key, streams the response, and prices usage as it arrives.
 
-## See it
+## Try it first without a real key
 
-The [dashboard](operator-guide/dashboard.md) is kman's web interface. These open it:
+```sh
+kman demo
+```
 
-- **`kman dashboard`** opens your install's dashboard in your browser, signed in by a link that works once. Plain `kman` at a terminal does too, after saying where the install stands.
-- **`kman demo`** runs a throwaway install with a mock upstream and fake data, a week of traffic already behind it and a leaked key to answer, and opens its dashboard. It is for seeing a leak found and answered before you trust kman with a real key. It touches nothing of your install, and stopping it with Ctrl+C deletes it.
+`kman demo` starts an isolated throwaway install with a mock upstream, a week of synthetic traffic, and a leaked key incident to investigate, and opens its dashboard. Stopping it (`Ctrl+C`) deletes the temporary data and touches nothing in your real install.
 
 ## Cap it, watch it, kill it
 
-<!-- quickstart-next:begin -->
+Open the key page in the dashboard to:
 
-```sh
-kman key update my-app --policy '{"daily_cap_micro":5000000}'
-kman key show my-app
-kman key revoke my-app
-```
-
-<!-- quickstart-next:end -->
-
-- The first line caps the key at $5 a day. Caps are in microdollars (a millionth of a dollar). A request that would take the key over its cap is refused with `spend_cap_reached`; a key goes over by at most one request's reservation. Periods begin at 00:00 UTC, set by the `spend_timezone` setting.
-- `kman key show` prints the key's status, policy, expiry, and what it has spent today and this month.
-- `kman key revoke` kills the key, and it takes effect at the key's next request, with no restart. A revoked key is final: to replace one, create a new key and give it to the app, then revoke the old one. `kman key disable` and `kman key enable` pause and resume a key instead.
-
-More on keys, caps, allowlists and rate limits is in [Policy](policy.md).
+- Set a **daily or monthly spend cap**, allowed models, path rules, address locks, and rate limits with live **Policy Preview** against recent traffic — see [Policy](policy.md).
+- Inspect spend today/this month, callers, known places, and live request events.
+- **Disable**, **rotate**, or **revoke** a key with one click (taking effect on the very next request, with no restart).
+- For scripts and CI automation, create an admin token under **Settings → Admin tokens** and call the [admin API](admin-api/README.md) (`Bearer kma_…`).
 
 ## Something wrong?
 
 | You see | It means |
 |---|---|
-| `kman is not running` | `kman serve` is not running. Start it in another terminal. |
-| `kman: command not found` | `install.sh` told you where it put `kman`; add that directory to your `PATH`. |
-| `invalid_key` (401) | The app is not sending the virtual key `kman key create` printed, or the key is mistyped. The message says if no key arrived, or if it was not a kman key at all: often the provider's own key, left in `OPENAI_API_KEY` when only the base URL was changed. |
-| `upstream_unavailable` (502) | kman could not reach the upstream. Check the machine's network. |
-| An error from OpenAI itself | The real key you entered is wrong. Replace it with `kman credential update openai`. |
+| `kman: command not found` | The installer told you where it put `kman`; add that directory to your `PATH` or open a new shell. |
+| Browser setup link expired | Restart the unconfigured server or complete setup via the current link printed on stdout / in server logs. |
+| `invalid_key` (401) | Your app is not sending the `kmn_…` virtual key created in onboarding, or left the provider's raw key in `OPENAI_API_KEY` after switching `OPENAI_BASE_URL`. |
+| `upstream_unavailable` (502) | kman could not reach the upstream. Check network connectivity. |
+| An error from OpenAI itself | Your real provider credential is invalid or revoked; replace it on the **Credentials** page in the dashboard. |
 
 ## Where next
 
-- [Install](operator-guide/install.md) for other platforms and package managers.
-- [Key sources](operator-guide/key-sources.md), [systemd](operator-guide/systemd.md) and [Docker](operator-guide/docker.md) for a real deployment, and [TLS behind a reverse proxy](operator-guide/tls.md).
-- [What the first milestone left out](v0.1.0-scope.md), as it stood before detection landed.
-- [CLI reference](cli.md) and [admin API reference](admin-api/README.md).
+- [Install](operator-guide/install.md) for Homebrew, `.deb`/`.rpm`, Scoop, winget, and Docker.
+- [The dashboard](operator-guide/dashboard.md) for SSH tunnels, TLS proxies, sessions, and step-up confirmation.

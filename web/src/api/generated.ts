@@ -264,23 +264,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/admin/v1/dashboard/login-links": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mint a single-use dashboard sign-in link, valid for 60 seconds; audited */
-        post: operations["createDashboardLoginLink"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/admin/v1/events": {
         parameters: {
             query?: never;
@@ -1147,10 +1130,6 @@ export interface components {
             /** @description The variable the snippet sets, such as OPENAI_API_KEY (the default). A thief finds a key by the name it is under. */
             var?: string;
         };
-        CreateDashboardLoginLinkRequest: {
-            /** @description A return path under /ui/. An invalid path returns to /ui/. */
-            next?: string;
-        };
         CreateKeyRequest: {
             /** @description The credential's name or id. Needed when the upstream has more than one. */
             credential?: string;
@@ -1221,12 +1200,6 @@ export interface components {
             name?: string;
             /** @description A new secret, which overwrites the old one. The credential keeps its id, so virtual keys on it are not touched. */
             secret?: string;
-        };
-        DashboardLoginLink: {
-            /** @description The dashboard listener port, for an SSH tunnel. */
-            listen_port: string;
-            /** @description A single-use sign-in URL, valid for 60 seconds. Keep it secret. */
-            url: string;
         };
         Error: {
             /** @enum {string} */
@@ -2339,7 +2312,7 @@ export interface components {
         Whoami: {
             /** @description The name of the admin token the request was made with. */
             actor: string;
-            /** @description This server also serves the dashboard, so kman dashboard can sign in to it. */
+            /** @description This server also serves the embedded web dashboard. */
             dashboard_served?: boolean;
         };
     };
@@ -2989,39 +2962,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CompromisedCredential"];
-                };
-            };
-            /** @description An error */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    createDashboardLoginLink: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateDashboardLoginLinkRequest"];
-            };
-        };
-        responses: {
-            /** @description Created */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["DashboardLoginLink"];
                 };
             };
             /** @description An error */

@@ -13,16 +13,12 @@ import (
 	"github.com/kiranscript/kman/internal/events"
 	"github.com/kiranscript/kman/internal/registry"
 	"github.com/kiranscript/kman/internal/store"
-	"github.com/kiranscript/kman/internal/token"
 	"github.com/kiranscript/kman/internal/vault"
 )
 
-// API is every command of the admin API. *Service implements it in process;
-// the CLI's client implements it over /admin/v1. Each method reads its
-// caller from ctx.
+// API is every command of the admin API. *Service implements it in process.
+// Each method reads its caller from ctx.
 type API interface {
-	CreateDashboardLoginLink(ctx context.Context, req CreateDashboardLoginLinkRequest) (DashboardLoginLink, error)
-
 	Whoami(ctx context.Context) (Whoami, error)
 
 	CreateAdminToken(ctx context.Context, req CreateAdminTokenRequest) (CreatedAdminToken, error)
@@ -234,7 +230,6 @@ type Service struct {
 	vaultOpts       vault.Options
 	geoipMu         sync.Mutex
 	unpriced        unpricedCache
-	dashboard       dashboardCredentials
 	argon2          Argon2Params
 	loginLimiter    *loginBackoff
 	browserHub      *browserSessionHub
@@ -274,8 +269,6 @@ func New(opts Options) *Service {
 	s.keySourceType = opts.KeySourceType
 	s.masterKeyFile = opts.MasterKeyFile
 	s.vaultOpts = opts.VaultOptions
-	s.dashboard.links = make(map[token.Hash]dashboardCredential)
-	s.dashboard.sessions = make(map[token.Hash]dashboardCredential)
 	if s.rand == nil {
 		s.rand = rand.Reader
 	}

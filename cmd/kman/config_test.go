@@ -106,10 +106,10 @@ func TestTheKeyFileVariableOverridesTheFileSourcesKeyFile(t *testing.T) {
 	}
 }
 
-func TestAMissingConfigNamesInit(t *testing.T) {
+func TestAMissingConfigNamesServe(t *testing.T) {
 	_, err := loadConfig(filepath.Join(t.TempDir(), configFile), noEnv)
-	if err == nil || !strings.Contains(err.Error(), "kman init") {
-		t.Fatalf("loadConfig of a missing file = %v, want it to name kman init", err)
+	if err == nil || !strings.Contains(err.Error(), "kman serve") {
+		t.Fatalf("loadConfig of a missing file = %v, want it to name kman serve", err)
 	}
 }
 

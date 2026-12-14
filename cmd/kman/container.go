@@ -17,13 +17,13 @@ func inContainer(getenv func(string) string) bool {
 	return false
 }
 
-// dockerSteps is what init prints when it refuses to run in a container
+// dockerSteps is what auto-init prints when it refuses to run in a container
 // that has no key source.
 const dockerSteps = `In a container the data directory is the volume, so the master key has to come from outside it:
 
   1. docker run --rm ghcr.io/kiranscript/kman keygen > master.key
   2. Mount master.key as a secret and set KMAN_MASTER_KEY_FILE to where it is mounted
      (the Compose example does both).
-  3. docker compose run --rm kman init     (the admin token goes to your terminal, not the logs)
-  4. docker compose up -d
+  3. docker compose up -d
+  4. Check docker compose logs kman for the first-run dashboard setup URL.
 `

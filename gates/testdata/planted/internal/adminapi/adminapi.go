@@ -1,5 +1,5 @@
-// Package cli is planted: a transport that imports store.
-package cli
+// Package adminapi is planted: a transport that imports store.
+package adminapi
 
 import (
 	_ "github.com/kiranscript/kman/internal/admin"

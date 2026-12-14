@@ -1,5 +1,6 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -45,12 +46,12 @@ export class KmanInstance {
   readonly proxyURL: string;
   readonly adminURL: string;
   readonly dashboardURL: string;
-  readonly ownerToken: string;
 
   private proc: ChildProcess | null = null;
   private logLines: string[] = [];
   private currentSetupURL: string | null = null;
   private currentSetupToken: string | null = null;
+  private mintedOwnerToken = "";
 
   private constructor(opts: {
     binPath: string;
@@ -59,7 +60,6 @@ export class KmanInstance {
     dataDir: string;
     proxyPort: number;
     adminPort: number;
-    ownerToken: string;
   }) {
     this.binPath = opts.binPath;
     this.rootDir = opts.rootDir;
@@ -70,7 +70,6 @@ export class KmanInstance {
     this.proxyURL = `http://127.0.0.1:${opts.proxyPort}`;
     this.adminURL = `http://127.0.0.1:${opts.adminPort}`;
     this.dashboardURL = `http://kman.localhost:${opts.adminPort}`;
-    this.ownerToken = opts.ownerToken;
   }
 
   static async start(): Promise<KmanInstance> {
@@ -85,31 +84,13 @@ export class KmanInstance {
     const proxyPort = await getFreePort();
     const adminPort = await getFreePort();
 
-    const initOut = execFileSync(
-      binPath,
-      [
-        "init",
-        "--config-dir",
-        configDir,
-        "--data-dir",
-        dataDir,
-        "--proxy-listen",
-        `127.0.0.1:${proxyPort}`,
-        "--admin-listen",
-        `127.0.0.1:${adminPort}`,
-        "--allow-debug",
-        "--no-save-token",
-      ],
-      {
-        encoding: "utf8",
-        env: cleanEnv(),
-      },
-    );
-
-    const tokenMatch = initOut.match(/The owner admin token, shown only this once:\s+(\S+)/);
-    if (!tokenMatch) {
-      throw new Error(`Could not parse owner admin token from kman init output:\n${initOut}`);
-    }
+    fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+    const masterKeyPath = path.join(configDir, "master.key");
+    const masterKey = execFileSync(binPath, ["keygen"], {
+      encoding: "utf8",
+      env: cleanEnv(),
+    });
+    fs.writeFileSync(masterKeyPath, masterKey, { mode: 0o600 });
 
     const instance = new KmanInstance({
       binPath,
@@ -118,11 +99,105 @@ export class KmanInstance {
       dataDir,
       proxyPort,
       adminPort,
-      ownerToken: tokenMatch[1]!,
     });
 
-    await instance.spawnServe();
+    await instance.spawnServe({
+      KMAN_MASTER_KEY_FILE: masterKeyPath,
+      KMAN_DATA_DIR: dataDir,
+      KMAN_PROXY_LISTEN: `127.0.0.1:${proxyPort}`,
+      KMAN_ADMIN_LISTEN: `127.0.0.1:${adminPort}`,
+    });
     return instance;
+  }
+
+  get ownerToken(): string {
+    if (!this.mintedOwnerToken) {
+      throw new Error("KmanInstance.mintOwnerToken(password) must be called before reading ownerToken");
+    }
+    return this.mintedOwnerToken;
+  }
+
+  async mintOwnerToken(password: string, name = "owner"): Promise<string> {
+    if (this.mintedOwnerToken) {
+      return this.mintedOwnerToken;
+    }
+    const login = await this.uiRequest<{ ok?: boolean }>("POST", "/ui/api/auth/login", { password });
+    if (login.status !== 200 || !login.cookie) {
+      throw new Error(`mintOwnerToken login failed (${login.status}): ${login.raw}`);
+    }
+    try {
+      const stepUp = await this.uiRequest("POST", "/ui/api/auth/step-up", { password }, login.cookie);
+      if (stepUp.status !== 200) {
+        throw new Error(`mintOwnerToken step-up failed (${stepUp.status}): ${stepUp.raw}`);
+      }
+      const created = await this.uiRequest<{ secret?: string }>(
+        "POST",
+        "/ui/api/v1/admin-tokens",
+        { name },
+        login.cookie,
+      );
+      if (created.status !== 201 || !created.data?.secret) {
+        throw new Error(`mintOwnerToken create token failed (${created.status}): ${created.raw}`);
+      }
+      this.mintedOwnerToken = created.data.secret;
+      return this.mintedOwnerToken;
+    } finally {
+      await this.uiRequest("POST", "/ui/api/auth/logout", undefined, login.cookie).catch(() => {});
+    }
+  }
+
+  private uiRequest<T = unknown>(
+    method: string,
+    reqPath: string,
+    body?: unknown,
+    cookie?: string,
+  ): Promise<{ status: number; data: T; raw: string; cookie?: string }> {
+    return new Promise((resolve, reject) => {
+      const payload = body !== undefined ? JSON.stringify(body) : undefined;
+      const req = http.request(
+        {
+          host: "127.0.0.1",
+          port: this.adminPort,
+          method,
+          path: reqPath,
+          headers: {
+            Host: `kman.localhost:${this.adminPort}`,
+            Origin: this.dashboardURL,
+            "Sec-Fetch-Site": "same-origin",
+            ...(cookie ? { Cookie: cookie } : {}),
+            ...(payload !== undefined
+              ? {
+                  "Content-Type": "application/json",
+                  "Content-Length": String(Buffer.byteLength(payload)),
+                }
+              : {}),
+          },
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (c: Buffer) => chunks.push(c));
+          res.on("end", () => {
+            const raw = Buffer.concat(chunks).toString("utf8");
+            const setCookies = res.headers["set-cookie"] ?? [];
+            const firstPair = setCookies[0]?.split(";", 1)[0];
+            let data = undefined as T;
+            if (raw) {
+              try {
+                data = JSON.parse(raw) as T;
+              } catch {
+                // Keep raw text when response is non-JSON.
+              }
+            }
+            resolve({ status: res.statusCode ?? 0, data, raw, cookie: firstPair });
+          });
+        },
+      );
+      req.on("error", reject);
+      if (payload !== undefined) {
+        req.write(payload);
+      }
+      req.end();
+    });
   }
 
   get setupURL(): string | null {
@@ -170,14 +245,14 @@ export class KmanInstance {
     fs.rmSync(this.rootDir, { recursive: true, force: true });
   }
 
-  private async spawnServe(): Promise<void> {
+  private async spawnServe(extraEnv?: Record<string, string>): Promise<void> {
     this.currentSetupURL = null;
     this.currentSetupToken = null;
     const proc = spawn(
       this.binPath,
       ["serve", "--config-dir", this.configDir, "--allow-debug"],
       {
-        env: cleanEnv(),
+        env: { ...cleanEnv(), ...extraEnv },
         stdio: ["ignore", "pipe", "pipe"],
       },
     );

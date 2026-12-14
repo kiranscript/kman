@@ -16,7 +16,7 @@ A different identity, or a pattern in place of the tag, accepts a signature from
 You need [cosign](https://docs.sigstore.dev/cosign/system_config/installation/) v3 or [gh](https://cli.github.com/) 2.49 or later (for `gh attestation`). Set the release you are checking:
 
 ```sh
-TAG=v0.3.1   # the release you are checking
+TAG=v0.4.0   # the release you are checking
 V=${TAG#v}   # archive names use the version without the v
 ```
 
@@ -112,14 +112,14 @@ sh scripts/compare-checksums.sh dist/checksums.txt published-checksums.txt
 
 Use the GoReleaser version pinned in `.github/workflows/release.yml`. SBOMs are not compared: Syft stamps each with a time and a random namespace.
 
-## What install.sh checks
+## What install.sh and install.ps1 check
 
-`install.sh` always checks the archive's SHA-256 against `checksums.txt`. Then:
+`install.sh` (Linux/macOS) and `install.ps1` (Windows) always check the archive's SHA-256 against `checksums.txt`. Then:
 
-- With cosign installed, it runs the `cosign verify-blob` check above against the exact tag identity.
-- Otherwise, with gh 2.49 or later, it runs `gh attestation verify` on the archive with the attached `kman_<version>.intoto.jsonl`, which needs no `gh auth login`.
-- With neither, it installs with a loud warning. Set `KMAN_REQUIRE_SIGNATURE=1` to make it refuse instead.
+- With `cosign` installed, they run the `cosign verify-blob` check above against the exact tag identity.
+- Otherwise, with `gh` 2.49 or later, they run `gh attestation verify` on the archive with the attached `kman_<version>.intoto.jsonl`, which needs no `gh auth login`.
+- With neither, they install with a loud warning. Set `KMAN_REQUIRE_SIGNATURE=1` (`$env:KMAN_REQUIRE_SIGNATURE = "1"` on Windows) to refuse instead.
 
-A failed check stops the install. It never falls back to the next verifier.
+A failed check stops the install and never falls back to the next verifier.
 
-The checksum alone proves only that the download is intact, since it comes from the same release as the archive. And `curl … | sh` trusts GitHub and its TLS for the script itself. To avoid that, download `install.sh` from the tag, read it, and run it with `KMAN_VERSION` set.
+The checksum alone proves only that the download is intact, since it comes from the same release as the archive. Piping an installer directly (`curl … | sh` or `irm … | iex`) trusts GitHub and TLS for the script itself; to verify manually first, download the installer from the tag, inspect it, and run it with `KMAN_VERSION` pinned.

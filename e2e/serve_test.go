@@ -20,15 +20,28 @@ import (
 	"time"
 )
 
-// installed runs kman init in a fresh home, then points both listeners at
-// free loopback ports so tests can run side by side.
+// installed initializes a fresh home using kman serve auto-init on free
+// loopback ports, then stops it so callers can inspect or customize kman.yaml.
 func installed(t *testing.T) *home {
 	t.Helper()
 	notInContainer(t)
 	h := newHome(t)
-	h.mustRun(t, "init")
-	h.editConfig(t, "proxy_listen: 127.0.0.1:8080", "proxy_listen: 127.0.0.1:0")
-	h.editConfig(t, "admin_listen: 127.0.0.1:8081", "admin_listen: 127.0.0.1:0")
+	cfgDir := h.configDir()
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := h.mustRun(t, "keygen")
+	keyPath := filepath.Join(cfgDir, "master.key")
+	if err := os.WriteFile(keyPath, []byte(key), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := h.with(
+		"KMAN_MASTER_KEY_FILE="+keyPath,
+		"KMAN_DATA_DIR="+h.dataDir(),
+		"KMAN_PROXY_LISTEN=127.0.0.1:0",
+		"KMAN_ADMIN_LISTEN=127.0.0.1:0",
+	).serve(t)
+	stopServer(t, s)
 	return h
 }
 

@@ -112,6 +112,7 @@ test("virtual keys list, create with $5 default cap & snippets, gauges, charts, 
     await expect(page.getByRole("heading", { name: /connect first upstream/i })).toBeVisible();
     await page.getByRole("button", { name: /skip setup wizard/i }).click();
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+    await kman.mintOwnerToken(TEST_PASSWORD);
 
     // 2. Provision meterable ("mock-openai") and unmetered ("mock-generic") upstreams + price override for gpt-4o-mini.
     const openaiRes = await adminAPI(kman, "POST", "/admin/v1/upstreams", {

@@ -200,6 +200,7 @@ test("XSS defense-in-depth and strict zero-violation CSP across all dashboard ro
   const mock = await startMockUpstream();
   try {
     await setupAndSkipWizard(page, kman.setupURL!);
+    await kman.mintOwnerToken(TEST_PASSWORD);
 
     // Seed entities via Admin API first, including arbitrary UTF-8 fields that accept hostile strings directly.
     const upRes = await adminAPI<{ id: string }>(kman, "POST", "/admin/v1/upstreams", {
@@ -449,6 +450,7 @@ test("show-once secrets wipe from DOM and memory on close and pagehide/pageshow 
   const mock = await startMockUpstream();
   try {
     await setupAndSkipWizard(page, kman.setupURL!);
+    await kman.mintOwnerToken(TEST_PASSWORD);
 
     const upRes = await adminAPI<{ id: string }>(kman, "POST", "/admin/v1/upstreams", {
       name: "secret-upstream",

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -530,5 +531,98 @@ func TestServeSystemEnvKeySourceRefusesOnlineRekeyWithGuidance(t *testing.T) {
 	respRekey, bodyRekey := doDashJSON(t, client, dashBase, "POST", "/ui/api/system/rekey", "{}")
 	if respRekey.StatusCode != http.StatusConflict || !strings.Contains(string(bodyRekey), vault.EnvVar) {
 		t.Fatalf("env rekey = %d %s, want 409 mentioning %s", respRekey.StatusCode, bodyRekey, vault.EnvVar)
+	}
+}
+
+func TestRegression_F8_RekeyLeavesNothingOfTheOldDataKey(t *testing.T) {
+	var setupToken string
+	s, _, _ := testSys(t, nil)
+	sv := serveHome(t, s, "", func(h rekeyHome) {
+		h.withService(t, vault.FileSource(h.keyFile()), func(ctx context.Context, svc *admin.Service) {
+			tok, err := svc.CreateSetupToken(ctx, admin.SetupPurposeSetup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			setupToken = tok.Token
+		})
+	})
+
+	readSealed := func() (store.DataKey, store.Credential) {
+		t.Helper()
+		st, err := store.Open(t.Context(), store.Options{Dir: sv.home.data, Now: s.now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		dk := sv.home.dataKey(t, st)
+		var c store.Credential
+		if err := st.Do(t.Context(), func(tx *store.Tx) error {
+			c, err = tx.CredentialByName("main")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return dk, c
+	}
+
+	oldKey, oldCred := readSealed()
+
+	client, dashBase, _, _ := newDashClient(t, sv.admin)
+	if resp, body := doDashJSON(t, client, dashBase, "POST", "/ui/api/auth/setup/"+setupToken, `{"password":"f8-rekey-password"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("setup = %d %s", resp.StatusCode, body)
+	}
+	if resp, body := doDashJSON(t, client, dashBase, "POST", "/ui/api/auth/step-up", `{"password":"f8-rekey-password"}`); resp.StatusCode != http.StatusOK {
+		t.Fatalf("step-up = %d %s", resp.StatusCode, body)
+	}
+	if resp, body := doDashJSON(t, client, dashBase, "POST", "/ui/api/system/rekey", "{}"); resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /ui/api/system/rekey = %d %s", resp.StatusCode, body)
+	}
+	sv.stop()
+
+	newKey, newCred := readSealed()
+	if newKey.ID == oldKey.ID {
+		t.Errorf("the data key is still %s: rekey must replace it, not only wrap it again", oldKey.ID)
+	}
+	if newCred.DataKeyID != newKey.ID {
+		t.Errorf("the credential names data key %s, want %s", newCred.DataKeyID, newKey.ID)
+	}
+	if bytes.Equal(newCred.Ciphertext, oldCred.Ciphertext) {
+		t.Error("the credential's ciphertext did not change")
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(sv.home.db())+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var rows, stale int
+	if err := db.QueryRow(`SELECT count(*) FROM data_keys`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM credentials WHERE dek_id <> ?`, newKey.ID).Scan(&stale); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if rows != 1 || stale != 0 {
+		t.Errorf("data_keys has %d rows, want 1; %d credentials, deleted ones included, name another data key", rows, stale)
+	}
+	var dirBytes bytes.Buffer
+	err = filepath.WalkDir(sv.home.data, func(path string, d os.DirEntry, werr error) error {
+		if werr != nil || d.IsDir() {
+			return werr
+		}
+		b, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return rerr
+		}
+		dirBytes.Write(b)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, b := range map[string][]byte{"wrapped data key": oldKey.Wrapped, "ciphertext": oldCred.Ciphertext} {
+		if bytes.Contains(dirBytes.Bytes(), b) {
+			t.Errorf("the old %s is still in the data directory", what)
+		}
 	}
 }

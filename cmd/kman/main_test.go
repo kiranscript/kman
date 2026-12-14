@@ -11,26 +11,39 @@ import (
 	"github.com/kiranscript/kman/internal/store"
 )
 
-func TestAnUnknownCommandIsAUsageErrorNamingEveryCommand(t *testing.T) {
+func TestAnUnknownCommandIsAUsageErrorNamingOnlyMinimalCommands(t *testing.T) {
 	s, _, stderr := testSys(t, nil)
 	if code := run(t.Context(), []string{"nonsense"}, s); code != 1 {
 		t.Errorf("kman nonsense exited %d, want 1 (SPEC §12: usage errors are errors)", code)
 	}
-	for _, name := range []string{"init", "serve", "keygen", "rekey", "version", "login", "logout", "admin-token", "settings", "audit", "price", "scan", "exposure"} {
+	for _, name := range []string{"serve", "service", "reset-password", "demo", "keygen", "version"} {
 		if !strings.Contains(stderr.String(), name) {
 			t.Errorf("the usage line lacks %s: %s", name, stderr)
 		}
 	}
 }
 
-func TestOnlineCommandsReadTheCredentialsFileInTheDefaultConfigDir(t *testing.T) {
-	home := t.TempDir()
-	s, _, stderr := testSys(t, map[string]string{"HOME": home})
-	if code := run(t.Context(), []string{"admin-token", "list"}, s); code != 1 {
-		t.Fatalf("admin-token list with no credentials exited %d, want 1", code)
+func TestRemovedOperationalCommandsAreRejected(t *testing.T) {
+	removed := []string{
+		"init", "rekey", "restore", "geoip", "scan",
+		"login", "logout", "dashboard", "upstream", "credential",
+		"key", "canary", "exposure", "events", "audit",
+		"channel", "known-source", "incidents", "incident",
+		"settings", "price", "admin-token", "backup", "prune", "tui",
 	}
-	if !strings.Contains(stderr.String(), "kman login") {
-		t.Errorf("stderr %q does not say to log in", stderr)
+	for _, name := range removed {
+		t.Run(name, func(t *testing.T) {
+			s, stdout, stderr := testSys(t, nil)
+			if code := run(t.Context(), []string{name}, s); code != 1 {
+				t.Fatalf("kman %s exited %d, want 1", name, code)
+			}
+			if !strings.Contains(stderr.String(), `unknown command "`+name+`"`) {
+				t.Errorf("kman %s stderr = %q, want unknown command", name, stderr)
+			}
+			if stdout.String() != "" {
+				t.Errorf("kman %s wrote to stdout: %q", name, stdout)
+			}
+		})
 	}
 }
 

@@ -30,7 +30,7 @@ func caller(ctx context.Context) (Caller, error) {
 // Whoami is the caller as the admin API sees it.
 type Whoami struct {
 	Actor           string `json:"actor" doc:"The name of the admin token the request was made with."`
-	DashboardServed bool   `json:"dashboard_served,omitempty" doc:"This server also serves the dashboard, so kman dashboard can sign in to it."`
+	DashboardServed bool   `json:"dashboard_served,omitempty" doc:"This server also serves the embedded web dashboard."`
 }
 
 // Whoami returns the caller's actor, so a client can check its token.

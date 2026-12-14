@@ -9,17 +9,13 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"runtime/debug"
-	"slices"
 	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata" // spend_timezone must resolve where the OS has no zone database, such as Windows
 
-	"github.com/kiranscript/kman/internal/admin"
-	"github.com/kiranscript/kman/internal/cli"
 	"github.com/kiranscript/kman/internal/vault"
 	"golang.org/x/term"
 )
@@ -50,71 +46,43 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], s))
 }
 
-// offline lists the commands main runs itself; every other command is one
-// of the CLI's online commands. A new offline command adds its case to run
-// and its name here.
-var offline = []string{"init", "serve", "service", "reset-password", "keygen", "rekey", "restore", "version", "geoip", "scan", "demo"}
+// commands lists the subcommands kman ships. Operational setup and management
+// live in the browser dashboard and the /admin/v1 API.
+var commands = []string{"serve", "service", "reset-password", "demo", "keygen", "version"}
+
+func isHelp(arg string) bool {
+	return arg == "-h" || arg == "-help" || arg == "--help" || arg == "help"
+}
 
 // run runs the command in args. ctx is cancelled by SIGINT or SIGTERM.
 func run(ctx context.Context, args []string, s *sys) int {
 	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		if len(args) > 0 && cli.IsHelp(args[0]) {
+		if len(args) > 0 && isHelp(args[0]) {
 			writeHelp(s.stdout)
 			return 0
 		}
 		return cmdLaunch(ctx, args, s)
 	}
-	if cli.IsHelp(args[0]) {
+	if isHelp(args[0]) {
 		writeHelp(s.stdout)
 		return 0
 	}
 	switch name, rest := args[0], args[1:]; name {
-	case "init":
-		return cmdInit(rest, s)
 	case "serve":
 		return cmdServe(ctx, rest, s)
 	case "service":
 		return cmdService(ctx, rest, s)
 	case "reset-password":
 		return cmdResetPassword(ctx, rest, s)
-	case "version":
-		return cmdVersion(ctx, rest, s)
-	case "keygen":
-		return cmdKeygen(rest, s.stdout, s.stderr)
-	case "rekey":
-		return cmdRekey(ctx, rest, s)
-	case "geoip":
-		return cmdGeoIP(ctx, rest, s)
-	case "scan":
-		return cmdScan(rest, s)
-	case "restore":
-		return cmdRestore(ctx, rest, s)
 	case "demo":
 		return cmdDemo(ctx, rest, s)
-	}
-	if slices.Contains(cli.Commands(), args[0]) {
-		return cli.Run(ctx, args, cliEnv(s))
+	case "keygen":
+		return cmdKeygen(rest, s.stdout, s.stderr)
+	case "version":
+		return cmdVersion(ctx, rest, s)
 	}
 	fmt.Fprintf(s.stderr, "kman: unknown command %q\n\n", args[0])
 	return usage(s.stderr)
-}
-
-// cliEnv is the environment of the CLI's online commands.
-func cliEnv(s *sys) cli.Env {
-	configDir, _, err := defaultDirs(s.goos, s.getenv)
-	if err != nil {
-		configDir = "" // the CLI asks for --config-dir
-	}
-	return cli.Env{Stdout: s.stdout, Stderr: s.stderr, Stdin: s.stdin, Getenv: s.getenv,
-		ConfigDir: configDir, ReadSecret: s.readSecret, Interactive: s.interactive,
-		OnWSL: func() bool { return isWSL(s.goos, s.getenv) },
-		LocalPriceData: func() admin.PriceDataStatus { return builtinPrices().Status(s.now()) },
-		BinaryAge:      func() (time.Time, int, bool) { return binaryAge(s.now()) },
-		Now:            s.now,
-		Initialised: func() bool {
-			_, err := os.Stat(filepath.Join(configDir, configFile))
-			return configDir != "" && err == nil
-		}}
 }
 
 // usage prints every command, grouped. A usage error is an error: exit code 1
@@ -170,8 +138,7 @@ func stamp() (v, c, d string, modified bool) {
 
 // binaryAge is when this binary was built, which is its commit's date, and how
 // many whole days before now that is. It is not ok for a build that carries no
-// date, such as one from go install of a module path, or one with a date that
-// is not RFC 3339.
+// date or a date that is not RFC 3339.
 func binaryAge(now time.Time) (built time.Time, ageDays int, ok bool) {
 	_, _, d, _ := stamp()
 	built, err := time.Parse(time.RFC3339, d)

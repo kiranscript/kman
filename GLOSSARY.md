@@ -53,7 +53,7 @@ Where kman keeps its database. Anything in it may end up backed up, synced, or s
 _Avoid_: State dir
 
 **Config directory**:
-Where kman keeps its settings, the master key file, and the CLI's saved admin token, apart from the data directory.
+Where kman keeps its configuration (`kman.yaml`) and file-based master key, apart from the data directory.
 
 **Admin API**:
 The single interface through which every change to a running kman is made. Programmatic clients authenticate with an **admin token**, while the **dashboard** uses the same underlying service path.
@@ -71,7 +71,7 @@ The web interface, served by kman itself, through which an **operator** manages 
 _Avoid_: Web UI, console
 
 **Demo**:
-A throwaway install made by `kman demo` in a temporary directory, with a mock upstream and fake data, a week of traffic behind it and a few leaks to answer. It is never an install of the operator's: it reads and writes nothing of one, shows "DEMO" on every dashboard page and every command for it, and is deleted when it stops.
+A throwaway install made by `kman demo` in a temporary directory, with a mock upstream and fake data, a week of traffic behind it and a few leaks to answer. It is never an install of the operator's: it reads and writes nothing of one, shows "DEMO" on every dashboard page, and is deleted when it stops.
 _Avoid_: Sandbox, trial, test install
 
 **Dashboard session**:
@@ -79,7 +79,7 @@ A browser's signed-in state, created by browser-native password authentication a
 _Avoid_: Session (alone it means a realtime session)
 
 **Exposure**:
-How easy a working virtual key would be to abuse if it leaked: open to every address, never expiring, or unused for 30 days. `kman exposure` lists each finding with the command that fixes it.
+How easy a working virtual key would be to abuse if it leaked: open to every address, never expiring, or unused for 30 days. The dashboard's **Exposure** view and `GET /admin/v1/exposure` list each finding with its recommended remediation.
 _Avoid_: Risk score, key at risk (that is the state of a key, and an exposure finding is one rule it breaks)
 
 **Backup**:
@@ -91,7 +91,7 @@ Replacing the database online with a **backup** while kman runs, verified agains
 _Avoid_: Import, recover
 
 **Retention**:
-How long kman keeps the data that grows: events, hourly usage and delivered alerts are pruned past their windows, and daily spend, key places, incidents and the audit log are kept forever. `kman prune --before` prunes by a date of the operator's own.
+How long kman keeps the data that grows: events, hourly usage and delivered alerts are pruned past their windows, and daily spend, key places, incidents and the audit log are kept forever. Manual pruning (`POST /admin/v1/prune` or **Maintenance → Prune** in the dashboard) prunes by a date of the operator's own.
 _Avoid_: Cleanup, expiry (that is a key's)
 
 ### Upstreams and credentials
@@ -154,11 +154,11 @@ The record of one request or realtime session through kman: which key sent it, w
 _Avoid_: Log line, request log
 
 **Event feed**:
-The events as they happen, or the recent ones: `kman events`, and `kman events --follow` for the live stream (`GET /admin/v1/events` and `/events/stream`). A request that presented no key kman could identify appears in it marked as having no key, which is how probing shows. A reader that cannot keep up loses events, is told how many, and never slows requests down.
+The events as they happen, or the recent ones: viewed on the dashboard's **Live feed** and served via `GET /admin/v1/events` and `/events/stream` (and `/ui/api/stream`). A request that presented no key kman could identify appears in it marked as having no key, which is how probing shows. A reader that cannot keep up loses events, is told how many, and never slows requests down.
 _Avoid_: Request log, activity log
 
 **Place**:
-Where a virtual key has been used from, at one of three grains: a country, an autonomous system (ASN), or a network (an IPv4 /24 or an IPv6 /64); and, listed with them, the **client** that used it. A place is **new** the first time a key turns up at it, once its learning period is over, and that is what the location rules raise. kman keeps each place a key turns up at, with when it was first and last seen and how many requests it forwarded and refused, forever. `kman key places` lists them.
+Where a virtual key has been used from, at one of three grains: a country, an autonomous system (ASN), or a network (an IPv4 /24 or an IPv6 /64); and, listed with them, the **client** that used it. A place is **new** the first time a key turns up at it, once its learning period is over, and that is what the location rules raise. kman keeps each place a key turns up at, with when it was first and last seen and how many requests it forwarded and refused, forever (shown on a key's dashboard page and `GET /admin/v1/keys/{id}/places`).
 _Avoid_: Source (a known source is an operator's label for a place), location
 
 **Client**:
@@ -166,7 +166,7 @@ What is calling a key: the request's `User-Agent` reduced to a product and its m
 _Avoid_: User agent, UA, caller for the program alone (a **caller** is the program together with where it called from)
 
 **Caller**:
-Who called a virtual key over the last 7 days, as one line of `kman key callers` and of the dashboard's key page: a **client** from a country and an autonomous system, and from a client address where those are shown. It counts the requests kman forwarded and refused. It comes from the events kept, so unlike a **place** it does not last.
+Who called a virtual key over the last 7 days, as shown on the dashboard's key page and returned by `GET /admin/v1/keys/{id}/callers`: a **client** from a country and an autonomous system, and from a client address where those are shown. It counts the requests kman forwarded and refused. It comes from the events kept, so unlike a **place** it does not last.
 
 **Client address**:
 The IP address a request came from: the connection's, or `X-Forwarded-For` only through `trusted_proxies`. It is stored on each event, and it is personal data, so the admin API shows which addresses used a key, and the address of each event in the event feed, only when the `expose_client_addresses` setting is on.
@@ -212,7 +212,7 @@ A labelled CIDR, country, ASN or client that the operator has said is legitimate
 _Avoid_: Allowlist (an allowlist refuses everything else; a known source refuses nothing)
 
 **This was me**:
-The answer to an incident that the operator caused: it resolves the incident as a false positive and, if asked, adds the places the incident saw as known sources, for the key or for every key. `kman incident this-was-me`. It never adds a known source for a canary's incident.
+The answer to an incident that the operator caused: it resolves the incident as a false positive and, if asked, adds the places the incident saw as known sources, for the key or for every key (`POST /admin/v1/incidents/{id}/this-was-me` or the **This was me** action in the dashboard). It never adds a known source for a canary's incident.
 
 **Auto-disable**:
 kman disabling a virtual key by itself when an incident looks like an attack. It never revokes. A key can have it off, on, or in dry-run.

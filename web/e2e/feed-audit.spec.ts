@@ -15,6 +15,7 @@ async function completePasswordSetup(page: Page, kman: KmanInstance): Promise<vo
   await expect(page.getByRole("heading", { name: /connect first upstream/i })).toBeVisible();
   await page.getByRole("button", { name: /skip setup wizard/i }).click();
   await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+  await kman.mintOwnerToken(TEST_PASSWORD);
 }
 
 async function adminRequest<T>(

@@ -7,14 +7,13 @@ import (
 )
 
 // transports are the modules over admin that nothing may import.
-var transports = []string{"adminapi", "dashboard", "cli"}
+var transports = []string{"adminapi", "dashboard"}
 
 // allowed is the closed import list for the modules SPEC §2 constrains,
 // besides token, which every module may import.
 var allowed = map[string][]string{
 	"adminapi":  {"admin"},
 	"dashboard": {"admin"},
-	"cli":       {"admin"},
 	"admin":     {"store", "registry", "vault", "events", "sessions"},
 	"gateway":   {"registry", "policy", "limiter", "meter", "vault", "profiles", "events", "sessions"},
 	"alerts":    {"store", "events"},

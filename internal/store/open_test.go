@@ -20,6 +20,7 @@ func TestOpenSetsThePragmas(t *testing.T) {
 		"trusted_schema":     "0",
 		"auto_vacuum":        "2", // INCREMENTAL
 		"journal_size_limit": "67108864",
+		"secure_delete":      "1",
 	}
 	for pragma, v := range want {
 		var got string

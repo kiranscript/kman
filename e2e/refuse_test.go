@@ -99,7 +99,7 @@ func TestServeNeverInitialisesAnEmptyDataDirectory(t *testing.T) {
 			if err := prepare(h.dataDir()); err != nil {
 				t.Fatal(err)
 			}
-			h.refused(t, "kman init")
+			h.refused(t, "holds no kman database")
 			if _, err := os.Stat(filepath.Join(h.dataDir(), "kman.db")); err == nil {
 				t.Error("kman serve created a database")
 			}

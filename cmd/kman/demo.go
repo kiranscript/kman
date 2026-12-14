@@ -17,7 +17,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/kiranscript/kman/internal/cli"
 	"github.com/kiranscript/kman/internal/dashboard"
 	"github.com/kiranscript/kman/internal/vault"
 )
@@ -115,7 +114,7 @@ func runDemo(ctx context.Context, s *sys, printLink bool) (err error) {
 	ds.stopSignals = nil // a second interrupt must not end the process before the directory is gone
 	ds.stdout = io.Discard
 
-	in := &initRun{sys: &ds, configDir: dir, dataDir: filepath.Join(dir, "data"), save: false,
+	in := &initRun{sys: &ds, configDir: dir, dataDir: filepath.Join(dir, "data"),
 		proxyListen: "127.0.0.1:0", adminListen: "127.0.0.1:0", opts: vault.Options{AllowDebug: true}}
 	if err := in.run(); err != nil {
 		return err
@@ -156,13 +155,7 @@ func runDemo(ctx context.Context, s *sys, printLink bool) (err error) {
 		ready: func(ctx context.Context, run running) {
 			seeded.Add(1)
 			defer seeded.Done()
-			// Commands for the demo's install, by --config-dir, reach it however the reader's
-			// shell is set (cli.SaveDemoCredentials).
-			if story = cli.SaveDemoCredentials(filepath.Join(dir, cli.CredentialsFile), run.adminURL, in.owner.Secret); story != nil {
-				stop()
-				return
-			}
-			if story = tellTheStory(ctx, demoRun{dir: dir, token: in.owner.Secret, clock: clock, mock: mock, run: run}); story != nil {
+			if story = tellTheStory(ctx, demoRun{dir: dir, clock: clock, mock: mock, run: run}); story != nil {
 				stop()
 				return
 			}

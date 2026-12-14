@@ -664,17 +664,6 @@
         ],
         "type": "object"
       },
-      "CreateDashboardLoginLinkRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "next": {
-            "description": "A return path under /ui/. An invalid path returns to /ui/.",
-            "type": "string"
-          }
-        },
-        "required": [],
-        "type": "object"
-      },
       "CreateKeyRequest": {
         "additionalProperties": false,
         "properties": {
@@ -856,24 +845,6 @@
           }
         },
         "required": [],
-        "type": "object"
-      },
-      "DashboardLoginLink": {
-        "additionalProperties": false,
-        "properties": {
-          "listen_port": {
-            "description": "The dashboard listener port, for an SSH tunnel.",
-            "type": "string"
-          },
-          "url": {
-            "description": "A single-use sign-in URL, valid for 60 seconds. Keep it secret.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "url",
-          "listen_port"
-        ],
         "type": "object"
       },
       "Error": {
@@ -3352,7 +3323,7 @@
             "type": "string"
           },
           "dashboard_served": {
-            "description": "This server also serves the dashboard, so kman dashboard can sign in to it.",
+            "description": "This server also serves the embedded web dashboard.",
             "type": "boolean"
           }
         },
@@ -4164,44 +4135,6 @@
           }
         },
         "summary": "Replace a leaked credential's secret and rotate every virtual key on it, with no grace, in one step; the new key secrets are returned only this once"
-      }
-    },
-    "/admin/v1/dashboard/login-links": {
-      "post": {
-        "operationId": "createDashboardLoginLink",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CreateDashboardLoginLinkRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DashboardLoginLink"
-                }
-              }
-            },
-            "description": "Created"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "An error"
-          }
-        },
-        "summary": "Mint a single-use dashboard sign-in link, valid for 60 seconds; audited"
       }
     },
     "/admin/v1/events": {

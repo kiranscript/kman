@@ -302,7 +302,6 @@ func (s *Service) RestoreDatabase(ctx context.Context, src string) (RestoreResul
 	}
 
 	s.browserHub.endAllExcept("")
-	s.dashboard.endAll()
 	s.loginLimiter.resetAll()
 	if s.alerts != nil {
 		s.alerts.Wake()

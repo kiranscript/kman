@@ -200,6 +200,7 @@ test("GeoIP hot reload and Maintenance (backup, prune, online restore, online fi
   const dbipMock = await startMockDBIPServer();
   try {
     await completePasswordSetup(page, kman.setupURL!);
+    await kman.mintOwnerToken(TEST_PASSWORD);
 
     // Seed pre-backup upstream, credential, and virtual key.
     const upRes = await adminRequest<{ id: string }>(kman, "POST", "/admin/v1/upstreams", {
@@ -397,27 +398,13 @@ test("external env key source displays read-only rekey guidance and disables onl
   const page = await ctx.newPage();
   try {
     const masterKey = execFileSync(binPath, ["keygen"], { encoding: "utf8", env: cleanEnv }).trim();
-    const envWithKey = { ...cleanEnv, KMAN_MASTER_KEY: masterKey };
-
-    execFileSync(
-      binPath,
-      [
-        "init",
-        "--config-dir",
-        configDir,
-        "--data-dir",
-        dataDir,
-        "--key-source",
-        "env",
-        "--proxy-listen",
-        `127.0.0.1:${proxyPort}`,
-        "--admin-listen",
-        `127.0.0.1:${adminPort}`,
-        "--allow-debug",
-        "--no-save-token",
-      ],
-      { encoding: "utf8", env: envWithKey },
-    );
+    const envWithKey = {
+      ...cleanEnv,
+      KMAN_MASTER_KEY: masterKey,
+      KMAN_DATA_DIR: dataDir,
+      KMAN_PROXY_LISTEN: `127.0.0.1:${proxyPort}`,
+      KMAN_ADMIN_LISTEN: `127.0.0.1:${adminPort}`,
+    };
 
     let setupURL: string | null = null;
     proc = spawn(binPath, ["serve", "--config-dir", configDir, "--allow-debug"], {

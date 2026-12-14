@@ -1,4 +1,4 @@
-package cli
+package adminapi
 
 import clock "time"
 

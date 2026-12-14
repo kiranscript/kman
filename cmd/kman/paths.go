@@ -13,8 +13,6 @@ const (
 	sealedKeyFile = "master.key.sealed"
 )
 
-// The CLI's credentials file, cli.CredentialsFile, sits beside them.
-
 // defaultDirs returns the config directory and the data directory for an
 // OS, reading the environment through getenv: ~/.config/kman and
 // ~/.local/share/kman on Linux and macOS (or under $XDG_CONFIG_HOME and

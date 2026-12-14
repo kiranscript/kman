@@ -49,7 +49,7 @@ func cmdServe(ctx context.Context, args []string, s *sys) int {
 	fs.SetOutput(s.stderr)
 	configDir := fs.String("config-dir", "", "the config directory holding kman.yaml (default ~/.config/kman, or %APPDATA%\\kman on Windows)")
 	allowDebug := fs.Bool("allow-debug", false, "skip the process hardening that keeps the master key out of core dumps and debuggers")
-	if ok, code := parseFlags(fs, args, serveUsage, offlineSummaries["serve"], s); !ok {
+	if ok, code := parseFlags(fs, args, serveUsage, commandSummaries["serve"], s); !ok {
 		return code
 	}
 	if fs.NArg() != 0 {
@@ -120,7 +120,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 			}
 			autoInited = true
 		default:
-			return fmt.Errorf("%s does not exist: run kman or kman init, or supply an external master key (%s, %s, or CREDENTIALS_DIRECTORY)",
+			return fmt.Errorf("%s does not exist: run kman to initialize, or supply an external master key (%s, %s, or CREDENTIALS_DIRECTORY)",
 				cfgPath, vault.EnvVar, keyFileEnv)
 		}
 	}
@@ -137,7 +137,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	// serve never initialises an empty data directory: store.Open would.
 	if _, err := os.Stat(filepath.Join(cfg.DataDir, store.FileName)); err != nil {
-		return fmt.Errorf("%s holds no kman database (%v): run kman init to set up an install; serve never creates one", cfg.DataDir, err)
+		return fmt.Errorf("%s holds no kman database (%v): kman serve never creates a database when kman.yaml already exists", cfg.DataDir, err)
 	}
 	if cfg.MasterKeyFile != "" {
 		within, err := inside(cfg.DataDir, cfg.MasterKeyFile)

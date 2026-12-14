@@ -81,7 +81,7 @@ func TestMetricsAreServedBehindTheAdminTokenAndOnTheOptInListener(t *testing.T) 
 	created := api.mustCreateKey(t, admin.CreateKeyRequest{Name: "my-app", Upstream: "mock"})
 	p := &proxied{t: t, h: h, s: s, api: api, keyID: created.Key.ID, mock: mock, secret: string(created.Secret)}
 	p.setPrices("gpt-4o-mini", "gpt-4o-mini-2024-07-18")
-	token := h.savedToken(t)
+	token := h.adminToken
 	open := s.metricsAddr(t)
 
 	// The admin listener needs the admin token; the opt-in listener needs nothing.
