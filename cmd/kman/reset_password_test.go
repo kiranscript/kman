@@ -25,7 +25,7 @@ func TestResetPasswordHelpAndValidation(t *testing.T) {
 	// Missing config dir fails cleanly.
 	s, _, stderr = testSys(t, nil)
 	if code := run(t.Context(), []string{"reset-password", "--config-dir", t.TempDir(), "--allow-debug"}, s); code != 1 {
-		t.Fatalf("reset-password without config exited %d, want 1", code)
+		t.Fatalf("reset-password without config exited %d, want 1:\n%s", code, stderr)
 	}
 
 	// Wrong master key is refused before minting any token.
