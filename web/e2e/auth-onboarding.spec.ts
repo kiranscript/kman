@@ -27,11 +27,11 @@ test("first-run onboarding wizard, show-once secret clearing, and Recharts stric
 
   // Step 2: Connect first upstream & credential (also exercise Radix Select under strict CSP).
   await expect(page.getByRole("heading", { name: /connect first upstream/i })).toBeVisible();
-  await page.getByLabel(/provider preset/i).click();
+  await page.getByLabel(/^preset$/i).click();
   await page.getByRole("option", { name: "Anthropic (anthropic)" }).click();
-  await page.getByLabel(/provider preset/i).click();
+  await page.getByLabel(/^preset$/i).click();
   await page.getByRole("option", { name: "OpenAI (openai)" }).click();
-  await page.getByLabel(/provider api key/i).fill("sk-upstream-provider-secret-999");
+  await page.getByLabel(/credential secret/i).fill("sk-upstream-provider-secret-999");
   await page.getByRole("button", { name: /connect upstream & continue/i }).click();
 
   // Step 3: Create first virtual key + verify show-once modal, SDK snippets, and close wipe.

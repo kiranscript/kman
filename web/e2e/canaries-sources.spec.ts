@@ -13,7 +13,7 @@ async function completeOnboardingWithKey(
   await page.getByRole("button", { name: /save password & continue/i }).click();
 
   await expect(page.getByRole("heading", { name: /connect first upstream/i })).toBeVisible();
-  await page.getByLabel(/provider api key/i).fill("sk-upstream-provider-secret-999");
+  await page.getByLabel(/credential secret/i).fill("sk-upstream-provider-secret-999");
   await page.getByRole("button", { name: /connect upstream & continue/i }).click();
 
   await expect(page.getByRole("heading", { name: /create first virtual key/i })).toBeVisible();

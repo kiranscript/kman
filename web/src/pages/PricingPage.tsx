@@ -12,6 +12,8 @@ import {
 import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api/client.ts";
+import { SYSTEM_STATUS_QUERY_KEY } from "../api/queryKeys.ts";
+import { formatDateTime } from "../lib/format.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { Alert, Badge } from "../components/ui/alert.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -114,12 +116,6 @@ function hasAnyOptionalRate(o: PriceOverride): boolean {
   );
 }
 
-function formatDateTime(iso: string): string {
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return iso;
-  return new Date(ts).toLocaleString();
-}
-
 function formatDateOnly(iso: string): string {
   const ts = Date.parse(iso);
   if (!Number.isFinite(ts)) return iso;
@@ -188,7 +184,7 @@ export function PricingPage() {
   });
 
   const systemStatusQuery = useQuery({
-    queryKey: ["system-status"],
+    queryKey: SYSTEM_STATUS_QUERY_KEY,
     queryFn: () => api.fetchJson<SystemStatusResponse>("/ui/api/system/status"),
   });
 
@@ -200,7 +196,7 @@ export function PricingPage() {
   const invalidatePricing = () => {
     void queryClient.invalidateQueries({ queryKey: ["prices"] });
     void queryClient.invalidateQueries({ queryKey: ["prices-status"] });
-    void queryClient.invalidateQueries({ queryKey: ["system-status"] });
+    void queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY });
     void queryClient.invalidateQueries({ queryKey: ["events"] });
   };
 

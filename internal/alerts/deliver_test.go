@@ -32,7 +32,7 @@ func TestAnAlertReachesASlackChannelWithTheKeyEvidenceAndCommands(t *testing.T) 
 		if got[0].Path != "/hook/TOKEN-ch_1" || got[0].Header.Get("Content-Type") != "application/json" {
 			t.Errorf("request = %+v", got[0])
 		}
-		for _, want := range []string{"HIGH", "ci-bot", "abcd1234", "Actor", "owner", "kman key enable abcd1234"} {
+		for _, want := range []string{"HIGH", "ci-bot", "abcd1234", "Actor", "owner", "POST /admin/v1/keys/abcd1234/enable"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the message lacks %q:\n%s", want, got[0].Body)
 			}

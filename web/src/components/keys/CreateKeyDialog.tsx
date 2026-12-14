@@ -290,8 +290,8 @@ export function CreateKeyDialog({
         {usableUpstreams.length === 0 ? (
           <div className="mt-4 space-y-4">
             <Alert variant="warn">
-              No upstreams with credentials are configured yet. Add an upstream and provider
-              credential before creating virtual keys.
+              No upstreams with credentials are configured yet. Add an upstream and credential
+              before creating virtual keys.
             </Alert>
             <div className="flex justify-end gap-2">
               <Button variant="outline" onClick={() => onOpenChange(false)}>

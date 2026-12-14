@@ -2,6 +2,7 @@ package admin
 
 import (
 	"regexp"
+	"strings"
 )
 
 // plainWord is a word a POSIX shell takes as it stands, a dashboard path among
@@ -17,3 +18,6 @@ func ShellWord(s string) string {
 	}
 	return shellQuote(s)
 }
+
+// shellQuote quotes s for a POSIX shell.
+func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

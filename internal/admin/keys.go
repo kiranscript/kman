@@ -327,7 +327,7 @@ func keyCredential(tx *store.Tx, u store.Upstream, ref string) (store.Credential
 	}
 	switch len(on) {
 	case 0:
-		return store.Credential{}, errorf(CodeConflict, "upstream %s has no credential: add one with kman credential add <name> --upstream %s", u.Name, u.Name)
+		return store.Credential{}, errorf(CodeConflict, "upstream %s has no credential: add one in the dashboard Upstreams page or via POST /admin/v1/credentials", u.Name)
 	case 1:
 		return on[0], nil
 	}
@@ -365,7 +365,7 @@ func (s *Service) ListKeys(ctx context.Context, req KeyQuery) (KeyList, error) {
 		}
 		for _, k := range rows {
 			if k.Kind == store.KeyCanary && req.Name == "" {
-				continue // a canary is not a key at risk: kman canary list shows them
+				continue // a canary is not a key at risk: /admin/v1/canaries shows them
 			}
 			dto, err := keyDTO(k, now, names)
 			if err != nil {
@@ -515,7 +515,7 @@ func (s *Service) UpdateKey(ctx context.Context, req KeyUpdate) (Key, error) {
 		}
 		if req.IfRevision != "" && req.IfRevision != revision(before) {
 			return nil, errorf(CodeConflict, "nothing was changed: the policy or expiry of key %s changed since the revision given. "+
-				"Read the key again with kman key show %s, and make the update from what it holds now", req.ID, req.ID)
+				"Read the key again in the dashboard or via GET /admin/v1/keys/%s, and make the update from what it holds now", req.ID, req.ID)
 		}
 		row := before
 		set(&row.Name, req.Name)

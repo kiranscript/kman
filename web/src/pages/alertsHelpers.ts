@@ -1,3 +1,5 @@
+export { formatDateTime as formatTimestamp } from "../lib/format.ts";
+
 const CHANNEL_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 const MAX_CHANNEL_URL_BYTES = 2048;
 
@@ -34,10 +36,10 @@ function isLoopbackHostname(hostname: string): boolean {
 export function validateChannelURL(raw: string): string | null {
   const trimmed = raw.trim();
   if (!trimmed) {
-    return "Destination URL is required.";
+    return "Endpoint URL is required.";
   }
   if (new TextEncoder().encode(trimmed).length > MAX_CHANNEL_URL_BYTES) {
-    return `Destination URL must be at most ${MAX_CHANNEL_URL_BYTES} bytes.`;
+    return `Endpoint URL must be at most ${MAX_CHANNEL_URL_BYTES} bytes.`;
   }
   let parsed: URL;
   try {
@@ -60,14 +62,7 @@ export function validateChannelURL(raw: string): string | null {
     }
     return "Plain http is allowed only to localhost or loopback (127.0.0.1 / ::1); use https otherwise.";
   }
-  return "Destination URL must use https (or http for localhost/loopback).";
-}
-
-export function formatTimestamp(raw?: string): string {
-  if (!raw) return "Never";
-  const ms = Date.parse(raw);
-  if (!Number.isFinite(ms)) return raw;
-  return new Date(ms).toLocaleString();
+  return "Endpoint URL must use https (or http for localhost/loopback).";
 }
 
 export function channelKindLabel(kind: string): string {

@@ -59,8 +59,8 @@ func TestAKeyOpenToEveryAddressIsFoundWithTheCommandThatFixesIt(t *testing.T) {
 		t.Errorf("a key locked to a network has findings %v", r)
 	}
 	f := got.Findings[0]
-	if f.Name != "my-app" || f.Fix != `kman key update my-app --policy '{"allowed_cidrs":["<network/bits>"]}'` {
-		t.Errorf("finding = %+v, want the command that locks it, with a placeholder to read", f)
+	if f.Name != "my-app" || f.Fix != `Update key my-app policy in the dashboard or via PATCH /admin/v1/keys/my-app with policy {"allowed_cidrs":["<network/bits>"]}` {
+		t.Errorf("finding = %+v, want the remediation that locks it, with a placeholder to read", f)
 	}
 	if got.KeysChecked != 2 {
 		t.Errorf("KeysChecked = %d, want 2", got.KeysChecked)
@@ -98,7 +98,7 @@ func TestTheLockFixNamesTheNetworksTheKeyWasUsedFromOnlyWithAddressesOn(t *testi
 		t.Fatal(err)
 	}
 	f = in.exposure(t).Findings[0]
-	const fix = `kman key update my-app --policy '{"allowed_cidrs":["198.51.100.0/24","2001:db8:1:2::/64","203.0.113.0/24"]}'`
+	const fix = `Update key my-app policy in the dashboard or via PATCH /admin/v1/keys/my-app with policy {"allowed_cidrs":["198.51.100.0/24","2001:db8:1:2::/64","203.0.113.0/24"]}`
 	if f.Fix != fix {
 		t.Errorf("Fix = %s\nwant  %s", f.Fix, fix)
 	}
@@ -144,7 +144,7 @@ func TestTheFixForAnOpenKeyKeepsTheRestOfItsPolicy(t *testing.T) {
 	k := in.createKey(t, admin.CreateKeyRequest{Upstream: "openai", Policy: json.RawMessage(`{"daily_cap_micro":5000000}`)}).Key
 	f := in.exposure(t).Findings[0]
 	// The command names an unnamed key by its id, and keeps the cap: update --policy replaces the whole policy.
-	if !strings.HasPrefix(f.Fix, "kman key update "+k.ID+" --policy '") || !strings.Contains(f.Fix, `"daily_cap_micro":5000000`) {
+	if !strings.HasPrefix(f.Fix, "Update key "+k.ID+" policy in the dashboard or via PATCH /admin/v1/keys/"+k.ID) || !strings.Contains(f.Fix, `"daily_cap_micro":5000000`) {
 		t.Errorf("fix = %q, want it to name the key by id and keep the daily cap", f.Fix)
 	}
 }
@@ -165,22 +165,22 @@ func TestAKeyThatNeverExpiresIsFoundAndTheFixStaysInsideTheMaximumLifetime(t *te
 	k := in.createKey(t, admin.CreateKeyRequest{Name: "old", Upstream: "openai", Policy: locked("203.0.113.0/24")}).Key
 	in.sqlExec(t, `UPDATE virtual_keys SET expires_at = NULL WHERE key_id = ?`, k.ID)
 	f := in.exposure(t).Findings
-	if len(f) != 1 || f[0].Rule != admin.ExposureNeverExpires || f[0].Fix != "kman key update old --ttl 90d" {
-		t.Fatalf("findings = %+v, want never_expires fixed by --ttl 90d (the default TTL)", f)
+	if len(f) != 1 || f[0].Rule != admin.ExposureNeverExpires || f[0].Fix != "Set an expiry (90d) for key old in the dashboard or via PATCH /admin/v1/keys/old" {
+		t.Fatalf("findings = %+v, want never_expires fixed by 90d expiry (the default TTL)", f)
 	}
 
-	// Past the maximum lifetime (a year after creation) update --ttl would be refused, so the fix is to replace the key.
+	// Past the maximum lifetime (a year after creation) update ttl_seconds would be refused, so the fix is to replace the key.
 	in.now = t0.Add(400 * days)
 	f = in.exposure(t).Findings
-	if len(f) < 1 || f[0].Rule != admin.ExposureNeverExpires || !strings.HasPrefix(f[0].Fix, "kman key revoke old") {
+	if len(f) < 1 || f[0].Rule != admin.ExposureNeverExpires || !strings.HasPrefix(f[0].Fix, "Revoke key old") {
 		t.Errorf("findings = %+v, want a revoke, since the key cannot be given an expiry now", f)
 	}
 
 	// A key close to the maximum lifetime gets the time it has left.
 	in.now = t0.Add(350 * days)
 	f = in.exposure(t).Findings
-	if len(f) < 1 || f[0].Fix != "kman key update old --ttl 15d" {
-		t.Errorf("findings = %+v, want --ttl 15d, what is left of the maximum lifetime", f)
+	if len(f) < 1 || f[0].Fix != "Set an expiry (15d) for key old in the dashboard or via PATCH /admin/v1/keys/old" {
+		t.Errorf("findings = %+v, want 15d expiry, what is left of the maximum lifetime", f)
 	}
 }
 
@@ -215,7 +215,7 @@ func TestAKeyUnusedForThirtyDaysIsFoundAndAKeyUsedSinceIsNot(t *testing.T) {
 	for _, f := range got.Findings {
 		switch f.KeyID {
 		case never.ID:
-			if f.LastUsedAt != nil || !strings.Contains(f.Message, "never been used") || f.Fix != "kman key disable never-used" {
+			if f.LastUsedAt != nil || !strings.Contains(f.Message, "never been used") || f.Fix != "Disable key never-used in the dashboard or via POST /admin/v1/keys/never-used/disable" {
 				t.Errorf("never-used finding = %+v", f)
 			}
 		case stale.ID:

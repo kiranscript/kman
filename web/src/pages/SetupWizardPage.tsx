@@ -36,7 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
-import { useShowOnceSecret } from "../hooks/useShowOnceSecret.ts";
+import { useShowOnceSecret, useTransientSecretClear } from "../hooks/useShowOnceSecret.ts";
 import { cn } from "../lib/cn.ts";
 import { buildKeySnippets, type KeySnippets } from "../lib/snippets.ts";
 
@@ -110,6 +110,13 @@ export function SetupWizardPage() {
   // Show-once secret strictly in React component state (never storage/URL).
   const secretModal = useShowOnceSecret<RevealedSecretPayload>(null);
   const [afterSecretAction, setAfterSecretAction] = useState<"advance_step4" | "finish_wizard" | null>(null);
+
+  useTransientSecretClear(() => {
+    setPassword("");
+    setConfirmPassword("");
+    setCredentialSecret("");
+    setChannelURL("");
+  });
 
   useEffect(() => {
     let active = true;
@@ -203,7 +210,7 @@ export function SetupWizardPage() {
     e.preventDefault();
     setStep2Error(null);
     if (!credentialSecret.trim()) {
-      setStep2Error("Provider API key is required.");
+      setStep2Error("Credential secret is required.");
       return;
     }
     setStep2Busy(true);
@@ -311,7 +318,7 @@ export function SetupWizardPage() {
     e.preventDefault();
     setStep4Error(null);
     if (!channelURL.trim()) {
-      setStep4Error("Destination webhook URL is required.");
+      setStep4Error("Endpoint URL is required.");
       return;
     }
     setStep4Busy(true);
@@ -501,8 +508,8 @@ export function SetupWizardPage() {
                       <span>Connect first upstream &amp; credential</span>
                     </CardTitle>
                     <CardDescription>
-                      kman seals your provider API key in its encrypted vault and never exposes it
-                      to apps.
+                      kman seals your upstream credential in its encrypted vault and never exposes
+                      it to apps.
                     </CardDescription>
                   </CardHeader>
                   <CardContent>
@@ -516,7 +523,7 @@ export function SetupWizardPage() {
                           size="sm"
                           onClick={() => setUpstreamMode("preset")}
                         >
-                          Use provider preset
+                          Use preset
                         </Button>
                         <Button
                           type="button"
@@ -530,7 +537,7 @@ export function SetupWizardPage() {
 
                       {upstreamMode === "preset" ? (
                         <div className="space-y-1.5">
-                          <Label htmlFor="wizard-preset">Provider preset</Label>
+                          <Label htmlFor="wizard-preset">Preset</Label>
                           <Select
                             value={presetName}
                             onValueChange={(val) => {
@@ -538,7 +545,7 @@ export function SetupWizardPage() {
                               setUpstreamName(val);
                             }}
                           >
-                            <SelectTrigger id="wizard-preset" aria-label="Provider preset">
+                            <SelectTrigger id="wizard-preset" aria-label="Preset">
                               <SelectValue placeholder="Choose a preset" />
                             </SelectTrigger>
                             <SelectContent>
@@ -613,7 +620,7 @@ export function SetupWizardPage() {
                       </div>
 
                       <div className="space-y-1.5">
-                        <Label htmlFor="wizard-cred-secret">Provider API key</Label>
+                        <Label htmlFor="wizard-cred-secret">Credential secret</Label>
                         <Input
                           id="wizard-cred-secret"
                           type="password"

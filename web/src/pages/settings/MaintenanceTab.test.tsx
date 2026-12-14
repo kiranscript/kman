@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useParams } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { AuthProvider } from "../../auth/AuthProvider.tsx";
 import { AuthOverlays } from "../../components/AuthOverlays.tsx";
@@ -41,6 +41,11 @@ function defaultSystemStatus(overrides: Record<string, unknown> = {}) {
   };
 }
 
+function SetupTokenProbe() {
+  const { token } = useParams();
+  return <div data-testid="setup-route">Setup Route: {token}</div>;
+}
+
 function renderMaintenance(opts: {
   fetchFn: typeof fetch;
   queryClient?: QueryClient;
@@ -53,7 +58,8 @@ function renderMaintenance(opts: {
           <Routes>
             <Route path="/settings/maintenance" element={<MaintenanceTab />} />
             <Route path="/login" element={<div data-testid="login-route">Login Route</div>} />
-            <Route path="/setup" element={<div data-testid="setup-route">Setup Route</div>} />
+            <Route path="/setup/:token" element={<SetupTokenProbe />} />
+            <Route path="*" element={<div data-testid="fallback-route">Fallback</div>} />
           </Routes>
           <AuthOverlays />
         </AuthProvider>
@@ -343,7 +349,7 @@ describe("MaintenanceTab", () => {
     expect(qc.getQueryData(["stale-key"])).toBeUndefined();
   });
 
-  it("redirects online restore to /setup when restored database has needs_setup=true", async () => {
+  it("redirects online restore to /setup/<token> when restored database has needs_setup=true", async () => {
     const user = userEvent.setup();
     let restored = false;
 
@@ -377,6 +383,8 @@ describe("MaintenanceTab", () => {
           data_key_id: "dek_setup",
           revoked_sessions: 1,
           needs_setup: true,
+          setup_token: "st_restored_123",
+          setup_path: "/ui/setup/st_restored_123",
         });
       }
       return json({ error: { code: "not_found", message: `Unhandled ${url}` } }, 404);
@@ -391,7 +399,7 @@ describe("MaintenanceTab", () => {
     );
     await user.click(screen.getByTestId("maintenance-restore-btn"));
 
-    expect(await screen.findByTestId("setup-route")).toBeInTheDocument();
+    expect(await screen.findByTestId("setup-route")).toHaveTextContent("st_restored_123");
     expect(qc.getQueryData(["stale-key"])).toBeUndefined();
   });
 

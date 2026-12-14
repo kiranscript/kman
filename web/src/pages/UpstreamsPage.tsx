@@ -45,7 +45,7 @@ import {
   dependentKeysForCredential,
   describeAuth,
   formatMultiplierPPM,
-  formatProviderURL,
+  formatUpstreamURL,
   formatTimestamp,
   type KeyItem,
   type Upstream,
@@ -113,8 +113,8 @@ export function UpstreamsPage() {
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Upstreams &amp; Credentials</h1>
           <p className="text-sm text-[var(--muted-fg)]">
-            Configure provider upstreams, review preset sync updates, and manage sealed provider
-            credentials and leak compromises. Credentials are sealed at rest and never shown again.
+            Configure upstreams, review preset sync updates, and manage sealed credentials and
+            credential compromises. Credentials are sealed at rest and never shown again.
           </p>
         </div>
         <Button
@@ -154,15 +154,15 @@ export function UpstreamsPage() {
               <span>No upstreams configured yet</span>
             </CardTitle>
             <CardDescription>
-              Connect a provider from the built-in presets or define a custom upstream endpoint
-              before minting virtual keys.
+              Add an upstream from a built-in preset or define a custom upstream endpoint before
+              creating virtual keys.
             </CardDescription>
           </CardHeader>
         </Card>
       ) : (
         <ul className="space-y-5">
           {upstreams.map((upstream) => {
-            const providerURL = formatProviderURL(
+            const targetURL = formatUpstreamURL(
               upstream.tls,
               upstream.host,
               upstream.port,
@@ -199,9 +199,9 @@ export function UpstreamsPage() {
                         </div>
                         <CardDescription className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                           <span>
-                            Provider URL:{" "}
+                            Target URL:{" "}
                             <code className="text-[var(--fg)] font-mono">
-                              {sanitizeUntrustedText(providerURL)}
+                              {sanitizeUntrustedText(targetURL)}
                             </code>
                           </span>
                           {upstream.base_url && (
@@ -336,8 +336,8 @@ export function UpstreamsPage() {
 
                       {creds.length === 0 ? (
                         <p className="text-xs text-[var(--muted-fg)]">
-                          No credentials stored yet. Add a provider credential before creating
-                          virtual keys on this upstream.
+                          No credentials stored yet. Add a credential before creating virtual keys
+                          on this upstream.
                         </p>
                       ) : (
                         <ul className="space-y-2">

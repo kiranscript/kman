@@ -12,7 +12,7 @@ Behind a reverse proxy, set `trusted_proxies` in `kman.yaml` ([TLS and reverse p
 
 Country locks and GeoIP enrichment on events/incidents read [MaxMind DB](https://maxmind.github.io/MaxMind-DB/) (`.mmdb`) files. Populate them in either of two ways:
 
-- **One-click download & hot reload in the dashboard:** open **Maintenance → GeoIP databases** (`/ui/maintenance`, backed by `POST /ui/api/system/geoip/update`). kman downloads DB-IP Lite country and ASN databases (~10 MB, or from a custom mirror URL you specify), validates that both `.mmdb` databases open, writes them to `<data_dir>/geoip/` (or your configured paths), persists `geoip` paths to `kman.yaml` when unset, and **hot-reloads them into memory with no restart**. Only explicit operator action triggers this download ([ADR 0008](../adr/0008-no-network-call-unless-configured.md)).
+- **One-click download & hot reload in the dashboard:** open **Settings → GeoIP** (`/ui/settings/geoip`, backed by `POST /ui/api/system/geoip/update`). kman downloads DB-IP Lite country and ASN databases (~10 MB, or from a custom mirror URL you specify), validates that both `.mmdb` databases open, writes them to `<data_dir>/geoip/` (or your configured paths), persists `geoip` paths to `kman.yaml` when unset, and **hot-reloads them into memory with no restart**. Only explicit operator action triggers this download ([ADR 0008](../adr/0008-no-network-call-unless-configured.md)).
 - **Manual `.mmdb` files:** configure paths in `kman.yaml` and restart (or run a hot reload):
 
 ```yaml

@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Globe, Network, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { ApiError } from "../../api/client.ts";
+import { SYSTEM_STATUS_QUERY_KEY } from "../../api/queryKeys.ts";
 import { useAuth } from "../../auth/AuthProvider.tsx";
 import { Alert, Badge } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -69,7 +70,7 @@ export function GeoIPTab() {
   const [updateSuccess, setUpdateSuccess] = useState<string | null>(null);
 
   const statusQuery = useQuery({
-    queryKey: ["system-status"],
+    queryKey: SYSTEM_STATUS_QUERY_KEY,
     queryFn: () => api.fetchJson<SystemStatus>("/ui/api/system/status"),
   });
 
@@ -86,11 +87,11 @@ export function GeoIPTab() {
         method: "POST",
         body: JSON.stringify(body),
       });
-      queryClient.setQueryData<SystemStatus>(["system-status"], (prev) =>
+      queryClient.setQueryData<SystemStatus>(SYSTEM_STATUS_QUERY_KEY, (prev) =>
         prev ? { ...prev, geoip: updated } : prev,
       );
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["system-status"] }),
+        queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["events"] }),
         queryClient.invalidateQueries({ queryKey: ["keys"] }),
         queryClient.invalidateQueries({ queryKey: ["key"] }),

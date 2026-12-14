@@ -29,7 +29,7 @@ func (g *Gateway) address(x *exchange) *refusal {
 		return nil
 	}
 	if c.CountryLocked() && !g.hasCountryDB() {
-		g.opts.Log.Error("a key is locked to countries and kman has no GeoIP database, so it refuses the key's requests: set geoip in kman.yaml and run kman geoip update", "key", x.route.Key.ID)
+		g.opts.Log.Error("a key is locked to countries and kman has no GeoIP database, so it refuses the key's requests: configure GeoIP in Dashboard Settings -> GeoIP (or set geoip in kman.yaml)", "key", x.route.Key.ID)
 	}
 	if policy.EvaluateOrigin(policy.Origin{Addr: x.ip, Country: x.geo.Country}, c) == policy.AddressNotAllowed {
 		return &refusal{code: codeAddressNotAllowed}

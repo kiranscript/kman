@@ -63,7 +63,7 @@ A **known source** teaches location rules that a labelled origin is legitimate:
 | `asn` | AS number | `new_asn` only | Valid ASN |
 | `client` | Reduced `User-Agent` | `new_client` only | Explicit `product/major` (`curl/8`); `none` and `unknown` rejected |
 
-Manage known sources in the dashboard under **Known sources** (`/ui/sources`) or via `/admin/v1/known-sources` (install-wide or scoped to one key, up to 200 per scope). Known sources never bypass address locks, rate/spend caps, or canary triggers.
+Manage known sources in the dashboard under **Known sources** (`/ui/known-sources`) or via `/admin/v1/known-sources` (install-wide or scoped to one key, up to 200 per scope). Known sources never bypass address locks, rate/spend caps, or canary triggers.
 
 ## See also
 

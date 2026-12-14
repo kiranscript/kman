@@ -109,7 +109,7 @@ func TestACapCrossedAtTheDefaultPercentAlertsOncePerPeriod(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%d alerts at 85%%, want 1: %v", len(got), got)
 		}
-		mustContain(t, got[0], "MEDIUM", "80%", "daily cap", "my-app", "abcd1234", "$8.50", "$10", "2026-11-04", "kman key show abcd1234")
+		mustContain(t, got[0], "MEDIUM", "80%", "daily cap", "my-app", "abcd1234", "$8.50", "$10", "2026-11-04", "/ui/keys/abcd1234")
 
 		in.spent("abcd1234", "2026-11-04", 100_000)
 		in.check(t0.Add(time.Hour))
@@ -450,7 +450,7 @@ func TestAKeyAboutToExpireAlertsAtSevenDaysOneDayAndWhenExpired(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%d alerts inside 7 days, want 1: %v", len(got), got)
 		}
-		mustContain(t, got[0], "MEDIUM", "my-app", "abcd1234", "expires within 7 days", "2026-11-20 12:00 UTC", "kman key update abcd1234 --ttl 90d")
+		mustContain(t, got[0], "MEDIUM", "my-app", "abcd1234", "expires within 7 days", "2026-11-20 12:00 UTC", "PATCH /admin/v1/keys/abcd1234")
 
 		in.check(expires.Add(-20 * time.Hour))
 		got = in.bodies("hooks.test")

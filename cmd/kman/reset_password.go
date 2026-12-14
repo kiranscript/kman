@@ -37,12 +37,10 @@ func cmdResetPassword(ctx context.Context, args []string, s *sys) int {
 }
 
 func runResetPassword(ctx context.Context, s *sys, configDir string, opts vault.Options) error {
-	if configDir == "" {
-		dir, _, err := defaultDirs(s.goos, s.getenv)
-		if err != nil {
-			return err
-		}
-		configDir = dir
+	var err error
+	configDir, err = resolveConfigDir(configDir, s)
+	if err != nil {
+		return err
 	}
 	cfg, err := loadConfig(filepath.Join(configDir, configFile), s.getenv)
 	if err != nil {

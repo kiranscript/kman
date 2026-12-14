@@ -47,3 +47,19 @@ func defaultDirs(goos string, getenv func(string) string) (config, data string, 
 	}
 	return filepath.Join(xdgConfig, "kman"), filepath.Join(xdgData, "kman"), nil
 }
+
+// resolveConfigDir returns configDir if non-empty, otherwise the OS default
+// directory (falling back to $CONFIGURATION_DIRECTORY when provided by systemd).
+func resolveConfigDir(configDir string, s *sys) (string, error) {
+	if configDir != "" {
+		return configDir, nil
+	}
+	dir, _, err := defaultDirs(s.goos, s.getenv)
+	if err == nil {
+		return dir, nil
+	}
+	if cfgEnv := s.getenv("CONFIGURATION_DIRECTORY"); cfgEnv != "" {
+		return cfgEnv, nil
+	}
+	return "", err
+}

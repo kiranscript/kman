@@ -250,7 +250,7 @@ export function KeysPage() {
               <div className="space-y-1">
                 <p className="text-sm font-medium">No virtual keys yet</p>
                 <p className="text-xs text-[var(--muted-fg)]">
-                  Create a virtual key so your applications never hold raw provider API keys.
+                  Create a virtual key so your applications never hold raw upstream credentials.
                 </p>
               </div>
               <Button onClick={() => setCreateOpen(true)}>

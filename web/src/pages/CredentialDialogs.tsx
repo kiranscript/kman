@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle } from "lucide-react";
-import { useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api/client.ts";
 import type { components } from "../api/types.ts";
@@ -17,24 +17,13 @@ import {
 } from "../components/ui/dialog.tsx";
 import { Input } from "../components/ui/input.tsx";
 import { Label } from "../components/ui/label.tsx";
+import { useTransientSecretClear } from "../hooks/useShowOnceSecret.ts";
 import {
   validateCredentialInput,
   type Credential,
   type KeyItem,
   type Upstream,
 } from "./upstreamsHelpers.ts";
-
-function useClearSecretOnUnload(setSecret: Dispatch<SetStateAction<string>>) {
-  useEffect(() => {
-    const clear = () => setSecret("");
-    window.addEventListener("pagehide", clear);
-    window.addEventListener("beforeunload", clear);
-    return () => {
-      window.removeEventListener("pagehide", clear);
-      window.removeEventListener("beforeunload", clear);
-    };
-  }, [setSecret]);
-}
 
 export interface AddCredentialDialogProps {
   upstream: Upstream | null;
@@ -55,7 +44,7 @@ export function AddCredentialDialog({
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; secret?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
 
-  useClearSecretOnUnload(setSecret);
+  useTransientSecretClear(() => setSecret(""));
 
   useEffect(() => {
     setName("");
@@ -128,7 +117,7 @@ export function AddCredentialDialog({
             Add credential to {upstream ? sanitizeUntrustedText(upstream.name) : ""}
           </DialogTitle>
           <DialogDescription>
-            kman seals this provider secret with AES-GCM at rest and never displays it again.
+            kman seals this credential secret with AES-GCM at rest and never displays it again.
           </DialogDescription>
         </DialogHeader>
 
@@ -161,7 +150,7 @@ export function AddCredentialDialog({
                 placeholder={
                   upstream.auth.style === "basic" && !upstream.auth.basic_username
                     ? "user:password"
-                    : "Provider secret…"
+                    : "Credential secret…"
                 }
                 value={secret}
                 onChange={(e) => {
@@ -213,7 +202,7 @@ export function EditCredentialDialog({
   const [fieldErrors, setFieldErrors] = useState<{ name?: string; secret?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
 
-  useClearSecretOnUnload(setSecret);
+  useTransientSecretClear(() => setSecret(""));
 
   useEffect(() => {
     if (!target) {
@@ -308,8 +297,8 @@ export function EditCredentialDialog({
             {target ? sanitizeUntrustedText(target.credential.name) : ""}
           </DialogTitle>
           <DialogDescription>
-            Update this credential&apos;s name or replace its provider secret in place. Existing
-            virtual keys keep working without rotation. Requires step-up password confirmation.
+            Update this credential&apos;s name or replace its secret in place. Existing virtual
+            keys keep working without rotation. Requires step-up password confirmation.
           </DialogDescription>
         </DialogHeader>
 
@@ -530,7 +519,7 @@ export function CompromiseCredentialDialog({
   const [secretError, setSecretError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  useClearSecretOnUnload(setSecret);
+  useTransientSecretClear(() => setSecret(""));
 
   useEffect(() => {
     setSecret("");
@@ -614,8 +603,8 @@ export function CompromiseCredentialDialog({
             {target ? sanitizeUntrustedText(target.credential.name) : ""}?
           </DialogTitle>
           <DialogDescription>
-            Revoke the leaked secret at your provider first, generate a replacement there, and
-            paste the new provider key below.
+            Revoke the leaked secret at your upstream first, generate a replacement there, and paste
+            the new credential secret below.
           </DialogDescription>
         </DialogHeader>
 
@@ -645,7 +634,7 @@ export function CompromiseCredentialDialog({
             </Alert>
 
             <div className="space-y-1.5">
-              <Label htmlFor="compromise-cred-secret">New provider secret</Label>
+              <Label htmlFor="compromise-cred-secret">New credential secret</Label>
               <Input
                 id="compromise-cred-secret"
                 type="password"
@@ -653,7 +642,7 @@ export function CompromiseCredentialDialog({
                 placeholder={
                   target.upstream.auth.style === "basic" && !target.upstream.auth.basic_username
                     ? "user:password"
-                    : "Paste replacement provider key…"
+                    : "Paste replacement credential secret…"
                 }
                 value={secret}
                 onChange={(e) => {

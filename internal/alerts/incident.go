@@ -48,19 +48,19 @@ func (s *Service) AlertIncident(tx *store.Tx, change string, inc store.Incident,
 	}
 	a.Evidence = append(a.Evidence, Fact{"Detections", strconv.FormatInt(inc.Detections, 10) + " so far"})
 	a.Commands = []string{
-		"kman incident show " + id,
-		"kman incident ack " + id,
-		"kman key disable " + inc.KeyID + " --incident " + id,
-		"kman key rotate " + inc.KeyID + " --incident " + id,
-		"kman incident this-was-me " + id,
+		"Dashboard: /ui/incidents/" + id + " (GET /admin/v1/incidents/" + id + ")",
+		"Acknowledge: POST /admin/v1/incidents/" + id + "/acknowledge",
+		"Disable key: POST /admin/v1/keys/" + inc.KeyID + "/disable",
+		"Rotate key: POST /admin/v1/keys/" + inc.KeyID + "/rotate",
+		"False positive: POST /admin/v1/incidents/" + id + "/this-was-me",
 	}
 	// All it saw is a secret that is refused already, and rotating would end the
 	// one in use now.
 	if rules := inc.Rules(); len(rules) == 1 && rules[0] == ruleRetiredSecret {
 		a.Commands = []string{
-			"kman incident show " + id,
-			"kman incident ack " + id,
-			"kman key rotations " + inc.KeyID,
+			"Dashboard: /ui/incidents/" + id + " (GET /admin/v1/incidents/" + id + ")",
+			"Acknowledge: POST /admin/v1/incidents/" + id + "/acknowledge",
+			"Key rotations: GET /admin/v1/keys/" + inc.KeyID + "/rotations",
 		}
 	}
 	return s.NotifyTx(tx, a)

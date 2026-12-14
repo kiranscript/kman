@@ -94,7 +94,7 @@ func (s *Service) warnCredential(e events.Event, now time.Time, held int) (queue
 				{"Credential", strings.Join(names, ", ")},
 				{"Answered", "401 Unauthorized"},
 			},
-			Commands: []string{"kman upstream show " + up.Name},
+			Commands: []string{"Dashboard: /ui/upstreams (GET /admin/v1/upstreams/" + up.Name + ")"},
 		}
 		if e.KeyID != "" {
 			a.Evidence = append(a.Evidence, Fact{"Request by key", e.KeyID})
@@ -103,7 +103,7 @@ func (s *Service) warnCredential(e events.Event, now time.Time, held int) (queue
 			a.Evidence = append(a.Evidence, Fact{"Held back", strconv.Itoa(held) + " more refusals since the last alert"})
 		}
 		if first != "" {
-			a.Commands = append(a.Commands, "kman credential update "+first+" --secret")
+			a.Commands = append(a.Commands, "Update credential secret: PATCH /admin/v1/credentials/"+first)
 		}
 		queued = true
 		return s.NotifyTx(tx, a)

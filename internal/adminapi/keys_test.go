@@ -167,7 +167,7 @@ func TestTheAPIListsTheExposedKeysWithTheirFixes(t *testing.T) {
 		t.Fatalf("GET /exposure: %d %s %v", r.status, r.body, err)
 	}
 	if got.KeysChecked != 2 || len(got.Findings) != 1 || got.Findings[0].KeyID != open.Key.ID ||
-		got.Findings[0].Rule != admin.ExposureOpenToEveryAddress || !strings.HasPrefix(got.Findings[0].Fix, "kman key update my-app --policy") {
+		got.Findings[0].Rule != admin.ExposureOpenToEveryAddress || !strings.HasPrefix(got.Findings[0].Fix, "Update key my-app policy") {
 		t.Errorf("exposure = %s", r.body)
 	}
 	if strings.Contains(string(r.body), string(open.Secret)) {
@@ -210,7 +210,7 @@ func TestTheAPIGivesOutClientAddressesOnlyWhenTheSettingIsOn(t *testing.T) {
 
 	// Off, the default: a conflict that says how to turn it on, with no address in it.
 	r := s.do(t, s.owner, "GET", path, "")
-	if r.status != http.StatusConflict || !strings.Contains(string(r.body), "kman settings set expose_client_addresses true") {
+	if r.status != http.StatusConflict || !strings.Contains(string(r.body), "PATCH /admin/v1/settings") {
 		t.Fatalf("GET clients with the setting off: %d %s", r.status, r.body)
 	}
 	// It needs an admin token like everything else.

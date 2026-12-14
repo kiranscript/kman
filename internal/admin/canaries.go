@@ -565,5 +565,5 @@ func refuseCanary(k store.VirtualKey) error {
 	if k.Kind != store.KeyCanary {
 		return nil
 	}
-	return errorf(CodeConflict, "key %s is a canary: manage it with kman canary list, update or reset, and retire it with kman key revoke", k.ID)
+	return errorf(CodeConflict, "key %s is a canary: manage it in the dashboard Canary Keys page or via /admin/v1/canaries, and retire it via POST /admin/v1/keys/%s/revoke", k.ID, k.ID)
 }

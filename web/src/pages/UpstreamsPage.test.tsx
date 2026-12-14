@@ -1238,7 +1238,7 @@ describe("UpstreamsPage", () => {
     const submitBtn = within(dialog).getByRole("button", { name: /replace & rotate 2 keys/i });
     expect(submitBtn).toBeDisabled();
 
-    await user.click(within(dialog).getByLabelText(/new provider secret/i));
+    await user.click(within(dialog).getByLabelText(/new credential secret/i));
     await user.paste("sk-compromised-replacement-8888");
     expect(submitBtn).toBeDisabled();
 
@@ -1332,12 +1332,21 @@ describe("UpstreamsPage", () => {
     await user.click(within(credRow).getByRole("button", { name: /compromise/i }));
 
     const dialog = await screen.findByTestId("compromise-credential-dialog");
-    const secretEl = within(dialog).getByLabelText(/new provider secret/i) as HTMLInputElement;
+    const secretEl = within(dialog).getByLabelText(/new credential secret/i) as HTMLInputElement;
     await fillValue(user, secretEl, "sk-temp-before-pagehide");
     expect(secretEl.value).toBe("sk-temp-before-pagehide");
 
     act(() => {
       window.dispatchEvent(new Event("pagehide"));
+    });
+    await waitFor(() => {
+      expect(secretEl.value).toBe("");
+    });
+
+    await fillValue(user, secretEl, "sk-temp-before-bfcache");
+    expect(secretEl.value).toBe("sk-temp-before-bfcache");
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
     });
     await waitFor(() => {
       expect(secretEl.value).toBe("");

@@ -76,7 +76,7 @@ func TestANewCountryAfterTheLearningPeriodOpensAnIncidentThroughTheRealBinary(t 
 		t.Fatalf("incidents = %+v, want incident 1, high, with new_country and new_network", got)
 	}
 	alert := pager.waitFor(t, `"kind":"incident"`, "new_country", "new country FR", "US (1 request)", "203.0.113.9",
-		"kman incident show 1", "kman key disable", "kman key rotate", "kman incident this-was-me 1")
+		"/ui/incidents/1", "POST /admin/v1/keys/"+keyID+"/disable", "POST /admin/v1/keys/"+keyID+"/rotate", "POST /admin/v1/incidents/1/this-was-me")
 	if strings.Contains(alert.body, secret) {
 		t.Errorf("the alert holds the secret:\n%s", alert.body)
 	}

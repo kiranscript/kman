@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ApiError } from "../../api/client.ts";
+import { SYSTEM_STATUS_QUERY_KEY } from "../../api/queryKeys.ts";
 import { useAuth } from "../../auth/AuthProvider.tsx";
 import { Alert, Badge } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -335,7 +336,7 @@ export function GeneralSettingsTab() {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["settings"] }),
         queryClient.invalidateQueries({ queryKey: ["update"] }),
-        queryClient.invalidateQueries({ queryKey: ["system", "status"] }),
+        queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["audit"] }),
         queryClient.invalidateQueries({ queryKey: ["exposure"] }),
       ]);

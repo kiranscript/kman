@@ -1,9 +1,7 @@
 package dashboard
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -53,7 +51,7 @@ func (s *Server) SystemHandler(sys SystemService) http.Handler {
 			return
 		}
 		var req admin.GeoIPUpdateRequest
-		if !decodeOptionalUIJSON(w, r, &req) {
+		if !decodeUIJSONBody(w, r, &req, false) {
 			return
 		}
 		st, err := sys.UpdateGeoIP(r.Context(), req)
@@ -76,7 +74,7 @@ func (s *Server) SystemHandler(sys SystemService) http.Handler {
 			return
 		}
 		var req struct{}
-		if !decodeOptionalUIJSON(w, r, &req) {
+		if !decodeUIJSONBody(w, r, &req, false) {
 			return
 		}
 		res, err := sys.RekeyMasterKey(r.Context())
@@ -117,9 +115,19 @@ func (s *Server) handleUISystemRestore(w http.ResponseWriter, r *http.Request, s
 		s.writeUIAdminError(w, r.URL.Path, err)
 		return
 	}
+	resp := uiRestoreResponse{RestoreResult: res}
+	if res.NeedsSetup && res.SetupToken != "" {
+		resp.SetupPath = "/ui/setup/" + res.SetupToken
+		s.log.Info("dashboard setup required", "url", s.origin.String()+resp.SetupPath)
+	}
 	clearSite(w)
 	s.cookie(w, "", -1)
-	writeUIJSON(w, http.StatusOK, res)
+	writeUIJSON(w, http.StatusOK, resp)
+}
+
+type uiRestoreResponse struct {
+	admin.RestoreResult
+	SetupPath string `json:"setup_path,omitempty"`
 }
 
 var errRestoreTooLarge = errors.New("backup upload exceeds size limit")
@@ -187,29 +195,4 @@ func writeUploadedBackup(w http.ResponseWriter, r *http.Request) (string, error)
 	}
 	cleanup = false
 	return tmpPath, nil
-}
-
-func decodeOptionalUIJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if r.Body == nil {
-		return true
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxUIAPIBody))
-	if err != nil {
-		writeUIAPIError(w, http.StatusBadRequest, string(admin.CodeInvalid), fmt.Sprintf("request body is over %d bytes", maxUIAPIBody))
-		return false
-	}
-	if len(bytes.TrimSpace(body)) == 0 {
-		return true
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		writeUIAPIError(w, http.StatusBadRequest, string(admin.CodeInvalid), "invalid request body: "+err.Error())
-		return false
-	}
-	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		writeUIAPIError(w, http.StatusBadRequest, string(admin.CodeInvalid), "request body holds more than one JSON value")
-		return false
-	}
-	return true
 }

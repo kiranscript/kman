@@ -1,3 +1,6 @@
+import { formatUTCDateTime } from "../../lib/format.ts";
+export { triggerBlobDownload } from "../../lib/download.ts";
+
 export interface GeoIPStatus {
   country: boolean;
   asn: boolean;
@@ -38,6 +41,24 @@ export interface RestoreResult {
   data_key_id: string;
   revoked_sessions: number;
   needs_setup: boolean;
+  setup_token?: string;
+  setup_path?: string;
+}
+
+export function resolvePostRestoreRoute(res: RestoreResult): string {
+  if (!res.needs_setup) {
+    return "/login";
+  }
+  if (res.setup_path) {
+    const stripped = res.setup_path.replace(/^\/ui(?=\/)/, "");
+    if (stripped.startsWith("/setup/")) {
+      return stripped;
+    }
+  }
+  if (res.setup_token) {
+    return `/setup/${encodeURIComponent(res.setup_token)}`;
+  }
+  return "/";
 }
 
 export interface RekeyResult {
@@ -48,10 +69,7 @@ export interface RekeyResult {
 }
 
 export function formatSystemTimestamp(iso?: string): string {
-  if (!iso) return "Never updated";
-  const ts = Date.parse(iso);
-  if (!Number.isFinite(ts)) return iso;
-  return new Date(ts).toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC");
+  return formatUTCDateTime(iso, "Never updated");
 }
 
 export function formatGeoIPAge(ageDays: number, updatedAt?: string): string {
@@ -63,20 +81,6 @@ export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-export function triggerBlobDownload(blob: Blob, filename: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.className = "sr-only";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
 }
 
 function pad2(n: number): string {

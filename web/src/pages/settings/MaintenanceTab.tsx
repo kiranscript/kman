@@ -3,6 +3,7 @@ import { Download, FileUp, KeyRound, ShieldAlert, Trash2, UploadCloud, X } from 
 import { useRef, useState, type DragEvent, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { ApiError } from "../../api/client.ts";
+import { SYSTEM_STATUS_QUERY_KEY } from "../../api/queryKeys.ts";
 import type { components } from "../../api/types.ts";
 import { useAuth } from "../../auth/AuthProvider.tsx";
 import { Alert, Badge } from "../../components/ui/alert.tsx";
@@ -24,6 +25,7 @@ import {
   formatBytes,
   formatSystemTimestamp,
   parsePruneBeforeTimestamp,
+  resolvePostRestoreRoute,
   triggerBlobDownload,
   type RekeyResult,
   type RestoreResult,
@@ -139,7 +141,7 @@ function PruneCard() {
         queryClient.invalidateQueries({ queryKey: ["events"] }),
         queryClient.invalidateQueries({ queryKey: ["audit"] }),
         queryClient.invalidateQueries({ queryKey: ["overview"] }),
-        queryClient.invalidateQueries({ queryKey: ["system-status"] }),
+        queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY }),
       ]);
     } catch (err) {
       if (err instanceof ApiError) {
@@ -335,7 +337,7 @@ function RestoreCard() {
         // Proceed with redirect even if status probe fails transiently.
       }
       cancelReauth();
-      navigate(res.needs_setup ? "/setup" : "/login", { replace: true });
+      navigate(resolvePostRestoreRoute(res), { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -485,7 +487,7 @@ function RekeyCard() {
   const [result, setResult] = useState<RekeyResult | null>(null);
 
   const statusQuery = useQuery({
-    queryKey: ["system-status"],
+    queryKey: SYSTEM_STATUS_QUERY_KEY,
     queryFn: () => api.fetchJson<SystemStatus>("/ui/api/system/status"),
   });
 
@@ -505,7 +507,7 @@ function RekeyCard() {
       setResult(res);
       setConfirmed(false);
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["system-status"] }),
+        queryClient.invalidateQueries({ queryKey: SYSTEM_STATUS_QUERY_KEY }),
         queryClient.invalidateQueries({ queryKey: ["audit"] }),
       ]);
     } catch (err) {
@@ -537,8 +539,8 @@ function RekeyCard() {
           </div>
         </div>
         <CardDescription>
-          Rotate the master key and data encryption key (DEK), reseal all stored vault secrets
-          atomically, and update the master-key file with zero proxy downtime.
+          Rotate the master key and data key, reseal all stored vault secrets atomically, and
+          update the master-key file with zero proxy downtime.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

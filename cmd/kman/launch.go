@@ -48,18 +48,10 @@ func cmdLaunch(ctx context.Context, args []string, s *sys) int {
 		return 1
 	}
 
-	dir := *configDir
-	if dir == "" {
-		defCfg, _, err := defaultDirs(s.goos, s.getenv)
-		if err != nil {
-			if cfgEnv := s.getenv("CONFIGURATION_DIRECTORY"); cfgEnv != "" {
-				defCfg = cfgEnv
-			} else {
-				fmt.Fprintln(s.stderr, "kman:", err)
-				return 1
-			}
-		}
-		dir = defCfg
+	dir, err := resolveConfigDir(*configDir, s)
+	if err != nil {
+		fmt.Fprintln(s.stderr, "kman:", err)
+		return 1
 	}
 	cfgPath := filepath.Join(dir, configFile)
 

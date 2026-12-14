@@ -1,7 +1,8 @@
 import { LockKeyhole, ShieldCheck } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError } from "../api/client.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
+import { useRetryCountdown } from "../hooks/useRetryCountdown.ts";
 import { Alert } from "./ui/alert.tsx";
 import { Button } from "./ui/button.tsx";
 import { Checkbox } from "./ui/checkbox.tsx";
@@ -54,15 +55,7 @@ function SessionExpiredOverlay({
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [retryRemaining, setRetryRemaining] = useState(0);
-
-  useEffect(() => {
-    if (retryRemaining <= 0) return;
-    const timer = window.setInterval(() => {
-      setRetryRemaining((s) => (s > 1 ? s - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [retryRemaining]);
+  const [retryRemaining, setRetryRemaining] = useRetryCountdown();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -160,15 +153,7 @@ function StepUpOverlay({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [retryRemaining, setRetryRemaining] = useState(0);
-
-  useEffect(() => {
-    if (retryRemaining <= 0) return;
-    const timer = window.setInterval(() => {
-      setRetryRemaining((s) => (s > 1 ? s - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [retryRemaining]);
+  const [retryRemaining, setRetryRemaining] = useRetryCountdown();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

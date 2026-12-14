@@ -533,7 +533,7 @@ test("show-once secrets wipe from DOM and memory on close and pagehide/pageshow 
     await page.getByRole("button", { name: /add alert channel/i }).click();
     const channelDialog = page.getByTestId("add-channel-dialog");
     await channelDialog.getByLabel(/channel name/i).fill("sec-webhook");
-    await channelDialog.getByLabel(/destination url/i).fill("https://alerts.example.com/kman");
+    await channelDialog.getByLabel(/endpoint url/i).fill("https://alerts.example.com/kman");
     await channelDialog.getByRole("button", { name: /create channel/i }).click();
     await expect(modal).toBeVisible();
     const webhookSecret = (
@@ -578,7 +578,7 @@ test("show-once secrets wipe from DOM and memory on close and pagehide/pageshow 
     const credRow = page.getByTestId("credential-row-secret-cred");
     await credRow.getByRole("button", { name: /compromise/i }).click();
     const compromiseDialog = page.getByTestId("compromise-credential-dialog");
-    await compromiseDialog.getByLabel(/new provider secret/i).fill("sk-replacement-secret");
+    await compromiseDialog.getByLabel(/new credential secret/i).fill("sk-replacement-secret");
     await compromiseDialog.getByLabel(/type .*secret-cred.* to confirm/i).fill("secret-cred");
     await compromiseDialog.getByRole("button", { name: /replace & rotate/i }).click();
     await expect(modal).toBeVisible();

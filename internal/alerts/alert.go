@@ -71,6 +71,6 @@ type Alert struct {
 	IncidentID int64     `json:"incident_id,omitempty"`
 	Rules      []string  `json:"rules,omitempty"`
 	Evidence   []Fact    `json:"evidence,omitempty"`
-	Commands   []string  `json:"commands,omitempty"` // copy-paste kman commands
+	Commands   []string  `json:"commands,omitempty"` // suggested follow-up actions (dashboard routes / admin API paths)
 	Time       time.Time `json:"time"`
 }
