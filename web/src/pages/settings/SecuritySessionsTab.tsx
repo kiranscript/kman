@@ -1,7 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { LogOut, ShieldCheck, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
 import { ApiError } from "../../api/client.ts";
-import type { BrowserSessionList } from "../../api/types.ts";
+import type { BrowserSession, BrowserSessionList } from "../../api/types.ts";
 import { useAuth } from "../../auth/AuthProvider.tsx";
 import { Alert, Badge } from "../../components/ui/alert.tsx";
 import { Button } from "../../components/ui/button.tsx";
@@ -14,10 +16,12 @@ import {
 } from "../../components/ui/card.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { Label } from "../../components/ui/label.tsx";
+import { formatTimestamp } from "./settingsHelpers.ts";
 
 export function SecuritySessionsTab() {
-  const { api } = useAuth();
+  const { api, cancelReauth } = useAuth();
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -26,17 +30,35 @@ export function SecuritySessionsTab() {
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwSuccess, setPwSuccess] = useState<string | null>(null);
 
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [revokingAll, setRevokingAll] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+
   const sessionsQuery = useQuery({
     queryKey: ["auth", "sessions"],
     queryFn: () => api.fetchJson<BrowserSessionList>("/ui/api/auth/sessions"),
   });
 
+  const redirectToLogin = () => {
+    cancelReauth();
+    queryClient.clear();
+    navigate("/login", { replace: true });
+    if (typeof window !== "undefined" && window.location.pathname.startsWith("/ui")) {
+      window.location.assign("/ui/login");
+    }
+  };
+
   const handlePasswordSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setPwError(null);
     setPwSuccess(null);
-    if (newPassword.length < 12) {
+    if ([...newPassword].length < 12) {
       setPwError("New password must be at least 12 characters.");
+      return;
+    }
+    if (new TextEncoder().encode(newPassword).length > 1024) {
+      setPwError("New password must be at most 1024 bytes.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -56,10 +78,17 @@ export function SecuritySessionsTab() {
       setNewPassword("");
       setConfirmPassword("");
       setPwSuccess("Operator password updated. Other sessions have been signed out.");
-      await queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] }),
+        queryClient.invalidateQueries({ queryKey: ["audit"] }),
+      ]);
     } catch (err) {
       if (err instanceof ApiError) {
-        setPwError(err.message);
+        setPwError(
+          err.isStepUpRequired
+            ? "Step-up confirmation was cancelled. Operator password was not updated."
+            : err.message,
+        );
       } else {
         setPwError("Could not update password.");
       }
@@ -67,6 +96,58 @@ export function SecuritySessionsTab() {
       setPwBusy(false);
     }
   };
+
+  const handleRevokeSession = async (session: BrowserSession) => {
+    setSessionError(null);
+    setSessionNotice(null);
+    setRevokingId(session.id);
+    try {
+      await api.fetchJson<BrowserSession>(
+        `/ui/api/auth/sessions/${encodeURIComponent(session.id)}`,
+        { method: "DELETE" },
+      );
+      if (session.current) {
+        redirectToLogin();
+        return;
+      }
+      setSessionNotice(`Session ${session.id} revoked.`);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] }),
+        queryClient.invalidateQueries({ queryKey: ["audit"] }),
+      ]);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSessionError(err.message);
+      } else {
+        setSessionError("Could not revoke session.");
+      }
+    } finally {
+      setRevokingId(null);
+    }
+  };
+
+  const handleRevokeAll = async () => {
+    setSessionError(null);
+    setSessionNotice(null);
+    setRevokingAll(true);
+    try {
+      await api.fetchJson<{ revoked: number }>("/ui/api/auth/sessions/revoke-all", {
+        method: "POST",
+      });
+      redirectToLogin();
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setSessionError(err.message);
+      } else {
+        setSessionError("Could not revoke all sessions.");
+      }
+    } finally {
+      setRevokingAll(false);
+    }
+  };
+
+  const sessions = sessionsQuery.data?.sessions ?? [];
+  const nowMs = Date.now();
 
   return (
     <div className="space-y-6">
@@ -130,32 +211,114 @@ export function SecuritySessionsTab() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Active Dashboard Sessions</CardTitle>
-          <CardDescription>
-            Persistent browser sessions stored in SQLite across restarts.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-2">
-            {(sessionsQuery.data?.sessions ?? []).map((s) => (
-              <div
-                key={s.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-sm"
-              >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2 font-medium">
-                    <span className="font-mono text-xs">{s.id}</span>
-                    {s.current && <Badge variant="accent">Current</Badge>}
-                    {s.remembered && <Badge variant="neutral">30-day</Badge>}
-                  </div>
-                  <p className="text-xs text-[var(--muted-fg)]">
-                    {s.client || "Browser"} · {s.client_ip || "loopback"} · Expires{" "}
-                    {new Date(s.expires_at).toLocaleString()}
-                  </p>
-                </div>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Active Dashboard Sessions</CardTitle>
+              <CardDescription>
+                Persistent browser sessions stored in SQLite across restarts. Revoking a session
+                or signing out everywhere immediately ends active streams and invalidates cookies.
+              </CardDescription>
+            </div>
+            <Button
+              type="button"
+              variant="danger"
+              size="sm"
+              data-testid="revoke-all-sessions-button"
+              disabled={revokingAll || sessionsQuery.isLoading}
+              onClick={() => void handleRevokeAll()}
+            >
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{revokingAll ? "Revoking all…" : "Revoke all sessions"}</span>
+            </Button>
           </div>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {sessionError && <Alert variant="danger">{sessionError}</Alert>}
+          {sessionNotice && <Alert variant="success">{sessionNotice}</Alert>}
+
+          {sessionsQuery.isLoading ? (
+            <p className="text-sm text-[var(--muted-fg)]">Loading active sessions…</p>
+          ) : sessionsQuery.isError ? (
+            <Alert variant="danger">
+              {sessionsQuery.error instanceof ApiError
+                ? sessionsQuery.error.message
+                : "Could not load active sessions."}
+            </Alert>
+          ) : sessions.length === 0 ? (
+            <p className="text-sm text-[var(--muted-fg)]">No active sessions found.</p>
+          ) : (
+            <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead className="border-b border-[var(--border)] bg-[var(--muted)]/60 text-xs font-medium text-[var(--muted-fg)]">
+                  <tr>
+                    <th className="px-3 py-2.5">Client &amp; Session</th>
+                    <th className="px-3 py-2.5">IP Address</th>
+                    <th className="px-3 py-2.5">Created</th>
+                    <th className="px-3 py-2.5">Last Active</th>
+                    <th className="px-3 py-2.5">Idle Expiry</th>
+                    <th className="px-3 py-2.5">Absolute Expiry</th>
+                    <th className="px-3 py-2.5 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--border)]">
+                  {sessions.map((s) => {
+                    const isElevated = Boolean(
+                      s.elevated_until && Date.parse(s.elevated_until) > nowMs,
+                    );
+                    const isRevoking = revokingId === s.id;
+                    return (
+                      <tr key={s.id} data-testid={`session-row-${s.id}`} className="align-top">
+                        <td className="px-3 py-2.5">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-medium">{s.client || "Browser"}</span>
+                              {s.current && <Badge variant="accent">Current</Badge>}
+                              {isElevated && (
+                                <Badge variant="success">
+                                  <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+                                  Elevated
+                                </Badge>
+                              )}
+                              {s.remembered && <Badge variant="neutral">30-day</Badge>}
+                            </div>
+                            <div className="font-mono text-xs text-[var(--muted-fg)]">{s.id}</div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 font-mono text-xs">
+                          {s.client_ip || "loopback"}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
+                          {formatTimestamp(s.created_at)}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
+                          {formatTimestamp(s.last_used_at)}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
+                          {formatTimestamp(s.idle_until)}
+                        </td>
+                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
+                          {formatTimestamp(s.expires_at)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Revoke session ${s.id}`}
+                            disabled={isRevoking || revokingAll}
+                            onClick={() => void handleRevokeSession(s)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>{isRevoking ? "Revoking…" : "Revoke"}</span>
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </CardContent>
       </Card>
     </div>
