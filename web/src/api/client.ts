@@ -36,6 +36,34 @@ export interface ApiClientOptions {
   challenge?: AuthChallengeHandler;
 }
 
+export interface BlobDownload {
+  blob: Blob;
+  filename?: string;
+}
+
+function parseContentDispositionFilename(header: string | null): string | undefined {
+  if (!header) return undefined;
+  let raw: string | undefined;
+  const utf8Match = header.match(/filename\*=UTF-8''([^;\r\n]+)/i);
+  if (utf8Match?.[1]) {
+    try {
+      raw = decodeURIComponent(utf8Match[1].trim());
+    } catch {
+      raw = utf8Match[1].trim();
+    }
+  } else {
+    const quotedMatch = header.match(/filename="([^"\r\n]+)"/i);
+    if (quotedMatch?.[1]) {
+      raw = quotedMatch[1];
+    } else {
+      const plainMatch = header.match(/filename=([^;\r\n\s]+)/i);
+      raw = plainMatch?.[1];
+    }
+  }
+  const clean = raw?.replace(/^.*[/\\]/, "").trim();
+  return clean || undefined;
+}
+
 type HttpMethod = "get" | "post" | "put" | "patch" | "delete";
 
 type PathsWithMethod<M extends HttpMethod> = {
@@ -246,6 +274,14 @@ export function createApiClient(options: ApiClientOptions = {}) {
     return (await res.text()) as T;
   }
 
+  async function fetchBlob(url: string, init: RequestInit = {}): Promise<BlobDownload> {
+    const res = await requestInternal(url, init, 0);
+    return {
+      blob: await res.blob(),
+      filename: parseContentDispositionFilename(res.headers.get("Content-Disposition")),
+    };
+  }
+
   async function callV1<P extends keyof paths, M extends HttpMethod>(
     method: M,
     adminPath: P,
@@ -306,7 +342,7 @@ export function createApiClient(options: ApiClientOptions = {}) {
     },
   };
 
-  return { fetchJson, v1 };
+  return { fetchJson, fetchBlob, v1 };
 }
 
 export type ApiClient = ReturnType<typeof createApiClient>;
