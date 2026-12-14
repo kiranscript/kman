@@ -61,7 +61,7 @@ func (s *Service) Places(ctx context.Context, req PlaceQuery) (KeyPlaces, error)
 			return err
 		}
 		if req.Kind == store.PlaceNetwork && !settings.ExposeClientAddresses {
-			return errorf(CodeConflict, "the admin API does not give out networks until you turn client addresses on: kman settings set expose_client_addresses true")
+			return errorf(CodeConflict, "the admin API does not give out networks until you turn client addresses on: turn on expose_client_addresses in Dashboard Settings or PATCH /admin/v1/settings")
 		}
 		k, err := tx.Key(req.ID)
 		if err != nil {

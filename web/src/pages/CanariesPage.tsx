@@ -197,8 +197,8 @@ export function CanariesPage() {
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Canary Keys</h1>
           <p className="text-sm text-[var(--muted-fg)]">
-            Decoy keys with no real credential. Any use forwards nothing and raises a critical alert
-            naming where it was planted.
+            Canary keys with no real credential. Any use forwards nothing and raises a critical
+            alert naming where it was planted.
           </p>
         </div>
         <Button onClick={() => setCreateOpen(true)}>
@@ -468,10 +468,10 @@ export function CanariesPage() {
         }
         description={
           secretModal.value
-            ? `Plant this decoy at "${secretModal.value.planted}". Switch to the Env tab below for your ${secretModal.value.format} planting snippet, or copy the decoy secret directly.`
+            ? `Plant this canary at "${secretModal.value.planted}". Switch to the Env tab below for your ${secretModal.value.format} planting snippet, or copy the canary secret directly.`
             : undefined
         }
-        secretLabel="Decoy secret"
+        secretLabel="Canary secret"
         snippets={modalSnippets}
       />
     </div>

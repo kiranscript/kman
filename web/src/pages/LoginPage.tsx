@@ -1,10 +1,11 @@
 import { KeyRound, Lock, Moon, Sun } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
 import { ApiError } from "../api/client.ts";
 import type { CreatedBrowserSession } from "../api/types.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { Alert } from "../components/ui/alert.tsx";
+import { useRetryCountdown } from "../hooks/useRetryCountdown.ts";
 import { Button } from "../components/ui/button.tsx";
 import {
   Card,
@@ -53,17 +54,9 @@ export function LoginPage() {
   const [remember, setRemember] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [retryRemaining, setRetryRemaining] = useState(0);
+  const [retryRemaining, setRetryRemaining] = useRetryCountdown();
 
   const nextPath = safeNextRouterPath(searchParams.get("next"));
-
-  useEffect(() => {
-    if (retryRemaining <= 0) return;
-    const timer = window.setInterval(() => {
-      setRetryRemaining((s) => (s > 1 ? s - 1 : 0));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [retryRemaining]);
 
   if (!loading && authenticated) {
     return <Navigate to={nextPath} replace />;
@@ -130,7 +123,7 @@ export function LoginPage() {
               <span>Sign in to dashboard</span>
             </CardTitle>
             <CardDescription>
-              Enter your operator password to unlock the security console.
+              Enter your operator password to unlock the dashboard.
             </CardDescription>
           </CardHeader>
 

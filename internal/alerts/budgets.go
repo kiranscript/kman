@@ -234,7 +234,7 @@ func (s *Service) crossings(tx *store.Tx, k store.VirtualKey, period, what strin
 			{"Spent", dollars(spent)},
 			{"Limit", fmt.Sprintf("%s (%s)", dollars(limit), what)},
 		},
-		Commands: []string{"kman key show " + k.ID},
+		Commands: []string{"Dashboard: /ui/keys/" + k.ID + " (GET /admin/v1/keys/" + k.ID + ")"},
 	}
 	return s.notifyMarked(tx, a, marks...)
 }
@@ -270,7 +270,7 @@ func (s *Service) projection(tx *store.Tx, k store.VirtualKey, w window, days ma
 			{"Daily average, last 7 days", dollars(avg)},
 			{"Days left", strconv.Itoa(w.projection.DaysLeft)},
 		},
-		Commands: []string{"kman key show " + k.ID},
+		Commands: []string{"Dashboard: /ui/keys/" + k.ID + " (GET /admin/v1/keys/" + k.ID + ")"},
 	}, marked{k.ID, w.month, projectionThreshold})
 }
 
@@ -342,7 +342,7 @@ func (s *Service) checkExpiry(tx *store.Tx, k store.VirtualKey, now time.Time) e
 	a := Alert{
 		Kind: "key_expiry", Severity: High, Warning: true, KeyID: k.ID, KeyName: k.Name, Time: now,
 		Evidence: []Fact{{"Expires", k.ExpiresAt.UTC().Format("2006-01-02 15:04 MST")}},
-		Commands: []string{"kman key show " + k.ID, "kman key update " + k.ID + " --ttl 90d"},
+		Commands: []string{"Dashboard: /ui/keys/" + k.ID + " (GET /admin/v1/keys/" + k.ID + ")", "Extend TTL: PATCH /admin/v1/keys/" + k.ID},
 	}
 	switch newest {
 	case 0:

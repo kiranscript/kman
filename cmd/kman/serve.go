@@ -94,16 +94,10 @@ type running struct {
 }
 
 func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, opts vault.Options, extras serveExtras) error {
-	if configDir == "" {
-		dir, _, err := defaultDirs(s.goos, s.getenv)
-		if err != nil {
-			if cfgEnv := s.getenv("CONFIGURATION_DIRECTORY"); cfgEnv != "" {
-				dir = cfgEnv
-			} else {
-				return err
-			}
-		}
-		configDir = dir
+	var err error
+	configDir, err = resolveConfigDir(configDir, s)
+	if err != nil {
+		return err
 	}
 	cfgPath := filepath.Join(configDir, configFile)
 	autoInited := false

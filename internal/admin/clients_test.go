@@ -37,7 +37,7 @@ func TestClientAddressesStayOutOfTheAPIUntilTheOperatorTurnsThemOn(t *testing.T)
 		t.Fatal("expose_client_addresses is on by default; it must be off")
 	}
 	_, err := in.svc.KeyClients(as("owner"), admin.KeyRef{ID: k.ID})
-	if code(err) != admin.CodeConflict || !strings.Contains(err.Error(), "kman settings set expose_client_addresses true") {
+	if code(err) != admin.CodeConflict || !strings.Contains(err.Error(), "Dashboard Settings") || !strings.Contains(err.Error(), "PATCH /admin/v1/settings") {
 		t.Fatalf("KeyClients with the setting off = %v, want a conflict that says how to turn it on", err)
 	}
 

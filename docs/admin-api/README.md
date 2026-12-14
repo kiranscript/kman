@@ -38,7 +38,7 @@ The one way to change a running kman (ADR 0004). Every change is one store trans
 | `POST /admin/v1/credentials/{ref}/compromise` | Replace a leaked credential's secret and rotate every virtual key on it, with no grace, in one step; the new key secrets are returned only this once |
 | `GET /admin/v1/events` | List stored events, newest first: which key, from where, by what client, what operation, the status and any refusal code, never content; filtered by key, kind, refusal code and time, and paged. A client address is left out unless the expose_client_addresses setting is on |
 | `GET /admin/v1/events/stream` | Follow new events as they happen, as server-sent events, with the filters of the list. A client that cannot keep up loses events and is told how many |
-| `GET /admin/v1/exposure` | List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with the command that fixes it |
+| `GET /admin/v1/exposure` | List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with its recommended remediation |
 | `GET /admin/v1/incidents` | List incidents, newest first: the open case for each key whose rules fired, with its state, severity, rules and how many detections it has; filtered by open, and key, and paged |
 | `GET /admin/v1/incidents/{id}` | Read one incident with its detections and the actions taken on it, which are its timeline, and the places it saw that this was me could add as known sources. A client address or network in the evidence is left out unless the expose_client_addresses setting is on |
 | `POST /admin/v1/incidents/{id}/acknowledge` | Acknowledge an incident: its repeats stop alerting, and an escalation still alerts |
@@ -294,7 +294,7 @@ Response 200: a stream of server-sent events (text/event-stream), each message's
 
 ### `GET /admin/v1/exposure`
 
-List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with the command that fixes it. Operation id `getExposure`.
+List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with its recommended remediation. Operation id `getExposure`.
 
 Response 200: [Exposure](#exposure).
 
@@ -1026,7 +1026,7 @@ Response 200: [Whoami](#whoami).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `fix` | string | yes | The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them. |
+| `fix` | string | yes | Recommended remediation in the dashboard or via the Admin API. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise uses a placeholder. |
 | `key_id` | string | yes |  |
 | `last_used_at` | string | no | For unused: the start of the last hour in which the key forwarded a request. Absent if it never has. |
 | `message` | string | yes |  |

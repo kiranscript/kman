@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   dependentKeysForCredential,
   formatMultiplierPPM,
-  formatProviderURL,
+  formatUpstreamURL,
   hasTargetRedirectRisk,
   parseMultiplierToPPM,
   ppmToMultiplierInput,
@@ -11,16 +11,16 @@ import {
 } from "./upstreamsHelpers.ts";
 
 describe("upstreamsHelpers", () => {
-  it("formats provider URLs matching Go providerURL rules", () => {
-    expect(formatProviderURL(true, "api.openai.com", 443, "/v1")).toBe(
+  it("formats target URLs matching Go upstream target URL rules", () => {
+    expect(formatUpstreamURL(true, "api.openai.com", 443, "/v1")).toBe(
       "https://api.openai.com/v1",
     );
-    expect(formatProviderURL(false, "127.0.0.1", 80, "")).toBe("http://127.0.0.1");
-    expect(formatProviderURL(false, "127.0.0.1", 8080, "/v1")).toBe(
+    expect(formatUpstreamURL(false, "127.0.0.1", 80, "")).toBe("http://127.0.0.1");
+    expect(formatUpstreamURL(false, "127.0.0.1", 8080, "/v1")).toBe(
       "http://127.0.0.1:8080/v1",
     );
-    expect(formatProviderURL(true, "::1", 443, "/api")).toBe("https://[::1]/api");
-    expect(formatProviderURL(true, "::1", 8443, "")).toBe("https://[::1]:8443");
+    expect(formatUpstreamURL(true, "::1", 443, "/api")).toBe("https://[::1]/api");
+    expect(formatUpstreamURL(true, "::1", 8443, "")).toBe("https://[::1]:8443");
   });
 
   it("converts and formats price multipliers accurately", () => {

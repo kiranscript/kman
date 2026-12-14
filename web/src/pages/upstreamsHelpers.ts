@@ -1,4 +1,5 @@
 import type { components } from "../api/types.ts";
+export { formatDateTime as formatTimestamp } from "../lib/format.ts";
 
 export type Upstream = components["schemas"]["Upstream"];
 export type Preset = components["schemas"]["Preset"];
@@ -66,7 +67,7 @@ export function checkHostInput(raw: string): string | null {
   return "Use a host name or IP address with no scheme, port, or path.";
 }
 
-export function formatProviderURL(
+export function formatUpstreamURL(
   tls: boolean,
   host: string,
   port: number,
@@ -334,11 +335,4 @@ export function formatSyncFieldLabel(field: string): string {
     sdk_base_path: "SDK base path",
   };
   return labels[field] ?? field;
-}
-
-export function formatTimestamp(raw?: string): string {
-  if (!raw) return "Never";
-  const ms = Date.parse(raw);
-  if (!Number.isFinite(ms)) return raw;
-  return new Date(ms).toLocaleString();
 }

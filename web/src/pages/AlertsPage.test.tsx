@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -186,7 +186,7 @@ describe("AlertsPage", () => {
     await fillValue(user, within(dialog).getByLabelText(/channel name/i), "Bad Name");
     await fillValue(
       user,
-      within(dialog).getByLabelText(/destination url/i),
+      within(dialog).getByLabelText(/endpoint url/i),
       "http://alerts.example.com/hook",
     );
     await user.click(within(dialog).getByRole("button", { name: /create channel/i }));
@@ -197,7 +197,7 @@ describe("AlertsPage", () => {
     await fillValue(user, within(dialog).getByLabelText(/channel name/i), "local-hook");
     await fillValue(
       user,
-      within(dialog).getByLabelText(/destination url/i),
+      within(dialog).getByLabelText(/endpoint url/i),
       "http://127.0.0.1:9999/alerts",
     );
     await user.click(within(dialog).getByRole("button", { name: /create channel/i }));
@@ -268,7 +268,7 @@ describe("AlertsPage", () => {
     await fillValue(user, within(slackDialog).getByLabelText(/channel name/i), "sec-slack");
     await fillValue(
       user,
-      within(slackDialog).getByLabelText(/destination url/i),
+      within(slackDialog).getByLabelText(/endpoint url/i),
       "https://hooks.slack.com/services/T000/B000/SECRET",
     );
     await user.click(within(slackDialog).getByRole("combobox", { name: /minimum severity/i }));
@@ -412,5 +412,33 @@ describe("AlertsPage", () => {
     });
     expect(deletedRef).toBe("ch_del1");
     expect(await screen.findByText(/no alert channels configured/i)).toBeInTheDocument();
+  });
+
+  it("clears the endpoint URL draft on pagehide and persisted bfcache pageshow", async () => {
+    const user = userEvent.setup({ delay: null });
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/ui/api/auth/status") return okJSON(sessionPayload);
+      if (url === "/ui/api/v1/channels") return okJSON({ channels: [] });
+      return okJSON({ error: { code: "not_found", message: "not found" } }, 404);
+    });
+
+    renderAlertsPage(fetchFn);
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /add alert channel/i })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /add alert channel/i }));
+    const dialog = await screen.findByTestId("add-channel-dialog");
+    const urlInput = within(dialog).getByLabelText(/endpoint url/i) as HTMLInputElement;
+
+    await fillValue(user, urlInput, "https://hooks.example.com/secret-1");
+    expect(urlInput.value).toBe("https://hooks.example.com/secret-1");
+    act(() => {
+      window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+    });
+    await waitFor(() => {
+      expect(urlInput.value).toBe("");
+    });
   });
 });

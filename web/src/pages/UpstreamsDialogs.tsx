@@ -25,9 +25,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
+import { useTransientSecretClear } from "../hooks/useShowOnceSecret.ts";
 import {
   describeAuth,
-  formatProviderURL,
+  formatUpstreamURL,
   formatSyncFieldLabel,
   hasTargetRedirectRisk,
   isValidIdentifierName,
@@ -342,17 +343,7 @@ export function CreateUpstreamDialog({
 
   const wasOpenRef = useRef(false);
 
-  useEffect(() => {
-    const clearSecrets = () => {
-      setCredSecret("");
-    };
-    window.addEventListener("pagehide", clearSecrets);
-    window.addEventListener("beforeunload", clearSecrets);
-    return () => {
-      window.removeEventListener("pagehide", clearSecrets);
-      window.removeEventListener("beforeunload", clearSecrets);
-    };
-  }, []);
+  useTransientSecretClear(() => setCredSecret(""));
 
   useEffect(() => {
     if (!open) {
@@ -554,8 +545,7 @@ export function CreateUpstreamDialog({
         <DialogHeader>
           <DialogTitle>Add upstream</DialogTitle>
           <DialogDescription>
-            Start from a built-in provider preset or configure a custom upstream endpoint and
-            allowlist.
+            Start from a built-in preset or configure a custom upstream endpoint and allowlist.
           </DialogDescription>
         </DialogHeader>
 
@@ -687,7 +677,7 @@ export function CreateUpstreamDialog({
                     placeholder={
                       effectiveAuth.style === "basic" && !effectiveAuth.basic_username
                         ? "user:password"
-                        : "Provider secret…"
+                        : "Credential secret…"
                     }
                     value={credSecret}
                     onChange={(e) => setCredSecret(e.target.value)}
@@ -704,7 +694,7 @@ export function CreateUpstreamDialog({
                 <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--warn)] mt-0.5" aria-hidden="true" />
                 <span>
                   Plain HTTP does not encrypt traffic to the upstream. Use TLS for any non-local
-                  provider.
+                  upstream.
                 </span>
               </Alert>
             )}
@@ -812,8 +802,8 @@ export function EditUpstreamDialog({
   });
 
   const redirectRisk = upstream ? hasTargetRedirectRisk(upstream, draft) : false;
-  const previousProviderURL = upstream
-    ? formatProviderURL(
+  const previousTargetURL = upstream
+    ? formatUpstreamURL(
         upstream.tls,
         upstream.host,
         upstream.port,
@@ -821,8 +811,8 @@ export function EditUpstreamDialog({
       )
     : "";
   const parsedPreviewPort = Number.parseInt(draft.port.trim(), 10);
-  const nextProviderURL = upstream
-    ? formatProviderURL(
+  const nextTargetURL = upstream
+    ? formatUpstreamURL(
         draft.tls,
         draft.host.trim() || upstream.host,
         Number.isFinite(parsedPreviewPort) &&
@@ -917,13 +907,13 @@ export function EditUpstreamDialog({
                   aria-hidden="true"
                 />
                 <div className="space-y-1">
-                  <p className="font-semibold">Destination change — URL redirect risk</p>
+                  <p className="font-semibold">Target URL change — URL redirect risk</p>
                   <p>
                     Changing host, port, TLS, server name, or base path redirects live proxy
-                    requests and sends sealed provider credentials for this upstream to{" "}
-                    <code className="font-mono">{sanitizeUntrustedText(nextProviderURL)}</code>{" "}
+                    requests and sends sealed credentials for this upstream to{" "}
+                    <code className="font-mono">{sanitizeUntrustedText(nextTargetURL)}</code>{" "}
                     instead of{" "}
-                    <code className="font-mono">{sanitizeUntrustedText(previousProviderURL)}</code>.
+                    <code className="font-mono">{sanitizeUntrustedText(previousTargetURL)}</code>.
                     Verify that you trust the target endpoint
                     {!draft.tls
                       ? " (TLS is disabled — credentials will be sent over plain HTTP!)"

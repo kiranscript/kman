@@ -154,7 +154,7 @@ func cmdVersion(ctx context.Context, args []string, s *sys) int {
 	fs.SetOutput(s.stderr)
 	fs.Usage = func() {
 		fmt.Fprintf(s.stderr, "%s\n\nPrints the version, the commit and the build date. With --check it also asks the GitHub releases API for the latest release, "+
-			"once: the only time this command uses the network. kman never checks by itself unless update_check: true is set in kman.yaml.\n", versionUsage)
+			"once: the only time this command uses the network. kman never checks by itself unless update_check is enabled in Dashboard Settings or via PATCH /admin/v1/settings.\n", versionUsage)
 		fs.PrintDefaults()
 	}
 	check := fs.Bool("check", false, "ask GitHub whether a newer release exists")

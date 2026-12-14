@@ -74,6 +74,7 @@ type RestoreResult struct {
 	DataKeyID       string `json:"data_key_id"`
 	RevokedSessions int    `json:"revoked_sessions"`
 	NeedsSetup      bool   `json:"needs_setup"`
+	SetupToken      string `json:"setup_token,omitempty"`
 }
 
 // RekeyResult reports the outcome of an online file-based master-key rekey.
@@ -278,12 +279,46 @@ func (s *Service) RestoreDatabase(ctx context.Context, src string) (RestoreResul
 	}
 	s.unpriced.reset()
 
+	var setupSecret string
+	var setupHash [32]byte
+	if !hasOp {
+		setupSecret, setupHash, err = s.dashboardSecret()
+		if err != nil {
+			return RestoreResult{}, err
+		}
+	}
+
 	var revokedIDs []string
+	var setupToken string
 	err = s.store.Do(ctx, func(tx *store.Tx) error {
 		var err error
 		revokedIDs, err = tx.RevokeAllDashboardSessions(now)
 		if err != nil {
 			return err
+		}
+		if !hasOp {
+			txNow := now.UTC().Truncate(time.Millisecond)
+			if _, err := tx.DeleteExpiredSetupTokens(txNow); err != nil {
+				return err
+			}
+			row, err := tx.CreateSetupToken(store.SetupToken{
+				TokenHash: setupHash[:],
+				Purpose:   SetupPurposeSetup,
+				CreatedAt: txNow,
+				ExpiresAt: txNow.Add(setupTokenLifetime),
+			})
+			if err != nil {
+				return err
+			}
+			if err := s.appendAuditTx(tx, c, now, audit{
+				action: "dashboard.setup_token",
+				kind:   "setup_token",
+				id:     row.ID,
+				after:  setupTokenAudit{ID: row.ID, Purpose: row.Purpose, ExpiresAt: row.ExpiresAt},
+			}); err != nil {
+				return err
+			}
+			setupToken = setupSecret
 		}
 		return s.appendAuditTx(tx, c, now, audit{
 			action: "data.restore",
@@ -313,6 +348,7 @@ func (s *Service) RestoreDatabase(ctx context.Context, src string) (RestoreResul
 		DataKeyID:       info.DataKey.ID,
 		RevokedSessions: len(revokedIDs),
 		NeedsSetup:      !hasOp,
+		SetupToken:      setupToken,
 	}, nil
 }
 
@@ -380,6 +416,12 @@ func (s *Service) RekeyMasterKey(ctx context.Context) (RekeyResult, error) {
 		return RekeyResult{}, err
 	}
 
+	var oldKeyBytes []byte
+	var readOldErr error
+	if oldKeyBytes, readOldErr = os.ReadFile(s.masterKeyFile); readOldErr == nil {
+		defer clear(oldKeyBytes)
+	}
+
 	from := s.keySource
 	if from == nil {
 		from = vault.FileSource(s.masterKeyFile)
@@ -430,6 +472,16 @@ func (s *Service) RekeyMasterKey(ctx context.Context) (RekeyResult, error) {
 	}
 
 	now := s.nowUTC()
+	// Replace masterKeyFile on disk before committing DB or swapping the live
+	// vault so a filesystem rename failure leaves DB, disk, and vault untouched.
+	if err := os.Rename(pendingPath, s.masterKeyFile); err != nil {
+		if to.written {
+			_ = os.Remove(pendingPath)
+		}
+		return RekeyResult{}, fmt.Errorf("replacing %s before database commit failed: %w", s.masterKeyFile, err)
+	}
+	syncDir(filepath.Dir(s.masterKeyFile))
+
 	err = s.store.Do(ctx, func(tx *store.Tx) error {
 		next := store.DataKey{
 			ID:             wk.ID,
@@ -450,25 +502,23 @@ func (s *Service) RekeyMasterKey(ctx context.Context) (RekeyResult, error) {
 		})
 	})
 	if err != nil {
-		if to.written {
-			_ = os.Remove(pendingPath)
+		if readOldErr == nil {
+			if rbErr := writePendingKeyFile(pendingPath, oldKeyBytes); rbErr != nil {
+				return RekeyResult{}, errors.Join(err, fmt.Errorf("restore %s failed: %w", s.masterKeyFile, rbErr))
+			}
+			if rbErr := os.Rename(pendingPath, s.masterKeyFile); rbErr != nil {
+				_ = os.Remove(pendingPath)
+				return RekeyResult{}, errors.Join(err, fmt.Errorf("restore %s failed: %w", s.masterKeyFile, rbErr))
+			}
+			syncDir(filepath.Dir(s.masterKeyFile))
 		}
 		return RekeyResult{}, err
 	}
 
-	// Database has committed. Swap live vault key and move the new key file into place.
-	swapErr := s.vault.SwapKey(afterVault)
-	if swapErr == nil {
-		consumed = true
+	if err := s.vault.SwapKey(afterVault); err != nil {
+		return RekeyResult{}, err
 	}
-	if err := os.Rename(pendingPath, s.masterKeyFile); err != nil {
-		return RekeyResult{}, fmt.Errorf("database rekeyed to %s, but replacing %s failed (%w): move %s over %s",
-			wk.ID, s.masterKeyFile, err, pendingPath, s.masterKeyFile)
-	}
-	syncDir(filepath.Dir(s.masterKeyFile))
-	if swapErr != nil {
-		return RekeyResult{}, swapErr
-	}
+	consumed = true
 	if s.alerts != nil {
 		s.alerts.Wake()
 	}

@@ -179,7 +179,7 @@ test("alert channels: add Slack & signed webhook with masked destination and sho
 
     await addDialog.getByLabel(/channel name/i).fill("ops-webhook");
     await addDialog
-      .getByLabel(/destination url/i)
+      .getByLabel(/endpoint url/i)
       .fill(`http://127.0.0.1:${receiver.port}/hooks/kman?token=secret-query-token`);
     await addDialog.getByRole("button", { name: /create channel/i }).click();
     await expect(addDialog).toBeHidden();
@@ -245,7 +245,7 @@ test("alert channels: add Slack & signed webhook with masked destination and sho
     await page.getByRole("option", { name: /slack/i }).click();
     await slackDialog.getByLabel(/channel name/i).fill("sec-slack");
     await slackDialog
-      .getByLabel(/destination url/i)
+      .getByLabel(/endpoint url/i)
       .fill(`http://127.0.0.1:${receiver.port}/slack/T000/B000/SECRET`);
     await slackDialog.getByRole("combobox", { name: /minimum severity/i }).click();
     await page.getByRole("option", { name: /^high$/i }).click();
@@ -265,7 +265,7 @@ test("alert channels: add Slack & signed webhook with masked destination and sho
     await page.getByRole("button", { name: /add alert channel/i }).click();
     const deadDialog = page.getByTestId("add-channel-dialog");
     await deadDialog.getByLabel(/channel name/i).fill("dead-hook");
-    await deadDialog.getByLabel(/destination url/i).fill(`http://127.0.0.1:${closedPort}/fail`);
+    await deadDialog.getByLabel(/endpoint url/i).fill(`http://127.0.0.1:${closedPort}/fail`);
     await deadDialog.getByRole("button", { name: /create channel/i }).click();
 
     const deadModal = page.getByTestId("show-once-secret-modal");
@@ -551,7 +551,7 @@ test("upstreams and credentials: preset/custom create, step-up edit with redirec
 
     const compSubmit = compDialog.getByRole("button", { name: /replace & rotate 2 keys/i });
     await expect(compSubmit).toBeDisabled();
-    await compDialog.getByLabel(/new provider secret/i).fill("sk-compromised-new-0123456789-7777");
+    await compDialog.getByLabel(/new credential secret/i).fill("sk-compromised-new-0123456789-7777");
     await compDialog.getByLabel(/type.*cred-prod.*to confirm/i).fill("wrong-name");
     await expect(compSubmit).toBeDisabled();
     await compDialog.getByLabel(/type.*cred-prod.*to confirm/i).fill("cred-prod");

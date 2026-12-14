@@ -530,6 +530,41 @@ func TestRekeyMasterKeyOnlineFileSourceAndExternalRefusal(t *testing.T) {
 	if v.DataKeyID() != res2.DataKeyID {
 		t.Errorf("failed rekey changed live DataKeyID to %q, want %q", v.DataKeyID(), res2.DataKeyID)
 	}
+
+	// Failure replacing masterKeyFile (e.g., rename onto non-empty directory) must not commit DB or swap live vault.
+	blockingDir := filepath.Join(t.TempDir(), "blocking-master.key")
+	if err := os.MkdirAll(blockingDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blockingDir, "keep"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	renameFailSvc := admin.New(admin.Options{
+		Store:         st,
+		Now:           func() time.Time { return t0 },
+		Vault:         v,
+		KeySource:     vault.FileSource(keyPath),
+		KeySourceType: "file",
+		MasterKeyFile: blockingDir,
+		VaultOptions:  vault.Options{AllowDebug: true},
+	})
+	if _, err := renameFailSvc.RekeyMasterKey(as("operator")); err == nil {
+		t.Fatal("RekeyMasterKey onto non-empty directory succeeded")
+	}
+	if v.DataKeyID() != res2.DataKeyID {
+		t.Errorf("failed rename left live DataKeyID = %q, want %q", v.DataKeyID(), res2.DataKeyID)
+	}
+	var dbDK store.DataKey
+	if err := st.Do(context.Background(), func(tx *store.Tx) error {
+		var err error
+		dbDK, err = tx.CurrentDataKey()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if dbDK.ID != res2.DataKeyID {
+		t.Errorf("failed rename committed DB DataKey = %q, want %q", dbDK.ID, res2.DataKeyID)
+	}
 }
 
 type fixedMasterKey []byte
@@ -538,3 +573,86 @@ func (b fixedMasterKey) MasterKey() ([]byte, error) {
 	return append([]byte(nil), b...), nil
 }
 func (fixedMasterKey) String() string { return "old key" }
+
+func TestRestoreDatabasePreV040BackupMintsSetupTokenAndAllowsSetup(t *testing.T) {
+	dir := t.TempDir()
+	keyBytes, err := os.ReadFile(filepath.Join("..", "store", "fixturegen", "test-master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(dir, "master.key")
+	if err := os.WriteFile(keyPath, keyBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(dir, "data"), Now: t0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	src := vault.FileSource(keyPath)
+	v, wk, err := vault.Create(src, "dek_live01", vault.Options{AllowDebug: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer v.Close()
+	if err := st.Do(t.Context(), func(tx *store.Tx) error {
+		return tx.CreateDataKey(store.DataKey{
+			ID: wk.ID, Wrapped: wk.Wrapped, Nonce: wk.Nonce, KEKFingerprint: wk.Fingerprint, CreatedAt: t0,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := admin.New(admin.Options{
+		Store:           st,
+		Now:             func() time.Time { return t0 },
+		Vault:           v,
+		KeySource:       src,
+		KeySourceType:   "file",
+		MasterKeyFile:   keyPath,
+		VaultOptions:    vault.Options{AllowDebug: true},
+		Presets:         profiles.Presets(),
+		NormalizePolicy: policy.Normalize,
+		Argon2:          admin.Argon2Params{Time: 1, Memory: 64, Threads: 1},
+	})
+	setupTok, err := svc.CreateSetupToken(t.Context(), admin.SetupPurposeSetup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.CompleteSetup(t.Context(), setupTok.Token, "correct-horse-battery-staple", "curl/8", "127.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+
+	v31Bytes, err := os.ReadFile(filepath.Join("..", "store", "fixtures", "v0.3.1.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	v31Path := filepath.Join(t.TempDir(), "v0.3.1.db")
+	if err := os.WriteFile(v31Path, v31Bytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := svc.RestoreDatabase(as("operator"), v31Path)
+	if err != nil {
+		t.Fatalf("RestoreDatabase(v0.3.1.db): %v", err)
+	}
+	if !res.OK || !res.NeedsSetup || res.SetupToken == "" {
+		t.Fatalf("RestoreResult = %+v, want OK=true NeedsSetup=true non-empty SetupToken", res)
+	}
+	if _, err := svc.CheckSetupToken(t.Context(), res.SetupToken); err != nil {
+		t.Fatalf("CheckSetupToken after restore: %v", err)
+	}
+	created, err := svc.CompleteSetup(t.Context(), res.SetupToken, "restored-password-12345", "curl/8", "127.0.0.1")
+	if err != nil {
+		t.Fatalf("CompleteSetup after restore: %v", err)
+	}
+	if _, err := svc.CheckBrowserSession(t.Context(), []string{created.Token}, "127.0.0.1"); err != nil {
+		t.Fatalf("CheckBrowserSession after restore setup: %v", err)
+	}
+	ups, err := svc.ListUpstreams(as("operator"))
+	if err != nil || len(ups.Upstreams) == 0 {
+		t.Fatalf("ListUpstreams after restore = %+v, %v; want v0.3.1 fixture upstreams", ups, err)
+	}
+}

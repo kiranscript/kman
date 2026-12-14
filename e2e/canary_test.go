@@ -79,7 +79,7 @@ func TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted(t *testing.T) {
 	start := time.Now()
 	resp, body = use()
 	wantError(t, resp, body, 401, "invalid_key")
-	got := ok.waitFor(t, `"kind":"canary"`, id, "decoy", "the deploy repo's .env", "127.0.0.1", "kman canary reset "+id)
+	got := ok.waitFor(t, `"kind":"canary"`, id, "decoy", "the deploy repo's .env", "127.0.0.1", "POST /admin/v1/canaries/"+id+"/reset")
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the canary alert took %v with another channel hung, want under 5s", d)
 	}

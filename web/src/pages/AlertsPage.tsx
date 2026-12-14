@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Bell, CheckCircle2, Globe, Plus, Send, Trash2 } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { ApiError } from "../api/client.ts";
 import type { components } from "../api/types.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
@@ -32,7 +32,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
-import { useShowOnceSecret } from "../hooks/useShowOnceSecret.ts";
+import { useShowOnceSecret, useTransientSecretClear } from "../hooks/useShowOnceSecret.ts";
 import {
   ALERT_SEVERITIES,
   channelKindLabel,
@@ -86,17 +86,7 @@ export function AlertsPage() {
     queryFn: () => api.v1.get("/admin/v1/channels"),
   });
 
-  useEffect(() => {
-    const clearSecrets = () => {
-      setUrl("");
-    };
-    window.addEventListener("pagehide", clearSecrets);
-    window.addEventListener("beforeunload", clearSecrets);
-    return () => {
-      window.removeEventListener("pagehide", clearSecrets);
-      window.removeEventListener("beforeunload", clearSecrets);
-    };
-  }, []);
+  useTransientSecretClear(() => setUrl(""));
 
   const openAddDialog = () => {
     setName("");
@@ -256,8 +246,8 @@ export function AlertsPage() {
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight">Alert Channels</h1>
           <p className="text-sm text-[var(--muted-fg)]">
-            Configure Slack or signed-webhook alert destinations, test delivery, and monitor outbox
-            status. Full destination URLs and signing secrets are sealed and never shown again.
+            Configure Slack or signed-webhook alert channels, test delivery, and monitor outbox
+            status. Full endpoint URLs and signing secrets are sealed and never shown again.
           </p>
         </div>
         <Button type="button" onClick={openAddDialog}>
@@ -331,7 +321,7 @@ export function AlertsPage() {
                             <Globe className="h-3.5 w-3.5 text-[var(--muted-fg)]" aria-hidden="true" />
                             <span>{sanitizeUntrustedText(channel.host)}</span>
                           </span>
-                          <span>Destination path &amp; secret masked</span>
+                          <span>Endpoint path &amp; secret masked</span>
                           <span>Added {formatTimestamp(channel.created_at)}</span>
                         </CardDescription>
                       </div>
@@ -429,8 +419,8 @@ export function AlertsPage() {
           <DialogHeader>
             <DialogTitle>Add alert channel</DialogTitle>
             <DialogDescription>
-              kman seals the full destination URL with AES-GCM and displays only its host. For
-              signed webhooks, a one-time HMAC signing secret is generated.
+              kman seals the full endpoint URL with AES-GCM and displays only its host. For signed
+              webhooks, a one-time HMAC signing secret is generated.
             </DialogDescription>
           </DialogHeader>
 
@@ -474,7 +464,7 @@ export function AlertsPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="channel-url">Destination URL</Label>
+              <Label htmlFor="channel-url">Endpoint URL</Label>
               <Input
                 id="channel-url"
                 type="url"
@@ -633,7 +623,7 @@ export function AlertsPage() {
                   value: sanitizeUntrustedText(signingSecretModal.value.channelName),
                 },
                 {
-                  label: "Destination host",
+                  label: "Endpoint host",
                   value: sanitizeUntrustedText(signingSecretModal.value.host),
                 },
                 {

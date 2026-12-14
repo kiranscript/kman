@@ -113,7 +113,7 @@ func TestACountryLockIsRefusedAtConfigurationTimeWithNoDatabase(t *testing.T) {
 	if err == nil {
 		t.Fatal("the lock was accepted with no GeoIP database")
 	}
-	for _, want := range []string{"country", "geoip", "Maintenance"} {
+	for _, want := range []string{"country", "geoip", "/ui/settings/geoip"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the message %q does not mention %q", err, want)
 		}
@@ -161,7 +161,7 @@ func TestKmanWillNotStartWithAGeoIPDatabaseThatIsNotThere(t *testing.T) {
 	h := installed(t)
 	h.appendConfig(t, "\ngeoip:\n  country_db: "+filepath.Join(h.dataDir(), "nowhere.mmdb")+"\n")
 	_, stderr, code := h.run(t, "serve")
-	if code == 0 || !strings.Contains(stderr, "Maintenance") {
+	if code == 0 || !strings.Contains(stderr, "/ui/settings/geoip") {
 		t.Errorf("exit %d:\n%s", code, stderr)
 	}
 }

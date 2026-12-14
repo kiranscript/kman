@@ -264,13 +264,18 @@ func usedKeyAlert(e events.Event, canary *store.Canary, held heldBack, incident 
 		}
 		a.Evidence = append(a.Evidence, Fact{"Held back", uses + " since the last alert"})
 	}
-	a.Commands = []string{"kman key show " + e.KeyID}
+	a.Commands = []string{"Dashboard: /ui/keys/" + e.KeyID + " (GET /admin/v1/keys/" + e.KeyID + ")"}
 	if e.Canary {
-		a.Commands = []string{"kman key places " + e.KeyID, "kman canary list", "kman canary reset " + e.KeyID}
+		a.Commands = []string{
+			"Key places: GET /admin/v1/keys/" + e.KeyID + "/places",
+			"Dashboard: /ui/canaries (GET /admin/v1/canaries)",
+			"Reset canary: POST /admin/v1/canaries/" + e.KeyID + "/reset",
+		}
 	}
 	if incident != 0 {
+		id := strconv.FormatInt(incident, 10)
 		a.IncidentID = incident
-		a.Commands = append([]string{"kman incident show " + strconv.FormatInt(incident, 10)}, a.Commands...)
+		a.Commands = append([]string{"Dashboard: /ui/incidents/" + id + " (GET /admin/v1/incidents/" + id + ")"}, a.Commands...)
 	}
 	return a
 }

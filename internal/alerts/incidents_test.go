@@ -47,7 +47,7 @@ func TestAnIncidentAlertsWhenItOpensAndWhenItEscalatesAndNotOnRepeats(t *testing
 			t.Fatalf("%d alerts after the opening, want 1", len(got))
 		}
 		for _, want := range []string{"MEDIUM", "Incident opened", "ci-bot", "abcd1234", "new_country", "203.0.113.7", "DE", "AS3320", "Deutsche Telekom AG",
-			"curl/8", "DE", "US, GB", "kman incident show 1", "kman incident ack 1", "kman key disable abcd1234 --incident 1", "kman incident this-was-me 1"} {
+			"curl/8", "DE", "US, GB", "/ui/incidents/1", "POST /admin/v1/incidents/1/acknowledge", "POST /admin/v1/keys/abcd1234/disable", "POST /admin/v1/incidents/1/this-was-me"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
@@ -170,7 +170,7 @@ func TestACanaryUseOpensACriticalIncidentAndItsAlertNamesIt(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%d alerts, want 1: the canary's own, and no second one from the incident", len(got))
 		}
-		for _, want := range []string{"CRITICAL", "A canary key was used", "kman incident show 1", "kman canary reset cafe0001"} {
+		for _, want := range []string{"CRITICAL", "A canary key was used", "/ui/incidents/1", "POST /admin/v1/canaries/cafe0001/reset"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
@@ -206,7 +206,7 @@ func TestACanaryUseOpensACriticalIncidentAndItsAlertNamesIt(t *testing.T) {
 		bus.Emit(canaryUse("cafe0001", "198.51.100.1"))
 		synctest.Wait()
 		got = in.net.received("hooks.test")
-		if len(got) != 2 || !strings.Contains(got[1].Body, "kman incident show 1") {
+		if len(got) != 2 || !strings.Contains(got[1].Body, "/ui/incidents/1") {
 			t.Errorf("after a reset: %d alerts, want a second naming incident 1", len(got))
 		}
 	})
@@ -238,7 +238,7 @@ func TestACanaryReusedRightAfterItsIncidentIsResolvedAlertsForTheNewOne(t *testi
 		bus.Emit(canaryUse("cafe0001", "198.51.100.9"))
 		synctest.Wait()
 		got := in.net.received("hooks.test")
-		if len(got) != 2 || !strings.Contains(got[1].Body, "kman incident show 2") {
+		if len(got) != 2 || !strings.Contains(got[1].Body, "/ui/incidents/2") {
 			t.Fatalf("after the resolve: %d alerts, want a second naming incident 2", len(got))
 		}
 		// Its repeats are held back as before.
@@ -275,7 +275,7 @@ func TestAnAlertForANewIncidentSaysTheHeldBackUsesWereOfTheOldOne(t *testing.T) 
 		bus.Emit(canaryUse("cafe0001", "198.51.100.9"))
 		synctest.Wait()
 		got := in.net.received("hooks.test")
-		if len(got) != 2 || !strings.Contains(got[1].Body, "kman incident show 2") {
+		if len(got) != 2 || !strings.Contains(got[1].Body, "/ui/incidents/2") {
 			t.Fatalf("%d alerts, want a second naming incident 2:\n%v", len(got), got)
 		}
 		if !strings.Contains(got[1].Body, "30 more uses of incident #1 since the last alert") {
@@ -346,7 +346,7 @@ func TestAHammeredCanaryCostsATransactionPerBatchAndHoldsUpNoOther(t *testing.T)
 			bodies = append(bodies, r.Body)
 		}
 		all := strings.Join(bodies, "\n")
-		if len(got) != 2 || !strings.Contains(all, "kman canary reset cafe0001") || !strings.Contains(all, "kman canary reset cafe0002") {
+		if len(got) != 2 || !strings.Contains(all, "POST /admin/v1/canaries/cafe0001/reset") || !strings.Contains(all, "POST /admin/v1/canaries/cafe0002/reset") {
 			t.Fatalf("%d alerts, want one for each canary's first use:\n%s", len(got), all)
 		}
 		if n := in.svc.PriorityTransactions(); n > 20 {
@@ -405,7 +405,7 @@ func TestAFailingPriorityEventCostsNoOtherInItsBatchItsAlert(t *testing.T) {
 		defer stop()
 		synctest.Wait()
 		got := in.net.received("hooks.test")
-		if len(got) != 1 || !strings.Contains(got[0].Body, "kman canary reset cafe0002") {
+		if len(got) != 1 || !strings.Contains(got[0].Body, "POST /admin/v1/canaries/cafe0002/reset") {
 			t.Fatalf("%d alerts, want the second canary's alone", len(got))
 		}
 		var c store.Canary
@@ -496,7 +496,7 @@ func TestACanaryWithoutIncidentsAlertsAsBefore(t *testing.T) {
 		bus.Emit(canaryUse("cafe0001", "203.0.113.7"))
 		synctest.Wait()
 		got := in.net.received("hooks.test")
-		if len(got) != 1 || strings.Contains(got[0].Body, "kman incident") {
+		if len(got) != 1 || strings.Contains(got[0].Body, "/ui/incidents") {
 			t.Errorf("got %+v", got)
 		}
 	})
@@ -527,7 +527,7 @@ func TestIncidentAuditEntriesAreAlertedByWhatTheyDo(t *testing.T) {
 				if len(got) != 1 || !strings.Contains(got[0].Body, c.want) {
 					t.Fatalf("got %+v, want one %s alert", got, c.want)
 				}
-				if target == "incident" && !strings.Contains(got[0].Body, "kman incident show 7") {
+				if target == "incident" && !strings.Contains(got[0].Body, "/ui/incidents/7") {
 					t.Errorf("the alert does not say how to look at the incident:\n%s", got[0].Body)
 				}
 			})
@@ -557,7 +557,7 @@ func TestALocationAlertNamesTheKeyThePlaceItsLabelTheUsualPlacesAndHowToContainI
 			"New place", "new ASN AS3320 (Deutsche Telekom AG)",
 			"Usually used from", "AS64500 Example Net (412 requests)", "198.51.100.0/24 (412 requests), 203.0.113.0/24 (30 requests), 192.0.2.0/24 (9 requests), and 4 more",
 			"203.0.113.9", "refused",
-			"kman key disable abcd1234 --incident 1", "kman key rotate abcd1234 --incident 1", "kman incident this-was-me 1"} {
+			"POST /admin/v1/keys/abcd1234/disable", "POST /admin/v1/keys/abcd1234/rotate", "POST /admin/v1/incidents/1/this-was-me"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
@@ -584,12 +584,12 @@ func TestAnAlertForARetiredSecretDoesNotSuggestRotating(t *testing.T) {
 			t.Fatalf("%d alerts, want 1", len(got))
 		}
 		for _, want := range []string{"HIGH", "retired_secret", "ci-bot", "203.0.113.7", "curl/8", "Old secret", "a secret rotated out on 2026-11-30",
-			"refused", "kman incident show 1", "kman key rotations abcd1234"} {
+			"refused", "/ui/incidents/1", "GET /admin/v1/keys/abcd1234/rotations"} {
 			if !strings.Contains(got[0].Body, want) {
 				t.Errorf("the alert lacks %q:\n%s", want, got[0].Body)
 			}
 		}
-		for _, not := range []string{"kman key rotate abcd1234", "this-was-me"} {
+		for _, not := range []string{"/keys/abcd1234/rotate", "this-was-me"} {
 			if strings.Contains(got[0].Body, not) {
 				t.Errorf("the alert suggests %q:\n%s", not, got[0].Body)
 			}
@@ -597,7 +597,7 @@ func TestAnAlertForARetiredSecretDoesNotSuggestRotating(t *testing.T) {
 		in.raise(e, "abcd1234", "new_country", store.SeverityHigh, store.Evidence{Country: "DE"})
 		synctest.Wait()
 		got = in.net.received("hooks.test")
-		if len(got) != 2 || !strings.Contains(got[1].Body, "kman key rotate abcd1234 --incident 1") {
+		if len(got) != 2 || !strings.Contains(got[1].Body, "POST /admin/v1/keys/abcd1234/rotate") {
 			t.Errorf("alerts = %+v, want containment suggested once another rule fired", got)
 		}
 	})

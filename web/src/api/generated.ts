@@ -305,7 +305,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with the command that fixes it */
+        /** List the keys that work now and would be easy to abuse: open to every address, never expiring, or unused for 30 days, each with its recommended remediation */
         get: operations["getExposure"];
         put?: never;
         post?: never;
@@ -1269,7 +1269,7 @@ export interface components {
             keys_checked: number;
         };
         ExposureFinding: {
-            /** @description The kman command that fixes it, ready to run. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise has a placeholder to replace with them. */
+            /** @description Recommended remediation in the dashboard or via the Admin API. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise uses a placeholder. */
             fix: string;
             key_id: string;
             /**

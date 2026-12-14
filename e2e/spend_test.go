@@ -129,8 +129,8 @@ func TestAnUnpricedModelIsRefusedWithTheCommandToPriceIt(t *testing.T) {
 	p.setPolicy(`{"daily_cap_micro":5000000}`)
 	resp, b := p.chat(`{"model":"gpt-unpriced-1"}`)
 	wantError(t, resp, b, 403, "unknown_model_price")
-	if !strings.Contains(b, "kman price set gpt-unpriced-1 --upstream mock") {
-		t.Errorf("the refusal does not give the command: %s", b)
+	if !strings.Contains(b, "Pricing") || !strings.Contains(b, "gpt-unpriced-1") || !strings.Contains(b, "PUT /admin/v1/price-overrides") {
+		t.Errorf("the refusal does not say how to set the price: %s", b)
 	}
 }
 

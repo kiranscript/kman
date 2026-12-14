@@ -44,7 +44,7 @@ func (s *Service) KeyClients(ctx context.Context, req KeyRef) (KeyClients, error
 			return err
 		}
 		if !settings.ExposeClientAddresses {
-			return errorf(CodeConflict, "the admin API does not give out client addresses until you turn that on: kman settings set expose_client_addresses true")
+			return errorf(CodeConflict, "the admin API does not give out client addresses until you turn that on: turn on expose_client_addresses in Dashboard Settings or PATCH /admin/v1/settings")
 		}
 		if _, err := tx.Key(req.ID); err != nil {
 			return fromStore(err, "key "+req.ID)

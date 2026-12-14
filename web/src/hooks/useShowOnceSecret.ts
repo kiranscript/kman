@@ -1,9 +1,37 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface UseShowOnceSecretResult<T> {
   value: T | null;
   present: (next: T) => void;
   clear: () => void;
+}
+
+/**
+ * Runs `onClear` whenever the page is hidden, unloaded, or restored from the
+ * browser bfcache (`pageshow` with `event.persisted === true`).
+ */
+export function useTransientSecretClear(onClear: () => void): void {
+  const onClearRef = useRef(onClear);
+  onClearRef.current = onClear;
+
+  useEffect(() => {
+    const handleUnloadOrHide = () => {
+      onClearRef.current();
+    };
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) {
+        onClearRef.current();
+      }
+    };
+    window.addEventListener("pagehide", handleUnloadOrHide);
+    window.addEventListener("pageshow", handlePageShow);
+    window.addEventListener("beforeunload", handleUnloadOrHide);
+    return () => {
+      window.removeEventListener("pagehide", handleUnloadOrHide);
+      window.removeEventListener("pageshow", handlePageShow);
+      window.removeEventListener("beforeunload", handleUnloadOrHide);
+    };
+  }, []);
 }
 
 /**
@@ -23,24 +51,7 @@ export function useShowOnceSecret<T>(
     setValue(next);
   }, []);
 
-  useEffect(() => {
-    const handlePageHide = () => {
-      setValue(null);
-    };
-    const handlePageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) {
-        setValue(null);
-      }
-    };
-    window.addEventListener("pagehide", handlePageHide);
-    window.addEventListener("pageshow", handlePageShow);
-    window.addEventListener("beforeunload", handlePageHide);
-    return () => {
-      window.removeEventListener("pagehide", handlePageHide);
-      window.removeEventListener("pageshow", handlePageShow);
-      window.removeEventListener("beforeunload", handlePageHide);
-    };
-  }, []);
+  useTransientSecretClear(clear);
 
   return { value, present, clear };
 }

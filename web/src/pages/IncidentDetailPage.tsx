@@ -51,7 +51,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
-import { useShowOnceSecret } from "../hooks/useShowOnceSecret.ts";
+import { useShowOnceSecret, useTransientSecretClear } from "../hooks/useShowOnceSecret.ts";
 import { cn } from "../lib/cn.ts";
 import { buildKeySnippets, type KeySnippets } from "../lib/snippets.ts";
 import {
@@ -161,6 +161,10 @@ export function IncidentDetailPage() {
   const [resolveAs, setResolveAs] = useState<"confirmed" | "false_positive">("confirmed");
 
   const secretModal = useShowOnceSecret<SecretModalPayload>(null);
+
+  useTransientSecretClear(() => {
+    setCompromiseSecret("");
+  });
 
   const incidentQuery = useQuery({
     queryKey: ["incident", parsedID],
@@ -592,7 +596,7 @@ export function IncidentDetailPage() {
     setActionError(null);
     const secret = compromiseSecret.trim();
     if (!secret) {
-      setActionError("Paste the new provider secret created after revoking the leaked one.");
+      setActionError("Paste the new credential secret created after revoking the leaked one.");
       return;
     }
     if (compromiseConfirmName !== credential.name) {
@@ -1376,8 +1380,8 @@ export function IncidentDetailPage() {
               Replace leaked credential {credential ? sanitizeUntrustedText(credential.name) : ""}?
             </DialogTitle>
             <DialogDescription>
-              Revoke the leaked secret at your provider first, generate a replacement there, and
-              paste the new provider key below.
+              Revoke the leaked secret at your upstream first, generate a replacement there, and
+              paste the new credential secret below.
             </DialogDescription>
           </DialogHeader>
           {credential && (
@@ -1402,13 +1406,13 @@ export function IncidentDetailPage() {
               </Alert>
 
               <div className="space-y-1.5">
-                <Label htmlFor="compromise-new-secret">New provider secret</Label>
+                <Label htmlFor="compromise-new-secret">New credential secret</Label>
                 <Input
                   id="compromise-new-secret"
                   data-testid="compromise-new-secret"
                   type="password"
                   autoComplete="off"
-                  placeholder="Paste replacement provider key…"
+                  placeholder="Paste replacement credential secret…"
                   value={compromiseSecret}
                   onChange={(e) => setCompromiseSecret(e.target.value)}
                   required

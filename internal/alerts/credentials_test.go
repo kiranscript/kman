@@ -77,7 +77,7 @@ func TestAnUpstreamRefusingKmansCredentialIsAWarning(t *testing.T) {
 		if len(got) != 1 {
 			t.Fatalf("%d alerts, want 1: %v", len(got), got)
 		}
-		mustContain(t, got[0], "HIGH", "openai", "main", "401", "kman credential update main")
+		mustContain(t, got[0], "HIGH", "openai", "main", "401", "PATCH /admin/v1/credentials/main")
 	})
 }
 

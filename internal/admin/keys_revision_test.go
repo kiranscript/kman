@@ -75,7 +75,7 @@ func TestAnUpdateAtAnOldRevisionIsRefusedAndChangesNothing(t *testing.T) {
 	} {
 		update.ID, update.IfRevision = id, opened
 		_, err := in.svc.UpdateKey(as("owner"), update)
-		if code(err) != admin.CodeConflict || !strings.Contains(err.Error(), "kman key show "+id) {
+		if code(err) != admin.CodeConflict || !strings.Contains(err.Error(), "GET /admin/v1/keys/"+id) {
 			t.Errorf("%s at an old revision: %v", what, err)
 		}
 	}

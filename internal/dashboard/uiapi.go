@@ -166,7 +166,11 @@ func (s *Server) newUIAPIMux() *http.ServeMux {
 	mux.Handle("DELETE /ui/api/auth/sessions/{id}", s.withUIAuth(s.handleUISessionRevoke))
 	mux.Handle("POST /ui/api/auth/sessions/revoke-all", s.withUIAuth(s.handleUISessionsRevokeAll))
 	mux.Handle("POST /ui/api/auth/step-up", s.withUIAuth(s.handleUIStepUp))
-	mux.Handle("POST /ui/api/auth/password", s.withUIAuth(s.handleUIPasswordChange))
+	mux.Handle("POST /ui/api/auth/password", s.withUIAuth(func(w http.ResponseWriter, r *http.Request, session admin.BrowserSession) {
+		s.RequireStepUp(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			s.handleUIPasswordChange(w, r, session)
+		})).ServeHTTP(w, r)
+	}))
 	mux.HandleFunc("GET /ui/api/stream", s.handleUIStream)
 	mux.HandleFunc("/ui/api/", s.handleUIAPINotFound)
 	return mux
@@ -455,10 +459,6 @@ type changePasswordRequest struct {
 }
 
 func (s *Server) handleUIPasswordChange(w http.ResponseWriter, r *http.Request, session admin.BrowserSession) {
-	if !s.isSessionElevated(session) {
-		writeUIAPIError(w, http.StatusForbidden, "step_up_required", "step-up password confirmation is required for this action")
-		return
-	}
 	var req changePasswordRequest
 	if !decodeUIJSON(w, r, &req) {
 		return
@@ -511,12 +511,26 @@ func (s *Server) writeUIAdminError(w http.ResponseWriter, route string, err erro
 }
 
 func decodeUIJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	return decodeUIJSONBody(w, r, dst, true)
+}
+
+func decodeUIJSONBody(w http.ResponseWriter, r *http.Request, dst any, required bool) bool {
+	if r.Body == nil {
+		if !required {
+			return true
+		}
+		writeUIAPIError(w, http.StatusBadRequest, string(admin.CodeInvalid), "request body is required")
+		return false
+	}
 	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, maxUIAPIBody))
 	if err != nil {
 		writeUIAPIError(w, http.StatusBadRequest, string(admin.CodeInvalid), fmt.Sprintf("request body is over %d bytes", maxUIAPIBody))
 		return false
 	}
 	if len(bytes.TrimSpace(body)) == 0 {
+		if !required {
+			return true
+		}
 		writeUIAPIError(w, http.StatusBadRequest, string(admin.CodeInvalid), "request body is required")
 		return false
 	}

@@ -1,4 +1,5 @@
 import type { components } from "../../api/types.ts";
+import { formatDateTime } from "../../lib/format.ts";
 
 export type Settings = components["schemas"]["Settings"];
 export type SettingsUpdate = components["schemas"]["SettingsUpdate"];
@@ -669,8 +670,5 @@ export function isSafeHttpUrl(raw?: string): boolean {
 }
 
 export function formatTimestamp(iso?: string): string {
-  if (!iso) return "—";
-  const ms = Date.parse(iso);
-  if (!Number.isFinite(ms)) return iso;
-  return new Date(ms).toLocaleString();
+  return formatDateTime(iso, "—");
 }

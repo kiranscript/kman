@@ -81,7 +81,7 @@ func TestOpenGeoIPSaysWhatToDoWhenTheFileIsMissing(t *testing.T) {
 	if err == nil {
 		t.Fatal("openGeoIP succeeded")
 	}
-	for _, want := range []string{missing, "Maintenance"} {
+	for _, want := range []string{missing, "/ui/settings/geoip"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error %q does not mention %q", err, want)
 		}
@@ -95,7 +95,7 @@ func TestACountryLockIsRefusedWhereThereIsNoCountryDatabase(t *testing.T) {
 	if err == nil {
 		t.Fatal("the lock was accepted")
 	}
-	for _, want := range []string{"allowed_countries", "country_db", "Maintenance"} {
+	for _, want := range []string{"allowed_countries", "country_db", "/ui/settings/geoip"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the error %q does not mention %q", err, want)
 		}

@@ -527,7 +527,7 @@ export function buildIncidentChecklist(input: BuildChecklistInput): ChecklistSte
       done: false,
       closed: false,
       why: "open",
-      summary: `Only if someone could have read the provider's own key, not just this virtual key: from kman's host, from your provider account, or from a log. If so, revoke ${sanitizeUntrustedText(credential.name)} at ${sanitizeUntrustedText(credential.upstream)}, create a new one there, and replace it here.`,
+      summary: `Only if someone could have read the upstream's own credential, not just this virtual key: from kman's host, from your upstream account, or from a log. If so, revoke ${sanitizeUntrustedText(credential.name)} at ${sanitizeUntrustedText(credential.upstream)}, create a new one there, and replace it here.`,
       offers: ["compromise"],
     };
   };

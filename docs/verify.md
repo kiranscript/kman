@@ -105,12 +105,14 @@ Releases are reproducible: `CGO_ENABLED=0 -trimpath`, the Go toolchain pinned in
 
 ```sh
 git clone https://github.com/kiranscript/kman && cd kman && git checkout "$TAG"
+npm --prefix web ci
+npm --prefix web run build
 goreleaser release --clean --skip=publish,sign,sbom,docker,announce,validate
 gh release download "$TAG" -R kiranscript/kman -p checksums.txt -O published-checksums.txt
 sh scripts/compare-checksums.sh dist/checksums.txt published-checksums.txt
 ```
 
-Use the GoReleaser version pinned in `.github/workflows/release.yml`. SBOMs are not compared: Syft stamps each with a time and a random namespace.
+Use the Node and GoReleaser versions pinned in `.github/workflows/release.yml`. SBOMs are not compared: Syft stamps each with a time and a random namespace.
 
 ## What install.sh and install.ps1 check
 

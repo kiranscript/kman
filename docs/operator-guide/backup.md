@@ -1,10 +1,10 @@
 # Backup, restore, retention and updates
 
-Manage backups, manual pruning, online database restore, retention status, and opt-in update checks from **Maintenance** (`/ui/maintenance`) in the dashboard or via the `/admin/v1` API.
+Manage backups, manual pruning, online database restore, retention status, and opt-in update checks from **Settings → Maintenance** (`/ui/settings/maintenance`) in the dashboard or via the `/admin/v1` API.
 
 ## Back up
 
-Download a consistent online snapshot while kman keeps serving from **Maintenance → Download backup**, or via the [admin API](../admin-api/README.md):
+Download a consistent online snapshot while kman keeps serving from **Settings → Maintenance → Download backup**, or via the [admin API](../admin-api/README.md):
 
 ```sh
 curl -sfS -X POST "$KMAN_ADMIN_URL/admin/v1/backup" \
@@ -23,7 +23,7 @@ Backups include virtual keys, spend history, incidents, known places, audit logs
 
 ## Restore
 
-Upload and apply a backup **online** in **Maintenance → Restore database** (`/ui/api/system/restore`, step-up password confirmation required). Before touching the live database, kman validates that:
+Upload and apply a backup **online** in **Settings → Maintenance → Restore database** (`/ui/api/system/restore`, step-up password confirmation required). Before touching the live database, kman validates that:
 
 1. the uploaded file is an undamaged kman SQLite database no newer than the running binary's schema;
 2. the active master key unwraps its data key cleanly (rejecting mismatched keys without changing state); and
@@ -55,7 +55,7 @@ retention: keep_everything
 
 ## Prune on demand
 
-In **Maintenance → Prune historical data** (or `POST /admin/v1/prune`), enter a cutoff timestamp (`YYYY-MM-DD` or RFC 3339) to remove older events, hourly usage, and delivered alerts immediately. Enabling **Include audit log** opens the append-only audit guard (`meta.audit_prune_before`) inside the same transaction so older audit rows are removed atomically while preserving the `data.prune` audit record itself. Future timestamps are refused.
+In **Settings → Maintenance → Prune historical data** (or `POST /admin/v1/prune`), enter a cutoff timestamp (`YYYY-MM-DD` or RFC 3339) to remove older events, hourly usage, and delivered alerts immediately. Enabling **Include audit log** opens the append-only audit guard (`meta.audit_prune_before`) inside the same transaction so older audit rows are removed atomically while preserving the `data.prune` audit record itself. Future timestamps are refused.
 
 ## Update checks
 

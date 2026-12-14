@@ -471,3 +471,136 @@ test("external env key source displays read-only rekey guidance and disables onl
     fs.rmSync(rootDir, { recursive: true, force: true });
   }
 });
+
+test("restoring a pre-v0.4.0 v0.3.1 backup redirects to /ui/setup/<token> and completes onboarding", async ({
+  browser,
+}) => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const repoRoot = path.resolve(here, "../..");
+  const binPath = process.env.KMAN_BIN || path.resolve(here, "../.vite/kman-e2e");
+  const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "kman-pw-v031-restore-"));
+  const configDir = path.join(rootDir, "config");
+  const dataDir = path.join(rootDir, "data");
+  const proxyPort = await getFreePort();
+  const adminPort = await getFreePort();
+  const dashboardURL = `http://kman.localhost:${adminPort}`;
+
+  const cleanEnv: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!k.toUpperCase().startsWith("KMAN_")) {
+      cleanEnv[k] = v;
+    }
+  }
+
+  let proc: ChildProcess | null = null;
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  try {
+    fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+    const fixtureKeyPath = path.join(
+      repoRoot,
+      "internal",
+      "store",
+      "fixturegen",
+      "test-master.key",
+    );
+    const masterKeyPath = path.join(configDir, "master.key");
+    fs.copyFileSync(fixtureKeyPath, masterKeyPath);
+    fs.chmodSync(masterKeyPath, 0o600);
+
+    let setupURL: string | null = null;
+    proc = spawn(binPath, ["serve", "--config-dir", configDir, "--allow-debug"], {
+      env: {
+        ...cleanEnv,
+        KMAN_MASTER_KEY_FILE: masterKeyPath,
+        KMAN_DATA_DIR: dataDir,
+        KMAN_PROXY_LISTEN: `127.0.0.1:${proxyPort}`,
+        KMAN_ADMIN_LISTEN: `127.0.0.1:${adminPort}`,
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      let buffer = "";
+      let ready = false;
+      const timer = setTimeout(() => reject(new Error("Timed out starting v0.3.1 test kman")), 15_000);
+      const onData = (chunk: Buffer) => {
+        buffer += chunk.toString("utf8");
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const m = line.match(
+            /msg="dashboard setup required" url=(http:\/\/kman\.localhost:\d+\/ui\/setup\/\S+)/,
+          );
+          if (m) setupURL = m[1]!;
+          if (!ready && line.includes('msg="dashboard setup required"')) {
+            ready = true;
+            clearTimeout(timer);
+            resolve();
+          }
+        }
+      };
+      proc!.stderr?.on("data", onData);
+      proc!.stdout?.on("data", onData);
+      proc!.once("exit", (code) => {
+        if (!ready) {
+          clearTimeout(timer);
+          reject(new Error(`v0.3.1 test kman exited early with code ${code}`));
+        }
+      });
+    });
+
+    const guard = await attachSecurityGuards(page, dashboardURL);
+    await completePasswordSetup(page, setupURL!);
+    await page.goto(`${dashboardURL}/ui/settings/maintenance`);
+
+    const v031Path = path.join(repoRoot, "internal", "store", "fixtures", "v0.3.1.db");
+    await page.getByTestId("restore-file-input").setInputFiles(v031Path);
+    await expect(page.getByTestId("restore-selected-file")).toContainText("v0.3.1.db");
+    await page.getByTestId("maintenance-restore-btn").click();
+
+    const stepUp = page.getByTestId("step-up-overlay");
+    await expect(stepUp).toBeVisible();
+    await stepUp.getByLabel(/current password/i).fill(TEST_PASSWORD);
+    await stepUp.getByRole("button", { name: /confirm and continue/i }).click();
+    await expect(stepUp).toBeHidden();
+
+    // Post-restore redirect lands directly on /ui/setup/<token> for the passwordless v0.3.1 DB.
+    await expect(page).toHaveURL(/\/ui\/setup\/[A-Za-z0-9_-]+$/);
+    await expect(page.getByRole("heading", { name: /set operator password/i })).toBeVisible();
+
+    await page.getByLabel(/^operator password$/i).fill("restored-operator-pw-2026");
+    await page.getByLabel(/^confirm password$/i).fill("restored-operator-pw-2026");
+    await page.getByRole("button", { name: /save password & continue/i }).click();
+    await expect(page.getByRole("heading", { name: /connect first upstream/i })).toBeVisible();
+    await page.getByRole("button", { name: /skip setup wizard/i }).click();
+    await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+
+    // Preserved v0.3.1 upstream data is live after restore + onboarding.
+    await page.getByRole("link", { name: "Upstreams" }).click();
+    await expect(page.getByRole("heading", { name: /upstreams & credentials/i })).toBeVisible();
+    await expect(page.getByTestId("upstream-card-openai")).toBeVisible();
+    await guard.assertClean();
+  } finally {
+    await ctx.close();
+    if (proc) {
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        };
+        proc!.once("exit", done);
+        proc!.kill("SIGTERM");
+        setTimeout(() => {
+          if (!settled) {
+            proc!.kill("SIGKILL");
+            done();
+          }
+        }, 5000).unref();
+      });
+    }
+    fs.rmSync(rootDir, { recursive: true, force: true });
+  }
+});

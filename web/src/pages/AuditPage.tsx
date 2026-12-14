@@ -25,6 +25,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
+import { triggerBlobDownload } from "../lib/download.ts";
+import { formatUTCDateTime } from "../lib/format.ts";
 import {
   auditActionLabel,
   auditTargetDisplay,
@@ -37,31 +39,6 @@ import {
 
 const ALL_OPTION = "__all__";
 const MAX_EXPORT_PAGES = 10;
-
-function formatTimestamp(isoTime: string): string {
-  const d = new Date(isoTime);
-  if (Number.isNaN(d.getTime())) return isoTime;
-  return d.toISOString().replace("T", " ").replace(/\.\d{3}Z$/, " UTC");
-}
-
-function triggerBlobDownload(
-  content: string,
-  mimeType: string,
-  filename: string,
-): void {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.className = "sr-only";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 1000);
-}
 
 export function AuditPage() {
   const { api } = useAuth();
@@ -222,14 +199,12 @@ export function AuditPage() {
       const stamp = new Date().toISOString().slice(0, 10);
       if (format === "json") {
         triggerBlobDownload(
-          formatAuditJSON(filtered),
-          "application/json;charset=utf-8",
+          new Blob([formatAuditJSON(filtered)], { type: "application/json;charset=utf-8" }),
           `kman-audit-${stamp}.json`,
         );
       } else {
         triggerBlobDownload(
-          formatAuditCSV(filtered),
-          "text/csv;charset=utf-8",
+          new Blob([formatAuditCSV(filtered)], { type: "text/csv;charset=utf-8" }),
           `kman-audit-${stamp}.csv`,
         );
       }
@@ -469,7 +444,7 @@ export function AuditPage() {
                           dateTime={entry.time}
                           className="block font-medium text-[var(--fg)]"
                         >
-                          {formatTimestamp(entry.time)}
+                          {formatUTCDateTime(entry.time)}
                         </time>
                         <span className="font-mono text-xs text-[var(--muted-fg)]">
                           #{entry.id}

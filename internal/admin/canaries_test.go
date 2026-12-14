@@ -410,8 +410,8 @@ func TestKeyCommandsThatWouldDisarmACanaryAreRefusedButRevokeRetiresIt(t *testin
 	} {
 		err := run()
 		var ae *admin.Error
-		if code(err) != admin.CodeConflict || !asAdminError(err, &ae) || !strings.Contains(ae.Message, "kman canary") {
-			t.Errorf("key %s on a canary = %v, want a conflict that points at kman canary", what, err)
+		if code(err) != admin.CodeConflict || !asAdminError(err, &ae) || !strings.Contains(ae.Message, "/admin/v1/canaries") {
+			t.Errorf("key %s on a canary = %v, want a conflict that points at /admin/v1/canaries", what, err)
 		}
 	}
 	// A disabled canary would raise a high alert for a disabled key instead of a

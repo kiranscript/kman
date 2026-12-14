@@ -37,7 +37,7 @@ func TestACanaryOpensAnIncidentThatIsAcknowledgedAndResolvedByCLI(t *testing.T) 
 		t.Fatalf("incident = %+v, want a critical open incident of the canary rule", got[0])
 	}
 	// The canary's alert names the incident and how to respond.
-	alert := pager.waitFor(t, `"kind":"canary"`, `"incident_id":1`, "kman incident show 1", "kman canary reset "+created.Canary.ID)
+	alert := pager.waitFor(t, `"kind":"canary"`, `"incident_id":1`, "/ui/incidents/1", "POST /admin/v1/canaries/"+created.Canary.ID+"/reset")
 	if strings.Contains(alert.body, string(created.Secret)) {
 		t.Errorf("the alert holds the secret:\n%s", alert.body)
 	}

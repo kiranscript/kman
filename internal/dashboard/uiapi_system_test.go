@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -281,5 +282,129 @@ func TestUIAPISystemRekeyRefusesExternalKeySourceWithConflict(t *testing.T) {
 	code, msg := decodeAPIError(t, w.Body.Bytes())
 	if w.Code != http.StatusConflict || code != "conflict" || !strings.Contains(msg, "KMAN_MASTER_KEY") {
 		t.Fatalf("external rekey = %d (%s: %s), want 409 conflict mentioning KMAN_MASTER_KEY", w.Code, code, msg)
+	}
+}
+
+func TestUIAPISystemRestorePreV040BackupReturnsSetupPathAndLogsURL(t *testing.T) {
+	in := &uiInstall{}
+	in.now.Store(time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC).UnixMilli())
+
+	root := t.TempDir()
+	keyBytes, err := os.ReadFile(filepath.Join("..", "store", "fixturegen", "test-master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyPath := filepath.Join(root, "master.key")
+	if err := os.WriteFile(keyPath, keyBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := store.Open(t.Context(), store.Options{Dir: filepath.Join(root, "data"), Now: in.clock()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	in.db = db
+
+	src := vault.FileSource(keyPath)
+	v, wk, err := vault.Create(src, "dek_live01", vault.Options{AllowDebug: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(v.Close)
+	in.vault = v
+	if err := db.Do(t.Context(), func(tx *store.Tx) error {
+		return tx.CreateDataKey(store.DataKey{
+			ID: wk.ID, Wrapped: wk.Wrapped, Nonce: wk.Nonce, KEKFingerprint: wk.Fingerprint, CreatedAt: in.clock(),
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	in.svc = admin.New(admin.Options{
+		Store:           in.db,
+		Now:             in.clock,
+		Vault:           in.vault,
+		KeySource:       src,
+		KeySourceType:   "file",
+		MasterKeyFile:   keyPath,
+		VaultOptions:    vault.Options{AllowDebug: true},
+		Presets:         profiles.Presets(),
+		NormalizePolicy: policy.Normalize,
+		Argon2:          admin.Argon2Params{Time: 1, Memory: 64, Threads: 1},
+		DashboardOrigin: func() (string, string) { return testOrigin, "8081" },
+	})
+	origin, err := dashboard.ParseOrigin(testOrigin, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var logBuf bytes.Buffer
+	in.ui = dashboard.New(origin, in.svc, dashboard.Options{
+		Now: in.clock,
+		Log: slog.New(slog.NewTextHandler(&logBuf, nil)),
+	})
+	in.ui.MountUIAPI("/ui/api/system", in.ui.SystemHandler(in.svc))
+	in.h = in.ui.Wrap(http.NotFoundHandler())
+	env := &systemTestEnv{uiInstall: in, keyPath: keyPath}
+
+	cookie := env.loginSession(t, "operator-system-pw")
+	env.stepUp(t, cookie, "operator-system-pw")
+
+	v31Bytes, err := os.ReadFile(filepath.Join("..", "store", "fixtures", "v0.3.1.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var bodyBuf bytes.Buffer
+	mw := multipart.NewWriter(&bodyBuf)
+	part, err := mw.CreateFormFile("file", "v0.3.1.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := part.Write(v31Bytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest("POST", testOrigin+"/ui/api/system/restore", &bodyBuf)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Origin", testOrigin)
+	req.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	env.h.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("POST /ui/api/system/restore(v0.3.1) = %d %s", w.Code, w.Body.String())
+	}
+
+	var got struct {
+		admin.RestoreResult
+		SetupPath string `json:"setup_path"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.OK || !got.NeedsSetup || got.SetupToken == "" || got.SetupPath != "/ui/setup/"+got.SetupToken {
+		t.Fatalf("restore payload = %+v (%s)", got, w.Body.String())
+	}
+	logs := logBuf.String()
+	wantLogURL := testOrigin + got.SetupPath
+	if !strings.Contains(logs, `msg="dashboard setup required"`) || !strings.Contains(logs, wantLogURL) {
+		t.Errorf("server logs = %q, want dashboard setup required with %q", logs, wantLogURL)
+	}
+
+	// Setup endpoint accepts the returned token and completes password setup.
+	wCheck := env.req("GET", testOrigin+"/ui/api/auth/setup/"+got.SetupToken, "", nil)
+	if wCheck.Code != http.StatusOK {
+		t.Fatalf("GET /ui/api/auth/setup/<token> = %d %s", wCheck.Code, wCheck.Body.String())
+	}
+	wComplete := env.req("POST", testOrigin+"/ui/api/auth/setup/"+got.SetupToken, `{"password":"new-post-restore-password"}`, map[string]string{
+		"Sec-Fetch-Site": "same-origin",
+		"Origin":         testOrigin,
+	})
+	if wComplete.Code != http.StatusOK {
+		t.Fatalf("POST /ui/api/auth/setup/<token> = %d %s", wComplete.Code, wComplete.Body.String())
 	}
 }

@@ -13,7 +13,7 @@ Open **Alerts** (`/ui/alerts`) in the [dashboard](dashboard.md) (or call `/admin
 - **Minimum severity:** `low`, `medium` (default), `high`, or `critical`.
 - **Lifecycle alerts:** enabled by default (`lifecycle_alerts: true`) to include spend threshold, projection, expiry, and refused-credential warnings.
 
-Use **Test** (`POST /admin/v1/channels/{ref}/test`) to verify delivery immediately regardless of `min_severity`. Errors report failure reasons (e.g., HTTP status or 10s timeout) without exposing the URL. Adding or deleting a channel requires step-up password confirmation in the dashboard, writes an audit entry, and alerts existing channels at `high` severity (a deleted channel receives one final notification before removal).
+Use **Test** (`POST /admin/v1/channels/{ref}/test`) to verify delivery immediately regardless of `min_severity`. Errors report failure reasons (e.g., HTTP status or 10s timeout) without exposing the URL. Adding or deleting a channel writes an audit entry and alerts existing channels at `high` severity (a deleted channel receives one final notification before removal).
 
 Without a configured channel, kman still records every leak and incident internally, and prompts you in the dashboard until a channel exists.
 

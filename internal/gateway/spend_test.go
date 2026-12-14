@@ -193,17 +193,14 @@ func TestRegression_F1_ACappedKeyCannotSkipItsCapBySendingNoModel(t *testing.T) 
 	}
 }
 
-func TestAnUnpricedModelIsRefusedOnACappedKeyWithTheCommandThatFixesIt(t *testing.T) {
+func TestAnUnpricedModelIsRefusedOnACappedKeyWithPricingGuidance(t *testing.T) {
 	up := newRecording()
 	s := spendingBehind(t, up, `{"monthly_cap_micro":1000000}`)
 	resp, body := s.chat(`{"model":"gpt-9"}`)
 	wantRefusal(t, resp, body, 403, "unknown_model_price")
-	if !strings.Contains(body, "--max-output <tokens>") {
-		t.Errorf("the command's placeholders are escaped, which nobody reading curl's output can type: %s", body)
-	}
 	var e openAIError
 	json.Unmarshal([]byte(body), &e)
-	for _, want := range []string{"gpt-9", "mock", "kman price set gpt-9 --upstream mock --input", "--output", "--max-output"} {
+	for _, want := range []string{"gpt-9", "mock", "Pricing", "PUT /admin/v1/price-overrides"} {
 		if !strings.Contains(e.Error.Message, want) {
 			t.Errorf("the message %q lacks %q", e.Error.Message, want)
 		}

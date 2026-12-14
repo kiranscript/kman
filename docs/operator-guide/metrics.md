@@ -49,7 +49,7 @@ Keep `metrics_listen` strictly on loopback or a private network: metrics expose 
 
 A key's **Callers** table (`/ui/keys/<id>` and `GET /admin/v1/keys/{id}/callers` / `/clients`) aggregates caller addresses over stored events (newest first: request count, blocked count, first/last seen, GeoIP country/ASN, and spend).
 
-Client IP addresses are personal data and are omitted from dashboard views and admin API responses by default. Toggle `expose_client_addresses` under **Settings → Runtime settings** (requires password step-up in the dashboard) or via the Admin API:
+Client IP addresses are personal data and are omitted from dashboard views and admin API responses by default. Toggle `expose_client_addresses` under **Settings → General** or via the Admin API:
 
 ```sh
 curl -sfS -X PATCH "$KMAN_ADMIN_URL/admin/v1/settings" \

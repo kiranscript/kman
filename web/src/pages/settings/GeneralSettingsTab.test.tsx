@@ -56,19 +56,22 @@ const defaultSettings = {
   dashboard_trusted_proxies: [],
 };
 
-function renderGeneralSettings(fetchFn: typeof fetch) {
-  const qc = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={qc}>
-      <AuthProvider fetchFn={fetchFn} disableSSE>
-        <MemoryRouter>
-          <GeneralSettingsTab />
-        </MemoryRouter>
-      </AuthProvider>
-    </QueryClientProvider>,
-  );
+function renderGeneralSettings(
+  fetchFn: typeof fetch,
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return {
+    qc,
+    ...render(
+      <QueryClientProvider client={qc}>
+        <AuthProvider fetchFn={fetchFn} disableSSE>
+          <MemoryRouter>
+            <GeneralSettingsTab />
+          </MemoryRouter>
+        </AuthProvider>
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 describe("GeneralSettingsTab", () => {
@@ -107,7 +110,9 @@ describe("GeneralSettingsTab", () => {
     });
 
     const user = userEvent.setup();
-    renderGeneralSettings(fetchFn);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(["system-status"], { version: "v0.4.0" });
+    renderGeneralSettings(fetchFn, qc);
 
     // Wait for initial values to hydrate.
     await expect(screen.findByLabelText(/learning period/i)).resolves.toHaveValue("7d");
@@ -203,6 +208,7 @@ describe("GeneralSettingsTab", () => {
     const savedAlert = await screen.findByTestId("settings-saved-alert");
     expect(savedAlert).toHaveTextContent(/saved/i);
     expect(savedAlert).toHaveTextContent(/restart/i);
+    expect(qc.getQueryState(["system-status"])?.isInvalidated).toBe(true);
 
     const updateBanner = await screen.findByTestId("update-status-banner");
     await waitFor(() => {

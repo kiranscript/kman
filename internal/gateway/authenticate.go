@@ -83,8 +83,8 @@ func noKmanKey(h http.Header, presented string) string {
 // The two fixed messages of noKmanKey. They are constants so that the answer to
 // a wrong key is encoded once (fixedBodies).
 const (
-	msgNoKeySent   = "No key was sent. Send the kmn_ key that kman key create printed, as a Bearer token."
-	msgNotAKmanKey = "This is not a kman key. kman takes the kmn_ key that kman key create printed, not the provider's own key."
+	msgNoKeySent   = "No key was sent. Create a virtual key in the dashboard or via /admin/v1/keys and send its kmn_ secret as a Bearer token."
+	msgNotAKmanKey = "This is not a kman key. kman takes a kmn_ virtual key created in the dashboard or via /admin/v1/keys, not the upstream credential."
 )
 
 // attribute records a refused secret against the key whose id it came with. The

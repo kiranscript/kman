@@ -135,7 +135,7 @@ Print the version, the commit and the build date; --check asks GitHub for a newe
 ```
 usage: kman version [--check] [--json]
 
-Prints the version, the commit and the build date. With --check it also asks the GitHub releases API for the latest release, once: the only time this command uses the network. kman never checks by itself unless update_check: true is set in kman.yaml.
+Prints the version, the commit and the build date. With --check it also asks the GitHub releases API for the latest release, once: the only time this command uses the network. kman never checks by itself unless update_check is enabled in Dashboard Settings or via PATCH /admin/v1/settings.
   -check
     	ask GitHub whether a newer release exists
   -json

@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { ApiError } from "../api/client.ts";
 import type { components } from "../api/types.ts";
+import { formatDateTime } from "../lib/format.ts";
+export { formatDateTime };
 import {
   parseTokenList,
   reachesOnlyOwnMachine,
@@ -52,13 +54,6 @@ export function formatOriginParts(origin?: Canary["last_use"]): string[] {
   if (origin.client) parts.push(origin.client);
   if (origin.address) parts.push(origin.address);
   return parts;
-}
-
-export function formatDateTime(raw?: string): string {
-  if (!raw) return "Never";
-  const ms = Date.parse(raw);
-  if (!Number.isFinite(ms)) return raw;
-  return new Date(ms).toLocaleString();
 }
 
 function sameStringArray(a: string[], b: string[]): boolean {
@@ -162,7 +157,7 @@ export function CreateCanaryDialog({
             <span>New Canary Key</span>
           </DialogTitle>
           <DialogDescription>
-            Create a decoy key that forwards nothing and raises a critical alert when used.
+            Create a canary key that forwards nothing and raises a critical alert when used.
           </DialogDescription>
         </DialogHeader>
 
@@ -196,7 +191,7 @@ export function CreateCanaryDialog({
                 id="create-canary-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="deploy-decoy"
+                placeholder="deploy-canary"
                 maxLength={63}
                 aria-invalid={errors.name ? "true" : undefined}
               />
