@@ -46,7 +46,7 @@ It unlocks the database using the local master key, invalidates existing session
 
 ## Password auth, sessions, and step-up checks
 
-- **Argon2id password storage & login throttling:** the operator password hash is stored in SQLite (`auth_credentials`) using Argon2id, with progressive login backoff after failed attempts.
+- **Argon2id password storage & login throttling:** the operator password hash is stored in SQLite (`operator_auth`) using Argon2id, with progressive login backoff after failed attempts.
 - **Persistent, revocable sessions:** signed browser sessions (`__Host-kman_session_<port>` / `kman_session_<port>`, `HttpOnly`, `SameSite=Strict`) are stored hashed in SQLite (`dashboard_sessions`), so sessions **survive server restarts** (up to 12h idle / 7d max lifetime, or 30d with **Remember me**). Under **Settings → Security**, you can inspect active sessions and revoke any session (or sign out everywhere).
 - **CSRF & origin isolation:** every mutating `/ui/api/*` request validates Go `CrossOriginProtection` (`Sec-Fetch-Site` / `Origin`), and the browser host header is restricted to `kman.localhost:<port>` (or configured `dashboard.url`).
 - **Step-up confirmation:** high-risk operations (online database restore, online file-based master-key rekey, changing your operator password, minting/rotating/revoking admin tokens, updating/syncing/deleting upstreams, updating/deleting credentials, downloading backups, and pruning data) require confirming your operator password (held for a 5-minute step-up window).

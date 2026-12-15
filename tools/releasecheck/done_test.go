@@ -17,7 +17,7 @@ import (
 // criterion fails CI instead of leaving the page quietly wrong.
 func TestEveryM1DoneCriterionIsCheckedAgainstATestThatExists(t *testing.T) {
 	spec := string(read(t, "SPEC.md"))
-	_, after, ok := strings.Cut(spec, "### M1 Contain (`v0.1.0`)")
+	_, after, ok := strings.Cut(spec, "### M1 Contain\n")
 	if !ok {
 		t.Fatal("SPEC.md has no M1 section")
 	}

@@ -5,7 +5,9 @@ All notable changes to kman are recorded here. The format follows
 [semantic versioning](https://semver.org/). A release's section, headed
 `## [<version>]`, becomes its GitHub release notes.
 
-## [Unreleased]
+## [0.4.0-rc.1] - 2026-12-15
+
+kman is now browser-first: an embedded React dashboard with password sign-in, a one-command `kman` launch, and a minimal CLI (`kman`, `serve`, `service`, `reset-password`, `demo`, `keygen`, `version`). The TUIs, `kman scan` and the operational CLI subcommands are removed; entries below that name them describe work done before the removal. See [#269](https://github.com/kiranscript/kman/pull/269) and [Upgrading from v0.3.x](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/upgrade.md#upgrading-from-v03x).
 
 ### Added
 

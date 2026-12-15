@@ -337,9 +337,9 @@ What every build relies on:
 
 ## Milestones: done criteria and build order
 
-Each milestone ships as a tagged prerelease. Build issues are slices that each end in a passing test. Within a milestone, slices with the same number can run in parallel once the slices before them are done.
+Milestones are units of product scope, not versions: a version number says nothing about which milestones it contains, and a milestone may span several releases or share one. Build issues are slices that each end in a passing test. Within a milestone, slices with the same number can run in parallel once the slices before them are done.
 
-### M1 Contain (`v0.1.0`)
+### M1 Contain
 
 Put real keys behind kman and kill a leak.
 
@@ -367,7 +367,7 @@ Put real keys behind kman and kill a leak.
 - The security review is finished, with its critical and high findings fixed.
 - `v0.1.0` is published, the post-release verification job is green, and the repo is public.
 
-### M2 Detect (`v0.2.0`)
+### M2 Detect
 
 Notice a leak before the bill does.
 
@@ -385,7 +385,7 @@ Notice a leak before the bill does.
 - Regression tests F5 (dry-run never resets) and F9 (auto-disable bypassing admin) are green.
 - An e2e incident flow by CLI alone: a new-country detection opens an incident, escalates, is acknowledged, and is resolved by rotation, with the timeline and audit entries correct.
 
-### M3 Watch (`v0.3.0`)
+### M3 Watch
 
 See and respond from a browser.
 
@@ -402,7 +402,7 @@ See and respond from a browser.
 - Security tests pass: login links are single-use and expire, the cookie is refused on `/admin/v1/*`, cross-origin and wrong-Host requests are refused, and the CSP is present on every page.
 - The dashboard builds with no Node and works with the network disabled.
 
-### M4 Realtime (`v0.4.0`)
+### M4 Realtime
 
 Contain keys used for long-lived sessions and from browsers.
 
