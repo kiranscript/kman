@@ -319,7 +319,6 @@ func (s *Server) handleUISetupComplete(w http.ResponseWriter, r *http.Request) {
 		writeUIAPIError(w, http.StatusServiceUnavailable, "unavailable", "dashboard service is unavailable")
 		return
 	}
-	clearSite(w)
 	var req completeSetupRequest
 	if !decodeUIJSON(w, r, &req) {
 		return
@@ -329,6 +328,7 @@ func (s *Server) handleUISetupComplete(w http.ResponseWriter, r *http.Request) {
 		s.writeUIAdminError(w, r.URL.Path, err)
 		return
 	}
+	clearSite(w)
 	s.cookie(w, created.Token, 0)
 	created.Session.Current = true
 	writeUIJSON(w, http.StatusOK, created)
@@ -344,7 +344,6 @@ func (s *Server) handleUILogin(w http.ResponseWriter, r *http.Request) {
 		writeUIAPIError(w, http.StatusServiceUnavailable, "unavailable", "dashboard service is unavailable")
 		return
 	}
-	clearSite(w)
 	var req loginRequest
 	if !decodeUIJSON(w, r, &req) {
 		return
@@ -358,6 +357,7 @@ func (s *Server) handleUILogin(w http.ResponseWriter, r *http.Request) {
 	if req.Remember {
 		maxAge = rememberedMaxAge
 	}
+	clearSite(w)
 	s.cookie(w, created.Token, maxAge)
 	created.Session.Current = true
 	writeUIJSON(w, http.StatusOK, created)
@@ -372,23 +372,23 @@ func (s *Server) handleUIDemoLogin(w http.ResponseWriter, r *http.Request) {
 		writeUIAPIError(w, http.StatusServiceUnavailable, "unavailable", "dashboard service is unavailable")
 		return
 	}
-	clearSite(w)
 	created, err := s.auth.CreateDemoSession(r.Context(), r.UserAgent(), s.clientIP(r))
 	if err != nil {
 		s.writeUIAdminError(w, r.URL.Path, err)
 		return
 	}
+	clearSite(w)
 	s.cookie(w, created.Token, 0)
 	created.Session.Current = true
 	writeUIJSON(w, http.StatusOK, created)
 }
 
 func (s *Server) handleUILogout(w http.ResponseWriter, r *http.Request, session admin.BrowserSession) {
-	clearSite(w)
 	if err := s.auth.LogoutBrowserSession(r.Context(), session); err != nil {
 		s.writeUIAdminError(w, r.URL.Path, err)
 		return
 	}
+	clearSite(w)
 	s.cookie(w, "", -1)
 	writeUIJSON(w, http.StatusOK, struct {
 		OK bool `json:"ok"`
@@ -406,27 +406,25 @@ func (s *Server) handleUISessionsList(w http.ResponseWriter, r *http.Request, se
 
 func (s *Server) handleUISessionRevoke(w http.ResponseWriter, r *http.Request, session admin.BrowserSession) {
 	id := r.PathValue("id")
-	if id == session.ID {
-		clearSite(w)
-	}
 	revoked, err := s.auth.RevokeBrowserSession(r.Context(), id)
 	if err != nil {
 		s.writeUIAdminError(w, r.URL.Path, err)
 		return
 	}
 	if id == session.ID {
+		clearSite(w)
 		s.cookie(w, "", -1)
 	}
 	writeUIJSON(w, http.StatusOK, revoked)
 }
 
 func (s *Server) handleUISessionsRevokeAll(w http.ResponseWriter, r *http.Request, _ admin.BrowserSession) {
-	clearSite(w)
 	count, err := s.auth.RevokeAllBrowserSessions(r.Context())
 	if err != nil {
 		s.writeUIAdminError(w, r.URL.Path, err)
 		return
 	}
+	clearSite(w)
 	s.cookie(w, "", -1)
 	writeUIJSON(w, http.StatusOK, struct {
 		Revoked int `json:"revoked"`

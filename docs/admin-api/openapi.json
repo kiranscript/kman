@@ -465,6 +465,24 @@
         "required": [],
         "type": "object"
       },
+      "CandidateRef": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "cidr, country, asn or client.",
+            "type": "string"
+          },
+          "value": {
+            "description": "The candidate's value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value"
+        ],
+        "type": "object"
+      },
       "Channel": {
         "additionalProperties": false,
         "properties": {
@@ -2858,6 +2876,13 @@
             "description": "Also add the places the incident saw as known sources, so they stop counting as new. Never for a canary.",
             "type": "boolean"
           },
+          "expected_candidates": {
+            "description": "Precondition: the non-withheld candidates the operator reviewed when opening confirmation. If the incident has seen any place not in this list, the request fails with conflict without resolving the incident or adding known sources.",
+            "items": {
+              "$ref": "#/components/schemas/CandidateRef"
+            },
+            "type": "array"
+          },
           "install_wide": {
             "description": "Add them for every key, not just this one. Needs add_known_sources.",
             "type": "boolean"
@@ -2872,6 +2897,13 @@
           "label": {
             "description": "The label for the known sources. Default says which incident they came from. Needs add_known_sources.",
             "type": "string"
+          },
+          "selected_candidates": {
+            "description": "Add only these specific candidates (each must be a place the incident saw). Needs add_known_sources.",
+            "items": {
+              "$ref": "#/components/schemas/CandidateRef"
+            },
+            "type": "array"
           }
         },
         "required": [],

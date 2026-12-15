@@ -838,6 +838,13 @@ Response 200: [Whoami](#whoami).
 | `planted` | string | no | A new place it was planted. |
 | `tags` | list of string | no | The new tags, which replace the old ones. |
 
+### `CandidateRef`
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `kind` | string | yes | cidr, country, asn or client. |
+| `value` | string | yes | The candidate's value. |
+
 ### `Channel`
 
 | Field | Type | Required | Description |
@@ -1552,9 +1559,11 @@ Response 200: [Whoami](#whoami).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `add_known_sources` | boolean | no | Also add the places the incident saw as known sources, so they stop counting as new. Never for a canary. |
+| `expected_candidates` | list of [CandidateRef](#candidateref) | no | Precondition: the non-withheld candidates the operator reviewed when opening confirmation. If the incident has seen any place not in this list, the request fails with conflict without resolving the incident or adding known sources. |
 | `install_wide` | boolean | no | Add them for every key, not just this one. Needs add_known_sources. |
 | `kinds` | list of string | no | Add only these kinds: country, asn, client, network. Default all. Needs add_known_sources. |
 | `label` | string | no | The label for the known sources. Default says which incident they came from. Needs add_known_sources. |
+| `selected_candidates` | list of [CandidateRef](#candidateref) | no | Add only these specific candidates (each must be a place the incident saw). Needs add_known_sources. |
 
 ### `ThisWasMeResult`
 

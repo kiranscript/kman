@@ -1057,6 +1057,12 @@ export interface components {
             /** @description The new tags, which replace the old ones. */
             tags?: string[];
         };
+        CandidateRef: {
+            /** @description cidr, country, asn or client. */
+            kind: string;
+            /** @description The candidate's value. */
+            value: string;
+        };
         Channel: {
             /** Format: date-time */
             created_at: string;
@@ -2097,12 +2103,16 @@ export interface components {
         ThisWasMeRequest: {
             /** @description Also add the places the incident saw as known sources, so they stop counting as new. Never for a canary. */
             add_known_sources?: boolean;
+            /** @description Precondition: the non-withheld candidates the operator reviewed when opening confirmation. If the incident has seen any place not in this list, the request fails with conflict without resolving the incident or adding known sources. */
+            expected_candidates?: components["schemas"]["CandidateRef"][];
             /** @description Add them for every key, not just this one. Needs add_known_sources. */
             install_wide?: boolean;
             /** @description Add only these kinds: country, asn, client, network. Default all. Needs add_known_sources. */
             kinds?: string[];
             /** @description The label for the known sources. Default says which incident they came from. Needs add_known_sources. */
             label?: string;
+            /** @description Add only these specific candidates (each must be a place the incident saw). Needs add_known_sources. */
+            selected_candidates?: components["schemas"]["CandidateRef"][];
         };
         ThisWasMeResult: {
             /** @description The known sources added. */

@@ -152,6 +152,9 @@ export function IncidentDetailPage() {
   const [thisWasMeScope, setThisWasMeScope] = useState<"this-key" | "every-key" | "none">(
     "this-key",
   );
+  const [expectedCandidates, setExpectedCandidates] = useState<
+    Array<{ kind: string; value: string }>
+  >([]);
   const [selectedCandidateKeys, setSelectedCandidateKeys] = useState<string[]>([]);
   const [thisWasMeLabel, setThisWasMeLabel] = useState("");
   const [graceChoice, setGraceChoice] = useState("0");
@@ -244,6 +247,9 @@ export function IncidentDetailPage() {
     setCompromiseSecret("");
     setResolveAs("confirmed");
     if (offer === "this-was-me") {
+      setExpectedCandidates(
+        selectableCandidates.map((c) => ({ kind: c.kind, value: c.value ?? "" })),
+      );
       setSelectedCandidateKeys(
         selectableCandidates.map((c) => `${c.kind}:${c.value ?? ""}`),
       );
@@ -569,6 +575,9 @@ export function IncidentDetailPage() {
       setActionError("Known sources cannot be added for canary keys.");
       return;
     }
+    const chosenCandidates = selectableCandidates
+      .filter((c) => selectedCandidateKeys.includes(`${c.kind}:${c.value ?? ""}`))
+      .map((c) => ({ kind: c.kind, value: c.value ?? "" }));
     const chosenKinds = Array.from(
       new Set(
         selectableCandidates
@@ -577,16 +586,22 @@ export function IncidentDetailPage() {
           .filter((k): k is NonNullable<typeof k> => k !== null),
       ),
     );
-    const shouldAdd = thisWasMeScope !== "none" && !oldSecretOnly && chosenKinds.length > 0;
+    const shouldAdd = thisWasMeScope !== "none" && !oldSecretOnly && chosenCandidates.length > 0;
+    const expected = expectedCandidates.length > 0 ? expectedCandidates : undefined;
     thisWasMeMutation.mutate(
       shouldAdd
         ? {
             add_known_sources: true,
             install_wide: thisWasMeScope === "every-key",
             kinds: chosenKinds,
+            expected_candidates: expected,
+            selected_candidates: chosenCandidates,
             label: thisWasMeLabel.trim() || undefined,
           }
-        : { add_known_sources: false },
+        : {
+            add_known_sources: false,
+            expected_candidates: expected,
+          },
     );
   };
 

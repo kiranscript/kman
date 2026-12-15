@@ -1,6 +1,7 @@
 package admin_test
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 	"testing"
@@ -715,5 +716,77 @@ func TestTheUsualNetworksOfANewNetworkDetectionAreWithheldLikeAddresses(t *testi
 	in.exposeClients(t, true)
 	if d, err = in.svc.GetIncident(as("owner"), admin.IncidentRef{ID: 1}); err != nil || d.Detections[1].Evidence.Usual == "" {
 		t.Errorf("with the setting on, usual = %q (%v), want the networks", d.Detections[1].Evidence.Usual, err)
+	}
+}
+
+// Security review of v0.4.0 (M-1, regression of v0.3.0 S-2):
+// ThisWasMe must refuse when the incident saw new places after the operator
+// opened confirmation, and must honor exact selected_candidates so unchecking
+// one candidate of a kind does not still add it.
+func TestThisWasMeRejectsStaleCandidatesAndHonorsSelection(t *testing.T) {
+	in, app, _ := withIncident(t) // detection 1: country FR
+	detail, err := in.svc.GetIncident(as("owner"), admin.IncidentRef{ID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reviewed []admin.CandidateRef
+	for _, c := range detail.Candidates {
+		if !c.Withheld {
+			reviewed = append(reviewed, admin.CandidateRef{Kind: c.Kind, Value: c.Value})
+		}
+	}
+	if len(reviewed) == 0 {
+		t.Fatal("expected at least one reviewed candidate")
+	}
+
+	// While the operator is reading the confirmation, a thief fires from RU.
+	in.detect(t, app.Key.ID, "new_country", store.SeverityHigh, store.Evidence{Country: "RU", Observed: "RU"})
+
+	// Confirming with the stale reviewed list must fail with CodeConflict and
+	// leave the incident open with zero known sources added.
+	_, err = in.svc.ThisWasMe(as("owner"), admin.ThisWasMeRequest{
+		ID:                 1,
+		AddKnownSources:    true,
+		ExpectedCandidates: reviewed,
+		SelectedCandidates: reviewed,
+	})
+	var ae *admin.Error
+	if !errors.As(err, &ae) || ae.Code != admin.CodeConflict {
+		t.Fatalf("stale ThisWasMe err = %v, want CodeConflict", err)
+	}
+	if inc := in.incident(t, 1); inc.State == "resolved" {
+		t.Fatalf("stale ThisWasMe resolved the incident: %+v", inc)
+	}
+	ksList, err := in.svc.ListKnownSources(as("owner"), admin.KnownSourceQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ksList.KnownSources) != 0 {
+		t.Fatalf("stale ThisWasMe added %d known sources, want 0", len(ksList.KnownSources))
+	}
+
+	// After refreshing, the operator sees both DE and RU, unchecks RU, and
+	// confirms only DE. Only DE must be added, not RU.
+	refreshed, err := in.svc.GetIncident(as("owner"), admin.IncidentRef{ID: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var allNow []admin.CandidateRef
+	for _, c := range refreshed.Candidates {
+		if !c.Withheld {
+			allNow = append(allNow, admin.CandidateRef{Kind: c.Kind, Value: c.Value})
+		}
+	}
+	res, err := in.svc.ThisWasMe(as("owner"), admin.ThisWasMeRequest{
+		ID:                 1,
+		AddKnownSources:    true,
+		ExpectedCandidates: allNow,
+		SelectedCandidates: []admin.CandidateRef{{Kind: "country", Value: "DE"}},
+	})
+	if err != nil {
+		t.Fatalf("refreshed ThisWasMe: %v", err)
+	}
+	if len(res.Added) != 1 || res.Added[0].Kind != "country" || res.Added[0].Value != "DE" {
+		t.Fatalf("added = %+v, want only country DE", res.Added)
 	}
 }
