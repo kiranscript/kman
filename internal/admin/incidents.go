@@ -138,13 +138,21 @@ type ResolveIncidentRequest struct {
 	As string `json:"as,omitempty" doc:"confirmed (the default) or false_positive (false-positive is accepted). A false positive lets what the incident held out of the key's baseline back in, so it is the operator's call. expired is only ever set by kman."`
 }
 
+// CandidateRef identifies one known-source candidate by kind and value.
+type CandidateRef struct {
+	Kind  string `json:"kind" doc:"cidr, country, asn or client."`
+	Value string `json:"value" doc:"The candidate's value."`
+}
+
 // ThisWasMeRequest says the operator caused the incident.
 type ThisWasMeRequest struct {
-	ID              int64    `json:"-" path:"id" doc:"The incident's id."`
-	AddKnownSources bool     `json:"add_known_sources,omitempty" doc:"Also add the places the incident saw as known sources, so they stop counting as new. Never for a canary."`
-	InstallWide     bool     `json:"install_wide,omitempty" doc:"Add them for every key, not just this one. Needs add_known_sources."`
-	Kinds           []string `json:"kinds,omitempty" doc:"Add only these kinds: country, asn, client, network. Default all. Needs add_known_sources."`
-	Label           string   `json:"label,omitempty" doc:"The label for the known sources. Default says which incident they came from. Needs add_known_sources."`
+	ID                 int64          `json:"-" path:"id" doc:"The incident's id."`
+	AddKnownSources    bool           `json:"add_known_sources,omitempty" doc:"Also add the places the incident saw as known sources, so they stop counting as new. Never for a canary."`
+	InstallWide        bool           `json:"install_wide,omitempty" doc:"Add them for every key, not just this one. Needs add_known_sources."`
+	Kinds              []string       `json:"kinds,omitempty" doc:"Add only these kinds: country, asn, client, network. Default all. Needs add_known_sources."`
+	Label              string         `json:"label,omitempty" doc:"The label for the known sources. Default says which incident they came from. Needs add_known_sources."`
+	ExpectedCandidates []CandidateRef `json:"expected_candidates,omitempty" doc:"Precondition: the non-withheld candidates the operator reviewed when opening confirmation. If the incident has seen any place not in this list, the request fails with conflict without resolving the incident or adding known sources."`
+	SelectedCandidates []CandidateRef `json:"selected_candidates,omitempty" doc:"Add only these specific candidates (each must be a place the incident saw). Needs add_known_sources."`
 }
 
 // ThisWasMeResult is the incident, resolved as a false positive, and the known
@@ -580,8 +588,8 @@ var thisWasMeKinds = []string{"country", "asn", "client", "network"}
 // added only when expose_client_addresses is on, since adding it would give it
 // out otherwise.
 func (s *Service) ThisWasMe(ctx context.Context, req ThisWasMeRequest) (ThisWasMeResult, error) {
-	if !req.AddKnownSources && (req.InstallWide || len(req.Kinds) > 0 || req.Label != "") {
-		return ThisWasMeResult{}, errorf(CodeInvalid, "install_wide, kinds and label belong to add_known_sources")
+	if !req.AddKnownSources && (req.InstallWide || len(req.Kinds) > 0 || req.Label != "" || len(req.SelectedCandidates) > 0) {
+		return ThisWasMeResult{}, errorf(CodeInvalid, "install_wide, kinds, selected_candidates and label belong to add_known_sources")
 	}
 	for _, k := range req.Kinds {
 		if !slices.Contains(thisWasMeKinds, k) {
@@ -615,6 +623,30 @@ func (s *Service) ThisWasMe(ctx context.Context, req ThisWasMeRequest) (ThisWasM
 		if inc.State == store.IncidentResolved && inc.Resolution != store.ResolutionFalsePositive {
 			return nil, errorf(CodeConflict, "incident %d is already resolved (%s)", req.ID, strings.ReplaceAll(inc.Resolution, "_", " "))
 		}
+		var currentCands []KnownSourceCandidate
+		if len(req.ExpectedCandidates) > 0 || req.AddKnownSources {
+			settings, err := s.loadSettings(tx)
+			if err != nil {
+				return nil, err
+			}
+			ds, err := readDetections(tx, inc.ID)
+			if err != nil {
+				return nil, err
+			}
+			currentCands = candidates(ds, settings.ExposeClientAddresses)
+		}
+		if len(req.ExpectedCandidates) > 0 {
+			for _, cand := range currentCands {
+				if cand.Withheld {
+					continue
+				}
+				if !slices.ContainsFunc(req.ExpectedCandidates, func(e CandidateRef) bool {
+					return e.Kind == cand.Kind && e.Value == cand.Value
+				}) {
+					return nil, errorf(CodeConflict, "incident %d saw new places after you opened this confirmation; refresh and review them before confirming", req.ID)
+				}
+			}
+		}
 		var entries []audit
 		if inc.State != store.IncidentResolved {
 			e, err := resolveIncident(tx, inc, store.ResolutionFalsePositive, "incident.this_was_me", c.Actor, now)
@@ -629,14 +661,6 @@ func (s *Service) ThisWasMe(ctx context.Context, req ThisWasMeRequest) (ThisWasM
 		if !req.AddKnownSources {
 			return entries, nil
 		}
-		settings, err := s.loadSettings(tx)
-		if err != nil {
-			return nil, err
-		}
-		ds, err := readDetections(tx, inc.ID) // every place it saw, not only those shown
-		if err != nil {
-			return nil, err
-		}
 		scope := inc.KeyID
 		if req.InstallWide {
 			scope = ""
@@ -645,7 +669,7 @@ func (s *Service) ThisWasMe(ctx context.Context, req ThisWasMeRequest) (ThisWasM
 		if err != nil {
 			return nil, err
 		}
-		for _, cand := range candidates(ds, settings.ExposeClientAddresses) {
+		for _, cand := range currentCands {
 			kind := cand.Kind
 			if kind == store.SourceCIDR {
 				kind = "network"
@@ -655,6 +679,11 @@ func (s *Service) ThisWasMe(ctx context.Context, req ThisWasMeRequest) (ThisWasM
 			}
 			if cand.Withheld {
 				out.WithheldNetworks++
+				continue
+			}
+			if len(req.SelectedCandidates) > 0 && !slices.ContainsFunc(req.SelectedCandidates, func(sel CandidateRef) bool {
+				return sel.Kind == cand.Kind && sel.Value == cand.Value
+			}) {
 				continue
 			}
 			if slices.ContainsFunc(have, func(h store.KnownSource) bool {

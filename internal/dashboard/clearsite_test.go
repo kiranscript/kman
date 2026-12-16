@@ -61,4 +61,33 @@ func TestARefusedRequestToAnAuthEndpointClearsNothing(t *testing.T) {
 			}
 		}
 	}
+
+	// Same-origin auth failures (invalid token, bad JSON, wrong password) MUST NOT
+	// emit Clear-Site-Data either (v0.4.0 security review L-1).
+	sameOrigin := map[string]string{
+		"Origin":         testOrigin,
+		"Sec-Fetch-Site": "same-origin",
+		"Content-Type":   "application/json",
+	}
+	wBadSetup := in.req("POST", testOrigin+"/ui/api/auth/setup/not-a-valid-token", `{"password":"correct-horse-battery"}`, sameOrigin)
+	if wBadSetup.Code != http.StatusUnauthorized {
+		t.Fatalf("bad setup POST = %d, want 401", wBadSetup.Code)
+	}
+	if got := wBadSetup.Header().Get("Clear-Site-Data"); got != "" {
+		t.Errorf("failed same-origin setup leaked Clear-Site-Data %q", got)
+	}
+	wOKSetup := in.req("POST", testOrigin+"/ui/api/auth/setup/"+tok.Token, `{"password":"correct-horse-battery"}`, sameOrigin)
+	if wOKSetup.Code != http.StatusOK {
+		t.Fatalf("valid setup POST = %d, want 200", wOKSetup.Code)
+	}
+	if got := wOKSetup.Header().Get("Clear-Site-Data"); got != `"cache", "storage"` {
+		t.Errorf("valid setup POST: Clear-Site-Data = %q", got)
+	}
+	wBadLogin := in.req("POST", testOrigin+"/ui/api/auth/login", `{"password":"wrong-password-12345"}`, sameOrigin)
+	if wBadLogin.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong password login POST = %d, want 401", wBadLogin.Code)
+	}
+	if got := wBadLogin.Header().Get("Clear-Site-Data"); got != "" {
+		t.Errorf("failed same-origin login leaked Clear-Site-Data %q", got)
+	}
 }

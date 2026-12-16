@@ -120,9 +120,10 @@ type BrowserSessionList struct {
 }
 
 type setupTokenAudit struct {
-	ID        string    `json:"id"`
-	Purpose   string    `json:"purpose"`
-	ExpiresAt time.Time `json:"expires_at"`
+	ID              string    `json:"id"`
+	Purpose         string    `json:"purpose"`
+	ExpiresAt       time.Time `json:"expires_at"`
+	RevokedSessions int       `json:"revoked_sessions,omitempty"`
 }
 
 type setupCompleteAudit struct {
@@ -171,6 +172,7 @@ func (s *Service) CreateSetupToken(ctx context.Context, purpose string) (SetupTo
 	}
 	ctx = withFallbackCaller(ctx, Caller{Actor: "system:" + purpose})
 	var out SetupToken
+	var revokedIDs []string
 	err = s.command(ctx, func(tx *store.Tx, now time.Time) ([]audit, error) {
 		now = now.UTC().Truncate(time.Millisecond)
 		if purpose == SetupPurposeSetup {
@@ -180,6 +182,13 @@ func (s *Service) CreateSetupToken(ctx context.Context, purpose string) (SetupTo
 			}
 			if has {
 				return nil, errorf(CodeConflict, "operator password is already configured")
+			}
+		}
+		if purpose == SetupPurposeReset {
+			var err error
+			revokedIDs, err = tx.RevokeAllDashboardSessions(now)
+			if err != nil {
+				return nil, err
 			}
 		}
 		if _, err := tx.DeleteExpiredSetupTokens(now); err != nil {
@@ -205,11 +214,15 @@ func (s *Service) CreateSetupToken(ctx context.Context, purpose string) (SetupTo
 			action: "dashboard.setup_token",
 			kind:   "setup_token",
 			id:     row.ID,
-			after:  setupTokenAudit{ID: row.ID, Purpose: row.Purpose, ExpiresAt: row.ExpiresAt},
+			after:  setupTokenAudit{ID: row.ID, Purpose: row.Purpose, ExpiresAt: row.ExpiresAt, RevokedSessions: len(revokedIDs)},
 		}}, nil
 	})
 	if err != nil {
 		return SetupToken{}, err
+	}
+	if purpose == SetupPurposeReset {
+		s.browserHub.endAllExcept("")
+		s.browserHub.endMany(revokedIDs)
 	}
 	return out, nil
 }

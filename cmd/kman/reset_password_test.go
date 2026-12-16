@@ -103,6 +103,12 @@ func TestResetPasswordStoppedAndConcurrentWithServe(t *testing.T) {
 	}
 	resetTok := m[1]
 
+	// Existing sessions are revoked immediately when reset-password runs, before
+	// the reset link is even redeemed (v0.4.0 security review M-2).
+	if resp, _ := doDashJSON(t, client, dashBase, "GET", "/ui/api/v1/upstreams", ""); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("prior session immediately after reset-password = %d, want 401", resp.StatusCode)
+	}
+
 	// Complete reset on the live server using a fresh browser client.
 	client2, _, _, _ := newDashClient(t, sv.admin)
 	if resp, body := doDashJSON(t, client2, dashBase, "POST", "/ui/api/auth/setup/"+resetTok, `{"password":"reset-operator-password"}`); resp.StatusCode != http.StatusOK {
