@@ -5,9 +5,19 @@ All notable changes to kman are recorded here. The format follows
 [semantic versioning](https://semver.org/). A release's section, headed
 `## [<version>]`, becomes its GitHub release notes.
 
+## [0.4.0] - 2026-12-16
+
+kman is now browser-first: an embedded React dashboard with password sign-in, a one-command `kman` launch, and a minimal CLI (`kman`, `serve`, `service`, `reset-password`, `demo`, `keygen`, `version`). The TUIs, `kman scan` and the operational CLI subcommands are removed; entries below that name them describe work done before the removal. See [#269](https://github.com/kiranscript/kman/pull/269), [Upgrading from v0.3.x](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/upgrade.md#upgrading-from-v03x), and [Security review of v0.4.0](https://github.com/kiranscript/kman/blob/main/docs/security-review-v0.4.0.md) ([#273](https://github.com/kiranscript/kman/pull/273)).
+
+### Security (since v0.4.0-rc.1)
+
+- "This was me" (`POST /admin/v1/incidents/{id}/this-was-me` and the dashboard modal) now enforces an `expected_candidates` precondition (`409 Conflict` if new places arrived while the confirmation was open) and honors exact `selected_candidates` checkboxes (M-1).
+- `kman reset-password` now immediately revokes all active browser sessions when minting a reset link, before the link is redeemed (M-2).
+- Failed same-origin auth POSTs no longer emit `Clear-Site-Data` (L-1).
+
 ## [0.4.0-rc.1] - 2026-12-15
 
-kman is now browser-first: an embedded React dashboard with password sign-in, a one-command `kman` launch, and a minimal CLI (`kman`, `serve`, `service`, `reset-password`, `demo`, `keygen`, `version`). The TUIs, `kman scan` and the operational CLI subcommands are removed; entries below that name them describe work done before the removal. See [#269](https://github.com/kiranscript/kman/pull/269) and [Upgrading from v0.3.x](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/upgrade.md#upgrading-from-v03x).
+Release candidate for 0.4.0, before the v0.4.0 security review fixes (#273). Its notes are those of 0.4.0.
 
 ### Added
 
