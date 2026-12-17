@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   AlertTriangle,
   ArrowLeft,
   Bell,
@@ -22,7 +23,9 @@ import {
 import {
   formatRelativeTime,
   keyLabel,
+  ruleText,
   rulesText,
+  sentence,
   sanitizeUntrustedText,
 } from "../components/overview/overviewLogic.ts";
 import { Alert, Badge } from "../components/ui/alert.tsx";
@@ -543,7 +546,10 @@ export function IncidentDetailPage() {
 
   const displayName = keyLabel(detail.key_name, detail.planted, detail.key_id);
   const incState = incidentStateBadge(detail);
-  const keyBadge = keyStatusBadge(key);
+  const keyBadge =
+    isCanary && canaryQuery.data?.state === "fired" && key.status === "active"
+      ? { label: "Fired", variant: "danger" as const }
+      : keyStatusBadge(key);
   const checklist = buildIncidentChecklist({
     incident: detail,
     key,
@@ -640,8 +646,8 @@ export function IncidentDetailPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-1">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 text-xs text-[var(--muted-fg)]">
             <Link to="/" className="inline-flex items-center gap-1 hover:text-[var(--fg)]">
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -657,21 +663,39 @@ export function IncidentDetailPage() {
             <Badge variant={severityBadgeVariant(detail.severity)}>
               {severityLabel(detail.severity)}
             </Badge>
-            <Badge variant={incState.variant} data-testid="incident-state-badge">
+            <Badge
+              variant={detail.state === "open" ? "neutral" : incState.variant}
+              data-testid="incident-state-badge"
+            >
               {incState.label}
             </Badge>
-            {detail.quiet && <Badge variant="neutral">Quiet</Badge>}
+            {detail.quiet && (
+              <span className="text-xs text-[var(--muted-fg)]" title="No new detections for over an hour">
+                · quiet for over an hour
+              </span>
+            )}
           </div>
           <p className="text-sm text-[var(--muted-fg)]">
-            Incident {detail.id} · <bdi>{rulesText(detail.rules)}</bdi> ·{" "}
+            <bdi>{rulesText(detail.rules)}</bdi> ·{" "}
             {detail.detection_count}{" "}
             {detail.detection_count === 1 ? "detection" : "detections"} · opened{" "}
             {formatRelativeTime(detail.opened_at)}
-            {detail.quiet ? " · quiet for over an hour" : ""}
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 lg:shrink-0 lg:flex-nowrap">
+          <Button asChild size="sm" className="xl:hidden" data-testid="incident-jump-checklist">
+            <a href="#incident-checklist">
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Respond</span>
+            </a>
+          </Button>
+          <Button asChild size="sm" variant="outline">
+            <Link to={`/feed?key=${encodeURIComponent(key.id)}`} data-testid="incident-live-traffic">
+              <Activity className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Live traffic</span>
+            </Link>
+          </Button>
           <Button asChild size="sm" variant="outline">
             <Link to={isCanary ? "/canaries" : `/keys/${encodeURIComponent(key.id)}`}>
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
@@ -679,88 +703,6 @@ export function IncidentDetailPage() {
             </Link>
           </Button>
         </div>
-      </div>
-
-      {/* Key & Alert delivery summary */}
-      <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardDescription>{isCanary ? "Canary key" : "Virtual key"}</CardDescription>
-            <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
-              <span className="truncate">
-                <bdi>{displayName}</bdi>
-              </span>
-              <Badge variant={keyBadge.variant} data-testid="incident-key-status">
-                {keyBadge.label}
-              </Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-[var(--muted-fg)] space-y-1">
-            {isCanary ? (
-              <p>
-                Planted at:{" "}
-                <span className="text-[var(--fg)] font-medium">
-                  <bdi>
-                    {sanitizeUntrustedText(
-                      canaryQuery.data?.planted ?? detail.planted ?? "unspecified",
-                    )}
-                  </bdi>
-                </span>
-              </p>
-            ) : (
-              <>
-                <p>
-                  Key ID: <span className="font-mono text-[var(--fg)]">{key.id}</span>
-                </p>
-                {key.upstream && (
-                  <p>
-                    Upstream:{" "}
-                    <span className="text-[var(--fg)]">
-                      <bdi>{sanitizeUntrustedText(key.upstream)}</bdi>
-                    </span>
-                    {key.credential ? (
-                      <>
-                        {" · Credential: "}
-                        <span className="text-[var(--fg)]">
-                          <bdi>{sanitizeUntrustedText(key.credential)}</bdi>
-                        </span>
-                      </>
-                    ) : null}
-                  </p>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardDescription>Alert notifications</CardDescription>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Bell className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
-              <span>
-                {channels.length === 0
-                  ? "Alerts are off (no channels)"
-                  : channelHeard.heard
-                    ? "Alert channel notified"
-                    : channelHeard.addedSince
-                      ? "Channel added after last detection"
-                      : "No channel takes this severity"}
-              </span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="text-xs text-[var(--muted-fg)]">
-            {channels.length === 0 ? (
-              <Link to="/alerts" className="text-[var(--accent)] hover:underline">
-                Configure Slack or webhook alert channels
-              </Link>
-            ) : (
-              <Link to="/alerts" className="text-[var(--accent)] hover:underline">
-                Manage alert channels ({channels.length})
-              </Link>
-            )}
-          </CardContent>
-        </Card>
       </div>
 
       {statusMessage && (
@@ -781,218 +723,315 @@ export function IncidentDetailPage() {
         </Alert>
       )}
 
-      {/* 1. GUIDED RESPONSE CHECKLIST (ABOVE evidence & timeline) */}
-      <Card data-testid="incident-checklist">
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
-            <span>Guided response checklist</span>
-          </CardTitle>
-          <CardDescription>
-            Follow these steps in order to confirm, contain, and resolve the incident.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ol className="space-y-3">
-            {checklist.map((step, index) => {
-              const badge = stepStateBadge(step.state);
-              const isCurrent = step.state === "current";
-              return (
-                <li
-                  key={step.id}
-                  data-testid={`checklist-step-${step.id}`}
-                  data-step-state={step.state}
-                  className={cn(
-                    "rounded-lg border p-4 transition-colors",
-                    isCurrent
-                      ? "border-[var(--accent)] bg-[var(--accent)]/5"
-                      : step.state === "done"
-                        ? "border-[var(--ok)]/30 bg-[var(--ok-bg)]/40"
-                        : "border-[var(--border)] bg-[var(--card)]",
-                  )}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="mt-0.5 shrink-0">
-                        {step.state === "done" ? (
-                          <CheckCircle2
-                            className="h-5 w-5 text-[var(--ok)]"
-                            aria-hidden="true"
-                          />
-                        ) : isCurrent ? (
-                          <ShieldAlert
-                            className="h-5 w-5 text-[var(--accent)]"
-                            aria-hidden="true"
-                          />
-                        ) : (
-                          <Circle
-                            className="h-5 w-5 text-[var(--muted-fg)]"
-                            aria-hidden="true"
-                          />
-                        )}
-                      </div>
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-xs font-mono text-[var(--muted-fg)]">
-                            {index + 1}.
-                          </span>
-                          <h3 className="font-semibold text-sm">{step.title}</h3>
-                          <Badge variant={badge.variant}>{badge.label}</Badge>
-                        </div>
-                        <p className="text-sm text-[var(--muted-fg)]">{step.summary}</p>
-                        {step.id === "planted" && detail.state === "resolved" && (
-                          <p className="text-xs text-[var(--muted-fg)]">
-                            The canary stays fired until you re-arm it on the{" "}
-                            <Link to="/canaries" className="text-[var(--accent)] hover:underline">
-                              Canary Keys
-                            </Link>{" "}
-                            page.
-                          </p>
-                        )}
-                      </div>
-                    </div>
-
-                    {step.offers.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        {step.offers.map((offer) => {
-                          const meta = OFFER_LABELS[offer];
-                          const variant = meta.danger
-                            ? "danger"
-                            : isCurrent
-                              ? "primary"
-                              : "outline";
-                          return (
-                            <Button
-                              key={offer}
-                              type="button"
-                              size="sm"
-                              variant={variant}
-                              data-testid={`incident-action-${offer}`}
-                              onClick={() => openActionModal(offer)}
-                            >
-                              {meta.label}
-                            </Button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ol>
-        </CardContent>
-      </Card>
-
-      {/* 2. PLAIN-ENGLISH EVIDENCE & RAW DETECTION DETAILS */}
-      <Card data-testid="incident-evidence">
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <CardTitle>What happened (plain-English evidence)</CardTitle>
-              <CardDescription>
-                {detail.detection_count > detail.detections.length
-                  ? `Showing ${detail.detections.length} of ${detail.detection_count} recorded detections, grouped by sighting.`
-                  : "Grouped detection sightings with underlying raw evidence."}
-              </CardDescription>
-            </div>
-            {sightings.length > SHOWN_SIGHTINGS_LIMIT && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setShowAllSightings((prev) => !prev)}
-              >
-                {showAllSightings
-                  ? "Show top 3 sightings"
-                  : `Show all ${sightings.length} sightings`}
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {detail.addresses_withheld && (
-            <Alert
-              variant="info"
-              data-testid="addresses-withheld-notice"
-              className="flex flex-wrap items-center justify-between gap-3"
-            >
-              <span className="text-xs">
-                Client IP addresses and /24 or /64 networks are withheld because{" "}
-                <code>expose_client_addresses</code> is turned off.
-              </span>
-              <Button asChild size="sm" variant="outline">
-                <Link to="/settings">Enable in Settings</Link>
-              </Button>
-            </Alert>
-          )}
-
-          {visibleSightings.length === 0 ? (
-            <p className="text-sm text-[var(--muted-fg)]">No detections recorded.</p>
-          ) : (
-            <div className="space-y-3">
-              {visibleSightings.map((sighting, idx) => {
-                const sentences = buildSightingSentences(sighting);
-                const rawRows = buildSightingRawRows(sighting);
-                const whenText =
-                  sighting.times === 1
-                    ? formatRelativeTime(sighting.last)
-                    : `${sighting.times} times, last ${formatRelativeTime(sighting.last)}`;
-                return (
-                  <div
-                    key={`${sighting.rule}-${idx}`}
-                    data-testid="incident-sighting"
-                    className="rounded-lg border border-[var(--border)] p-4 space-y-3"
+      <div className="grid items-start gap-6 xl:grid-cols-5">
+        <div className="space-y-6 xl:col-span-3">
+          {/* Plain-English evidence first: read who and where before answering "Was this you?" */}
+          <Card data-testid="incident-evidence">
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <CardTitle>What happened</CardTitle>
+                  <CardDescription>
+                    {detail.detection_count > detail.detections.length
+                      ? `Showing ${detail.detections.length} of ${detail.detection_count} recorded detections, grouped by sighting.`
+                      : "Grouped detection sightings with underlying raw evidence."}
+                  </CardDescription>
+                </div>
+                {sightings.length > SHOWN_SIGHTINGS_LIMIT && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowAllSightings((prev) => !prev)}
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Badge variant={severityBadgeVariant(sighting.severity)}>
-                          {severityLabel(sighting.severity)}
-                        </Badge>
-                        <span className="text-xs font-mono text-[var(--muted-fg)]">
-                          {sighting.rule}
-                        </span>
-                      </div>
-                      <span className="text-xs text-[var(--muted-fg)]">{whenText}</span>
-                    </div>
+                    {showAllSightings
+                      ? "Show top 3 sightings"
+                      : `Show all ${sightings.length} sightings`}
+                  </Button>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {detail.addresses_withheld && (
+                <Alert
+                  variant="info"
+                  data-testid="addresses-withheld-notice"
+                  className="flex flex-wrap items-center justify-between gap-3"
+                >
+                  <span className="text-xs">
+                    Client IP addresses and /24 or /64 networks are withheld because the{" "}
+                    <strong className="font-semibold">Expose client addresses</strong> setting is off.
+                  </span>
+                  <Button asChild size="sm" variant="outline">
+                    <Link to="/settings">Enable in Settings</Link>
+                  </Button>
+                </Alert>
+              )}
 
-                    <div className="space-y-1 text-sm">
-                      {sentences.map((line, lIdx) => (
-                        <p key={lIdx}>
-                          <bdi>{line}</bdi>
-                        </p>
-                      ))}
-                    </div>
-
-                    {rawRows.length > 0 && (
+              {visibleSightings.length === 0 ? (
+                <p className="text-sm text-[var(--muted-fg)]">No detections recorded.</p>
+              ) : (
+                <div className="space-y-3">
+                  {(() => {
+                    const alreadySaid = new Set<string>();
+                    return visibleSightings.map((sighting, idx) => {
+                    const sentences = buildSightingSentences(sighting).filter((line) => {
+                      if (alreadySaid.has(line)) return false;
+                      alreadySaid.add(line);
+                      return true;
+                    });
+                    const rawRows = buildSightingRawRows(sighting);
+                    const whenText =
+                      sighting.times === 1
+                        ? formatRelativeTime(sighting.last)
+                        : `${sighting.times} times, last ${formatRelativeTime(sighting.last)}`;
+                    return (
                       <div
-                        data-testid="incident-raw-details"
-                        className="rounded-md bg-[var(--muted)]/60 border border-[var(--border)] px-3 py-2"
+                        key={`${sighting.rule}-${idx}`}
+                        data-testid="incident-sighting"
+                        className="rounded-lg border border-[var(--border)] p-4 space-y-3"
                       >
-                        <p className="text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-fg)] mb-1.5">
-                          Raw detection details
-                        </p>
-                        <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-2 text-xs">
-                          {rawRows.map(([k, v]) => (
-                            <div key={k} className="flex flex-wrap gap-1.5">
-                              <dt className="font-medium text-[var(--muted-fg)]">{k}:</dt>
-                              <dd className="font-mono text-[var(--fg)] break-all">
-                                <bdi>{v}</bdi>
-                              </dd>
-                            </div>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <Badge variant={severityBadgeVariant(sighting.severity)}>
+                              {severityLabel(sighting.severity)}
+                            </Badge>
+                            <span className="text-xs font-medium text-[var(--muted-fg)]" title={sighting.rule}>
+                              {sentence(ruleText(sighting.rule))}
+                            </span>
+                          </div>
+                          <span className="text-xs text-[var(--muted-fg)]">{whenText}</span>
+                        </div>
+
+                        <div className="space-y-1 text-sm">
+                          {sentences.map((line, lIdx) => (
+                            <p key={lIdx}>
+                              <bdi>{line}</bdi>
+                            </p>
                           ))}
-                        </dl>
+                        </div>
+
+                        {rawRows.length > 0 && (
+                          <details
+                            data-testid="incident-raw-details"
+                            className="group rounded-md bg-[var(--muted)]/60 border border-[var(--border)] px-3 py-2"
+                          >
+                            <summary className="cursor-pointer select-none text-[11px] font-semibold uppercase tracking-wide text-[var(--muted-fg)] hover:text-[var(--fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] rounded-sm">
+                              Raw detection details
+                            </summary>
+                            <dl className="mt-1.5 grid gap-x-6 gap-y-1 sm:grid-cols-2 text-xs">
+                              {rawRows.map(([k, v]) => (
+                                <div key={k} className="flex flex-wrap gap-1.5">
+                                  <dt className="font-medium text-[var(--muted-fg)]">{k}:</dt>
+                                  <dd className="min-w-0 font-mono text-[var(--fg)] [overflow-wrap:anywhere]">
+                                    <bdi>{v}</bdi>
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          </details>
+                        )}
                       </div>
+                    );
+                    });
+                  })()}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Key & Alert delivery summary */}
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardDescription>{isCanary ? "Canary key" : "Virtual key"}</CardDescription>
+                <CardTitle className="flex flex-wrap items-center justify-between gap-2 text-base">
+                  <span className="truncate">
+                    <bdi>{displayName}</bdi>
+                  </span>
+                  <Badge variant={keyBadge.variant} data-testid="incident-key-status">
+                    {keyBadge.label}
+                  </Badge>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[var(--muted-fg)] space-y-1">
+                {isCanary ? (
+                  <p>
+                    Planted at:{" "}
+                    <span className="text-[var(--fg)] font-medium">
+                      <bdi>
+                        {sanitizeUntrustedText(
+                          canaryQuery.data?.planted ?? detail.planted ?? "unspecified",
+                        )}
+                      </bdi>
+                    </span>
+                  </p>
+                ) : (
+                  <>
+                    <p>
+                      Key ID: <span className="font-mono text-[var(--fg)]">{key.id}</span>
+                    </p>
+                    {key.upstream && (
+                      <p>
+                        Upstream:{" "}
+                        <span className="text-[var(--fg)]">
+                          <bdi>{sanitizeUntrustedText(key.upstream)}</bdi>
+                        </span>
+                        {key.credential ? (
+                          <>
+                            {" · Credential: "}
+                            <span className="text-[var(--fg)]">
+                              <bdi>{sanitizeUntrustedText(key.credential)}</bdi>
+                            </span>
+                          </>
+                        ) : null}
+                      </p>
                     )}
-                  </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardDescription>Alert notifications</CardDescription>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Bell className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                  <span>
+                    {channels.length === 0
+                      ? "Alerts are off (no channels)"
+                      : channelHeard.heard
+                        ? "Alert channel notified"
+                        : channelHeard.addedSince
+                          ? "Channel added after last detection"
+                          : "No channel takes this severity"}
+                  </span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs text-[var(--muted-fg)]">
+                {channels.length === 0 ? (
+                  <Link to="/alerts" className="text-[var(--accent)] hover:underline">
+                    Configure Slack or webhook alert channels
+                  </Link>
+                ) : (
+                  <Link to="/alerts" className="text-[var(--accent)] hover:underline">
+                    Manage alert channels ({channels.length})
+                  </Link>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </div>
+
+        {/* Guided response: beside the evidence on wide screens, after it on narrow ones */}
+        <Card id="incident-checklist" data-testid="incident-checklist" className="scroll-mt-16 xl:col-span-2">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-[var(--accent)]" aria-hidden="true" />
+              <span>Guided response checklist</span>
+            </CardTitle>
+            <CardDescription>
+              {isCanary
+                ? "A canary is never used legitimately: find where it leaked, then resolve."
+                : "Confirm whether this was you. If it was, step 2 closes the incident; if not, contain the key and resolve."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ol className="space-y-3">
+              {checklist.map((step, index) => {
+                const badge = stepStateBadge(step.state);
+                const isCurrent = step.state === "current";
+                return (
+                  <li
+                    key={step.id}
+                    data-testid={`checklist-step-${step.id}`}
+                    data-step-state={step.state}
+                    className={cn(
+                      "rounded-lg border p-4 transition-colors",
+                      isCurrent
+                        ? "border-[var(--accent)] bg-[var(--accent)]/5"
+                        : step.state === "done"
+                          ? "border-[var(--ok)]/30 bg-[var(--ok-bg)]/40"
+                          : "border-[var(--border)] bg-[var(--card)]",
+                    )}
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="mt-0.5 shrink-0">
+                          {step.state === "done" ? (
+                            <CheckCircle2
+                              className="h-5 w-5 text-[var(--ok)]"
+                              aria-hidden="true"
+                            />
+                          ) : isCurrent ? (
+                            <ShieldAlert
+                              className="h-5 w-5 text-[var(--accent)]"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <Circle
+                              className="h-5 w-5 text-[var(--muted-fg)]"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </div>
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-start gap-2">
+                            <span className="pt-px text-xs font-mono text-[var(--muted-fg)]">
+                              {index + 1}.
+                            </span>
+                            <h3 className="min-w-0 flex-1 font-semibold text-sm">{step.title}</h3>
+                            <Badge variant={badge.variant}>{badge.label}</Badge>
+                          </div>
+                          <p className="text-sm text-[var(--muted-fg)]">{step.summary}</p>
+                          {step.id === "planted" && detail.state === "resolved" && (
+                            <p className="text-xs text-[var(--muted-fg)]">
+                              The canary stays fired until you re-arm it on the{" "}
+                              <Link to="/canaries" className="text-[var(--accent)] hover:underline">
+                                Canary Keys
+                              </Link>{" "}
+                              page.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {step.offers.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-2 shrink-0 pl-8">
+                          {step.offers.map((offer) => {
+                            const meta = OFFER_LABELS[offer];
+                            // Only the step you are on gets a filled button; later steps stay quiet
+                            // so the current action stands out.
+                            const variant = !isCurrent
+                              ? "outline"
+                              : meta.danger
+                                ? "danger"
+                                : "primary";
+                            return (
+                              <Button
+                                key={offer}
+                                type="button"
+                                size="sm"
+                                variant={variant}
+                                data-testid={`incident-action-${offer}`}
+                                onClick={() => openActionModal(offer)}
+                              >
+                                {meta.label}
+                              </Button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </li>
                 );
               })}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+            </ol>
+          </CardContent>
+        </Card>
+      </div>
 
-      {/* 3. CHRONOLOGICAL TIMELINE */}
+      {/* Chronological timeline */}
       <Card data-testid="incident-timeline">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -1018,9 +1057,9 @@ export function IncidentDetailPage() {
                     <span className="text-xs text-[var(--muted-fg)]">
                       by <bdi>{sanitizeUntrustedText(entry.actor)}</bdi>
                     </span>
-                    {entry.target_kind && entry.target_id && (
-                      <span className="text-xs font-mono text-[var(--muted-fg)]">
-                        ({entry.target_kind}: {entry.target_id})
+                    {entry.target_kind && entry.target_id && entry.target_kind !== "incident" && (
+                      <span className="text-xs text-[var(--muted-fg)]">
+                        on {entry.target_kind.replace(/_/g, " ")} <bdi className="font-mono">{entry.target_id}</bdi>
                       </span>
                     )}
                   </div>

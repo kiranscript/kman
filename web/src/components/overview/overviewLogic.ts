@@ -52,6 +52,8 @@ export interface OverviewSummary {
   recentlyResolved: Incident[];
   alertsOff: boolean;
   atRiskKeys: KeyAtRiskSummary[];
+  /** Every risky key, including those that already have an open incident. */
+  allRiskyKeys: Array<KeyAtRiskSummary & { openIncident: boolean }>;
   totalRiskyKeysCount: number;
   exposureFindings: ExposureFinding[];
   unpricedModels: UnpricedModelSummary[];
@@ -393,6 +395,7 @@ export function buildOverviewSummary(inputs: OverviewInputs): OverviewSummary {
     recentlyResolved,
     alertsOff,
     atRiskKeys,
+    allRiskyKeys: allRisky.map((r) => ({ ...r, openIncident: openKeyIDs.has(r.key.id) })),
     totalRiskyKeysCount: allRisky.length,
     exposureFindings,
     unpricedModels,

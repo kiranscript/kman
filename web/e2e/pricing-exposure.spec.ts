@@ -338,7 +338,7 @@ test("pricing search, unpriced-model banner unblocking a capped key, override CR
       .getByTestId(`exposure-finding-${exposedKeyId}-open_to_every_address`)
       .getByRole("link", { name: /lock to addresses/i })
       .click();
-    await expect(page).toHaveURL(new RegExp(`/ui/keys/${exposedKeyId}$`));
+    await expect(page).toHaveURL(new RegExp(`/ui/keys/${exposedKeyId}#policy$`));
     await expect(page.getByTestId("key-detail-heading")).toHaveText("exposed-app");
 
     await page.getByLabel(/allowed networks/i).fill("127.0.0.1/32");

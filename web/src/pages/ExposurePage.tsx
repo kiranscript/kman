@@ -45,8 +45,8 @@ function presentFinding(finding: ExposureFinding): FindingPresentation {
   switch (finding.rule) {
     case "open_to_every_address":
       return {
-        badgeLabel: "Open to every address",
-        badgeVariant: "danger",
+        badgeLabel: "Open to any address",
+        badgeVariant: "warn",
         description:
           "No network (CIDR) or country lock is configured, so anyone holding this key can send proxy requests from any address.",
         actionLabel: "Lock to addresses",
@@ -151,7 +151,7 @@ export function ExposurePage() {
 
   const filterButtons: Array<{ id: RuleFilter; label: string; count: number }> = [
     { id: "all", label: "All findings", count: counts.total },
-    { id: "open_to_every_address", label: "Open to every address", count: counts.open },
+    { id: "open_to_every_address", label: "Open to any address", count: counts.open },
     { id: "never_expires", label: "Never expires", count: counts.neverExpires },
     { id: "unused", label: "Unused 30+ days", count: counts.unused },
   ];
@@ -161,32 +161,32 @@ export function ExposurePage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Exposure Report</h1>
         <p className="text-sm text-[var(--muted-fg)]">
-          Working virtual keys that are open to every address, never expire, or have sat unused for
+          Working virtual keys that are open to any address, never expire, or have sat unused for
           30+ days. Disabled, revoked, expired, and canary keys are excluded.
         </p>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-3 sm:gap-4">
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Working keys checked</CardDescription>
-            <CardTitle className="text-2xl tabular-nums" data-testid="exposure-keys-checked">
+          <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+            <CardDescription className="text-xs sm:text-sm">Keys checked</CardDescription>
+            <CardTitle as="p" className="text-2xl tabular-nums" data-testid="exposure-keys-checked">
               {keysChecked}
             </CardTitle>
           </CardHeader>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Exposure findings</CardDescription>
-            <CardTitle className="text-2xl tabular-nums" data-testid="exposure-findings-count">
+          <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+            <CardDescription className="text-xs sm:text-sm">Findings</CardDescription>
+            <CardTitle as="p" className="text-2xl tabular-nums" data-testid="exposure-findings-count">
               {counts.total}
             </CardTitle>
           </CardHeader>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Affected virtual keys</CardDescription>
-            <CardTitle className="text-2xl tabular-nums" data-testid="exposure-affected-keys">
+          <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+            <CardDescription className="text-xs sm:text-sm">Keys affected</CardDescription>
+            <CardTitle as="p" className="text-2xl tabular-nums" data-testid="exposure-affected-keys">
               {counts.affectedKeys}
             </CardTitle>
           </CardHeader>
@@ -203,6 +203,7 @@ export function ExposurePage() {
                   type="button"
                   size="sm"
                   variant={ruleFilter === btn.id ? "primary" : "outline"}
+                  aria-pressed={ruleFilter === btn.id}
                   data-testid={`exposure-filter-${btn.id}`}
                   onClick={() => setRuleFilter(btn.id)}
                 >
@@ -289,12 +290,6 @@ export function ExposurePage() {
                       </div>
                     </div>
 
-                    <Button asChild size="sm" variant="outline">
-                      <Link to={`/keys/${group.keyId}`}>
-                        <span>Open key controls</span>
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    </Button>
                   </div>
 
                   <div className="space-y-2.5">
@@ -324,7 +319,9 @@ export function ExposurePage() {
                           </div>
 
                           <Button asChild size="sm" className="shrink-0">
-                            <Link to={`/keys/${finding.key_id}`}>
+                            <Link
+                              to={`/keys/${finding.key_id}${finding.rule === "open_to_every_address" ? "#policy" : ""}`}
+                            >
                               <span>{pres.actionLabel}</span>
                               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                             </Link>

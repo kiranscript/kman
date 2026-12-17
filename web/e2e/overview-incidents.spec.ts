@@ -232,7 +232,9 @@ test("Overview charts/warnings and full end-to-end leak response workflow with l
     await expect(openIncidentsCard.getByText(/New client|New network/i)).toBeVisible();
 
     await expect(page.getByTestId("overview-keys-at-risk").getByText("temp-script")).toBeVisible();
-    await expect(page.getByTestId("overview-keys-at-risk").getByText(/Open to any address/i)).toBeVisible();
+    await expect(
+      page.getByTestId("overview-keys-at-risk").getByRole("link", { name: /temp-script/ }),
+    ).toContainText(/Open to any address/i);
     await expect(page.getByTestId("overview-unpriced-models")).toBeVisible({ timeout: 15_000 });
     await expect(page.getByTestId("overview-unpriced-models").getByText("unpriced-e2e-model")).toBeVisible();
 
@@ -252,8 +254,12 @@ test("Overview charts/warnings and full end-to-end leak response workflow with l
     const evidenceBox = await page.getByTestId("incident-evidence").boundingBox();
     const timelineBox = await page.getByTestId("incident-timeline").boundingBox();
     expect(checklistBox && evidenceBox && timelineBox).toBeTruthy();
-    expect(checklistBox!.y + checklistBox!.height).toBeLessThan(evidenceBox!.y);
+    // Wide screens: evidence (left) and the checklist (right) start side by side,
+    // so who/where is read before "Was this you?"; both sit above the timeline.
+    expect(Math.abs(checklistBox!.y - evidenceBox!.y)).toBeLessThan(2);
+    expect(evidenceBox!.x + evidenceBox!.width).toBeLessThanOrEqual(checklistBox!.x);
     expect(evidenceBox!.y + evidenceBox!.height).toBeLessThan(timelineBox!.y);
+    expect(checklistBox!.y + checklistBox!.height).toBeLessThan(timelineBox!.y);
 
     // Address withheld notice is displayed while expose_client_addresses is off.
     await expect(page.getByTestId("addresses-withheld-notice")).toBeVisible();

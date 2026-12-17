@@ -53,8 +53,8 @@ test("general and runtime settings validate inline, persist across server restar
   await page.getByRole("button", { name: /save settings/i }).click();
   await expect(page.getByText(/exceed max key lifetime/i)).toBeVisible();
 
-  await page.getByLabel(/add proxy trusted address/i).fill("proxy.internal");
-  await page.getByRole("button", { name: /add proxy trusted/i }).click();
+  await page.getByLabel(/add proxy listener trusted address/i).fill("proxy.internal");
+  await page.getByRole("button", { name: /add to proxy listener/i }).click();
   await expect(page.getByText(/not an IP address or CIDR/i)).toBeVisible();
 
   // Edit install & runtime settings.
@@ -77,12 +77,12 @@ test("general and runtime settings validate inline, persist across server restar
 
   await page.getByRole("switch", { name: /check for new releases/i }).click();
 
-  await page.getByLabel(/add proxy trusted address/i).fill("10.0.0.5/24");
-  await page.getByRole("button", { name: /add proxy trusted/i }).click();
+  await page.getByLabel(/add proxy listener trusted address/i).fill("10.0.0.5/24");
+  await page.getByRole("button", { name: /add to proxy listener/i }).click();
   await expect(page.getByTestId("trusted-proxies-list")).toContainText("10.0.0.0/24");
 
   await page.getByLabel(/add dashboard trusted address/i).fill("127.0.0.1");
-  await page.getByRole("button", { name: /add dashboard proxy/i }).click();
+  await page.getByRole("button", { name: /add to dashboard/i }).click();
   await expect(page.getByTestId("dashboard-trusted-proxies-list")).toContainText("127.0.0.1");
 
   await page.getByRole("button", { name: /save settings/i }).click();

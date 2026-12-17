@@ -8,7 +8,7 @@ import {
   KeyRound,
   ShieldAlert,
 } from "lucide-react";
-import { useState } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import type { ApiClient } from "../api/client.ts";
 import type { components } from "../api/types.ts";
@@ -149,8 +149,13 @@ function IncidentRow({ inc, resolved = false }: { inc: Incident; resolved?: bool
             <Badge variant={severityBadgeVariant(inc.severity)}>
               {severityLabel(inc.severity)}
             </Badge>
-            <Badge variant={st.variant}>{st.label}</Badge>
-            {!resolved && inc.quiet && <Badge variant="neutral">Quiet</Badge>}
+            {/* Every row here is open, so only say so when it is something else. */}
+            {(resolved || inc.state !== "open") && <Badge variant={st.variant}>{st.label}</Badge>}
+            {!resolved && inc.quiet && (
+              <Badge variant="neutral" title="No new detections for over an hour">
+                Quiet 1h+
+              </Badge>
+            )}
           </div>
           <p className="text-xs text-[var(--muted-fg)]">
             <bdi>{subText}</bdi> · {countText} ·{" "}
@@ -169,6 +174,24 @@ function IncidentRow({ inc, resolved = false }: { inc: Incident; resolved?: bool
         )}
       </Link>
     </li>
+  );
+}
+
+/** A summary tile that links to the page (or section) holding its detail. */
+function KpiCard({ to, label, children }: { to: string; label: string; children: ReactNode }) {
+  const className =
+    "group block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]";
+  const card = (
+    <Card className="h-full transition-colors group-hover:border-[var(--accent)]/50">{children}</Card>
+  );
+  return to.startsWith("#") ? (
+    <a href={to} className={className} title={label}>
+      {card}
+    </a>
+  ) : (
+    <Link to={to} className={className} title={label}>
+      {card}
+    </Link>
   );
 }
 
@@ -297,15 +320,15 @@ export function OverviewPage() {
       )}
 
       {/* Summary KPI cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Card>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <KpiCard to="#overview-open-incidents" label="Jump to open incidents">
           <CardHeader>
             <CardDescription>Open incidents</CardDescription>
             <CardTitle
-              data-testid="overview-open-count"
-              className="flex items-center justify-between gap-2"
+              data-testid="overview-open-count" as="p"
+              className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
             >
-              <span>{summary.openIncidents.length}</span>
+              <span className="text-3xl font-bold tabular-nums">{summary.openIncidents.length}</span>
               {worstOpen ? (
                 <Badge variant={severityBadgeVariant(worstOpen.severity)}>
                   {severityLabel(worstOpen.severity)}
@@ -315,17 +338,17 @@ export function OverviewPage() {
               )}
             </CardTitle>
           </CardHeader>
-        </Card>
+        </KpiCard>
 
-        <Card>
+        <KpiCard to="/keys" label="Open virtual keys">
           <CardHeader>
             <CardDescription>Active keys &amp; canaries</CardDescription>
             <CardTitle
-              data-testid="overview-active-keys"
-              className="flex items-center justify-between gap-2"
+              data-testid="overview-active-keys" as="p"
+              className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1"
             >
               <span>
-                {summary.activeKeysCount}{" "}
+                <span className="text-3xl font-bold tabular-nums">{summary.activeKeysCount}</span>{" "}
                 <span className="text-sm font-normal text-[var(--muted-fg)]">
                   {summary.activeCanariesCount > 0
                     ? `/ ${summary.activeCanariesCount} ${summary.activeCanariesCount === 1 ? "canary" : "canaries"}`
@@ -341,39 +364,39 @@ export function OverviewPage() {
               )}
             </CardTitle>
           </CardHeader>
-        </Card>
+        </KpiCard>
 
-        <Card>
+        <KpiCard to="/keys" label="Open virtual keys and their spend">
           <CardHeader>
-            <CardDescription>
-              Spend today (30-day:{" "}
-              <span data-testid="overview-total-spend">
-                {formatMoneyMicro(dailyUsageQuery.data?.total_cost_micro ?? 0)}
-              </span>
-              )
-            </CardDescription>
-            <CardTitle data-testid="overview-spend-today">
+            <CardDescription>Spend today</CardDescription>
+            <CardTitle data-testid="overview-spend-today" as="p" className="text-3xl font-bold tabular-nums">
               {!summary.meteredAny && summary.activeKeysCount > 0
                 ? "Not metered"
                 : formatMoneyMicro(summary.spentTodayMicro)}
             </CardTitle>
-          </CardHeader>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardDescription>
-              30-day requests (24h blocked:{" "}
-              <span data-testid="overview-total-blocked">
-                {hourlyUsageQuery.data?.total_blocked ?? 0}
+            <p className="text-xs text-[var(--muted-fg)]">
+              30 days:{" "}
+              <span data-testid="overview-total-spend" className="tabular-nums">
+                {formatMoneyMicro(dailyUsageQuery.data?.total_cost_micro ?? 0)}
               </span>
-              )
-            </CardDescription>
-            <CardTitle data-testid="overview-total-requests">
+            </p>
+          </CardHeader>
+        </KpiCard>
+
+        <KpiCard to="/feed" label="Open live feed">
+          <CardHeader>
+            <CardDescription>Requests, 30 days</CardDescription>
+            <CardTitle data-testid="overview-total-requests" as="p" className="text-3xl font-bold tabular-nums">
               {dailyUsageQuery.data?.total_requests ?? 0}
             </CardTitle>
+            <p className="text-xs text-[var(--muted-fg)]">
+              Blocked in 24h:{" "}
+              <span data-testid="overview-total-blocked" className="tabular-nums">
+                {hourlyUsageQuery.data?.total_blocked ?? 0}
+              </span>
+            </p>
           </CardHeader>
-        </Card>
+        </KpiCard>
       </div>
 
       {/* Operational warnings: Alerts off, Stale prices, Unpriced models */}
@@ -488,7 +511,7 @@ export function OverviewPage() {
 
       {/* Needs attention: Open incidents + Keys at risk / Exposure */}
       <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2" data-testid="overview-open-incidents">
+        <Card id="overview-open-incidents" className="min-w-0 lg:col-span-2 scroll-mt-6" data-testid="overview-open-incidents">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -553,7 +576,7 @@ export function OverviewPage() {
         </Card>
 
         {/* Keys at risk & Exposure highlights */}
-        <Card data-testid="overview-keys-at-risk">
+        <Card className="min-w-0" data-testid="overview-keys-at-risk">
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <div>
@@ -565,21 +588,16 @@ export function OverviewPage() {
                   Working keys that could cost more or be abused if leaked.
                 </CardDescription>
               </div>
-              <Button asChild size="sm" variant="ghost">
-                <Link to="/exposure">Exposure report</Link>
-              </Button>
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            {summary.atRiskKeys.length === 0 && extraUnusedOrExpiryFindings.length === 0 ? (
+            {summary.allRiskyKeys.length === 0 && extraUnusedOrExpiryFindings.length === 0 ? (
               <div className="rounded-lg border border-[var(--border)] bg-[var(--muted)]/50 p-3 text-xs text-[var(--muted-fg)]">
-                {summary.totalRiskyKeysCount > 0
-                  ? `${summary.totalRiskyKeysCount} key${summary.totalRiskyKeysCount === 1 ? "" : "s"} at risk (listed under Open incidents above).`
-                  : "No unaddressed exposure or cap risks found."}
+                No unaddressed exposure or cap risks found.
               </div>
             ) : (
               <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
-                {summary.atRiskKeys.slice(0, 6).map((item) => (
+                {summary.allRiskyKeys.slice(0, 6).map((item) => (
                   <li key={item.key.id}>
                     <Link
                       to={`/keys/${encodeURIComponent(item.key.id)}`}
@@ -594,16 +612,27 @@ export function OverviewPage() {
                           <bdi>{item.label}</bdi>
                         </p>
                         <p className="text-xs text-[var(--muted-fg)]">
-                          {item.reasons.join(" · ")}
+                          {item.reasons.map((r, i) => (
+                            <Fragment key={r}>
+                              {i > 0 ? " · " : ""}
+                              <span className="whitespace-nowrap">{r}</span>
+                            </Fragment>
+                          ))}
                         </p>
                       </div>
-                      <Badge variant="warn" className="shrink-0">
-                        At risk
-                      </Badge>
+                      {item.openIncident ? (
+                        <Badge variant="danger" className="shrink-0">
+                          Incident open
+                        </Badge>
+                      ) : (
+                        <Badge variant="warn" className="shrink-0">
+                          At risk
+                        </Badge>
+                      )}
                     </Link>
                   </li>
                 ))}
-                {summary.atRiskKeys.length === 0 &&
+                {summary.allRiskyKeys.length === 0 &&
                   extraUnusedOrExpiryFindings.slice(0, 6).map((f, idx) => (
                     <li key={`${f.key_id}-${f.rule}-${idx}`}>
                       <Link
@@ -627,16 +656,22 @@ export function OverviewPage() {
               </ul>
             )}
 
-            {summary.exposureFindings.length > 0 && (
-              <p className="text-xs text-[var(--muted-fg)]">
-                {summary.exposureFindings.length} total{" "}
-                {summary.exposureFindings.length === 1 ? "finding" : "findings"} across{" "}
-                {exposureQuery.data?.keys_checked ?? summary.activeKeysCount} active keys.{" "}
-                <Link to="/exposure" className="text-[var(--accent)] hover:underline">
-                  Review all in Exposure
-                </Link>
-              </p>
-            )}
+            <p className="text-xs text-[var(--muted-fg)]">
+              {summary.exposureFindings.length > 0 && (
+                <>
+                  Address and expiry findings:{" "}
+                  <Link to="/exposure" className="text-[var(--accent)] hover:underline">
+                    Exposure ({summary.exposureFindings.length})
+                  </Link>
+                  .{" "}
+                </>
+              )}
+              Spend caps are set per key in the{" "}
+              <Link to="/keys" className="text-[var(--accent)] hover:underline">
+                key list
+              </Link>
+              .
+            </p>
           </CardContent>
         </Card>
       </div>

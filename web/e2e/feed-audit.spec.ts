@@ -222,7 +222,7 @@ test("live event feed streams SSE requests, pauses/resumes, auto-pauses on hover
     );
 
     // 6. Key and outcome filters.
-    await page.getByLabel(/virtual key/i).click();
+    await page.getByLabel(/^key$/i).click();
     await page.getByRole("option", { name: /alpha-app/ }).click();
     await expect(page.getByTestId("feed-row")).toHaveCount(2);
 

@@ -1,5 +1,6 @@
 import type { components } from "../api/types.ts";
 import { sanitizeUntrustedText, sentence } from "../components/overview/overviewLogic.ts";
+import { formatDateTime } from "../lib/format.ts";
 
 type IncidentDetail = components["schemas"]["IncidentDetail"];
 type IncidentDetection = components["schemas"]["IncidentDetection"];
@@ -99,7 +100,7 @@ export const STEP_TITLES: Record<ChecklistStepID, string> = {
 export const OFFER_LABELS: Record<ChecklistOffer, { label: string; danger?: boolean }> = {
   acknowledge: { label: "Acknowledge" },
   "this-was-me": { label: "Yes, this was me" },
-  disable: { label: "Disable key", danger: true },
+  disable: { label: "Disable key" },
   enable: { label: "Enable key" },
   rotate: { label: "Rotate key" },
   revoke: { label: "Revoke key", danger: true },
@@ -112,12 +113,7 @@ export function actionLabel(action: string): string {
 }
 
 export function formatExactTimestamp(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
+  return formatDateTime(iso, iso);
 }
 
 function latestAction(actions: AuditEntry[], ...names: string[]): AuditEntry | undefined {

@@ -16,6 +16,7 @@ import {
 } from "../../components/ui/card.tsx";
 import { Input } from "../../components/ui/input.tsx";
 import { Label } from "../../components/ui/label.tsx";
+import { formatRelativeTime } from "../../components/overview/overviewLogic.ts";
 import { formatTimestamp } from "./settingsHelpers.ts";
 
 export function SecuritySessionsTab() {
@@ -211,8 +212,8 @@ export function SecuritySessionsTab() {
 
       <Card>
         <CardHeader>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div className="min-w-0">
               <CardTitle>Active Dashboard Sessions</CardTitle>
               <CardDescription>
                 Persistent browser sessions stored in SQLite across restarts. Revoking a session
@@ -224,6 +225,7 @@ export function SecuritySessionsTab() {
               variant="danger"
               size="sm"
               data-testid="revoke-all-sessions-button"
+              className="shrink-0 whitespace-nowrap"
               disabled={revokingAll || sessionsQuery.isLoading}
               onClick={() => void handleRevokeAll()}
             >
@@ -248,15 +250,13 @@ export function SecuritySessionsTab() {
             <p className="text-sm text-[var(--muted-fg)]">No active sessions found.</p>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="stack-table w-full border-collapse text-left text-sm">
                 <thead className="border-b border-[var(--border)] bg-[var(--muted)]/60 text-xs font-medium text-[var(--muted-fg)]">
                   <tr>
                     <th className="px-3 py-2.5">Client &amp; Session</th>
                     <th className="px-3 py-2.5">IP Address</th>
-                    <th className="px-3 py-2.5">Created</th>
-                    <th className="px-3 py-2.5">Last Active</th>
-                    <th className="px-3 py-2.5">Idle Expiry</th>
-                    <th className="px-3 py-2.5">Absolute Expiry</th>
+                    <th className="px-3 py-2.5">Activity</th>
+                    <th className="px-3 py-2.5">Expires</th>
                     <th className="px-3 py-2.5 text-right">Action</th>
                   </tr>
                 </thead>
@@ -268,7 +268,7 @@ export function SecuritySessionsTab() {
                     const isRevoking = revokingId === s.id;
                     return (
                       <tr key={s.id} data-testid={`session-row-${s.id}`} className="align-top">
-                        <td className="px-3 py-2.5">
+                        <td data-label="Client & Session" className="px-3 py-2.5">
                           <div className="space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-medium">{s.client || "Browser"}</span>
@@ -284,22 +284,30 @@ export function SecuritySessionsTab() {
                             <div className="font-mono text-xs text-[var(--muted-fg)]">{s.id}</div>
                           </div>
                         </td>
-                        <td className="px-3 py-2.5 font-mono text-xs">
+                        <td data-label="IP Address" className="px-3 py-2.5 font-mono text-xs">
                           {s.client_ip || "loopback"}
                         </td>
-                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
-                          {formatTimestamp(s.created_at)}
+                        <td data-label="Activity" className="px-3 py-2.5 text-xs text-[var(--muted-fg)]">
+                          <div>
+                            <div title={formatTimestamp(s.last_used_at)}>
+                              Active {formatRelativeTime(s.last_used_at)}
+                            </div>
+                            <div title={formatTimestamp(s.created_at)}>
+                              Signed in {formatRelativeTime(s.created_at)}
+                            </div>
+                          </div>
                         </td>
-                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
-                          {formatTimestamp(s.last_used_at)}
+                        <td data-label="Expires" className="px-3 py-2.5 text-xs text-[var(--muted-fg)]">
+                          <div>
+                            <div title={formatTimestamp(s.idle_until)}>
+                              If idle: {formatRelativeTime(s.idle_until)}
+                            </div>
+                            <div title={formatTimestamp(s.expires_at)}>
+                              At most: {formatRelativeTime(s.expires_at)}
+                            </div>
+                          </div>
                         </td>
-                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
-                          {formatTimestamp(s.idle_until)}
-                        </td>
-                        <td className="px-3 py-2.5 text-xs text-[var(--muted-fg)] whitespace-nowrap">
-                          {formatTimestamp(s.expires_at)}
-                        </td>
-                        <td className="px-3 py-2.5 text-right">
+                        <td data-label="Action" className="px-3 py-2.5 text-right">
                           <Button
                             type="button"
                             variant="outline"

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Plus, Search } from "lucide-react";
+import { ChevronRight, KeyRound, Plus, Search, ShieldAlert } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import type { components } from "../api/types.ts";
@@ -18,6 +18,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "../components/ui/select.tsx";
+import { formatRelativeTime } from "../components/overview/overviewLogic.ts";
+import { useOpenIncidents } from "../hooks/useOpenIncidents.ts";
+import { formatDateTime } from "../lib/format.ts";
 import { useShowOnceSecret } from "../hooks/useShowOnceSecret.ts";
 import {
   computeKeyRisks,
@@ -40,6 +43,7 @@ interface RevealedKeySecret {
 export function KeysPage() {
   const { api } = useAuth();
   const queryClient = useQueryClient();
+  const openIncidents = useOpenIncidents();
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -163,23 +167,25 @@ export function KeysPage() {
         </Button>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-3 sm:gap-4">
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Active keys</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{activeCount}</CardTitle>
+          <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+            <CardDescription className="text-xs sm:text-sm">Active keys</CardDescription>
+            <CardTitle as="p" className="text-2xl tabular-nums">{activeCount}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Keys at risk</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{atRiskCount}</CardTitle>
+          <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+            <CardDescription className="text-xs sm:text-sm">Keys at risk</CardDescription>
+            <CardTitle as="p" className="text-2xl tabular-nums">{atRiskCount}</CardTitle>
           </CardHeader>
         </Card>
         <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Disabled / Expired / Revoked</CardDescription>
-            <CardTitle className="text-2xl tabular-nums">{stoppedCount}</CardTitle>
+          <CardHeader className="p-3 pb-2 sm:p-5 sm:pb-2">
+            <CardDescription className="text-xs sm:text-sm" title="Disabled, expired or revoked">
+              Stopped
+            </CardDescription>
+            <CardTitle as="p" className="text-2xl tabular-nums">{stoppedCount}</CardTitle>
           </CardHeader>
         </Card>
       </div>
@@ -203,7 +209,7 @@ export function KeysPage() {
             </div>
 
             <div className="flex flex-wrap gap-2">
-              <div className="w-40">
+              <div className="min-w-[8rem] flex-1 sm:w-40 sm:flex-none">
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
                   <SelectTrigger aria-label="Filter by status" data-testid="keys-status-filter">
                     <SelectValue />
@@ -218,7 +224,7 @@ export function KeysPage() {
                 </Select>
               </div>
 
-              <div className="w-48">
+              <div className="min-w-[8rem] flex-1 sm:w-48 sm:flex-none">
                 <Select value={upstreamFilter} onValueChange={setUpstreamFilter}>
                   <SelectTrigger aria-label="Filter by upstream" data-testid="keys-upstream-filter">
                     <SelectValue />
@@ -277,34 +283,74 @@ export function KeysPage() {
             </div>
           ) : (
             <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-              <table className="w-full text-left text-sm" data-testid="keys-table">
-                <thead className="border-b border-[var(--border)] bg-[var(--muted)]/50 text-xs uppercase text-[var(--muted-fg)]">
+              <table className="block w-full text-left text-sm sm:table" data-testid="keys-table">
+                <thead className="hidden sm:table-header-group border-b border-[var(--border)] bg-[var(--muted)]/50 text-xs uppercase text-[var(--muted-fg)]">
                   <tr>
                     <th className="px-3 py-2.5">Key</th>
                     <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5">Upstream / Credential</th>
-                    <th className="px-3 py-2.5 text-right">Today / Month spend</th>
-                    <th className="px-3 py-2.5">Expiry</th>
+                    <th className="hidden px-3 py-2.5 md:table-cell">Last seen</th>
+                    <th className="hidden px-3 py-2.5 lg:table-cell">Upstream / Credential</th>
+                    <th className="hidden px-3 py-2.5 text-right md:table-cell">Today / Month spend</th>
+                    <th className="hidden px-3 py-2.5 md:table-cell">Expiry</th>
                     <th className="px-3 py-2.5">Risks</th>
-                    <th className="px-3 py-2.5 text-right">Action</th>
+                    <th className="hidden px-3 py-2.5 text-right sm:table-cell">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[var(--border)]">
+                <tbody className="block divide-y divide-[var(--border)] sm:table-row-group">
                   {filteredKeys.map(({ key, metered, risks }) => (
                     <tr
                       key={key.id}
                       data-testid={`key-row-${key.id}`}
-                      className="hover:bg-[var(--muted)]/30 transition-colors"
+                      className="flex flex-wrap items-start hover:bg-[var(--muted)]/30 transition-colors sm:table-row"
                     >
-                      <td className="px-3 py-3 align-top">
+                      <td className="block min-w-0 flex-1 px-3 pt-3 pb-1 align-top sm:table-cell sm:py-3">
                         <div className="space-y-1">
                           <Link
                             to={`/keys/${key.id}`}
-                            className="font-semibold text-[var(--fg)] hover:text-[var(--accent)] hover:underline"
+                            className="inline-flex items-center gap-1 font-semibold text-[var(--accent)] hover:underline"
                           >
                             {key.name || key.id}
+                            <ChevronRight className="h-4 w-4 shrink-0 sm:hidden" aria-hidden="true" />
                           </Link>
-                          <div className="font-mono text-xs text-[var(--muted-fg)]">{key.id}</div>
+                          <div className="font-mono text-xs text-[var(--muted-fg)] [overflow-wrap:anywhere]">{key.id}</div>
+                          {/* Phones: the hidden columns' essentials, in one line. */}
+                          <div className="text-xs text-[var(--muted-fg)] sm:hidden" data-testid={`key-row-summary-${key.id}`}>
+                            {[
+                              key.last_seen
+                                ? `Seen ${formatRelativeTime(key.last_seen.at, new Date(nowMs))}`
+                                : "Never used",
+                              key.upstream || "Deleted upstream",
+                              !metered
+                                ? "Not metered"
+                                : key.spend
+                                  ? `${formatMicroUSD(key.spend.today.cost_micro)} today`
+                                  : null,
+                              key.status === "revoked"
+                                ? null
+                                : key.expired
+                                  ? `Expired ${formatTimeRemaining(key.expires_at, nowMs)}`
+                                  : `Expires ${formatTimeRemaining(key.expires_at, nowMs)}`,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                          {(() => {
+                            const open = openIncidents?.byKey.get(key.id);
+                            if (!open || open.length === 0) return null;
+                            const newest = open[0]!;
+                            return (
+                              <Link
+                                to={`/incidents/${newest.id}`}
+                                data-testid={`key-open-incident-${key.id}`}
+                                className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--danger)]/30 bg-[var(--danger-bg)] px-2 py-0.5 text-xs font-medium text-[var(--danger)] hover:underline"
+                              >
+                                <ShieldAlert className="h-3 w-3" aria-hidden="true" />
+                                {open.length === 1
+                                  ? `Open incident #${newest.id}`
+                                  : `${open.length} open incidents`}
+                              </Link>
+                            );
+                          })()}
                           {(key.tags?.length ?? 0) > 0 && (
                             <div className="flex flex-wrap gap-1 pt-0.5">
                               {key.tags.map((tag) => (
@@ -317,11 +363,28 @@ export function KeysPage() {
                         </div>
                       </td>
 
-                      <td className="px-3 py-3 align-top">
+                      <td className="block px-3 pt-3 pb-1 align-top sm:table-cell sm:py-3">
                         <KeyStatusBadge status={key.status} expired={key.expired} />
                       </td>
 
-                      <td className="px-3 py-3 align-top text-xs">
+                      <td className="hidden px-3 py-3 align-top text-xs md:table-cell" data-testid={`key-last-seen-${key.id}`}>
+                        {key.last_seen ? (
+                          <div className="space-y-0.5">
+                            <div className="whitespace-nowrap font-medium" title={formatDateTime(key.last_seen.at)}>
+                              {formatRelativeTime(key.last_seen.at, new Date(nowMs))}
+                            </div>
+                            {(key.last_seen.country || key.last_seen.client) && (
+                              <div className="text-[var(--muted-fg)]">
+                                {[key.last_seen.country, key.last_seen.client].filter(Boolean).join(" · ")}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[var(--muted-fg)]">Never used</span>
+                        )}
+                      </td>
+
+                      <td className="hidden px-3 py-3 align-top text-xs lg:table-cell">
                         <div className="font-medium text-[var(--fg)]">
                           {key.upstream || "Deleted upstream"}
                         </div>
@@ -330,7 +393,7 @@ export function KeysPage() {
                         )}
                       </td>
 
-                      <td className="px-3 py-3 align-top text-right tabular-nums text-xs">
+                      <td className="hidden px-3 py-3 align-top text-right tabular-nums text-xs md:table-cell">
                         {!metered ? (
                           <span className="text-[var(--muted-fg)]">Not metered</span>
                         ) : !key.spend ? (
@@ -360,7 +423,7 @@ export function KeysPage() {
                         )}
                       </td>
 
-                      <td className="px-3 py-3 align-top text-xs">
+                      <td className="hidden px-3 py-3 align-top text-xs whitespace-nowrap md:table-cell">
                         {key.status === "revoked" ? (
                           <span className="text-[var(--muted-fg)]">Revoked</span>
                         ) : key.expired ? (
@@ -372,11 +435,11 @@ export function KeysPage() {
                         )}
                       </td>
 
-                      <td className="px-3 py-3 align-top">
+                      <td className="block w-full px-3 pt-1 pb-3 align-top sm:table-cell sm:w-auto sm:py-3">
                         <KeyRiskBadges risks={risks} showProtected={key.status === "active" && !key.expired} />
                       </td>
 
-                      <td className="px-3 py-3 align-top text-right">
+                      <td className="hidden px-3 py-3 align-top text-right sm:table-cell">
                         <Button asChild size="sm" variant="outline">
                           <Link to={`/keys/${key.id}`}>Inspect</Link>
                         </Button>

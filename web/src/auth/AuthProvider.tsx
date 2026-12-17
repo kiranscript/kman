@@ -60,6 +60,13 @@ function readInitialTheme(): ThemeMode {
   } catch {
     // Ignore restricted storage environments.
   }
+  try {
+    if (window.matchMedia?.("(prefers-color-scheme: dark)").matches) {
+      return "dark";
+    }
+  } catch {
+    // Ignore environments without matchMedia.
+  }
   return "light";
 }
 
@@ -90,15 +97,35 @@ export function AuthProvider({
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
-    try {
-      window.localStorage?.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // Non-secret preference only.
-    }
   }, [theme]);
 
+  // Until the operator picks a theme, follow the system setting as it changes.
+  useEffect(() => {
+    let saved: string | null = null;
+    try {
+      saved = window.localStorage?.getItem(THEME_STORAGE_KEY) ?? null;
+    } catch {
+      // Ignore restricted storage environments.
+    }
+    if (saved === "dark" || saved === "light") return;
+    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!media) return;
+    const onChange = (e: MediaQueryListEvent) => setTheme(e.matches ? "dark" : "light");
+    media.addEventListener?.("change", onChange);
+    return () => media.removeEventListener?.("change", onChange);
+  }, []);
+
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === "dark" ? "light" : "dark"));
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        // Only an explicit choice is remembered.
+        window.localStorage?.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Non-secret preference only.
+      }
+      return next;
+    });
   }, []);
 
   const requireReauth = useCallback(() => {

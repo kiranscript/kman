@@ -25,9 +25,13 @@ export function CardHeader({
 
 export function CardTitle({
   className,
+  as: Tag = "h2",
   ...props
-}: ComponentPropsWithoutRef<"h2">) {
-  return <h2 className={cn("text-base font-semibold", className)} {...props} />;
+}: ComponentPropsWithoutRef<"h2"> & {
+  /** Use "p" or "div" when the title is a value (a KPI number), not a section heading. */
+  as?: "h2" | "h3" | "p" | "div";
+}) {
+  return <Tag className={cn("text-base font-semibold", className)} {...props} />;
 }
 
 export function CardDescription({

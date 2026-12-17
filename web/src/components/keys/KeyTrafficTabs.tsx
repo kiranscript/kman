@@ -2,6 +2,13 @@ import { Globe, Info, ShieldAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { components } from "../../api/types.ts";
 import { formatDurationSeconds, formatMicroUSD } from "../../lib/policyBuilder.ts";
+import {
+  incidentStateBadge,
+  severityBadgeVariant,
+  severityLabel,
+} from "../../pages/OverviewPage.tsx";
+import { formatDateTime } from "../../lib/format.ts";
+import { rulesText } from "../overview/overviewLogic.ts";
 import { Alert, Badge } from "../ui/alert.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.tsx";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs.tsx";
@@ -58,7 +65,7 @@ function ClientAddressesOffPrompt({ label }: { label: string }) {
       <div className="space-y-1 text-xs">
         <p className="font-medium">{label} are withheld while client addresses are off.</p>
         <p className="text-[var(--muted-fg)]">
-          Turn on <code>expose_client_addresses</code> to view client IP addresses and /24 or /64
+          Turn on <strong className="font-semibold">Expose client addresses</strong> to view client IP addresses and /24 or /64
           networks here.{" "}
           <Link to="/settings" className="font-medium text-[var(--accent)] underline">
             Enable in Settings
@@ -66,6 +73,14 @@ function ClientAddressesOffPrompt({ label }: { label: string }) {
         </p>
       </div>
     </Alert>
+  );
+}
+
+function TabCount({ n }: { n: number }) {
+  return (
+    <span className="ml-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-1.5 text-[11px] font-semibold tabular-nums text-[var(--muted-fg)]">
+      {n}
+    </span>
   );
 }
 
@@ -100,18 +115,18 @@ export function KeyTrafficTabs({
       </CardHeader>
       <CardContent>
         <Tabs defaultValue="callers">
-          <TabsList className="flex-wrap">
+          <TabsList className="max-w-full flex-nowrap overflow-x-auto">
             <TabsTrigger value="callers">
-              Callers (7d) ({callers?.total ?? 0})
+              Callers (7 days) <TabCount n={callers?.total ?? 0} />
             </TabsTrigger>
             <TabsTrigger value="places">
-              Places ({places?.places.length ?? 0})
+              Places <TabCount n={places?.places.length ?? 0} />
             </TabsTrigger>
             <TabsTrigger value="incidents">
-              Incidents ({incidents.length})
+              Incidents <TabCount n={incidents.length} />
             </TabsTrigger>
             <TabsTrigger value="rotations">
-              Rotations ({rotations?.total ?? 0})
+              Rotations <TabCount n={rotations?.total ?? 0} />
             </TabsTrigger>
           </TabsList>
 
@@ -127,7 +142,7 @@ export function KeyTrafficTabs({
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-                <table className="w-full text-left text-sm" data-testid="callers-table">
+                <table className="stack-table w-full sm:min-w-[40rem] text-left text-sm" data-testid="callers-table">
                   <thead className="border-b border-[var(--border)] bg-[var(--muted)]/50 text-xs uppercase text-[var(--muted-fg)]">
                     <tr>
                       <th className="px-3 py-2">Client</th>
@@ -144,8 +159,8 @@ export function KeyTrafficTabs({
                       <tr
                         key={`${c.client ?? ""}-${c.country ?? ""}-${c.asn ?? ""}-${c.address ?? ""}-${idx}`}
                       >
-                        <td className="px-3 py-2 font-mono text-xs">{c.client || "none"}</td>
-                        <td className="px-3 py-2 text-xs">
+                        <td data-label="Client" className="px-3 py-2 font-mono text-xs">{c.client || "none"}</td>
+                        <td data-label="Location / ASN" className="px-3 py-2 text-xs">
                           {[
                             c.country,
                             c.asn ? `AS${c.asn}${c.as_org ? ` (${c.as_org})` : ""}` : "",
@@ -154,21 +169,25 @@ export function KeyTrafficTabs({
                             .join(" · ") || "—"}
                         </td>
                         {exposeClientAddresses && (
-                          <td className="px-3 py-2 font-mono text-xs">{c.address || "—"}</td>
+                          <td data-label="Address" className="px-3 py-2 font-mono text-xs">{c.address || "—"}</td>
                         )}
-                        <td className="px-3 py-2 text-right tabular-nums">{c.requests}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{c.refused}</td>
-                        <td className="px-3 py-2">
-                          <div className="flex flex-wrap gap-1">
-                            {(c.known ?? []).map((k) => (
-                              <Badge key={k.id} variant="success">
-                                {k.label}
-                              </Badge>
-                            ))}
-                          </div>
+                        <td data-label="Forwarded" className="px-3 py-2 text-right tabular-nums">{c.requests}</td>
+                        <td data-label="Refused" className="px-3 py-2 text-right tabular-nums">{c.refused}</td>
+                        <td data-label="Known sources" className="px-3 py-2">
+                          {(c.known ?? []).length === 0 ? (
+                            <span className="text-xs text-[var(--muted-fg)]">Not known</span>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {(c.known ?? []).map((k) => (
+                                <Badge key={k.id} variant="success">
+                                  {k.label}
+                                </Badge>
+                              ))}
+                            </div>
+                          )}
                         </td>
-                        <td className="px-3 py-2 text-xs text-[var(--muted-fg)]">
-                          {new Date(c.last_seen).toLocaleString()}
+                        <td data-label="Last seen" className="px-3 py-2 text-xs text-[var(--muted-fg)]">
+                          {formatDateTime(c.last_seen)}
                         </td>
                       </tr>
                     ))}
@@ -183,7 +202,7 @@ export function KeyTrafficTabs({
                   Observed client IP addresses ({clients.total})
                 </h3>
                 <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-                  <table className="w-full text-left text-sm" data-testid="clients-table">
+                  <table className="stack-table w-full sm:min-w-[40rem] text-left text-sm" data-testid="clients-table">
                     <thead className="border-b border-[var(--border)] bg-[var(--muted)]/50 text-xs uppercase text-[var(--muted-fg)]">
                       <tr>
                         <th className="px-3 py-2">Address</th>
@@ -197,18 +216,18 @@ export function KeyTrafficTabs({
                     <tbody className="divide-y divide-[var(--border)]">
                       {clients.clients.map((cl) => (
                         <tr key={cl.address}>
-                          <td className="px-3 py-2 font-mono text-xs">{cl.address}</td>
-                          <td className="px-3 py-2 text-xs">
+                          <td data-label="Address" className="px-3 py-2 font-mono text-xs">{cl.address}</td>
+                          <td data-label="Geo / ASN" className="px-3 py-2 text-xs">
                             {[cl.country, cl.asn ? `AS${cl.asn}` : ""].filter(Boolean).join(" · ") ||
                               "—"}
                           </td>
-                          <td className="px-3 py-2 text-right tabular-nums">{cl.requests}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{cl.blocked}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">
+                          <td data-label="Requests" className="px-3 py-2 text-right tabular-nums">{cl.requests}</td>
+                          <td data-label="Blocked" className="px-3 py-2 text-right tabular-nums">{cl.blocked}</td>
+                          <td data-label="Cost" className="px-3 py-2 text-right tabular-nums">
                             {formatMicroUSD(cl.cost_micro)}
                           </td>
-                          <td className="px-3 py-2 text-xs text-[var(--muted-fg)]">
-                            {new Date(cl.last_seen).toLocaleString()}
+                          <td data-label="Last seen" className="px-3 py-2 text-xs text-[var(--muted-fg)]">
+                            {formatDateTime(cl.last_seen)}
                           </td>
                         </tr>
                       ))}
@@ -242,7 +261,11 @@ export function KeyTrafficTabs({
                         {group.title}
                       </h3>
                       {rows.length === 0 ? (
-                        <p className="text-xs text-[var(--muted-fg)]">None recorded.</p>
+                        <p className="text-xs text-[var(--muted-fg)]">
+                          {group.kind === "network" && !exposeClientAddresses
+                            ? "Withheld while client addresses are off."
+                            : "None recorded."}
+                        </p>
                       ) : (
                         <ul className="divide-y divide-[var(--border)] text-xs">
                           {rows.map((p, idx) => (
@@ -289,7 +312,7 @@ export function KeyTrafficTabs({
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-                <table className="w-full text-left text-sm" data-testid="key-incidents-table">
+                <table className="stack-table w-full sm:min-w-[40rem] text-left text-sm" data-testid="key-incidents-table">
                   <thead className="border-b border-[var(--border)] bg-[var(--muted)]/50 text-xs uppercase text-[var(--muted-fg)]">
                     <tr>
                       <th className="px-3 py-2">Incident</th>
@@ -303,7 +326,7 @@ export function KeyTrafficTabs({
                   <tbody className="divide-y divide-[var(--border)]">
                     {incidents.map((inc) => (
                       <tr key={inc.id}>
-                        <td className="px-3 py-2 font-medium">
+                        <td data-label="Incident" className="px-3 py-2 font-medium">
                           <Link
                             to={`/incidents/${inc.id}`}
                             className="inline-flex items-center gap-1 text-[var(--accent)] hover:underline"
@@ -312,29 +335,22 @@ export function KeyTrafficTabs({
                             #{inc.id}
                           </Link>
                         </td>
-                        <td className="px-3 py-2">
-                          <Badge
-                            variant={
-                              inc.severity === "critical" || inc.severity === "high"
-                                ? "danger"
-                                : inc.severity === "medium"
-                                  ? "warn"
-                                  : "neutral"
-                            }
-                          >
-                            {inc.severity}
+                        <td data-label="Severity" className="px-3 py-2">
+                          <Badge variant={severityBadgeVariant(inc.severity)}>
+                            {severityLabel(inc.severity)}
                           </Badge>
                         </td>
-                        <td className="px-3 py-2 text-xs">
-                          {inc.state}
-                          {inc.resolution ? ` (${inc.resolution})` : ""}
+                        <td data-label="State" className="px-3 py-2 text-xs">
+                          <Badge variant={incidentStateBadge(inc).variant}>
+                            {incidentStateBadge(inc).label}
+                          </Badge>
                         </td>
-                        <td className="px-3 py-2 text-xs">{inc.rules.join(", ")}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">
+                        <td data-label="Rules" className="px-3 py-2 text-xs">{rulesText(inc.rules)}</td>
+                        <td data-label="Detections" className="px-3 py-2 text-right tabular-nums">
                           {inc.detection_count}
                         </td>
-                        <td className="px-3 py-2 text-xs text-[var(--muted-fg)]">
-                          {new Date(inc.last_fired_at).toLocaleString()}
+                        <td data-label="Last fired" className="px-3 py-2 text-xs text-[var(--muted-fg)]">
+                          {formatDateTime(inc.last_fired_at)}
                         </td>
                       </tr>
                     ))}
@@ -351,7 +367,7 @@ export function KeyTrafficTabs({
               </p>
             ) : (
               <div className="overflow-x-auto rounded-lg border border-[var(--border)]">
-                <table className="w-full text-left text-sm" data-testid="rotations-table">
+                <table className="stack-table w-full sm:min-w-[40rem] text-left text-sm" data-testid="rotations-table">
                   <thead className="border-b border-[var(--border)] bg-[var(--muted)]/50 text-xs uppercase text-[var(--muted-fg)]">
                     <tr>
                       <th className="px-3 py-2">Rotated at</th>
@@ -364,19 +380,19 @@ export function KeyTrafficTabs({
                   <tbody className="divide-y divide-[var(--border)]">
                     {rotations.rotations.map((rot, idx) => (
                       <tr key={`${rot.at}-${idx}`}>
-                        <td className="px-3 py-2 text-xs">
-                          {new Date(rot.at).toLocaleString()}
+                        <td data-label="Rotated at" className="px-3 py-2 text-xs">
+                          {formatDateTime(rot.at)}
                         </td>
-                        <td className="px-3 py-2 text-xs font-mono">{rot.actor}</td>
-                        <td className="px-3 py-2 text-xs">
+                        <td data-label="Actor" className="px-3 py-2 text-xs font-mono">{rot.actor}</td>
+                        <td data-label="Grace period" className="px-3 py-2 text-xs">
                           {rot.grace_seconds === 0
                             ? "Immediate (0s)"
                             : formatDurationSeconds(rot.grace_seconds)}
                         </td>
-                        <td className="px-3 py-2 text-xs text-[var(--muted-fg)]">
-                          {new Date(rot.old_secret_until).toLocaleString()}
+                        <td data-label="Old secret stopped" className="px-3 py-2 text-xs text-[var(--muted-fg)]">
+                          {formatDateTime(rot.old_secret_until)}
                         </td>
-                        <td className="px-3 py-2 text-xs">
+                        <td data-label="Incident" className="px-3 py-2 text-xs">
                           {rot.incident_id ? (
                             <Link
                               to={`/incidents/${rot.incident_id}`}
