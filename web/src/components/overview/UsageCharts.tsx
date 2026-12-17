@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { chartColors, chartTick, chartTooltipProps } from "../../lib/chartTheme.ts";
 import {
   Area,
   AreaChart,
@@ -14,6 +15,24 @@ import type { components } from "../../api/types.ts";
 import { Button } from "../ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.tsx";
 
+/** Formats an axis tick in USD without float noise: $0, $0.0085, $0.025, $0.42, $12, $1.2k. */
+export function formatUsdTick(value: number): string {
+  if (!Number.isFinite(value) || value === 0) return "$0";
+  const abs = Math.abs(value);
+  if (abs >= 1000) return `$${(value / 1000).toFixed(1).replace(/\.0$/, "")}k`;
+  if (abs >= 1) return `$${Number.isInteger(value) ? value : value.toFixed(2)}`;
+  // Two significant digits keeps neighbouring ticks distinct ($0.025 vs $0.03).
+  return `$${Number(value.toPrecision(2))}`;
+}
+
+/** Formats a tooltip value in USD with enough precision for sub-cent spend. */
+export function formatUsdTooltip(value: unknown): string {
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return String(value);
+  return `$${n.toFixed(n !== 0 && Math.abs(n) < 0.01 ? 4 : 2)}`;
+}
+
+
 type UsageSeries = components["schemas"]["UsageSeries"];
 
 interface UsageChartsProps {
@@ -22,7 +41,7 @@ interface UsageChartsProps {
   loading?: boolean;
 }
 
-function formatBucketLabel(bucket: string, granularity: "daily" | "hourly"): string {
+export function formatBucketLabel(bucket: string, granularity: "daily" | "hourly"): string {
   if (granularity === "daily") {
     return bucket.slice(5); // MM-DD
   }
@@ -60,6 +79,7 @@ export function UsageCharts({ daily, hourly, loading = false }: UsageChartsProps
             type="button"
             size="sm"
             variant={granularity === "daily" ? "primary" : "outline"}
+            aria-pressed={granularity === "daily"}
             onClick={() => setGranularity("daily")}
           >
             30 days (daily)
@@ -68,6 +88,7 @@ export function UsageCharts({ daily, hourly, loading = false }: UsageChartsProps
             type="button"
             size="sm"
             variant={granularity === "hourly" ? "primary" : "outline"}
+            aria-pressed={granularity === "hourly"}
             onClick={() => setGranularity("hourly")}
           >
             24 hours (hourly)
@@ -95,15 +116,15 @@ export function UsageCharts({ daily, hourly, loading = false }: UsageChartsProps
                 <ResponsiveContainer width="100%" height={220}>
                   <AreaChart data={chartPoints}>
                     <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={16} />
-                    <YAxis tick={{ fontSize: 11 }} width={48} />
-                    <Tooltip />
+                    <XAxis dataKey="label" tick={chartTick} minTickGap={16} />
+                    <YAxis tick={chartTick} width={56} tickFormatter={formatUsdTick} />
+                    <Tooltip {...chartTooltipProps} formatter={(value) => formatUsdTooltip(value)} />
                     <Area
-                      type="monotone"
+                      type="linear"
                       dataKey="dollars"
-                      name="Spend ($)"
-                      stroke="#1b4fd1"
-                      fill="#1b4fd1"
+                      name="Spend"
+                      stroke={chartColors.primary}
+                      fill={chartColors.primary}
                       fillOpacity={0.15}
                     />
                   </AreaChart>
@@ -134,20 +155,20 @@ export function UsageCharts({ daily, hourly, loading = false }: UsageChartsProps
                 <ResponsiveContainer width="100%" height={220}>
                   <BarChart data={chartPoints}>
                     <CartesianGrid strokeDasharray="3 3" stroke="currentColor" strokeOpacity={0.15} />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} minTickGap={16} />
-                    <YAxis tick={{ fontSize: 11 }} allowDecimals={false} width={40} />
-                    <Tooltip />
+                    <XAxis dataKey="label" tick={chartTick} minTickGap={16} />
+                    <YAxis tick={chartTick} allowDecimals={false} width={56} />
+                    <Tooltip {...chartTooltipProps} />
                     <Bar
                       dataKey="requests"
                       name="Forwarded"
-                      fill="#1b4fd1"
+                      fill={chartColors.primary}
                       radius={[3, 3, 0, 0]}
                     />
                     {granularity === "hourly" && (
                       <Bar
                         dataKey="blocked"
                         name="Blocked"
-                        fill="#dc2626"
+                        fill={chartColors.danger}
                         radius={[3, 3, 0, 0]}
                       />
                     )}

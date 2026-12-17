@@ -489,7 +489,7 @@ export function evaluateEventMark(
         kind: "canary",
         tone: "danger",
         label: "Canary hit",
-        detail: `Incident #${incident.id}`,
+        detail: ev.planted ? `Planted: ${ev.planted}` : undefined,
         incidentId: incident.id,
         to: `/incidents/${incident.id}`,
       };

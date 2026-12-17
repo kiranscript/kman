@@ -1,8 +1,9 @@
+import { Link } from "react-router-dom";
+import { formatDateTime } from "../../lib/format.ts";
 import type { components } from "../../api/types.ts";
 import {
   formatMicroUSD,
   formatTimeRemaining,
-  parsePolicyToDraft,
   type WirePolicy,
 } from "../../lib/policyBuilder.ts";
 import { Badge } from "../ui/alert.tsx";
@@ -96,7 +97,7 @@ function SpendGaugeCard({
       <Card data-testid={testId}>
         <CardHeader className="pb-2">
           <CardDescription>{title}</CardDescription>
-          <CardTitle>Not metered</CardTitle>
+          <CardTitle as="p">Not metered</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-xs text-[var(--muted-fg)]">
           <GaugeBar ratio={0} />
@@ -111,7 +112,7 @@ function SpendGaugeCard({
       <Card data-testid={testId}>
         <CardHeader className="pb-2">
           <CardDescription>{title}</CardDescription>
-          <CardTitle>Unknown</CardTitle>
+          <CardTitle as="p">Unknown</CardTitle>
         </CardHeader>
         <CardContent className="text-xs text-[var(--muted-fg)]">
           Metering data is not available.
@@ -169,11 +170,13 @@ function SpendGaugeCard({
             <Badge variant="neutral">No cap</Badge>
           )}
         </div>
-        <CardTitle className="text-2xl tabular-nums">{mainValue}</CardTitle>
+        <CardTitle as="p" className="text-2xl tabular-nums">{mainValue}</CardTitle>
       </CardHeader>
 
       <CardContent className="space-y-2 text-xs text-[var(--muted-fg)]">
-        <GaugeBar ratio={ratio} projectedRatio={projectedRatio} ticks={ticks} tone={tone} />
+        {limitMicro > 0 && (
+          <GaugeBar ratio={ratio} projectedRatio={projectedRatio} ticks={ticks} tone={tone} />
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-1">
           <span>
@@ -194,8 +197,13 @@ function SpendGaugeCard({
             On course for {formatMicroUSD(projectedMicro)} this month at the last 7 days&apos; rate.
           </p>
         )}
-        {capMicro === 0 && budgetMicro === 0 && (
-          <p>No spend cap set: nothing stops spending if this key leaks.</p>
+        {capMicro === 0 && budgetMicro === 0 && !isMonth && (
+          <p className="font-medium text-[var(--warn)]">
+            No spend cap set: nothing stops spending if this key leaks.{" "}
+            <Link to="#policy" className="text-[var(--accent)] underline">
+              Set a cap
+            </Link>
+          </p>
         )}
         {warnPercents && warnPercents.length > 0 && limitMicro > 0 && (
           <p>
@@ -225,7 +233,6 @@ export function KeyGauges({
     keyData.policy && typeof keyData.policy === "object" && !Array.isArray(keyData.policy)
       ? (keyData.policy as WirePolicy)
       : {};
-  const { draft } = parsePolicyToDraft(rawPolicy);
 
   const createdMs = Date.parse(keyData.created_at);
   const expiresMs = Date.parse(keyData.expires_at);
@@ -236,16 +243,6 @@ export function KeyGauges({
     keyData.status === "revoked" || keyData.expired || totalLifeMs <= 0
       ? 0
       : Math.min(1, remainingMs / totalLifeMs);
-
-  const lockParts: string[] = [];
-  if (rawPolicy.allowed_cidrs && rawPolicy.allowed_cidrs.length > 0) {
-    lockParts.push(rawPolicy.allowed_cidrs.join(", "));
-  }
-  if (rawPolicy.allowed_countries && rawPolicy.allowed_countries.length > 0) {
-    lockParts.push(`countries ${rawPolicy.allowed_countries.join(", ")}`);
-  }
-  const lockSummary =
-    lockParts.length > 0 ? `Locked to ${lockParts.join(" & ")}` : "Open to any address";
 
   const expiresSoon =
     keyData.status !== "revoked" &&
@@ -288,7 +285,7 @@ export function KeyGauges({
               <Badge variant="success">Valid</Badge>
             )}
           </div>
-          <CardTitle className="text-2xl">
+          <CardTitle as="p" className="text-2xl">
             {keyData.status === "revoked"
               ? "Revoked"
               : keyData.expired
@@ -310,10 +307,7 @@ export function KeyGauges({
           <p>
             {keyData.status === "revoked"
               ? "A revoked key never works again."
-              : `Expires ${new Date(keyData.expires_at).toLocaleString()}.`}
-          </p>
-          <p className={lockParts.length === 0 && draft.allowedCidrs === "" ? "text-[var(--warn)] font-medium" : ""}>
-            {lockSummary}.
+              : `Expires ${formatDateTime(keyData.expires_at)}.`}
           </p>
         </CardContent>
       </Card>

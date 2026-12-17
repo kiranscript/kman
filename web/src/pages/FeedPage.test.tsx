@@ -483,7 +483,7 @@ describe("FeedPage", () => {
       expect(screen.getAllByTestId("feed-row")).toHaveLength(2);
     });
 
-    await user.click(screen.getByLabelText(/virtual key/i));
+    await user.click(screen.getByLabelText(/^key$/i));
     await user.click(screen.getByRole("option", { name: /honey-env/i }));
 
     await waitFor(() => {

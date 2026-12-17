@@ -77,7 +77,7 @@ function ToggleSwitch({
         "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
         checked
           ? "border-[var(--accent)] bg-[var(--accent)]"
-          : "border-[var(--border)] bg-[var(--muted)]",
+          : "border-[var(--muted-fg)]/50 bg-[var(--border)]",
       )}
     >
       <span
@@ -168,7 +168,9 @@ function ProxyListField({
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex-1 min-w-[200px] space-y-1">
           <Label htmlFor={`${idPrefix}-input`} className="text-xs text-[var(--muted-fg)]">
-            {inputLabel}
+            {/* Short on screen (the card title names the listener); full name for screen readers. */}
+            <span className="sr-only">{inputLabel}</span>
+            <span aria-hidden="true">Address or CIDR</span>
           </Label>
           <Input
             id={`${idPrefix}-input`}
@@ -408,8 +410,8 @@ export function GeneralSettingsTab() {
                 Expose client addresses
               </Label>
               <p className="text-xs text-[var(--muted-fg)]">
-                Off by default so raw IP addresses stay out of APIs and the live feed. Turning it on
-                or off applies immediately and is audited.
+                Off by default so raw IP addresses stay out of APIs and the live feed. The change
+                takes effect when you save settings, and is audited.
               </p>
             </div>
             <ToggleSwitch
@@ -516,7 +518,12 @@ export function GeneralSettingsTab() {
                 id="setting-spend-timezone"
                 role="combobox"
                 aria-expanded={tzOpen}
-                aria-controls="spend-timezone-listbox"
+                aria-controls={tzOpen ? "spend-timezone-listbox" : undefined}
+                aria-activedescendant={
+                  tzOpen && filteredTimeZones[tzActiveIdx] !== undefined
+                    ? `spend-timezone-option-${tzActiveIdx}`
+                    : undefined
+                }
                 aria-autocomplete="list"
                 autoComplete="off"
                 value={draft.spendTimezone}
@@ -560,6 +567,7 @@ export function GeneralSettingsTab() {
                       return (
                         <li
                           key={zone}
+                          id={`spend-timezone-option-${idx}`}
                           role="option"
                           aria-selected={selected}
                           onMouseDown={(e) => {
@@ -801,10 +809,10 @@ export function GeneralSettingsTab() {
           <div className="grid gap-4 lg:grid-cols-2">
             <ProxyListField
               idPrefix="setting-trusted-proxies"
-              title="Proxy trusted proxies"
+              title="Proxy listener: trusted proxies"
               description="Reverse proxy IPs or CIDRs in front of the AI proxy listener whose X-Forwarded-For headers kman trusts."
-              inputLabel="Add proxy trusted address or CIDR"
-              addLabel="Add proxy trusted"
+              inputLabel="Add proxy listener trusted address or CIDR"
+              addLabel="Add to proxy listener"
               listTestId="trusted-proxies-list"
               items={draft.trustedProxies}
               onChange={(next) => {
@@ -816,10 +824,10 @@ export function GeneralSettingsTab() {
 
             <ProxyListField
               idPrefix="setting-dashboard-trusted-proxies"
-              title="Dashboard trusted proxies"
+              title="Dashboard: trusted proxies"
               description="Reverse proxy IPs or CIDRs in front of the dashboard listener whose X-Forwarded-For headers kman trusts."
               inputLabel="Add dashboard trusted address or CIDR"
-              addLabel="Add dashboard proxy"
+              addLabel="Add to dashboard"
               listTestId="dashboard-trusted-proxies-list"
               items={draft.dashboardTrustedProxies}
               onChange={(next) => {
@@ -832,7 +840,19 @@ export function GeneralSettingsTab() {
         </CardContent>
       </Card>
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
+      <div
+        data-testid="settings-save-bar"
+        className="sticky bottom-0 z-30 -mx-4 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border)] bg-[var(--card)]/95 px-4 py-3 backdrop-blur-xs sm:-mx-6 sm:px-6"
+      >
+        <span
+          className={cn(
+            "mr-auto text-xs font-medium",
+            isDirty ? "text-[var(--warn)]" : "text-[var(--muted-fg)]",
+          )}
+          role="status"
+        >
+          {isDirty ? "Unsaved changes" : "All changes saved"}
+        </span>
         {isDirty && (
           <Button type="button" variant="outline" onClick={handleReset} disabled={saving}>
             <RotateCcw className="h-4 w-4" aria-hidden="true" />

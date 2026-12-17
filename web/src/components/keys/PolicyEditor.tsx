@@ -22,7 +22,7 @@ import {
   type PolicyDraft,
   type WirePolicy,
 } from "../../lib/policyBuilder.ts";
-import { Alert, Badge } from "../ui/alert.tsx";
+import { Alert } from "../ui/alert.tsx";
 import { Button } from "../ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.tsx";
 import { Checkbox } from "../ui/checkbox.tsx";
@@ -323,7 +323,7 @@ export function PolicyEditor({
     );
 
   return (
-    <Card data-testid="policy-editor-card">
+    <Card id="policy" data-testid="policy-editor-card" className="scroll-mt-20">
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <CardTitle className="flex items-center gap-2">
@@ -339,9 +339,13 @@ export function PolicyEditor({
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--muted-fg)]">
           <span>Policy v{keyData.policy_version}</span>
           {baseRevision && (
-            <Badge variant="neutral" className="font-mono" data-testid="policy-revision-badge">
-              rev {baseRevision}
-            </Badge>
+            <span
+              className="max-w-[12rem] truncate font-mono"
+              title={`Revision ${baseRevision}`}
+              data-testid="policy-revision-badge"
+            >
+              rev {baseRevision.slice(0, 8)}
+            </span>
           )}
         </div>
       </CardHeader>
@@ -437,8 +441,8 @@ export function PolicyEditor({
                   id="policy-allowed-cidrs"
                   rows={3}
                   disabled={!keyEditable}
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono text-[var(--fg)] placeholder:text-[var(--muted-fg)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] disabled:opacity-50"
-                  placeholder={"203.0.113.0/24\n198.51.100.10"}
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono text-[var(--fg)] placeholder:text-[var(--placeholder)] placeholder:italic focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] disabled:opacity-50"
+                  placeholder={"e.g. 203.0.113.0/24\n198.51.100.10"}
                   value={draft.allowedCidrs}
                   onChange={(e) => updateField("allowedCidrs", e.target.value)}
                   aria-invalid={Boolean(built.errors.allowedCidrs)}
@@ -497,7 +501,7 @@ export function PolicyEditor({
                     className="text-xs text-[var(--muted-fg)] pt-1"
                     data-testid="suggestions-disabled-prompt"
                   >
-                    Turn on <code>expose_client_addresses</code> in{" "}
+                    Turn on <strong className="font-semibold">Expose client addresses</strong> in{" "}
                     <Link to="/settings" className="text-[var(--accent)] underline">
                       Settings
                     </Link>{" "}
@@ -511,7 +515,7 @@ export function PolicyEditor({
                 <Input
                   id="policy-allowed-countries"
                   disabled={!keyEditable}
-                  placeholder="US, DE"
+                  placeholder="e.g. US, DE"
                   value={draft.allowedCountries}
                   onChange={(e) => updateField("allowedCountries", e.target.value)}
                   aria-invalid={Boolean(built.errors.allowedCountries)}
@@ -639,8 +643,8 @@ export function PolicyEditor({
                   id="policy-allowed-models"
                   rows={3}
                   disabled={!keyEditable}
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono text-[var(--fg)] placeholder:text-[var(--muted-fg)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] disabled:opacity-50"
-                  placeholder={"gpt-4o-mini\ngpt-4.1*"}
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono text-[var(--fg)] placeholder:text-[var(--placeholder)] placeholder:italic focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] disabled:opacity-50"
+                  placeholder={"e.g. gpt-4o-mini\ngpt-4.1*"}
                   value={draft.allowedModels}
                   onChange={(e) => updateField("allowedModels", e.target.value)}
                   aria-invalid={Boolean(built.errors.allowedModels)}
@@ -660,8 +664,8 @@ export function PolicyEditor({
                   id="policy-allowed-paths"
                   rows={3}
                   disabled={!keyEditable}
-                  className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono text-[var(--fg)] placeholder:text-[var(--muted-fg)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] disabled:opacity-50"
-                  placeholder={"POST /v1/chat/completions\nGET /v1/models"}
+                  className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-sm font-mono text-[var(--fg)] placeholder:text-[var(--placeholder)] placeholder:italic focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)] disabled:opacity-50"
+                  placeholder={"e.g. POST /v1/chat/completions\nGET /v1/models"}
                   value={draft.allowedPaths}
                   onChange={(e) => updateField("allowedPaths", e.target.value)}
                   aria-invalid={Boolean(built.errors.allowedPaths)}

@@ -167,23 +167,23 @@ describe("GeneralSettingsTab", () => {
     await user.click(await screen.findByRole("option", { name: /keep everything/i }));
 
     // Proxy trusted proxies: reject hostname inline, accept CIDR with canonical masking.
-    const proxyInput = screen.getByLabelText(/add proxy trusted address/i);
+    const proxyInput = screen.getByLabelText(/add proxy listener trusted address/i);
     await user.click(proxyInput);
     await user.paste("proxy.internal");
-    await user.click(screen.getByRole("button", { name: /add proxy trusted/i }));
+    await user.click(screen.getByRole("button", { name: /add to proxy listener/i }));
     expect(await screen.findByText(/not an IP address or CIDR/i)).toBeVisible();
 
     await user.clear(proxyInput);
     await user.click(proxyInput);
     await user.paste("10.0.0.5/24");
-    await user.click(screen.getByRole("button", { name: /add proxy trusted/i }));
+    await user.click(screen.getByRole("button", { name: /add to proxy listener/i }));
     expect(screen.getByTestId("trusted-proxies-list")).toHaveTextContent("10.0.0.0/24");
 
     // Dashboard trusted proxies.
     const dashProxyInput = screen.getByLabelText(/add dashboard trusted address/i);
     await user.click(dashProxyInput);
     await user.paste("127.0.0.1");
-    await user.click(screen.getByRole("button", { name: /add dashboard proxy/i }));
+    await user.click(screen.getByRole("button", { name: /add to dashboard/i }));
     expect(screen.getByTestId("dashboard-trusted-proxies-list")).toHaveTextContent("127.0.0.1");
 
     // Save changes -> sends minimal PATCH without untouched max_key_lifetime_seconds.

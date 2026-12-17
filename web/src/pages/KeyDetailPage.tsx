@@ -8,8 +8,8 @@ import {
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
-import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useLocation, useParams } from "react-router-dom";
 import type { components } from "../api/types.ts";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { ShowOnceSecretModal } from "../components/ShowOnceSecretModal.tsx";
@@ -25,6 +25,8 @@ import { KeyRiskBadges, KeyStatusBadge } from "../components/keys/KeyStatusBadge
 import { KeyTrafficTabs } from "../components/keys/KeyTrafficTabs.tsx";
 import { KeyUsageCharts } from "../components/keys/KeyUsageCharts.tsx";
 import { PolicyEditor } from "../components/keys/PolicyEditor.tsx";
+import { rulesText, sentence } from "../components/overview/overviewLogic.ts";
+import { formatDateTime } from "../lib/format.ts";
 import { Alert, Badge } from "../components/ui/alert.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../components/ui/card.tsx";
@@ -60,6 +62,15 @@ export function KeyDetailPage() {
     queryFn: () => api.v1.get("/admin/v1/keys/{id}", { path: { id } }),
     enabled: Boolean(id),
   });
+
+  // Deep links such as Exposure's "Lock to addresses" land on the policy editor.
+  const { hash } = useLocation();
+  const keyLoaded = Boolean(keyQuery.data);
+  useEffect(() => {
+    if (!keyLoaded || !hash) return;
+    const target = document.getElementById(hash.slice(1));
+    target?.scrollIntoView({ block: "start" });
+  }, [hash, keyLoaded]);
 
   const upstreamsQuery = useQuery({
     queryKey: ["upstreams"],
@@ -169,7 +180,7 @@ export function KeyDetailPage() {
 
   const handleRotated = (rotated: RotatedKey) => {
     const prevText = rotated.previous_valid_until
-      ? `The previous secret keeps working until ${new Date(rotated.previous_valid_until).toLocaleString()} so applications can roll over.`
+      ? `The previous secret keeps working until ${formatDateTime(rotated.previous_valid_until)} so applications can roll over.`
       : "The previous secret stopped working immediately.";
     const disabledNote =
       rotated.key.status === "disabled"
@@ -273,8 +284,8 @@ export function KeyDetailPage() {
       </div>
 
       {/* Header + Lifecycle Actions */}
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-2">
+      <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+        <div className="min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold tracking-tight" data-testid="key-detail-heading">
               {keyData.name || keyData.id}
@@ -283,9 +294,8 @@ export function KeyDetailPage() {
             <KeyRiskBadges risks={risks} />
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-fg)]">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[var(--muted-fg)]">
             <span className="font-mono">ID: {keyData.id}</span>
-            <span>·</span>
             <span>
               Upstream:{" "}
               {keyData.upstream ? (
@@ -297,14 +307,20 @@ export function KeyDetailPage() {
               )}
               {keyData.credential ? ` (${keyData.credential})` : ""}
             </span>
-            <span>·</span>
             <span>
               {keyData.last_seen
-                ? `Last seen ${new Date(keyData.last_seen.at).toLocaleString()}${
+                ? `Last seen ${formatDateTime(keyData.last_seen.at)}${
                     keyData.last_seen.client ? ` via ${keyData.last_seen.client}` : ""
                   }`
                 : "Never used"}
             </span>
+            <Link
+              to={`/feed?key=${encodeURIComponent(keyData.id)}`}
+              className="font-medium text-[var(--accent)] hover:underline"
+              data-testid="key-live-traffic-link"
+            >
+              Live traffic for this key →
+            </Link>
           </div>
 
           {(keyData.note || (keyData.tags?.length ?? 0) > 0) && (
@@ -324,7 +340,10 @@ export function KeyDetailPage() {
         </div>
 
         {canEdit && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 xl:shrink-0 xl:flex-nowrap">
+            <Button asChild variant="outline" size="sm" data-testid="key-action-policy">
+              <Link to="#policy">Edit policy</Link>
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -368,7 +387,8 @@ export function KeyDetailPage() {
             </Button>
 
             <Button
-              variant="danger"
+              variant="outline"
+              className="border-[var(--danger)]/50 text-[var(--danger)] hover:bg-[var(--danger-bg)]"
               size="sm"
               onClick={() => setRevokeOpen(true)}
               data-testid="key-action-revoke"
@@ -390,11 +410,11 @@ export function KeyDetailPage() {
             <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
             <div className="text-xs space-y-0.5">
               <p className="font-semibold">
-                Unresolved {openIncident.severity} incident #{openIncident.id} (
-                {openIncident.state})
+                {sentence(openIncident.severity)}-severity incident #{openIncident.id} is{" "}
+                {openIncident.state === "acknowledged" ? "acknowledged, not resolved" : "open"}
               </p>
               <p>
-                Triggered by {openIncident.rules.join(", ")} ({openIncident.detection_count}{" "}
+                Triggered by {rulesText(openIncident.rules)} ({openIncident.detection_count}{" "}
                 detection{openIncident.detection_count === 1 ? "" : "s"}).
               </p>
             </div>
@@ -405,10 +425,23 @@ export function KeyDetailPage() {
         </Alert>
       )}
 
+      {/* Who and where first: callers, clients, places, incidents, rotations */}
+      <KeyTrafficTabs
+        callers={callersQuery.data}
+        clients={clientsQuery.data}
+        places={placesQuery.data}
+        incidents={incidents}
+        rotations={rotationsQuery.data}
+        exposeClientAddresses={exposeClientAddresses}
+      />
+
       {/* Spend & Expiry Gauges */}
       <KeyGauges keyData={keyData} metered={metered} />
 
-      {/* Interactive Policy Editor + Live 7-Day Policy Preview */}
+      {/* Spend & Request Recharts */}
+      <KeyUsageCharts keyId={keyData.id} />
+
+      {/* Policy last: change it after seeing who uses the key (7-day preview inside) */}
       <PolicyEditor
         keyData={keyData}
         metered={metered}
@@ -422,19 +455,6 @@ export function KeyDetailPage() {
           const res = await keyQuery.refetch();
           return res.data;
         }}
-      />
-
-      {/* Spend & Request Recharts */}
-      <KeyUsageCharts keyId={keyData.id} />
-
-      {/* Callers, Clients, Places, Incidents & Rotations */}
-      <KeyTrafficTabs
-        callers={callersQuery.data}
-        clients={clientsQuery.data}
-        places={placesQuery.data}
-        incidents={incidents}
-        rotations={rotationsQuery.data}
-        exposeClientAddresses={exposeClientAddresses}
       />
 
       {/* Lifecycle Dialogs */}

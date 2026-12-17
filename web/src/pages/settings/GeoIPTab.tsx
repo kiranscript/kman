@@ -52,6 +52,8 @@ function DatabaseStatusRow({
       <div className="text-xs text-[var(--muted-fg)] break-all">
         {path ? (
           <code className="font-mono text-[var(--fg)]">{path}</code>
+        ) : loaded ? (
+          <span>Loaded in memory, with no file on disk</span>
         ) : (
           <span>Not configured or downloaded yet</span>
         )}

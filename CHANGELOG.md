@@ -5,6 +5,16 @@ All notable changes to kman are recorded here. The format follows
 [semantic versioning](https://semver.org/). A release's section, headed
 `## [<version>]`, becomes its GitHub release notes.
 
+## [Unreleased]
+
+### Changed
+
+- The dashboard works on phones: a top bar with a menu drawer, tables that stack with labelled cells, folding Live Feed filters, and tab bars that scroll sideways.
+- Who and where come first. A key's page shows its callers, clients, places and incidents before spend; the key list has a **Last seen** column (when, country, client) and marks keys with an open incident; the sidebar counts open incidents; Overview lists every key at risk.
+- Live Feed keeps its key filter in the URL (`/feed?key=`), so a key or incident page links straight to its traffic, and a row opens in place with links to its incident and key.
+- An incident shows its evidence beside the response checklist, with only the next step highlighted, and rules, settings and timeline entries by name rather than raw identifiers.
+- Every timestamp reads one way, such as `Dec 16, 2026, 18:33 UTC`. The theme follows the system's light or dark setting until it is toggled.
+
 ## [0.4.0] - 2026-12-16
 
 kman is now browser-first: an embedded React dashboard with password sign-in, a one-command `kman` launch, and a minimal CLI (`kman`, `serve`, `service`, `reset-password`, `demo`, `keygen`, `version`). The TUIs, `kman scan` and the operational CLI subcommands are removed; entries below that name them describe work done before the removal. See [#269](https://github.com/kiranscript/kman/pull/269), [Upgrading from v0.3.x](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/upgrade.md#upgrading-from-v03x), and [Security review of v0.4.0](https://github.com/kiranscript/kman/blob/main/docs/security-review-v0.4.0.md) ([#273](https://github.com/kiranscript/kman/pull/273)).

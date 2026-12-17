@@ -2,14 +2,15 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
+  ChevronRight,
   EyeOff,
   Pause,
   Play,
   RefreshCw,
   ShieldAlert,
-  X,
 } from "lucide-react";
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -18,16 +19,13 @@ import {
   useState,
   type MouseEvent,
 } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthProvider.tsx";
 import { Alert, Badge } from "../components/ui/alert.tsx";
 import { Button } from "../components/ui/button.tsx";
 import {
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
 } from "../components/ui/card.tsx";
 import { Label } from "../components/ui/label.tsx";
 import {
@@ -38,6 +36,7 @@ import {
   SelectValue,
 } from "../components/ui/select.tsx";
 import { cn } from "../lib/cn.ts";
+import { formatDateTime } from "../lib/format.ts";
 import {
   buildFeedStreamURL,
   createInitialFeedState,
@@ -93,7 +92,25 @@ function formatClient(client?: string): string {
 export function FeedPage() {
   const { api } = useAuth();
 
-  const [keyFilter, setKeyFilter] = useState("");
+  // The key filter lives in the URL (?key=<id>), so links from Key Detail and
+  // Incident pages pre-filter, and the sidebar's plain /feed link clears it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const keyFilter = searchParams.get("key") ?? "";
+  const setKeyFilter = useCallback(
+    (next: string) => {
+      setSearchParams(
+        (prev) => {
+          const params = new URLSearchParams(prev);
+          if (next) params.set("key", next);
+          else params.delete("key");
+          return params;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [kindFilter, setKindFilter] = useState("");
   const [codeFilter, setCodeFilter] = useState("");
   const [refreshNonce, setRefreshNonce] = useState(0);
@@ -352,8 +369,8 @@ export function FeedPage() {
   useEffect(() => {
     const tbody = tbodyRef.current;
     if (!tbody) return;
-    const scrollContainer = tbody.closest("main");
-    const target: EventTarget = scrollContainer ?? window;
+    // The page scrolls the window; on phones a sticky top bar covers the top edge.
+    const topBar = document.querySelector<HTMLElement>("[data-app-topbar]");
 
     const checkScroll = () => {
       const currentTbody = tbodyRef.current;
@@ -361,9 +378,8 @@ export function FeedPage() {
         dispatch({ type: "set_scrolled_down", scrolledDown: false });
         return;
       }
-      const containerTop = scrollContainer
-        ? Math.max(scrollContainer.getBoundingClientRect().top, 0)
-        : 0;
+      const barBottom = topBar ? topBar.getBoundingClientRect().bottom : 0;
+      const containerTop = Math.max(barBottom, 0);
       const tbodyTop = currentTbody.getBoundingClientRect().top;
       dispatch({
         type: "set_scrolled_down",
@@ -371,8 +387,8 @@ export function FeedPage() {
       });
     };
 
-    target.addEventListener("scroll", checkScroll, { passive: true });
-    return () => target.removeEventListener("scroll", checkScroll);
+    window.addEventListener("scroll", checkScroll, { passive: true });
+    return () => window.removeEventListener("scroll", checkScroll);
   }, [state.rows.length]);
 
   const handleLoadOlder = async () => {
@@ -435,6 +451,8 @@ export function FeedPage() {
   const selectedRow = state.selectedRowKey
     ? state.rows.find((r) => r.rowKey === state.selectedRowKey) ?? null
     : null;
+  // When, Key, From, Request, Outcome, plus Client address when shown.
+  const columnCount = showClientAddresses ? 6 : 5;
 
   const hasActiveFilter = Boolean(keyFilter || kindFilter || codeFilter);
   const codeOptions = useMemo(() => {
@@ -512,12 +530,37 @@ export function FeedPage() {
         </div>
       </div>
 
-      {/* Filters */}
-      <Card>
-        <CardContent className="pt-5">
-          <div className="grid gap-4 sm:grid-cols-4 items-end">
+      {/* Filters (folded on phones so the feed shows first; no card around the toggle there) */}
+      <Card className="border-0 bg-transparent shadow-none sm:border sm:bg-[var(--card)] sm:shadow-xs">
+        <CardContent className="p-0 sm:p-5">
+          <Button
+            variant="outline"
+            size="sm"
+            className="w-full justify-between sm:hidden"
+            aria-expanded={filtersOpen}
+            aria-controls="feed-filters"
+            onClick={() => setFiltersOpen((v) => !v)}
+          >
+            <span>
+              Filters
+              {hasActiveFilter
+                ? ` (${[keyFilter, kindFilter, codeFilter].filter(Boolean).length} on)`
+                : ""}
+            </span>
+            <ChevronRight
+              className={cn("h-4 w-4 transition-transform", filtersOpen && "rotate-90")}
+              aria-hidden="true"
+            />
+          </Button>
+          <div
+            id="feed-filters"
+            className={cn(
+              "gap-4 items-end sm:grid sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]",
+              filtersOpen ? "mt-4 grid sm:mt-0" : "hidden",
+            )}
+          >
             <div className="space-y-1.5">
-              <Label htmlFor="feed-key-filter">Virtual key</Label>
+              <Label htmlFor="feed-key-filter">Key</Label>
               <Select
                 value={keyFilter || ALL_OPTION}
                 onValueChange={(val) => setKeyFilter(val === ALL_OPTION ? "" : val)}
@@ -641,8 +684,8 @@ export function FeedPage() {
           <span className="flex items-center gap-2 text-xs">
             <EyeOff className="h-3.5 w-3.5 text-[var(--muted-fg)] shrink-0" aria-hidden="true" />
             <span>
-              Client addresses are hidden because{" "}
-              <code>expose_client_addresses</code> is off.
+              Client addresses are hidden because the{" "}
+              <strong className="font-semibold">Expose client addresses</strong> setting is off.
             </span>
           </span>
           <Link
@@ -655,7 +698,12 @@ export function FeedPage() {
       )}
 
       {/* Status & Pause/Buffer Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-xs">
+      <div
+        className={cn(
+          "flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 py-2 text-xs sm:flex",
+          state.manualPaused || engaged || state.buffered.length > 0 ? "flex" : "hidden",
+        )}
+      >
         <div className="flex flex-wrap items-center gap-2 text-[var(--muted-fg)]">
           {state.manualPaused ? (
             <span data-testid="feed-paused-held" className="font-medium text-[var(--fg)]">
@@ -686,25 +734,15 @@ export function FeedPage() {
               {state.buffered.length} new — Show now
             </Button>
           )}
-          {selectedRow && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => dispatch({ type: "select_row", rowKey: null })}
-            >
-              <X className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Clear selection</span>
-            </Button>
-          )}
         </div>
       </div>
 
       {/* Feed Table */}
       <Card>
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="block w-full border-collapse text-left text-sm sm:table">
             <caption className="sr-only">Live requests seen by kman, newest first</caption>
-            <thead>
+            <thead className="hidden sm:table-header-group">
               <tr className="border-b border-[var(--border)] bg-[var(--muted)]/50 text-xs uppercase tracking-wide text-[var(--muted-fg)]">
                 <th scope="col" className="px-4 py-2.5 font-medium">
                   When
@@ -712,15 +750,15 @@ export function FeedPage() {
                 <th scope="col" className="px-4 py-2.5 font-medium">
                   Key &amp; Client
                 </th>
-                <th scope="col" className="px-4 py-2.5 font-medium">
+                <th scope="col" className="hidden px-4 py-2.5 font-medium sm:table-cell">
                   From
                 </th>
                 {showClientAddresses && (
-                  <th scope="col" className="px-4 py-2.5 font-medium">
+                  <th scope="col" className="hidden px-4 py-2.5 font-medium lg:table-cell">
                     Client address
                   </th>
                 )}
-                <th scope="col" className="px-4 py-2.5 font-medium">
+                <th scope="col" className="hidden px-4 py-2.5 font-medium md:table-cell">
                   Request
                 </th>
                 <th scope="col" className="px-4 py-2.5 font-medium">
@@ -730,6 +768,7 @@ export function FeedPage() {
             </thead>
             <tbody
               ref={tbodyRef}
+              className="block sm:table-row-group"
               data-testid="feed-tbody"
               onMouseEnter={() => dispatch({ type: "set_hovered", hovered: true })}
               onMouseLeave={() => dispatch({ type: "set_hovered", hovered: false })}
@@ -752,13 +791,13 @@ export function FeedPage() {
                   ev.key_name || ev.planted || ev.key_id || "(no key)";
 
                 return (
+                  <Fragment key={row.rowKey}>
                   <tr
-                    key={row.rowKey}
                     data-testid="feed-row"
-                    aria-selected={isSelected}
+                    data-selected={isSelected ? "true" : undefined}
                     onClick={(e) => handleRowClick(e, row.rowKey)}
                     className={cn(
-                      "border-b border-[var(--border)] last:border-b-0 cursor-pointer transition-colors align-top",
+                      "flex flex-wrap border-b border-[var(--border)] last:border-b-0 cursor-pointer transition-colors align-top sm:table-row",
                       isSelected
                         ? "bg-[var(--accent)]/10"
                         : mark?.tone === "danger"
@@ -768,24 +807,46 @@ export function FeedPage() {
                             : "hover:bg-[var(--muted)]/50",
                     )}
                   >
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="font-medium text-[var(--fg)]">
-                        {formatRelativeTime(ev.time, nowMs)}
+                    <td className="block w-28 shrink-0 px-3 pt-3 pb-1 whitespace-nowrap sm:table-cell sm:w-auto sm:px-4 sm:py-3">
+                      <div className="flex items-center gap-1.5 font-medium text-[var(--fg)]">
+                        <button
+                          type="button"
+                          data-testid="feed-row-toggle"
+                          aria-expanded={isSelected}
+                          aria-label={isSelected ? "Hide request details" : "Show request details"}
+                          onClick={() =>
+                            dispatch({
+                              type: "select_row",
+                              rowKey: isSelected ? null : row.rowKey,
+                            })
+                          }
+                          className="-ml-1.5 inline-flex h-7 w-7 items-center justify-center rounded text-[var(--muted-fg)] hover:bg-[var(--muted)] hover:text-[var(--fg)] focus-visible:outline-2 focus-visible:outline-[var(--accent)] cursor-pointer"
+                        >
+                          <ChevronRight
+                            className={cn("h-4 w-4 transition-transform", isSelected && "rotate-90")}
+                            aria-hidden="true"
+                          />
+                        </button>
+                        <span>{formatRelativeTime(ev.time, nowMs)}</span>
                       </div>
                       <time
                         dateTime={ev.time}
                         title={ev.time}
-                        className="text-xs text-[var(--muted-fg)]"
+                        className="block pl-6 text-xs text-[var(--muted-fg)]"
                       >
                         {formatUTCClock(ev.time)}
                       </time>
                     </td>
 
-                    <td className="px-4 py-3">
-                      <div className="font-medium">
+                    <td className="block min-w-0 flex-1 px-3 pt-3 pb-1 sm:table-cell sm:min-w-[11rem] sm:px-4 sm:py-3">
+                      <div className="font-medium [overflow-wrap:anywhere]">
                         {ev.key_id && !ev.unidentified_key ? (
                           <Link
-                            to={`/keys/${encodeURIComponent(ev.key_id)}`}
+                            to={
+                              markContext.canaryIds.has(ev.key_id)
+                                ? "/canaries"
+                                : `/keys/${encodeURIComponent(ev.key_id)}`
+                            }
                             className="text-[var(--accent)] hover:underline"
                           >
                             {keyDisplay}
@@ -794,12 +855,15 @@ export function FeedPage() {
                           <span className="text-[var(--muted-fg)]">(no key)</span>
                         )}
                       </div>
-                      <div className="text-xs text-[var(--muted-fg)]">
+                      <div className="text-xs text-[var(--muted-fg)] sm:whitespace-nowrap">
                         {formatClient(ev.client)}
                       </div>
+                      {place && (
+                        <div className="text-xs text-[var(--muted-fg)] sm:hidden">{place}</div>
+                      )}
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="hidden px-4 py-3 sm:table-cell">
                       <div className="text-[var(--fg)]">
                         {place || (
                           <span className="text-[var(--muted-fg)]">Place unknown</span>
@@ -808,15 +872,16 @@ export function FeedPage() {
                     </td>
 
                     {showClientAddresses && (
-                      <td className="px-4 py-3 font-mono text-xs whitespace-nowrap">
+                      <td className="hidden px-4 py-3 font-mono text-xs whitespace-nowrap lg:table-cell">
                         {ev.client_address || (
                           <span className="text-[var(--muted-fg)]">—</span>
                         )}
                       </td>
                     )}
 
-                    <td className="px-4 py-3">
-                      <div className="font-mono text-xs text-[var(--fg)]">
+                    {/* Phones show the request under the key; tablets hide it; desktops give it a column. */}
+                    <td className="block w-full px-3 pb-1 pl-9 sm:hidden md:table-cell md:w-auto md:px-4 md:py-3">
+                      <div className="font-mono text-xs text-[var(--fg)] [overflow-wrap:anywhere] md:whitespace-nowrap md:[overflow-wrap:normal]">
                         {ev.operation || "—"}
                       </div>
                       {ev.model && (
@@ -824,7 +889,7 @@ export function FeedPage() {
                       )}
                     </td>
 
-                    <td className="px-4 py-3">
+                    <td className="block w-full px-3 pt-1 pb-3 pl-9 sm:table-cell sm:w-auto sm:px-4 sm:py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {ev.kind === "forwarded" ? (
                           <Badge variant="success">
@@ -880,6 +945,124 @@ export function FeedPage() {
                       )}
                     </td>
                   </tr>
+                  {isSelected && selectedRow && (
+                    <tr data-testid="feed-row-inspector" className="block bg-[var(--accent)]/5 sm:table-row">
+                      <td colSpan={columnCount} className="block px-3 pb-4 pt-1 sm:table-cell sm:px-4">
+                        <div className="rounded-lg border border-[var(--border)] bg-[var(--card)] p-3">
+                          <div className="mb-2 flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-semibold">Request details</p>
+                            </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => dispatch({ type: "select_row", rowKey: null })}
+                            >
+                              Close
+                            </Button>
+                          </div>
+                          <div className="mb-3 flex flex-wrap gap-2" data-testid="feed-inspector-actions">
+                            {mark?.incidentId !== undefined && (
+                              <Button asChild size="sm" variant="danger">
+                                <Link to={`/incidents/${mark.incidentId}`}>
+                                  Open incident #{mark.incidentId}
+                                </Link>
+                              </Button>
+                            )}
+                            {ev.key_id && !ev.unidentified_key && (
+                              <Button asChild size="sm" variant="outline">
+                                <Link
+                                  to={
+                                    markContext.canaryIds.has(ev.key_id)
+                                      ? "/canaries"
+                                      : `/keys/${encodeURIComponent(ev.key_id)}`
+                                  }
+                                >
+                                  {markContext.canaryIds.has(ev.key_id)
+                                    ? "View canary keys"
+                                    : "Open key"}
+                                </Link>
+                              </Button>
+                            )}
+                            {ev.key_id && !ev.unidentified_key && keyFilter !== ev.key_id && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setKeyFilter(ev.key_id!)}
+                              >
+                                Show only this key
+                              </Button>
+                            )}
+                          </div>
+                          <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3 [overflow-wrap:anywhere]">
+                            <div>
+                              <dt className="text-xs font-medium text-[var(--muted-fg)]">Timestamp</dt>
+                              <dd className="text-xs" title={selectedRow.event.time}>{formatDateTime(selectedRow.event.time)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-[var(--muted-fg)]">
+                                {ev.key_id && markContext.canaryIds.has(ev.key_id)
+                                  ? "Canary key"
+                                  : "Virtual key"}
+                              </dt>
+                              <dd>
+                                {selectedRow.event.key_name ||
+                                  selectedRow.event.key_id ||
+                                  "(unidentified)"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-[var(--muted-fg)]">Client</dt>
+                              <dd>{formatClient(selectedRow.event.client)}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-[var(--muted-fg)]">Operation</dt>
+                              <dd className="font-mono text-xs">
+                                {selectedRow.event.operation || "—"}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-[var(--muted-fg)]">Model</dt>
+                              <dd>{selectedRow.event.model || "—"}</dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-[var(--muted-fg)]">Outcome</dt>
+                              <dd>
+                                {selectedRow.event.kind}
+                                {selectedRow.event.status ? ` (${selectedRow.event.status})` : ""}
+                                {selectedRow.event.refusal_code
+                                  ? ` · ${selectedRow.event.refusal_code}`
+                                  : ""}
+                              </dd>
+                            </div>
+                            <div>
+                              <dt className="text-xs font-medium text-[var(--muted-fg)]">Location</dt>
+                              <dd>{formatPlace(selectedRow.event) || "Unknown"}</dd>
+                            </div>
+                            {showClientAddresses && selectedRow.event.client_address && (
+                              <div>
+                                <dt className="text-xs font-medium text-[var(--muted-fg)]">
+                                  Client address
+                                </dt>
+                                <dd className="font-mono text-xs">
+                                  {selectedRow.event.client_address}
+                                </dd>
+                              </div>
+                            )}
+                            {selectedRow.event.planted && (
+                              <div>
+                                <dt className="text-xs font-medium text-[var(--muted-fg)]">
+                                  Canary planted location
+                                </dt>
+                                <dd>{selectedRow.event.planted}</dd>
+                              </div>
+                            )}
+                          </dl>
+                        </div>
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -913,87 +1096,6 @@ export function FeedPage() {
         </div>
       )}
 
-      {selectedRow && (
-        <Card data-testid="feed-row-inspector">
-          <CardHeader className="flex flex-row items-start justify-between gap-4">
-            <div>
-              <CardTitle>Selected Request Details</CardTitle>
-              <CardDescription>
-                Live updates are auto-paused while a row is selected.
-              </CardDescription>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => dispatch({ type: "select_row", rowKey: null })}
-            >
-              Close
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
-              <div>
-                <dt className="text-xs font-medium text-[var(--muted-fg)]">Timestamp</dt>
-                <dd className="font-mono text-xs">{selectedRow.event.time}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[var(--muted-fg)]">Virtual key</dt>
-                <dd>
-                  {selectedRow.event.key_name ||
-                    selectedRow.event.key_id ||
-                    "(unidentified)"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[var(--muted-fg)]">Client</dt>
-                <dd>{formatClient(selectedRow.event.client)}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[var(--muted-fg)]">Operation</dt>
-                <dd className="font-mono text-xs">
-                  {selectedRow.event.operation || "—"}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[var(--muted-fg)]">Model</dt>
-                <dd>{selectedRow.event.model || "—"}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[var(--muted-fg)]">Outcome</dt>
-                <dd>
-                  {selectedRow.event.kind}
-                  {selectedRow.event.status ? ` (${selectedRow.event.status})` : ""}
-                  {selectedRow.event.refusal_code
-                    ? ` · ${selectedRow.event.refusal_code}`
-                    : ""}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-[var(--muted-fg)]">Location</dt>
-                <dd>{formatPlace(selectedRow.event) || "Unknown"}</dd>
-              </div>
-              {showClientAddresses && selectedRow.event.client_address && (
-                <div>
-                  <dt className="text-xs font-medium text-[var(--muted-fg)]">
-                    Client address
-                  </dt>
-                  <dd className="font-mono text-xs">
-                    {selectedRow.event.client_address}
-                  </dd>
-                </div>
-              )}
-              {selectedRow.event.planted && (
-                <div>
-                  <dt className="text-xs font-medium text-[var(--muted-fg)]">
-                    Canary planted location
-                  </dt>
-                  <dd>{selectedRow.event.planted}</dd>
-                </div>
-              )}
-            </dl>
-          </CardContent>
-        </Card>
-      )}
     </div>
   );
 }

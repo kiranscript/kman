@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { chartColors, chartTick, chartTooltipProps } from "../../lib/chartTheme.ts";
 import { useState } from "react";
 import {
   Area,
@@ -15,15 +16,12 @@ import { useAuth } from "../../auth/AuthProvider.tsx";
 import { formatMicroUSD } from "../../lib/policyBuilder.ts";
 import { Button } from "../ui/button.tsx";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card.tsx";
+import {
+  formatBucketLabel,
+  formatUsdTick,
+  formatUsdTooltip,
+} from "../overview/UsageCharts.tsx";
 
-function formatBucketLabel(bucket: string, granularity: "daily" | "hourly"): string {
-  if (granularity === "daily") {
-    return bucket;
-  }
-  const dt = new Date(bucket);
-  if (Number.isNaN(dt.getTime())) return bucket;
-  return `${String(dt.getUTCHours()).padStart(2, "0")}:00`;
-}
 
 export function KeyUsageCharts({ keyId }: { keyId: string }) {
   const { api } = useAuth();
@@ -66,10 +64,11 @@ export function KeyUsageCharts({ keyId }: { keyId: string }) {
           </CardDescription>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5" role="group" aria-label="Usage timeframe">
           <Button
             size="sm"
             variant={granularity === "daily" ? "primary" : "outline"}
+            aria-pressed={granularity === "daily"}
             onClick={() => setGranularity("daily")}
             data-testid="usage-granularity-daily"
           >
@@ -78,6 +77,7 @@ export function KeyUsageCharts({ keyId }: { keyId: string }) {
           <Button
             size="sm"
             variant={granularity === "hourly" ? "primary" : "outline"}
+            aria-pressed={granularity === "hourly"}
             onClick={() => setGranularity("hourly")}
             data-testid="usage-granularity-hourly"
           >
@@ -105,15 +105,15 @@ export function KeyUsageCharts({ keyId }: { keyId: string }) {
                       stroke="currentColor"
                       strokeOpacity={0.15}
                     />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis tick={{ fontSize: 11 }} />
-                    <Tooltip />
+                    <XAxis dataKey="label" tick={chartTick} />
+                    <YAxis tick={chartTick} width={56} tickFormatter={formatUsdTick} />
+                    <Tooltip {...chartTooltipProps} formatter={(value) => formatUsdTooltip(value)} />
                     <Area
-                      type="monotone"
+                      type="linear"
                       dataKey="dollars"
-                      name="Spend ($)"
-                      stroke="#1b4fd1"
-                      fill="#1b4fd1"
+                      name="Spend"
+                      stroke={chartColors.primary}
+                      fill={chartColors.primary}
                       fillOpacity={0.18}
                     />
                   </AreaChart>
@@ -133,20 +133,20 @@ export function KeyUsageCharts({ keyId }: { keyId: string }) {
                       stroke="currentColor"
                       strokeOpacity={0.15}
                     />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
+                    <XAxis dataKey="label" tick={chartTick} />
+                    <YAxis allowDecimals={false} tick={chartTick} />
+                    <Tooltip {...chartTooltipProps} />
                     <Bar
                       dataKey="requests"
                       name="Forwarded"
-                      fill="#15803d"
+                      fill={chartColors.primary}
                       radius={[3, 3, 0, 0]}
                     />
                     {granularity === "hourly" && (
                       <Bar
                         dataKey="blocked"
                         name="Blocked"
-                        fill="#dc2626"
+                        fill={chartColors.danger}
                         radius={[3, 3, 0, 0]}
                       />
                     )}

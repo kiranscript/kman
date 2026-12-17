@@ -99,10 +99,12 @@ describe("ExposurePage", () => {
 
     const openCard = screen.getByTestId("exposure-key-k_open_1");
     expect(openCard).toHaveTextContent("open-app");
-    expect(within(openCard).getByText("Open to every address")).toBeInTheDocument();
+    expect(within(openCard).getByText("Open to any address")).toBeInTheDocument();
     expect(within(openCard).getByText("Never expires (past max lifetime)")).toBeInTheDocument();
     const links = within(openCard).getAllByRole("link");
-    expect(links.every((l) => l.getAttribute("href") === "/keys/k_open_1")).toBe(true);
+    expect(
+      links.every((l) => /^\/keys\/k_open_1(#policy)?$/.test(l.getAttribute("href") ?? "")),
+    ).toBe(true);
     expect(within(openCard).getByRole("link", { name: /revoke key/i })).toHaveAttribute(
       "href",
       "/keys/k_open_1",

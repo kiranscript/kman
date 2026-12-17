@@ -1237,7 +1237,7 @@ export function PricingPage() {
                 id="bulk-import-input"
                 data-testid="bulk-import-textarea"
                 rows={7}
-                className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--muted-fg)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
+                className="w-full rounded-md border border-[var(--border)] bg-[var(--card)] px-3 py-2 font-mono text-xs text-[var(--fg)] placeholder:text-[var(--placeholder)] placeholder:italic focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
                 placeholder='JSON: [{"model":"custom","input_micro":1000000,"output_micro":2000000,"max_output":4096}] or CSV with header row'
                 value={importText}
                 onChange={(e) => {
