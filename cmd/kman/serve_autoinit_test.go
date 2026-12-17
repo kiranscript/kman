@@ -16,6 +16,10 @@ import (
 	"github.com/kiranscript/kman/internal/vault"
 )
 
+// startupWait is how long a test waits for serve to auto-initialize and log
+// its setup URL.
+const startupWait = 30 * time.Second
+
 func TestServeAutoInitializesWithExternalMasterKey(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -116,7 +120,9 @@ func TestServeAutoInitializesWithExternalMasterKey(t *testing.T) {
 			setupRe := regexp.MustCompile(`msg="dashboard setup required" url=(http://kman\.localhost:\d+/ui/setup/(\S+))`)
 			admRe := regexp.MustCompile(`msg="admin listening" addr=(\S+)`)
 			var setupMatch, admMatch []string
-			for range 200 {
+			// Auto-init generates a master key and creates the store: allow a slow,
+			// busy CI runner (Windows) well over the 5s this used to wait.
+			for deadline := time.Now().Add(startupWait); time.Now().Before(deadline); {
 				out := logs.String()
 				setupMatch = setupRe.FindStringSubmatch(out)
 				admMatch = admRe.FindStringSubmatch(out)
@@ -223,7 +229,7 @@ func TestServeUpgradesV031FixturePreservesDataAndEmitsSetupURL(t *testing.T) {
 	setupRe := regexp.MustCompile(`msg="dashboard setup required" url=(http://kman\.localhost:\d+/ui/setup/(\S+))`)
 	admRe := regexp.MustCompile(`msg="admin listening" addr=(\S+)`)
 	var setupMatch, admMatch []string
-	for range 200 {
+	for deadline := time.Now().Add(startupWait); time.Now().Before(deadline); {
 		out := logs.String()
 		setupMatch = setupRe.FindStringSubmatch(out)
 		admMatch = admRe.FindStringSubmatch(out)
