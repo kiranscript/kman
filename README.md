@@ -47,9 +47,13 @@ Running `kman` automatically initializes an install if needed, starts the proxy 
 
 [The quickstart](docs/quickstart.md) walks through every step; CI runs the Linux/macOS flow end-to-end. Want to inspect a simulated week of traffic and an active leak incident before touching a real key? Run `kman demo`.
 
+## Availability
+
+kman sits in the request path by design: it can only swap in the real key, enforce caps, revoke on the next request and see where a key is used if every request passes through it. So **apps that use a virtual key fail closed while kman is down**, and kman never falls back to handing them a real key. The proxy listener answers `GET /kman/readyz` for monitors, load balancers and container health checks (`kman healthcheck` in the image). [Availability, health checks and break-glass](docs/operator-guide/availability.md) covers what apps see during an outage and how to keep one running with a short-lived provider key.
+
 ## Programmatic automation
 
-Every operational capability is available in the embedded browser dashboard and over the bearer-authenticated HTTP [admin API](docs/admin-api/README.md) (`Authorization: Bearer kma_…`), backed by an OpenAPI 3.1 schema. The CLI stays minimal (`kman`, `serve`, `service`, `reset-password`, `demo`, `keygen`, `version`). See [CLI reference](docs/cli.md).
+Every operational capability is available in the embedded browser dashboard and over the bearer-authenticated HTTP [admin API](docs/admin-api/README.md) (`Authorization: Bearer kma_…`), backed by an OpenAPI 3.1 schema. The CLI stays minimal (`kman`, `serve`, `service`, `healthcheck`, `reset-password`, `demo`, `keygen`, `version`). See [CLI reference](docs/cli.md).
 
 ## Documentation
 
@@ -59,7 +63,7 @@ Every operational capability is available in the embedded browser dashboard and 
 | [Using kman from your code](docs/sdks.md) | `curl`, OpenAI and Anthropic SDKs, and preset environment variables. |
 | [Keys, policy and spend](docs/policy.md) | Caps, soft budgets, allowlists, rate limits, expiry, metering, and proxy errors. |
 | [The dashboard](docs/operator-guide/dashboard.md) | Onboarding wizard, password auth, persistent sessions, step-up checks, SSH tunnels, and `kman demo`. |
-| [Operator guide](docs/operator-guide/README.md) | Install per platform, key sources, OS services, systemd, Docker Compose, TLS reverse proxies, backup/restore/rekey, upgrade. |
+| [Operator guide](docs/operator-guide/README.md) | Install per platform, key sources, OS services, systemd, Docker Compose, TLS reverse proxies, health checks and outages, backup/restore/rekey, upgrade. |
 | [Admin API reference](docs/admin-api/README.md) · [CLI reference](docs/cli.md) | Generated from source; CI fails when stale. |
 | [Price data](docs/price-data.md) | Built-in model pricing, custom overrides, and staleness. |
 | [Threat model](THREAT-MODEL.md) · [Security policy](SECURITY.md) · [Verify a release](docs/verify.md) | Security boundaries, session hardening, and SLSA/cosign verification. |

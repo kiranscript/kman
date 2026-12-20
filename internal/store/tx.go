@@ -83,6 +83,20 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 	return nil
 }
 
+// errProbe rolls back ProbeWriteLock's transaction.
+var errProbe = errors.New("store: probe")
+
+// ProbeWriteLock takes the write lock, as every Do does, and rolls back,
+// writing nothing. It fails when the store is closed, or when the lock is not
+// had before ctx ends or the busy timeout passes: what a readiness check needs.
+// It does not show that a write would reach the disk.
+func (s *Store) ProbeWriteLock(ctx context.Context) error {
+	if err := s.Do(ctx, func(*Tx) error { return errProbe }); !errors.Is(err, errProbe) {
+		return err
+	}
+	return nil
+}
+
 // Generation returns this transaction's generation number. The first call
 // takes the next value of the install-wide counter; later calls in the same
 // transaction return the same value. Every row the transaction changes is

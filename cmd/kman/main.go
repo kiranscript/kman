@@ -48,7 +48,7 @@ func main() {
 
 // commands lists the subcommands kman ships. Operational setup and management
 // live in the browser dashboard and the /admin/v1 API.
-var commands = []string{"serve", "service", "reset-password", "demo", "keygen", "version"}
+var commands = []string{"serve", "service", "healthcheck", "reset-password", "demo", "keygen", "version"}
 
 func isHelp(arg string) bool {
 	return arg == "-h" || arg == "-help" || arg == "--help" || arg == "help"
@@ -72,6 +72,8 @@ func run(ctx context.Context, args []string, s *sys) int {
 		return cmdServe(ctx, rest, s)
 	case "service":
 		return cmdService(ctx, rest, s)
+	case "healthcheck":
+		return cmdHealthcheck(ctx, rest, s)
 	case "reset-password":
 		return cmdResetPassword(ctx, rest, s)
 	case "demo":

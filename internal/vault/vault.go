@@ -262,6 +262,14 @@ func (v *Vault) Credential(id string) ([]byte, bool) {
 	return b, ok
 }
 
+// Unlocked reports whether the vault holds its data key: from Create or Unlock
+// until Close.
+func (v *Vault) Unlocked() bool {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.aead != nil
+}
+
 // Close wipes every cached plaintext and drops the data key.
 func (v *Vault) Close() {
 	v.mu.Lock()

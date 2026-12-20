@@ -20,6 +20,7 @@ type compose struct {
 		Ports       []string
 		CapDrop     []string `yaml:"cap_drop"`
 		SecurityOpt []string `yaml:"security_opt"`
+		Healthcheck struct{ Test []string }
 	}
 	Secrets map[string]struct{ File string }
 	Volumes map[string]any
@@ -110,5 +111,14 @@ func TestComposePublishesOnHostLoopbackOnly(t *testing.T) {
 		if got := k.Environment[key]; got != want {
 			t.Errorf("%s = %q, want %q", key, got, want)
 		}
+	}
+}
+
+// #285: Compose says how it knows kman is ready, with the command the image
+// has, so a dependent service can wait on it (depends_on: condition: service_healthy).
+func TestComposeChecksThatKmanIsReady(t *testing.T) {
+	k := loadCompose(t).Services["kman"]
+	if want := []string{"CMD", "/usr/bin/kman", "healthcheck"}; !slices.Equal(k.Healthcheck.Test, want) {
+		t.Errorf("healthcheck test = %v, want %v", k.Healthcheck.Test, want)
 	}
 }

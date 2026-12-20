@@ -143,7 +143,7 @@ func (m *Meter) Reserve(now time.Time, a Ask) (*Reservation, error) {
 		}
 		return nil, nil
 	}
-	if a.capped() && m.failedClosed(now) {
+	if a.capped() && m.FailedClosed(now) {
 		return nil, ErrStoreUnavailable
 	}
 	acct := m.account(a.KeyID)
@@ -310,7 +310,10 @@ func (m *Meter) Spend(keyID string, now time.Time) Spent {
 	return Spent{Day: Period{Label: day}, Month: Period{Label: month}}
 }
 
-func (m *Meter) failedClosed(now time.Time) bool {
+// FailedClosed reports whether spend has failed to reach the counters for
+// FailClosedAfter by now, so that capped keys are refused. One flush that works
+// ends it.
+func (m *Meter) FailedClosed(now time.Time) bool {
 	since := m.failingSince.Load()
 	return since != 0 && now.UnixNano()-since >= int64(m.opts.FailClosedAfter)
 }

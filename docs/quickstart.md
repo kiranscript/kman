@@ -30,6 +30,7 @@ What each line does:
 2. **`kman`** auto-initializes a fresh install (`kman.yaml`, a `master.key` sealed `0600` outside the data directory, and the SQLite store), starts the proxy on `127.0.0.1:8080` and the dashboard on `127.0.0.1:8081`, and opens your browser to the **onboarding wizard** using a one-time setup link (`kman --no-open` prints the URL instead of opening a browser).
    - **Back up `master.key` apart from the data directory** (`~/.config/kman/master.key` on Linux, `~/Library/Application Support/kman/master.key` on macOS, `%APPDATA%\kman\master.key` on Windows): without it nothing in the data directory can be decrypted.
    - Running `kman` again while the server is already running opens the running dashboard instead of failing on a port conflict. To run kman continuously in the background, register it with `kman service install` or run headless `kman serve`.
+   - Apps that use a virtual key go through kman for every request, so they stop working while kman is stopped. See [Availability, health checks and break-glass](operator-guide/availability.md).
 
 ## Guided browser onboarding
 

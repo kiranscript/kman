@@ -157,6 +157,9 @@ func TestCappedKeysFailClosedAfterAMinuteOfFailedFlushes(t *testing.T) {
 		if _, err := m.Reserve(at, ask("k")); err != nil {
 			t.Errorf("%v of failures: a key with no cap was refused: %v", tc.after, err)
 		}
+		if got := m.FailedClosed(at); got != tc.refused {
+			t.Errorf("%v of failures: FailedClosed = %v, want %v", tc.after, got, tc.refused)
+		}
 	}
 	// The failures that continue don't push the deadline out.
 	m.Flush(context.Background(), t0.Add(30*time.Second))
@@ -171,6 +174,9 @@ func TestCappedKeysFailClosedAfterAMinuteOfFailedFlushes(t *testing.T) {
 	}
 	if _, err := m.Reserve(t0.Add(71*time.Second), capped("k", 1_000_000, 0)); err != nil {
 		t.Errorf("after the store came back: %v", err)
+	}
+	if m.FailedClosed(t0.Add(71 * time.Second)) {
+		t.Error("after the store came back, FailedClosed is still true")
 	}
 }
 

@@ -25,6 +25,10 @@ Read the one-time browser onboarding link from logs (`docker compose logs kman`)
 
 `master.key` stays on the host beside `compose.yaml` (`0444` inside the container as a Docker secret, outside `/data`). Keep an offline backup of `master.key`; do not delete it.
 
+## Health check
+
+The image's `HEALTHCHECK` runs `kman healthcheck` every 30 seconds, which asks the proxy listener's `/kman/readyz`; `compose.yaml` spells it out, so `docker compose ps` shows `healthy` once kman can serve, and another service can wait for it with `depends_on: { kman: { condition: service_healthy } }`. See [Availability, health checks and break-glass](availability.md).
+
 ## Auto-initialization in containers
 
 Inside a container, `kman serve` never creates an ephemeral master key on container-local storage (since losing the container would wipe the key). Supply the key in one of two ways:

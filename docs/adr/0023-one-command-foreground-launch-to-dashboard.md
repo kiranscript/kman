@@ -11,6 +11,7 @@ ADR 0019 made plain `kman` open the dashboard only after an operator had already
   - `kman reset-password`: host-only recovery command that mints a fresh one-time browser setup link.
   - `kman demo`: throwaway install with mock upstream and synthetic leaks opening the React dashboard directly.
   - `kman keygen` and `kman version`.
+  - `kman healthcheck` (added by #285): a lifecycle probe that asks the proxy listener's `/kman/readyz` and exits 0 or 1, for the container `HEALTHCHECK` of an image that has no `curl`. It reads nothing but `kman.yaml` and changes nothing.
 
 ## Considered options
 
