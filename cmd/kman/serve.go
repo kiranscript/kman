@@ -335,7 +335,13 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	} else {
 		gwOpts.Geo = geoHolder
 	}
-	proxy := gateway.New(gwOpts)
+	proxy := withHealth(gateway.New(gwOpts), &readiness{
+		masterKey:    v.Unlocked,
+		store:        st.Ping,
+		spendRefused: spend.FailedClosed,
+		now:          s.now,
+		log:          log,
+	})
 	ls, err := listen(cfg, dash, log, proxy, adminHandler(svc, log, metrics))
 	if err != nil {
 		return err

@@ -19,6 +19,7 @@ var helpGroups = []struct {
 		{"serve", "run the proxy and the dashboard"},
 		{"service", "install, uninstall, start, stop or inspect kman as an OS background service"},
 		{"demo", "try kman on a throwaway install with fake traffic and leaks to answer"},
+		{"healthcheck", "ask a running kman whether it can serve requests"},
 	}},
 	{"Maintenance", [][2]string{
 		{"reset-password", "mint a one-time browser link to reset the operator password"},
@@ -67,6 +68,7 @@ func parseFlags(fs *flag.FlagSet, args []string, usage, what string, s *sys) (ok
 var commandSummaries = map[string]string{
 	"serve":          "run the proxy and the dashboard",
 	"service":        "install, uninstall, start, stop or inspect kman as an OS background service",
+	"healthcheck":    "ask a running kman whether it can serve requests; exits 0 when ready, for a container HEALTHCHECK or a monitor",
 	"reset-password": "mint a one-time browser link to reset the operator password",
 	"demo":           "try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer",
 	"keygen":         "print a new master key and store nothing",

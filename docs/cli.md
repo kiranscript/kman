@@ -9,6 +9,7 @@ Running `kman` on its own initializes an install if needed, starts the server in
 |---|---|
 | [`kman serve`](#kman-serve) | run the proxy and the dashboard |
 | [`kman service`](#kman-service) | install, uninstall, start, stop or inspect kman as an OS background service |
+| [`kman healthcheck`](#kman-healthcheck) | ask a running kman whether it can serve requests; exits 0 when ready, for a container HEALTHCHECK or a monitor |
 | [`kman reset-password`](#kman-reset-password) | mint a one-time browser link to reset the operator password |
 | [`kman demo`](#kman-demo) | try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer |
 | [`kman keygen`](#kman-keygen) | print a new master key and store nothing |
@@ -91,6 +92,21 @@ usage: kman service status [--config-dir dir] [--name kman] [--system]
     	service or task name (default "kman")
   -system
     	manage a system-wide service (systemd system unit, LaunchDaemon, or Windows Service) instead of a user service
+```
+
+## `kman healthcheck`
+
+Ask a running kman whether it can serve requests; exits 0 when ready, for a container HEALTHCHECK or a monitor.
+
+```
+usage: kman healthcheck [--config-dir dir] [--url url] [--live]
+Ask a running kman whether it can serve requests; exits 0 when ready, for a container HEALTHCHECK or a monitor.
+  -config-dir string
+    	the config directory whose kman.yaml names the proxy listener (default ~/.config/kman, or %APPDATA%\kman on Windows)
+  -live
+    	ask only whether the process answers (/kman/healthz), not whether it can serve (/kman/readyz)
+  -url string
+    	the URL to ask instead, such as http://127.0.0.1:8080/kman/readyz
 ```
 
 ## `kman reset-password`

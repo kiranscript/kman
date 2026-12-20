@@ -83,6 +83,22 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 	return nil
 }
 
+// errPing rolls back Ping's transaction.
+var errPing = errors.New("store: ping")
+
+// Ping takes the write lock, as every Do does, and rolls back, writing nothing.
+// It fails when the store is closed, or when the lock is not had before ctx ends
+// or the busy timeout passes: what a health check needs to know.
+func (s *Store) Ping(ctx context.Context) error {
+	if err := s.Do(ctx, func(*Tx) error { return errPing }); !errors.Is(err, errPing) {
+		if err == nil {
+			err = errors.New("store: ping committed")
+		}
+		return err
+	}
+	return nil
+}
+
 // Generation returns this transaction's generation number. The first call
 // takes the next value of the install-wide counter; later calls in the same
 // transaction return the same value. Every row the transaction changes is

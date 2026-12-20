@@ -369,6 +369,20 @@ func TestTheDockerfileCopiesTheReleasedBinaryOntoPinnedDistroless(t *testing.T) 
 	}
 }
 
+// #285: the image has no curl, so its HEALTHCHECK is kman's own, which asks the
+// proxy listener's /kman/readyz.
+func TestTheImageChecksItsOwnReadiness(t *testing.T) {
+	var checks []string
+	for _, line := range strings.Split(string(read(t, "Dockerfile")), "\n") {
+		if line = strings.TrimSpace(line); strings.HasPrefix(line, "HEALTHCHECK ") {
+			checks = append(checks, line)
+		}
+	}
+	if len(checks) != 1 || !strings.HasSuffix(checks[0], `CMD ["/usr/bin/kman", "healthcheck"]`) {
+		t.Errorf("HEALTHCHECK = %v, want one that runs kman healthcheck", checks)
+	}
+}
+
 // The draft is published only after the attestation bundle is attached.
 func TestTheReleaseIsPublishedAfterItsAttestationBundle(t *testing.T) {
 	g := loadGoreleaser(t)

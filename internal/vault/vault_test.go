@@ -465,3 +465,16 @@ func TestSwapKeyUpdatesDEKWithoutBreakingConcurrentReads(t *testing.T) {
 		t.Errorf("Credential after SwapKey = %q, %v", got, ok)
 	}
 }
+
+func TestAVaultIsUnlockedUntilItIsClosed(t *testing.T) {
+	src := newFixedSource(t)
+	_, wk := create(t, src)
+	v := unlock(t, src, wk)
+	if !v.Unlocked() {
+		t.Error("an unlocked vault says it holds no data key")
+	}
+	v.Close()
+	if v.Unlocked() {
+		t.Error("a closed vault says it still holds the data key")
+	}
+}

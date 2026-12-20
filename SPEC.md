@@ -160,6 +160,7 @@ Or on Windows PowerShell: `irm https://raw.githubusercontent.com/kiranscript/kma
 - The request body buffer is bounded (413 `request_too_large`).
 - Client IP comes from the connection, or from `X-Forwarded-For` only through configured `trusted_proxies`.
 - Invalid keys are throttled per IP in bounded memory.
+- `GET /kman/healthz` (the process serves) and `GET /kman/readyz` (master key loaded, store takes a write transaction, spend flushes not failed closed; `503` otherwise) answer without a key and name only which check failed. The store is probed at most once a second. `kman healthcheck` asks `/kman/readyz` for a container `HEALTHCHECK` ([#285](https://github.com/kiranscript/kman/issues/285), [Availability](docs/operator-guide/availability.md)).
 - **Errors** are OpenAI-shaped JSON with an `X-Kman-Error` header carrying the code:
 
 | Status | Codes |

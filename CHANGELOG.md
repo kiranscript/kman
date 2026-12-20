@@ -7,6 +7,12 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Health checks on the proxy listener: `GET /kman/healthz` says the process serves, and `GET /kman/readyz` says kman can serve requests (master key loaded, store writable, spend reaching the store), answering `503` and naming the failing check otherwise ([#285](https://github.com/kiranscript/kman/issues/285)).
+- `kman healthcheck` asks a running kman whether it is ready and exits `0` or `1`. The Docker image uses it as its `HEALTHCHECK`, and the Compose example spells it out.
+- [Availability, health checks and break-glass](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/availability.md): what apps see while kman is down, and how to keep an app running through an outage with a short-lived provider key. The README says kman is in the request path by design.
+
 ### Changed
 
 - The dashboard works on phones: a top bar with a menu drawer, tables that stack with labelled cells, folding Live Feed filters, and tab bars that scroll sideways.

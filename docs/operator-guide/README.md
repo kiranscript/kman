@@ -8,6 +8,7 @@ For the person who runs kman. New here? Start with the [quickstart](../quickstar
 - [systemd](systemd.md): the `.deb` and `.rpm` packages and the service.
 - [Docker and Compose](docker.md): the image and the Compose example.
 - [TLS and reverse proxies](tls.md): getting an app on another machine to kman safely.
+- [Availability, health checks and break-glass](availability.md): what apps see when kman is down, `/kman/readyz` and `kman healthcheck`, and keeping an app running through an outage.
 - [Events and metrics](metrics.md): what each request records, the Prometheus metrics, and `metrics_listen`.
 - [Alerts](alerts.md): Slack and signed-webhook channels, what raises an alert, retries, and what a channel that hangs does.
 - [Address locks and GeoIP](geoip.md): lock a key to networks or countries, and one-click GeoIP updates.

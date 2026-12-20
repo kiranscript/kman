@@ -247,3 +247,31 @@ func TestAfterCommitRunsOnlyForATransactionThatCommitted(t *testing.T) {
 		t.Errorf("ran = %v, want first then second", ran)
 	}
 }
+
+func TestPingTakesTheWriteLockAndWritesNothing(t *testing.T) {
+	s := open(t)
+	if err := s.Ping(context.Background()); err != nil {
+		t.Fatalf("Ping on an open store: %v", err)
+	}
+	// While a transaction holds the write lock, a Ping that may not wait fails.
+	held, release := make(chan struct{}), make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- s.Do(context.Background(), func(*store.Tx) error { close(held); <-release; return nil })
+	}()
+	<-held
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	err := s.Ping(ctx)
+	cancel()
+	close(release)
+	if err == nil {
+		t.Error("Ping succeeded while another transaction held the write lock")
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if err := s.Ping(context.Background()); err == nil {
+		t.Error("Ping on a closed store succeeded")
+	}
+}

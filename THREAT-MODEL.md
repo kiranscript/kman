@@ -64,7 +64,9 @@ Each of SPEC §1's eight invariants holds and is tested across unit, integration
 
 **What kman does.** Checksum validation runs before database/snapshot lookup, secrets compare in constant time, and unknown keys, wrong secrets, and canary keys all return `401 invalid_key`. More than 30 invalid keys per minute from an address (IPv6 grouped by `/64`) throttles that address (`429 rate_limited`). Request bodies cap at 32 MiB, stalled bodies close after 30 s (5 min max), total buffered bodies cap at 512 MiB, idle keepalives close at 2 min, and request headers cap at 64 KiB (`S-1` fix).
 
-**Residual risks.** Throttling blocks legitimate keys sharing the throttled client IP for up to 1 minute; behind reverse proxies, configure `trusted_proxies` so real client IPs are evaluated.
+Without a key, the proxy listener answers only `/kman/healthz` and `/kman/readyz`. Their bodies name which readiness check failed and nothing else (no key, upstream, path or error text), and the readiness probe takes the store's write lock at most once a second however often it is asked.
+
+**Residual risks.** Throttling blocks legitimate keys sharing the throttled client IP for up to 1 minute; behind reverse proxies, configure `trusted_proxies` so real client IPs are evaluated. Anyone who can reach the proxy listener can tell that kman is there and whether it is ready.
 
 ### A buggy or hostile app
 

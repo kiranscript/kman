@@ -46,6 +46,15 @@ services:
       - 127.0.0.1:8080:8080
       - 127.0.0.1:8081:8081
     restart: unless-stopped
+    # The image's own check, spelled out: kman healthcheck asks /kman/readyz on
+    # the proxy listener and exits 0 when kman can serve. Another service can
+    # wait for it with depends_on: { kman: { condition: service_healthy } }.
+    healthcheck:
+      test: ["CMD", "/usr/bin/kman", "healthcheck"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
 
 secrets:
   master_key:
