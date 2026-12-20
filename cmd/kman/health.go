@@ -34,7 +34,8 @@ const readyTimeout = 2 * time.Second
 
 // readiness is what /kman/readyz checks.
 type readiness struct {
-	// masterKey reports whether the vault holds the data key.
+	// masterKey reports whether the master key has unlocked the data key, which
+	// the vault holds from startup until shutdown.
 	masterKey func() bool
 	// store takes the store's write lock and lets it go, writing nothing.
 	store func(context.Context) error
@@ -62,13 +63,28 @@ type readyChecks struct {
 	SpendFlush string `json:"spend_flush"`
 }
 
-func (r readyReport) ready() bool { return r.Status == "ready" }
+// What the health routes answer.
+const (
+	statusLive     = "ok"
+	statusReady    = "ready"
+	statusNotReady = "not_ready"
+	checkOK        = "ok"
+	checkFailing   = "failing"
+)
+
+// statusBody is /kman/healthz's body, and the part of either body that kman
+// healthcheck prints.
+type statusBody struct {
+	Status string `json:"status"`
+}
+
+func (r readyReport) ready() bool { return r.Status == statusReady }
 
 func checkResult(ok bool) string {
 	if ok {
-		return "ok"
+		return checkOK
 	}
-	return "failing"
+	return checkFailing
 }
 
 // report probes, or reuses the answer of the last second.
@@ -87,9 +103,9 @@ func (rd *readiness) report(ctx context.Context) readyReport {
 		Store:      checkResult(storeErr == nil),
 		SpendFlush: checkResult(!rd.spendRefused(now)),
 	}}
-	r.Status = "not_ready"
-	if r.Checks == (readyChecks{"ok", "ok", "ok"}) {
-		r.Status = "ready"
+	r.Status = statusNotReady
+	if r.Checks == (readyChecks{checkOK, checkOK, checkOK}) {
+		r.Status = statusReady
 	}
 	// A change is logged once, with what the body leaves out.
 	if rd.at.IsZero() && !r.ready() || !rd.at.IsZero() && r != rd.last {
@@ -118,9 +134,7 @@ func withHealth(proxy http.Handler, rd *readiness) http.Handler {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		code, body := http.StatusOK, any(struct {
-			Status string `json:"status"`
-		}{"ok"})
+		code, body := http.StatusOK, any(statusBody{statusLive})
 		if path == readyPath {
 			rep := rd.report(r.Context())
 			if !rep.ready() {
@@ -188,9 +202,7 @@ func cmdHealthcheck(ctx context.Context, args []string, s *sys) int {
 		fmt.Fprintf(s.stderr, "kman healthcheck: %s: %s %s\n", u, resp.Status, strings.TrimSpace(string(body)))
 		return 1
 	}
-	var answer struct {
-		Status string `json:"status"`
-	}
+	var answer statusBody
 	_ = json.Unmarshal(body, &answer)
 	fmt.Fprintln(s.stdout, answer.Status)
 	return 0

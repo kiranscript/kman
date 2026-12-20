@@ -83,17 +83,15 @@ func (s *Store) Do(ctx context.Context, fn func(*Tx) error) error {
 	return nil
 }
 
-// errPing rolls back Ping's transaction.
-var errPing = errors.New("store: ping")
+// errProbe rolls back ProbeWriteLock's transaction.
+var errProbe = errors.New("store: probe")
 
-// Ping takes the write lock, as every Do does, and rolls back, writing nothing.
-// It fails when the store is closed, or when the lock is not had before ctx ends
-// or the busy timeout passes: what a health check needs to know.
-func (s *Store) Ping(ctx context.Context) error {
-	if err := s.Do(ctx, func(*Tx) error { return errPing }); !errors.Is(err, errPing) {
-		if err == nil {
-			err = errors.New("store: ping committed")
-		}
+// ProbeWriteLock takes the write lock, as every Do does, and rolls back,
+// writing nothing. It fails when the store is closed, or when the lock is not
+// had before ctx ends or the busy timeout passes: what a readiness check needs.
+// It does not show that a write would reach the disk.
+func (s *Store) ProbeWriteLock(ctx context.Context) error {
+	if err := s.Do(ctx, func(*Tx) error { return errProbe }); !errors.Is(err, errProbe) {
 		return err
 	}
 	return nil

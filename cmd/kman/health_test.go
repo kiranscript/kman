@@ -112,9 +112,9 @@ func TestReadyzIsReadyWhenTheKeyIsLoadedTheStoreTakesWritesAndSpendIsFlushing(t 
 
 func TestReadyzIsNotReadyWhenAnyCheckFailsAndNamesOnlyTheCheck(t *testing.T) {
 	cases := []struct {
-		name   string
-		break_ func(*healthFixture)
-		check  string
+		name  string
+		fail  func(*healthFixture)
+		check string
 	}{
 		{"master key", func(f *healthFixture) { f.keyLoaded = false }, "master_key"},
 		{"store", func(f *healthFixture) { f.storeErr = errors.New("open /var/lib/kman/kman.db: disk I/O error") }, "store"},
@@ -123,7 +123,7 @@ func TestReadyzIsNotReadyWhenAnyCheckFailsAndNamesOnlyTheCheck(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			f := newHealthFixture()
-			c.break_(f)
+			c.fail(f)
 			code, _, body := f.call(t, "GET", "/kman/readyz")
 			if code != http.StatusServiceUnavailable {
 				t.Errorf("GET /kman/readyz = %d, want 503", code)

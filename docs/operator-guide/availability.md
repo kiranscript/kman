@@ -39,7 +39,7 @@ The container image has no `curl`, so kman checks itself. [`kman healthcheck`](.
 kman healthcheck --url https://kman.internal.example:8080/kman/readyz
 ```
 
-The [Docker image](docker.md) runs `kman healthcheck` as its `HEALTHCHECK`, every 30 seconds, and the [Compose example](../../examples/compose/compose.yaml) spells it out, so another service can wait on it with `depends_on: { kman: { condition: service_healthy } }`. The systemd unit restarts kman when it exits (`Restart=on-failure`). A process that is running but stuck shows up as a failing `/kman/readyz`: point your monitor at it.
+The [Docker image](docker.md) runs `kman healthcheck` as its `HEALTHCHECK`, every 30 seconds, and the [Compose example](../../examples/compose/compose.yaml) spells it out, so another service can wait on it with `depends_on: { kman: { condition: service_healthy } }`. The built-in check runs with no flags, so it fails when the proxy listener uses TLS with a certificate that does not name `127.0.0.1`, or when `kman serve` runs with a `--config-dir` other than the default: override it with `--url` (or `--config-dir`) in your Compose file or with `docker run --health-cmd`. The systemd unit restarts kman when it exits (`Restart=on-failure`). A process that is running but stuck shows up as a failing `/kman/readyz`: point your monitor at it.
 
 ## Break-glass: when kman is down and an app must keep running
 
@@ -47,7 +47,7 @@ Try to get kman back first. Restarting is usually enough: `kman service start`, 
 
 If kman cannot come back soon and the app cannot wait, point the app at the provider directly with a **short-lived real key**. kman sees none of this traffic: it has no caps, no record of where the requests came from, no incidents and no canaries. Keep the window short.
 
-1. **Make a new key at the provider** for this app alone. Do not reuse the credential kman holds: revoking it later would break kman too. Where the provider allows it, put the key in its own project or workspace with a low budget or spend limit, and note when you made it.
+1. **Make a new key at the provider** for this app alone. Do not reuse the credential kman holds: revoking it later would break kman too. Where the provider allows it, give the key an expiry, put it in its own project or workspace with a low budget or spend limit, and note when you made it.
 2. **Point the app at the provider.** Unset the base URL, so the SDK uses its default, and set the API key to the new real key:
 
    ```sh

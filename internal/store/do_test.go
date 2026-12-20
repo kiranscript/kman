@@ -248,12 +248,12 @@ func TestAfterCommitRunsOnlyForATransactionThatCommitted(t *testing.T) {
 	}
 }
 
-func TestPingTakesTheWriteLockAndWritesNothing(t *testing.T) {
+func TestProbeWriteLockTakesTheWriteLockAndWritesNothing(t *testing.T) {
 	s := open(t)
-	if err := s.Ping(context.Background()); err != nil {
-		t.Fatalf("Ping on an open store: %v", err)
+	if err := s.ProbeWriteLock(context.Background()); err != nil {
+		t.Fatalf("ProbeWriteLock on an open store: %v", err)
 	}
-	// While a transaction holds the write lock, a Ping that may not wait fails.
+	// While a transaction holds the write lock, a probe that may not wait fails.
 	held, release := make(chan struct{}), make(chan struct{})
 	done := make(chan error, 1)
 	go func() {
@@ -261,17 +261,17 @@ func TestPingTakesTheWriteLockAndWritesNothing(t *testing.T) {
 	}()
 	<-held
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	err := s.Ping(ctx)
+	err := s.ProbeWriteLock(ctx)
 	cancel()
 	close(release)
 	if err == nil {
-		t.Error("Ping succeeded while another transaction held the write lock")
+		t.Error("ProbeWriteLock succeeded while another transaction held the write lock")
 	}
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
 	s.Close()
-	if err := s.Ping(context.Background()); err == nil {
-		t.Error("Ping on a closed store succeeded")
+	if err := s.ProbeWriteLock(context.Background()); err == nil {
+		t.Error("ProbeWriteLock on a closed store succeeded")
 	}
 }

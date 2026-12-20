@@ -337,7 +337,7 @@ func serveWith(ctx context.Context, s *sys, log *slog.Logger, configDir string, 
 	}
 	proxy := withHealth(gateway.New(gwOpts), &readiness{
 		masterKey:    v.Unlocked,
-		store:        st.Ping,
+		store:        st.ProbeWriteLock,
 		spendRefused: spend.FailedClosed,
 		now:          s.now,
 		log:          log,
