@@ -162,9 +162,9 @@ jiter==0.18.0 \
     # via
     #   anthropic
     #   openai
-openai==3.66.0 \
-    --hash=sha256:2764e304af68a61827c3f27f9e6aaf613fbdcad7c37a34b098f5a51e5fe4c934 \
-    --hash=sha256:8c7436cd737cc08dc33f6154f284065ebed17643ece9558982efa908fb76e794
+openai==3.71.0 \
+    --hash=sha256:073407078c37930ea0c81b73c52f663b8ca606725f4d1faab1200f1859c6e2c4 \
+    --hash=sha256:0e65464cc8b50c3b6dafc88c3ac3b1e9b96c36fc377dcf91813c123a6252d6ee
     # via -r requirements.in
 opentelemetry-api==1.45.1 \
     --hash=sha256:aa38ed19bcc084ba42782a73255b3582283eced7ad6dddbd6695189e69adfb75 \
