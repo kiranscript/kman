@@ -90,6 +90,7 @@ export class Meter {
     return c;
   }
 
+  forget(keyId: string) { this.accounts.delete(keyId); for (const [id, i] of this.unsaved) if (i.keyId === keyId) this.unsaved.delete(id); }
   spend(keyId: string, now: number): Window { return this.window(keyId, now); }
   /** What has not been saved. The caller gives it back if the save fails. */
   take(): Increment[] { const out = [...this.unsaved.values()]; this.unsaved.clear(); return out; }

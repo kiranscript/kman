@@ -35,6 +35,7 @@ async function run(kind: Kind): Promise<Result> {
   ].map((f) => f());
   const c0 = cpu(pid), r = await load(false), cpuS = cpu(pid) - c0;
   going = false; await Promise.all(loops);
+  if (process.env.SPIKE_STATS && kind !== "go") console.log((await call({ port: ADMIN, path: "/stats", agent })).body.toString());
   const peakMB = Number(/VmHWM:\s+(\d+)/.exec(fs.readFileSync(`/proc/${pid}/status`, "utf8"))![1]) / 1024;
   await s.stop();
   return { kind, ...r, cpuS, peakMB, readyMs: s.readyMs, backups, reads };

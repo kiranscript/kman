@@ -14,3 +14,11 @@ export function parse(s: string): { id: string; hash: Buffer } | null {
   if (n !== zlib.crc32(s.slice(0, -6))) return null;
   return { id: m[1], hash: crypto.hash("sha256", m[2], "buffer") };
 }
+/** A new key, for the warm-up only. */
+export function make(): { token: string; id: string; hash: Buffer } {
+  const chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", text = (n: number) => Array.from({ length: n }, () => chars[crypto.randomInt(62)]).join("");
+  const head = `kmn_${text(8)}_${text(43)}`;
+  let sum = zlib.crc32(head), tail = "";
+  for (let i = 0; i < 6; i++) { tail = chars[sum % 62] + tail; sum = Math.floor(sum / 62); }
+  return { token: head + tail, ...parse(head + tail)! };
+}

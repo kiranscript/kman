@@ -6,8 +6,9 @@ import crypto from "node:crypto";
 import type { Worker } from "node:worker_threads";
 import { ask, isFree, meters, usageReader, type UsageReader } from "./usage.ts";
 import { Meter, type Increment, type Reservation } from "./meter.ts";
+import { warm, type WarmUpstream } from "./warm.ts";
 import { Prices, type PriceData } from "./pricing.ts";
-import { looksLikeKey, parse, withoutBearer } from "./token.ts";
+import { looksLikeKey, make, parse, withoutBearer } from "./token.ts";
 import type { Event, Key, ToControl, ToGateway, Upstream } from "./types.ts";
 
 const MEANING: Record<string, [number, string, string]> = {
@@ -44,15 +45,20 @@ function pathPattern(rule: string): RegExp {
   return new RegExp(`^${method === "" || method === "*" ? "[A-Z]+" : method} /${segs.join("/")}$`);
 }
 
-export function startGateway(o: { port: Worker; prices: PriceData; host: string; listen: number; onListening: (port: number) => void }) {
+export function startGateway(o: { port: Worker; prices: PriceData; host: string; listen: number; warmMs: number; onListening: (port: number) => void }) {
   const send = (m: ToControl) => o.port.postMessage(m);
   const prices = new Prices(o.prices), meter = new Meter(prices);
   let routes = new Map<string, Route>();
   const upstreams = new Map<string, Upstream>(), credentials = new Map<string, Buffer>();
   const patterns = new Map<string, RegExp[]>();
+  // One context for every connection: building one means loading every system certificate, which took half the thread's time.
+  const secureContext = tls.createSecureContext({ ca: tls.getCACertificates("system"), minVersion: "TLSv1.2" });
   const agent = { keepAlive: true, maxFreeSockets: 1024, timeout: 0, noDelay: true };
-  const plain = new http.Agent(agent), secure = new https.Agent({ ...agent, ca: tls.getCACertificates("system"), minVersion: "TLSv1.2", rejectUnauthorized: true }); // said here, or NODE_TLS_REJECT_UNAUTHORIZED=0 in the environment would turn the check off
-  let queued: Event[] = [], dropped = 0, requests = 0, inFlight = 0;
+  const plain = new http.Agent(agent), secure = new https.Agent({ ...agent, secureContext, rejectUnauthorized: true }); // said here, or NODE_TLS_REJECT_UNAUTHORIZED=0 in the environment would turn the check off
+  let connections = 0;
+  const connect = secure.createConnection.bind(secure);
+  secure.createConnection = ((...a: Parameters<typeof connect>) => { connections++; return connect(...a); }) as typeof connect;
+  let queued: Event[] = [], dropped = 0, requests = 0, inFlight = 0, chunks = 0;
 
   const routeOf = (key: Key): Route => {
     const upstream = upstreams.get(key.upstreamId), p = key.policy;
@@ -98,7 +104,7 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
         for (const s of m.spend) meter.load(s.keyId, s.day, s.cost, s.requests);
         routes = next;
         send({ type: "applied", gen: m.gen });
-        if (!server.listening) server.listen(o.listen, o.host, 4096, () => { const p = (server.address() as any).port; send({ type: "listening", port: p }); o.onListening(p); });
+        if (!opened) { opened = true; void open(); }
         break;
       }
       case "key": routes.set(m.key.id, routeOf(m.key)); send({ type: "applied", gen: m.gen }); break;
@@ -108,12 +114,31 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
         if (stopping) { if (m.ok) finish(); else send({ type: "stop" }); }
         break;
       }
-      case "stats": send({ type: "stats", id: m.id, stats: { requests, inFlight, dropped, rss: process.memoryUsage().rss, heap: process.memoryUsage().heapUsed, cpu: process.cpuUsage() } }); break;
+      case "stats": send({ type: "stats", id: m.id, stats: { connections, requests, inFlight, dropped, rss: process.memoryUsage().rss, heap: process.memoryUsage().heapUsed, cpu: process.cpuUsage(), thread: process.threadCpuUsage(), chunks } }); break;
     }
   });
 
+  // ---- Opening: warm first, with a key and an upstream that exist only for that.
+  let opened = false, warming: { keyId: string; agent: https.Agent } | null = null;
+  const open = async () => {
+    if (o.warmMs > 0) {
+      const { token, id, hash } = make();
+      const n = await warm(handler, (w: WarmUpstream) => {
+        warming = { keyId: id, agent: w.agent };
+        const upstream: Upstream = { id: "", name: "", preset: "", profile: "openai", host: "127.0.0.1", port: w.port, tls: true, serverName: "", paths: [], injectUsage: true, header: "Authorization: Bearer {key}", ppm: 1_000_000 };
+        const key: Key = { id, status: "active", expiresAt: 0, secrets: [{ hash, until: 0 }], credentialId: "", upstreamId: "", policy: {}, gen: 0 };
+        routes.set(id, { key, upstream, credential: Buffer.from("none"), daily: 1n << 50n, monthly: 1n << 50n, models: null, paths: [pathPattern("* /**")], strict: true });
+        return token;
+      }, o.warmMs).catch((e) => { console.error("not warmed up:", e.message); return 0; });
+      routes.delete(id); meter.forget(id); warming = null;
+      console.log(`warmed up with ${n} requests`);
+    }
+    requests = 0;
+    server.listen(o.listen, o.host, 4096, () => { const p = (server.address() as any).port; send({ type: "listening", port: p }); o.onListening(p); });
+  };
+
   // ---- The request path.
-  const emit = (e: Event) => { if (queued.length >= MAX_QUEUED) dropped++; else queued.push(e); };
+  const emit = (e: Event) => { if (warming) return; if (queued.length >= MAX_QUEUED) dropped++; else queued.push(e); };
 
   function end(x: Exchange, broken: boolean) {
     if (x.ended) return;
@@ -155,7 +180,7 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
     return "";
   }
 
-  const server = http.createServer({ noDelay: true, keepAliveTimeout: 90_000, requestTimeout: 0, insecureHTTPParser: false }, (req, res) => {
+  const handler = (req: http.IncomingMessage, res: http.ServerResponse) => {
     requests++; inFlight++;
     const x: Exchange = { req, res, route: null, keyId: "", body: Buffer.alloc(0), start: performance.now(), at: Date.now(), model: "", reservation: null, usage: null, status: 0, refused: "", respBytes: 0, ended: false };
     // One request's failure is its own: nothing here may reach another.
@@ -175,7 +200,8 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
       req.on("end", guard(() => { if (x.ended) return; x.body = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks); forward(x, guard); }));
       res.on("close", () => { if (!x.ended && !req.complete) end(x, false); });
     })();
-  });
+  };
+  const server = http.createServer({ noDelay: true, keepAliveTimeout: 90_000, requestTimeout: 0, insecureHTTPParser: false }, handler);
   server.on("clientError", (_e, s) => s.destroy());
   server.maxRequestsPerSocket = 0;
 
@@ -201,7 +227,7 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
     const at = up.header.indexOf(":");
     headers[up.header.slice(0, at).trim().toLowerCase()] = up.header.slice(at + 1).trim().replace("{key}", route.credential!.toString("latin1"));
 
-    const out = (up.tls ? https : http).request({ host: up.host, port: up.port, method: req.method, path: url, headers, agent: up.tls ? secure : plain, servername: up.serverName || undefined, setDefaultHeaders: true });
+    const out = (up.tls ? https : http).request({ host: up.host, port: up.port, method: req.method, path: url, headers, agent: warming?.agent ?? (up.tls ? secure : plain), servername: up.serverName || undefined, setDefaultHeaders: true });
     let answered = false;
     res.on("close", () => { if (!x.ended) { end(x, true); out.destroy(); } });
     out.on("error", (err) => { if (x.ended) return; if (!answered) { console.error("upstream:", err.message); refuse(x, "upstream_unavailable"); } else { end(x, true); res.destroy(); } });
@@ -218,12 +244,15 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
       if (req.method === "HEAD" || status === 204 || status === 304 || left === 0) { end(x, false); left = -1; }
       res.writeHead(status, back);
       res.flushHeaders();
+      // Node sends a chunk's size, bytes and end as three pieces, a tick later. Framing it here as one write
+      // is a quarter of the work for a small chunk, and most of a stream is small chunks.
+      const socket = res.socket!, framed = res.chunkedEncoding && socket !== null;
       resp.on("data", guard((d: Buffer) => {
-        x.respBytes += d.length;
+        chunks++; x.respBytes += d.length;
         x.usage?.feed(d);
         // Settle before the last byte leaves, so that the app's next request finds the spend it made.
         if (left >= 0 && (left -= d.length) === 0) end(x, false);
-        if (!res.write(d)) { resp.pause(); res.once("drain", () => resp.resume()); }
+        if (framed && d.length <= 16_384 ? !socket.write(frame(d)) : !res.write(d)) { resp.pause(); (framed ? socket : res).once("drain", () => resp.resume()); }
       }));
       resp.on("end", guard(() => { if (!resp.complete) { end(x, true); res.destroy(); return; } end(x, false); res.end(); }));
       resp.on("error", () => { end(x, true); res.destroy(); });
@@ -232,6 +261,15 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
     out.end(body);
   }
   return stop;
+}
+
+function frame(d: Buffer): Buffer {
+  const size = d.length.toString(16), out = Buffer.allocUnsafe(size.length + d.length + 4);
+  let at = out.write(size, 0, "latin1");
+  out[at++] = 13; out[at++] = 10;
+  d.copy(out, at); at += d.length;
+  out[at++] = 13; out[at] = 10;
+  return out;
 }
 
 const pathOf = (url: string) => { const q = url.indexOf("?"); return q < 0 ? url : url.slice(0, q); };

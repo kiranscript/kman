@@ -30,14 +30,19 @@ const server = https.createServer({ key: fs.readFileSync(path.join(base, "server
     }
     if (how === "quick") { const b = '{"model":"gpt-4o-mini","usage":{"prompt_tokens":10,"completion_tokens":5}}'; res.writeHead(200, { "Content-Type": "application/json", "Content-Length": b.length }); res.end(b); return; }
     res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
-    let n = 0;
+    // Each event is timed from its own stream's start. An interval counts from when it last ran, which
+    // slowly brings independent streams into step, until all of them send in one burst.
+    const began = performance.now();
+    let n = 0, timer: NodeJS.Timeout;
     const next = () => {
-      if (n++ < 100) { res.write(`data: {"id":"c","t":${process.hrtime.bigint()},"choices":[{"index":0,"delta":{"content":"${pad}"}}]}\n\n`); return; }
-      clearInterval(timer);
+      if (n++ < 100) {
+        res.write(`data: {"id":"c","t":${process.hrtime.bigint()},"choices":[{"index":0,"delta":{"content":"${pad}"}}]}\n\n`);
+        timer = setTimeout(next, Math.max(0, began + 20 * n - performance.now()));
+        return;
+      }
       res.end('data: {"id":"c","model":"gpt-4o-mini","choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":100}}\n\ndata: [DONE]\n\n');
     };
-    const timer = setInterval(next, 20);
-    res.on("close", () => clearInterval(timer));
+    res.on("close", () => clearTimeout(timer));
     next();
   });
 });

@@ -128,7 +128,7 @@ function run() {
         await new Promise<void>((ok, bad) => { w.once("message", () => ok()); w.once("error", bad); });
         // Sent back as Go's is, then removed.
         res.writeHead(200, { "Content-Type": "application/octet-stream" });
-        await pipeline(fs.createReadStream(to), res).finally(() => fs.unlinkSync(to));
+        await pipeline(fs.createReadStream(to, { highWaterMark: 8 << 20 }), res).finally(() => fs.unlinkSync(to));
         return;
       }
       if (what === "stats") { const n = ++statId; const v = await new Promise((ok) => { stats.set(n, ok); send({ type: "stats", id: n }); }); return json(200, v); }

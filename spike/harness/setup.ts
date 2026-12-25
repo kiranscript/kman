@@ -29,6 +29,7 @@ await ui("/auth/step-up", { password }, cookie);
 const made = JSON.parse((await ui("/v1/admin-tokens", { name: "owner" }, cookie)).body.toString());
 const adm: string = made.secret;
 
+await admin(adm, "PATCH", "/settings", { expose_client_addresses: true }); // the clients read is one of the heavy ones
 const upstream = (name: string, profile: string) => admin(adm, "POST", "/upstreams", { name, profile, host: "localhost", port: MOCK, tls: true, path_allowlist: ["* /**"], credential: { secret: "sk-mock-" + name } });
 await upstream("openai-mock", "openai"); await upstream("anthropic-mock", "anthropic");
 const key = async (name: string, up: string, policy: any) => { const k = await admin(adm, "POST", "/keys", { name, upstream: up, policy }); return { id: k.id ?? k.key.id, secret: k.secret ?? k.key.secret, name }; };
