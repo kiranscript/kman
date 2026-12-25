@@ -1,5 +1,7 @@
 # Module map: a snapshot-read hot path, pure policy, and an enforced dependency rule
 
+> **Amended by [ADR 0024](0024-the-server-moves-to-typescript-on-nodejs.md).** In the Node server a module is a folder under `server/src/`, the snapshot reaches the gateway thread as a message, and `sessions` is not carried over. The modules and the import rule stay.
+
 kman is split into deep modules, one Go package per module under `internal/`. The package import direction is checked by a test that runs `go list` and fails on any violation:
 
 - **Transports** (`adminapi`, `dashboard`, `cli`) import only `admin`. Nothing imports a transport.
