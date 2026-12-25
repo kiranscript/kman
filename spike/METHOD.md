@@ -89,3 +89,17 @@ inform the owner's decision on #297, five rounds each on the same build:
 - fast, 128 streams, busy as before;
 - fast, 256 streams, "paced": a backup every 5 s, and two loops that each rest 2 s between full
   sets of dashboard reads, so that Go and Node are asked for about as much.
+
+## Fast mode's limit is now 128 streams (owner's decision, 2026-12-25)
+
+Written before running. The owner lowered fast mode's limit in #297 from 256 to 128 concurrent streams
+after the 256-stream busy condition failed. The 5 ms limits, the load, the busy condition and the judged
+number do not change, and neither does the build (`b912203b698f`), so every other check still stands.
+
+- fast, 128 streams, idle: 10 rounds;
+- fast, 128 streams, busy: 10 rounds.
+
+Ten rounds, not five, because five were too few to settle the busy condition at 256. Only these rounds
+are judged: the five exploratory ones at 128 are what the decision was based on, so they don't count.
+The median over the 10 rounds must be at most 5 ms for both numbers, in both conditions. Every round and
+the number over the limit are reported. There is one run of each, and no more after it.
