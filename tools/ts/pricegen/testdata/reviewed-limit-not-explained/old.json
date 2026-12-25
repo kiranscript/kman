@@ -1,0 +1,9 @@
+{
+"schema": 1,
+"generated_at": "2026-10-30T00:00:00Z",
+"sources": [],
+"global": {
+"gpt-x": {"mode":"chat","context":100,"max_output":10,"input":1000000,"output":2000000}
+},
+"presets": {}
+}

@@ -4,6 +4,7 @@
 *.out
 /node_modules/
 /server/node_modules/
+/tools/ts/node_modules/
 /server/build/
 /e2e/testdata/sdk/node/node_modules/
 /e2e/ts/node_modules/

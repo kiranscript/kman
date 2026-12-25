@@ -2,3 +2,4 @@
 *.golden text eol=lf
 /.github/scripts/test-go.sh text eol=lf
 /golden/data/*.json text eol=lf
+/tools/ts/pricegen/testdata/** text eol=lf

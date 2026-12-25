@@ -1,0 +1,1 @@
+[{"id": "openai", "models": [{"id": "past-2-53", "context_window": 9007199254740992, "prices": {"input_mtok": {"base": 1, "tiers": [{"start": 9007199254740993, "price": 9007199254.740993}, {"start": 0, "price": 1.5}]}, "output_mtok": 1}}]}]
