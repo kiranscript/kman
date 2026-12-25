@@ -1,0 +1,41 @@
+machine:  13th Gen Intel(R) Core(TM) i5-13420H, 12 threads, 5925 MB, 6.6.87.2-microsoft-standard-WSL2
+node v26.13.1, go1.27.5, build b912203b698f, load before: 1.59 2.00 2.82
+# fast mode, 128 streams, busy, 10 s a run, 2026-12-25T12:46:37.258Z
+  direct chunk p50    0.22 p99    0.60 p99.9    0.92 max    4.68 (63981) | first p50    0.78 p99    1.34 (640), 0 backups, 0 reads
+round 1 (go then fast)
+  go     chunk p50    0.56 p99    5.86 p99.9    8.15 max   14.51 (63890) | first p50    1.88 p99   13.53 (640) | cpu 22.1 s, memory idle 35, peak 76 MB, up in 95 ms, 10 backups, 14 reads
+  fast   chunk p50    0.53 p99    4.52 p99.9   10.70 max   13.06 (63934) | first p50    1.92 p99   10.23 (640) | cpu 21.8 s, memory idle 119, peak 175 MB, up in 755 ms, 13 backups, 50 reads
+round 2 (fast then go)
+  fast   chunk p50    0.51 p99    4.07 p99.9   10.00 max   14.45 (63926) | first p50    1.81 p99   10.07 (640) | cpu 21.1 s, memory idle 117, peak 173 MB, up in 753 ms, 11 backups, 50 reads
+  go     chunk p50    0.60 p99    6.69 p99.9    9.53 max   15.44 (63891) | first p50    2.04 p99   11.92 (640) | cpu 22.3 s, memory idle 35, peak 75 MB, up in 82 ms, 10 backups, 13 reads
+round 3 (go then fast)
+  go     chunk p50    0.70 p99    7.88 p99.9   14.76 max   27.58 (63862) | first p50    2.41 p99   13.33 (640) | cpu 23.1 s, memory idle 36, peak 74 MB, up in 81 ms, 10 backups, 12 reads
+  fast   chunk p50    0.54 p99    3.00 p99.9   11.20 max   16.35 (63933) | first p50    1.92 p99    6.22 (640) | cpu 21.2 s, memory idle 118, peak 174 MB, up in 750 ms, 10 backups, 49 reads
+round 4 (fast then go)
+  fast   chunk p50    0.52 p99    3.35 p99.9    7.74 max   10.88 (63934) | first p50    1.87 p99    6.35 (640) | cpu 20.8 s, memory idle 119, peak 174 MB, up in 754 ms, 9 backups, 49 reads
+  go     chunk p50    0.59 p99    6.72 p99.9   10.00 max   18.28 (63886) | first p50    1.97 p99   13.94 (640) | cpu 22.4 s, memory idle 34, peak 74 MB, up in 78 ms, 9 backups, 13 reads
+round 5 (go then fast)
+  go     chunk p50    0.61 p99    5.80 p99.9    8.88 max   16.40 (63897) | first p50    1.99 p99   11.34 (640) | cpu 22.4 s, memory idle 34, peak 75 MB, up in 85 ms, 8 backups, 14 reads
+  fast   chunk p50    0.60 p99    4.63 p99.9    8.95 max   28.14 (63921) | first p50    2.10 p99   11.77 (640) | cpu 21.8 s, memory idle 120, peak 174 MB, up in 748 ms, 9 backups, 46 reads
+chunk p99, fast - go: median   -2.62 ms, worst   -1.17 ms  [-1.34, -2.62, -4.88, -3.37, -1.17]
+first p99, fast - go: median   -3.30 ms, worst    0.42 ms  [-3.30, -1.84, -7.11, -7.59, 0.42]
+# fast mode, 256 streams, paced, 10 s a run, 2026-12-25T12:49:28.893Z
+  direct chunk p50    0.26 p99    1.00 p99.9    2.67 max    6.36 (127946) | first p50    0.89 p99    3.13 (1280), 0 backups, 0 reads
+round 1 (go then fast)
+  go     chunk p50    0.70 p99    6.58 p99.9   11.38 max   20.51 (127790) | first p50    2.29 p99   15.03 (1274) | cpu 27.5 s, memory idle 35, peak 96 MB, up in 77 ms, 3 backups, 8 reads
+  fast   chunk p50    0.77 p99   25.64 p99.9   53.25 max   70.59 (127652) | first p50    2.42 p99   75.47 (1278) | cpu 15.6 s, memory idle 115, peak 211 MB, up in 780 ms, 3 backups, 14 reads
+round 2 (fast then go)
+  fast   chunk p50    0.72 p99   14.21 p99.9   25.12 max   38.86 (127788) | first p50    2.23 p99   25.21 (1277) | cpu 15.0 s, memory idle 118, peak 213 MB, up in 894 ms, 3 backups, 14 reads
+  go     chunk p50    0.74 p99    6.15 p99.9   14.47 max   35.41 (127786) | first p50    2.32 p99   11.85 (1280) | cpu 28.1 s, memory idle 36, peak 97 MB, up in 83 ms, 3 backups, 8 reads
+round 3 (go then fast)
+  go     chunk p50    0.75 p99    6.97 p99.9   14.21 max   33.41 (127782) | first p50    2.37 p99   12.98 (1279) | cpu 28.3 s, memory idle 34, peak 96 MB, up in 82 ms, 3 backups, 8 reads
+  fast   chunk p50    0.79 p99   18.76 p99.9   41.46 max   67.09 (127691) | first p50    2.45 p99   37.35 (1269) | cpu 15.5 s, memory idle 118, peak 212 MB, up in 783 ms, 3 backups, 14 reads
+round 4 (fast then go)
+  fast   chunk p50    0.71 p99    9.97 p99.9   27.05 max   30.53 (127779) | first p50    2.30 p99   16.82 (1277) | cpu 15.1 s, memory idle 119, peak 214 MB, up in 748 ms, 3 backups, 14 reads
+  go     chunk p50    0.73 p99    6.23 p99.9   10.35 max   20.17 (127777) | first p50    2.25 p99   11.75 (1280) | cpu 28.0 s, memory idle 35, peak 97 MB, up in 82 ms, 3 backups, 8 reads
+round 5 (go then fast)
+  go     chunk p50    0.72 p99    6.38 p99.9   10.21 max   15.54 (127791) | first p50    2.23 p99   12.28 (1280) | cpu 27.8 s, memory idle 35, peak 96 MB, up in 85 ms, 3 backups, 8 reads
+  fast   chunk p50    0.77 p99   13.63 p99.9   25.92 max   30.81 (127738) | first p50    2.51 p99   31.66 (1275) | cpu 15.2 s, memory idle 117, peak 213 MB, up in 777 ms, 3 backups, 14 reads
+chunk p99, fast - go: median    8.06 ms, worst   19.06 ms  [19.06, 8.06, 11.79, 3.75, 7.26]
+first p99, fast - go: median   19.38 ms, worst   60.44 ms  [60.44, 13.37, 24.37, 5.08, 19.38]
+finished
