@@ -21,8 +21,13 @@ export class DashboardSession {
   /** Opens the setup link kman logged and sets the operator's password, which signs in and confirms it. */
   static async setUp(server: Server, password = operatorPassword): Promise<DashboardSession> {
     const [, link] = await server.waitLog(/msg="dashboard setup required" url=(https?:\/\/[^\s"]+\/ui\/setup\/\S+)\r?\n/);
-    const url = new URL(link!);
-    const session = new DashboardSession(server.admin, url.origin);
+    return DashboardSession.follow(server.admin, link!, password);
+  }
+
+  /** Sets the operator's password through a setup link, connecting to addr, which signs in and confirms it. */
+  static async follow(addr: string, link: string, password = operatorPassword): Promise<DashboardSession> {
+    const url = new URL(link);
+    const session = new DashboardSession(addr, url.origin);
     await session.mustPost(`/ui/api/auth/setup/${url.pathname.slice("/ui/setup/".length)}`, { password });
     assert.ok(session.sessionCookie, "setup set no dashboard session cookie");
     await session.stepUp(password);

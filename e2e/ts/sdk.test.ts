@@ -3,12 +3,13 @@
 // missing SDK a failure instead.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { sentinel, type Schemas } from "./lib/admin.ts";
 import { header } from "./lib/http.ts";
 import { behindKman, type Proxied } from "./lib/proxied.ts";
-import { runProgram } from "./lib/program.ts";
+import { needsUnix, runProgram } from "./lib/program.ts";
 import { testdata, type Received } from "./lib/servers.ts";
+import { snippets } from "./lib/snippets.ts";
 import { group, windows, type T } from "./lib/suite.ts";
 import { eventually } from "./lib/wait.ts";
 
@@ -137,13 +138,7 @@ group("sdk", (test) => {
 
   // docs/sdks.md shows these snippets. Each runs as written, with only the environment
   // that page tells an app to set.
-  for (const [name, path] of Object.entries({
-    curl: "curl.sh",
-    "openai-python": "python/snippets/openai_chat.py",
-    "openai-node": "node/snippets/openai.mjs",
-    "anthropic-python": "python/snippets/anthropic_message.py",
-    "anthropic-node": "node/snippets/anthropic.mjs",
-  })) {
+  for (const [name, path] of Object.entries(snippets)) {
     test(`the documented snippet runs: ${name}`, async (t) => {
       const program = path === "curl.sh" ? shell(t) : interpreter(t, dirname(dirname(path)) as Runtime);
       const profile = name.startsWith("anthropic") ? "anthropic" : "openai";
@@ -163,8 +158,6 @@ group("sdk", (test) => {
 
 /** A Unix shell, for the curl snippet. */
 function shell(t: T): string {
-  if (windows) t.skip("the curl snippet is for a Unix shell");
-  const has = (program: string) => (process.env.PATH ?? "").split(delimiter).some((dir) => existsSync(join(dir, program)));
-  if (!has("curl")) t.skip("curl is not installed");
+  needsUnix(t, "curl");
   return "sh";
 }

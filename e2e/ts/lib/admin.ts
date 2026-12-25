@@ -147,6 +147,9 @@ export class AdminClient {
   addCredential(body: Schemas["AddCredentialRequest"]): Reply<"Credential"> {
     return this.call("POST", "/credentials", { body });
   }
+  listPresets(): Reply<"PresetList"> {
+    return this.call("GET", "/presets");
+  }
   listPrices(query: { preset?: string; model?: string } = {}): Reply<"PriceList"> {
     return this.call("GET", "/prices", { query });
   }
