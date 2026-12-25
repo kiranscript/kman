@@ -1,40 +1,19 @@
 // The built executable, from outside: what an operator sees when they run kman.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import type { AddressInfo } from "node:net";
-import os from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-
-const exe = path.join(import.meta.dirname, "..", "build", process.platform === "win32" ? "kman.exe" : "kman");
-
-type Result = { code: number | null; stdout: string; stderr: string };
-
-// An environment with nothing of the caller's in it but what a process needs to start.
-function cleanEnv(extra: Record<string, string> = {}): Record<string, string> {
-  const keep = ["PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR"];
-  return { ...Object.fromEntries(keep.flatMap((k) => (process.env[k] ? [[k, process.env[k]]] : []))), ...extra };
-}
-
-function run(file: string, args: string[], options: { env?: Record<string, string>; cwd?: string; stdout?: number } = {}): Promise<Result> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env: options.env ?? cleanEnv(), cwd: options.cwd, stdio: ["ignore", options.stdout ?? "pipe", "pipe"] });
-    const result: Result = { code: null, stdout: "", stderr: "" };
-    child.stdout?.setEncoding("utf8").on("data", (s: string) => (result.stdout += s));
-    child.stderr?.setEncoding("utf8").on("data", (s: string) => (result.stderr += s));
-    child.on("error", reject);
-    child.on("close", (code) => resolve({ ...result, code }));
-  });
-}
+import { selfSigned } from "../testing/cert.ts";
+import { tempDir, write } from "../testing/files.ts";
+import { cleanEnv, exe, run, type Result } from "../testing/kman.ts";
 
 const kman = (...args: string[]) => run(exe, args);
 
 test("keygen prints a fresh master key and stores nothing", async (t) => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "kman-keygen-"));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const root = tempDir(t);
   const homes = ["HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "APPDATA", "LOCALAPPDATA", "USERPROFILE", "TMPDIR", "TEMP", "TMP"];
   const env = cleanEnv(Object.fromEntries(homes.map((name) => [name, path.join(root, name)])));
   for (const name of homes) fs.mkdirSync(path.join(root, name));
@@ -85,7 +64,7 @@ test("an unknown command is a usage error", async () => {
 });
 
 test("a command that is not ported yet says so and fails", async () => {
-  for (const args of [[], ["--no-open"], ["serve"], ["service", "status"], ["healthcheck"], ["reset-password"], ["demo"]]) {
+  for (const args of [[], ["--no-open"], ["service", "status"], ["reset-password"], ["demo"]]) {
     const { code, stdout, stderr } = await kman(...args);
     assert.deepEqual({ code, stdout }, { code: 1, stdout: "" });
     assert.match(stderr, /^kman( [a-z-]+)?: not in the Node build yet\n$/);
@@ -130,6 +109,8 @@ test("every command line answers as the Go build does", { skip: !go && "set KMAN
     "version -- --json", "version --json x", "version -h", "version --help", "version --help=1", "version --json --help", "version --nope", "version --nope=1",
     "version ---json", "version -=x", "version --", "version --json=", "version --check=maybe", "version --check=\u00e9\u001b\t\"\\", "keygen x", "keygen -h",
     "keygen --help", "keygen --", "help", "-h", "-help", "--help", "help version", "nope", "Version", "n\u00f6\u001b\u007f\u00a0\"", "scan", "init",
+    "serve -h", "serve x", "serve --nope", "serve --config-dir", "serve --config-dir=/nope", "serve --config-dir /nope x", "serve --allow-debug=2",
+    "healthcheck --help", "healthcheck x", "healthcheck --url", "healthcheck --live=x", "healthcheck --config-dir /nope", "healthcheck",
   ];
   await Promise.all(
     lines.map(async (line) => {
@@ -145,12 +126,9 @@ test("every command line answers as the Go build does", { skip: !go && "set KMAN
 type Answers = Record<string, { status: number; headers?: Record<string, string>; body: string }>;
 
 async function fakeGitHub(t: TestContext, answers: Answers): Promise<Record<string, string>> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kman-github-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const [key, cert] = [path.join(dir, "key.pem"), path.join(dir, "cert.pem")];
-  const subject = ["-subj", "/CN=api.github.com", "-addext", "subjectAltName=DNS:api.github.com"];
-  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2", "-keyout", key, "-out", cert, ...subject], { stdio: "ignore" });
-  const github = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, (req, res) => {
+  const dir = tempDir(t);
+  const { cert_file, key_file } = selfSigned(dir, "api.github.com");
+  const github = https.createServer({ key: fs.readFileSync(key_file), cert: fs.readFileSync(cert_file) }, (req, res) => {
     const { status, headers, body } = answers[req.url!];
     res.writeHead(status, headers).end(body);
   });
@@ -161,7 +139,7 @@ async function fakeGitHub(t: TestContext, answers: Answers): Promise<Record<stri
   });
   await new Promise<void>((resolve) => proxy.listen(0, "127.0.0.1", resolve));
   t.after(() => proxy.close());
-  return cleanEnv({ HTTPS_PROXY: `127.0.0.1:${(proxy.address() as AddressInfo).port}`, SSL_CERT_FILE: cert });
+  return cleanEnv({ HTTPS_PROXY: `127.0.0.1:${(proxy.address() as AddressInfo).port}`, SSL_CERT_FILE: cert_file });
 }
 
 // Only Linux lets a test add a certificate to the system's for one process.
@@ -193,12 +171,24 @@ test("safe mode, asked for on the command line, answers the same", async () => {
   assert.match((await kman("--node-options=--jitless", "keygen")).stdout, /^[A-Za-z0-9+/]{43}=\n$/);
 });
 
-test("the environment loads nothing into kman", async (t) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kman-inject-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const evil = path.join(dir, "evil.cjs");
-  fs.writeFileSync(evil, "console.log('injected')");
-  const { code, stdout } = await run(exe, ["keygen"], { env: cleanEnv({ NODE_OPTIONS: `--require "${evil.replaceAll("\\", "/")}"` }) });
-  assert.equal(code, 0);
-  assert.match(stdout, /^[A-Za-z0-9+/]{43}=\n$/);
+test("the environment loads nothing into kman, and sets none of Node's options", { skip: process.platform === "win32" && "a process can't replace itself there" }, async (t) => {
+  const dir = tempDir(t);
+  const evil = write(dir, "evil.cjs", "console.log('injected')");
+  const library = write(dir, "openssl.cnf", `nodejs_conf = a\n[a]\nengines = b\n[b]\nc = d\n[d]\ndynamic_path = ${dir}/evil.so\ninit = 1\n`);
+  const env = cleanEnv({
+    NODE_OPTIONS: `--require "${evil}"`,
+    NODE_DEBUG: "http,net,fs,worker",
+    NODE_V8_COVERAGE: path.join(dir, "coverage"),
+    NODE_COMPILE_CACHE: path.join(dir, "cache"),
+    NODE_REDIRECT_WARNINGS: path.join(dir, "warnings"),
+    NODE_PENDING_DEPRECATION: "1",
+    OPENSSL_CONF: library,
+  });
+  for (const mode of [[], ["--node-options=--jitless"]]) {
+    const { code, stdout, stderr } = await run(exe, [...mode, "keygen"], { env });
+    assert.deepEqual({ code, stderr }, { code: 0, stderr: "" });
+    assert.match(stdout, /^[A-Za-z0-9+/]{43}=\n$/);
+  }
+  const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+  assert.deepEqual(files.map((entry) => entry.name).sort(), ["evil.cjs", "openssl.cnf"]);
 });

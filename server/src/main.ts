@@ -1,14 +1,18 @@
 // The composition root: the only code that reads the wall clock, wires the modules together, and may import any of them.
+import { healthcheck } from "./cmd/healthcheck.ts";
 import { help } from "./cmd/help.ts";
 import { keygen } from "./cmd/keygen.ts";
+import { ignoreRuntimeOptions } from "./cmd/runtime.ts";
+import { serve } from "./cmd/serve.ts";
 import { stamp } from "./cmd/stamp.ts";
 import { fileOutput, type Sys } from "./cmd/sys.ts";
-import { quote } from "./cmd/text.ts";
 import { httpsGet } from "./cmd/update.ts";
 import { version } from "./cmd/version.ts";
+import { startControlThread } from "./run/control.ts";
+import { quote } from "./token/text.ts";
 
 // Commands the Go build has and this one does not have yet. The port is done when the list is empty.
-const unported = ["serve", "service", "healthcheck", "reset-password", "demo"];
+const unported = ["service", "reset-password", "demo"];
 
 // Runs the command in args and returns kman's exit code. A usage error is an error: 1.
 async function run(args: string[], sys: Sys): Promise<number> {
@@ -22,6 +26,10 @@ async function run(args: string[], sys: Sys): Promise<number> {
     return 1;
   }
   switch (name) {
+    case "serve":
+      return serve(rest, { ...sys, monotonic: () => performance.now(), startControl: startControlThread });
+    case "healthcheck":
+      return healthcheck(rest, sys);
     case "keygen":
       return keygen(rest, sys);
     case "version":
@@ -31,7 +39,8 @@ async function run(args: string[], sys: Sys): Promise<number> {
   return 1;
 }
 
-const sys: Sys = { stdout: fileOutput(1, "/dev/stdout"), stderr: fileOutput(2, "/dev/stderr"), env: process.env };
+ignoreRuntimeOptions(process.env);
+const sys: Sys = { stdout: fileOutput(1, "/dev/stdout"), stderr: fileOutput(2, "/dev/stderr"), env: process.env, now: Date.now };
 run(process.argv.slice(2), sys).then(
   (code) => process.exit(code), // at once: a connection given up on must not keep kman running
   (err: unknown) => {

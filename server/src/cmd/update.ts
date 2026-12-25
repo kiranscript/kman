@@ -3,7 +3,7 @@
 import type { ClientRequest } from "node:http";
 import https from "node:https";
 import tls from "node:tls";
-import { quote } from "./text.ts";
+import { quote } from "../token/text.ts";
 
 const releasesURL = "https://api.github.com/repos/kiranscript/kman/releases/latest";
 const maxBody = 1 << 20;

@@ -1,0 +1,72 @@
+// The main thread: the proxy listener and all that a proxied request needs, in memory. It never touches the database,
+// so nothing the control thread does can hold a request up.
+import type { Worker } from "node:worker_threads";
+import type { Config } from "../cmd/config.ts";
+import { Registry } from "../registry/registry.ts";
+import type { Logger } from "../token/log.ts";
+import { Credentials } from "../vault/credentials.ts";
+import { Control } from "./control.ts";
+import { Readiness, withHealth } from "./health.ts";
+import { Listener } from "./listeners.ts";
+import { notYet } from "./not-yet.ts";
+
+// How long requests in flight may take to end once kman is asked to stop.
+const shutdownGraceMs = 10_000;
+const probeTimeoutMs = 2000;
+
+export type GatewayOptions = {
+  config: Config;
+  log: Logger;
+  now: () => number; // milliseconds, from a clock that nobody sets
+  stop: AbortSignal; // aborted when kman is asked to stop
+};
+
+// Serves until it is asked to stop. It throws when kman could not start, when a listener failed and when a thread did.
+export async function runGateway(worker: Worker, { config, log, now, stop }: GatewayOptions): Promise<void> {
+  const registry = new Registry();
+  const credentials = new Credentials();
+  const control = new Control(worker, ({ change, secrets }) => {
+    for (const [id, secret] of secrets) credentials.put(id, secret);
+    registry.apply(change);
+    for (const id of credentials.ids()) if (!registry.snapshot.credentials.has(id)) credentials.delete(id);
+  });
+  const listenerFailed = Promise.withResolvers<Error>();
+  void control.listenerFailed.then(listenerFailed.resolve);
+  const asked = new Promise<void>((resolve) => stop.addEventListener("abort", () => resolve(), { once: true }));
+  if (stop.aborted) throw new Error("asked to stop");
+  // While kman starts there is nothing to finish: SQLite survives a process that ends halfway.
+  const during = <T>(step: Promise<T>) => Promise.race([step, control.died, asked.then(() => Promise.reject<never>(new Error("asked to stop")))]);
+
+  let proxy: Listener | undefined;
+  try {
+    await during(control.loaded);
+    const readiness = new Readiness({ masterKey: () => credentials.open, store: () => control.probe(probeTimeoutMs), spendRefused: () => false }, now, log);
+    try {
+      proxy = await Listener.open({
+        name: "proxy",
+        address: config.proxy_listen,
+        tls: config.tls.proxy,
+        handler: withHealth(notYet("the proxy listener"), readiness),
+        log,
+        failed: listenerFailed.resolve,
+      });
+    } catch (err) {
+      await control.stop(0);
+      throw err;
+    }
+    control.listen();
+    await during(control.listening);
+    log.info("kman is running");
+
+    const failure = await Promise.race([asked, listenerFailed.promise, control.died]);
+    if (failure) log.error("a listener failed; shutting down", { err: failure });
+    else log.info("shutting down");
+    const deadline = now() + shutdownGraceMs;
+    if (!(await Promise.race([proxy.close(shutdownGraceMs), control.died]))) log.error("shutdown", { listener: "proxy", err: "context deadline exceeded" });
+    await control.stop(Math.max(0, deadline - now()));
+    if (failure) throw failure;
+  } finally {
+    await proxy?.close(0);
+    credentials.close();
+  }
+}
