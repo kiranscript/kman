@@ -1,12 +1,12 @@
 # Price data
 
-kman's price table says what each model costs and how much it can output in one response. It sizes reservations, so it is an input to enforcement: it changes only with a release ([ADR 0007](adr/0007-price-data-ships-with-releases.md)). kman never fetches price data at runtime. A gate fails if `internal/pricing` depends on anything that could reach the network.
+kman's price table says what each model costs and how much it can output in one response. It sizes reservations, so it is an input to enforcement: it changes only with a release ([ADR 0007](adr/0007-price-data-ships-with-releases.md)). kman never fetches price data at runtime. A gate fails if `internal/pricing`, or `server/src/pricing` in the Node server, depends on anything that could reach the network.
 
 ## Where it lives
 
 | File | What it is |
 |---|---|
-| `internal/pricing/table.json` | The table, embedded in the binary. One model per line. Generated; don't edit it. |
+| `internal/pricing/table.json` | The table, embedded in the binary, Go's and Node's alike. One model per line. Generated; don't edit it. |
 | `internal/pricing/pricegen/maxoutput.json` | The reviewed max output file. Edit this by hand. |
 | `internal/pricing/pricegen/disagreements.md` | Every value the sources state differently, and every row left out. Generated. |
 | `internal/pricing/NOTICE` | The licences of the datasets the table comes from. |
@@ -42,7 +42,7 @@ It leaves the table alone, `generated_at` included, when no price changed. It re
 
 1. Check each changed value against the provider's page.
 2. Read the new rows in the `disagreements.md` diff. The table already keeps the conservative value; a row needs action only if that value is wrong. To correct a max output, edit `maxoutput.json`. A wrong price is fixed at its source, or by leaving the change out of this release.
-3. `TestTheEmbeddedTableAgreesWithTheProviderPages` pins some prices read from provider pages. If it fails, confirm the new price, then update the test.
+3. `TestTheEmbeddedTableAgreesWithTheProviderPages`, and its counterpart in `server/src/pricing/pricing.test.ts`, pin some prices read from provider pages. If they fail, confirm the new price, then update both.
 4. A merged data-only change ships as a patch release.
 
 **On every pull request** the `price-flags` CI job does the same check against the base branch and lists the results in its job summary. It fails only on a reviewed max output equal to the context window with no explanation.
