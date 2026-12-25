@@ -73,13 +73,14 @@ The end-to-end suite is moving from Go to TypeScript (#297). It drives any kman 
 ```sh
 npm --prefix e2e/ts ci --ignore-scripts
 go build -trimpath -o /tmp/kman ./cmd/kman
-KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test                    # every group
+KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test                    # every group but canary_deadline
 KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test -- spend gateway   # spend.test.ts and gateway.test.ts
+KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test -- canary_deadline # 5s alert-deadline load test, which runs alone
 npm --prefix e2e/ts run typecheck
 npm --prefix e2e/ts run lint
 ```
 
-The `sdk` group skips until `e2e/testdata/sdk/install.sh` has run. For the Node build, `npm test -- --node` runs only what `e2e/ts/node-groups.json` switches on: `"all"` of a group, or a list of its tests' names, such as `{"serve": "all", "gateway": ["a stream passes through"]}`.
+The `sdk` group skips until `e2e/testdata/sdk/install.sh` has run. The `version` group needs a kman built from the commit that is checked out. The `install_ps1` group runs on Windows, and under WSL when `KMAN_E2E_WINDOWS_BIN` names a `kman.exe` (`GOOS=windows go build`). `KMAN_E2E_UPDATE=1 npm test -- docs` rewrites the generated parts of `docs/sdks.md`. For the Node build, `npm test -- --node` runs only what `e2e/ts/node-groups.json` switches on: `"all"` of a group, or a list of its tests' names, such as `{"serve": "all", "gateway": ["a stream passes through"]}`.
 
 ### Project tools in TypeScript (`tools/ts/`)
 

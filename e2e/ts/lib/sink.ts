@@ -23,6 +23,11 @@ export class Sink {
     return sink;
   }
 
+  /** How many of the requests it got have every part in their body. */
+  count(...parts: string[]): number {
+    return this.received.filter(({ body }) => parts.every((part) => body.includes(part))).length;
+  }
+
   /** Waits for a request whose body holds every part, and returns it. */
   waitFor(...parts: string[]): Promise<Received> {
     return eventually(
