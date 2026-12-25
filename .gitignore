@@ -6,6 +6,7 @@
 /server/node_modules/
 /server/build/
 /e2e/testdata/sdk/node/node_modules/
+/e2e/ts/node_modules/
 /e2e/testdata/sdk/python/.venv/
 __pycache__/
 *.pyc

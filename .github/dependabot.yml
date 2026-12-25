@@ -24,7 +24,7 @@ updates:
   # Node itself, pinned in /server/package.json, is not a package Dependabot
   # knows: .github/workflows/node-version.yml proposes its updates.
   - package-ecosystem: npm
-    directories: ["/e2e/testdata/sdk/node", "/server"]
+    directories: ["/e2e/testdata/sdk/node", "/e2e/ts", "/server"]
     schedule:
       interval: weekly
     cooldown:
