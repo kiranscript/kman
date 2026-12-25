@@ -5,7 +5,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { pipeline } from "node:stream/promises";
 import type { Key, ToControl, ToGateway, Event } from "./types.ts";
 import type { Increment } from "./meter.ts";
 
@@ -126,15 +125,13 @@ function run() {
         const to = path.join(o.dataDir, `backup-${process.pid}-${backups++}.db`);
         const w = new Worker(workerData.self, { eval: true, workerData: { backup: to, db: file } });
         await new Promise<void>((ok, bad) => { w.once("message", () => ok()); w.once("error", bad); });
-        // Sent back as Go's is, then removed.
-        res.writeHead(200, { "Content-Type": "application/octet-stream" });
-        await pipeline(fs.createReadStream(to, { highWaterMark: 8 << 20 }), res).finally(() => fs.unlinkSync(to));
-        return;
+        const size = fs.statSync(to).size; fs.unlinkSync(to);
+        return json(200, { size });
       }
       if (what === "stats") { const n = ++statId; const v = await new Promise((ok) => { stats.set(n, ok); send({ type: "stats", id: n }); }); return json(200, v); }
       if (what === "health") return json(200, { ok: true });
       json(404, {});
-    } catch (e) { if (res.headersSent) res.destroy(); else json(500, { error: (e as Error).message }); }
+    } catch (e) { json(500, { error: (e as Error).message }); }
   });
   server.listen(o.listen, o.host, () => console.log("control on", (server.address() as any).port));
 }
