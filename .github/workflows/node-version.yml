@@ -1,0 +1,65 @@
+# kman carries Node inside its executable, so a security release of Node is a
+# reason to release kman. Dependabot does not update Node itself, so this job
+# does: a pull request for the newest release of the pinned major once it is a
+# week old, or at once when it is a security release (server/scripts/node-version.ts).
+#
+# Pull requests opened with the default GITHUB_TOKEN don't start other workflows,
+# so CI won't run on them. The secret PRICE_DATA_TOKEN changes that, as for
+# price-data.yml; without it, close and reopen the pull request to run CI.
+name: Node version
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: node-version
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+      - name: Move the pin
+        run: node server/scripts/node-version.ts | tee "$RUNNER_TEMP/body.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ secrets.PRICE_DATA_TOKEN || github.token }}
+          BRANCH: node-version/update
+        run: |
+          if git diff --quiet; then
+            echo "The pinned Node is current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          title="Update Node to $(node -p 'require("./server/package.json").engines.node')"
+          gh auth setup-git
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          git commit -am "$title"
+          git push --force origin "$BRANCH"
+          if [ "$(gh pr list --head "$BRANCH" --state open --json number --jq length)" -gt 0 ]; then
+            gh pr edit "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          else
+            gh pr create --head "$BRANCH" --base main --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          fi

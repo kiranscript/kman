@@ -469,9 +469,65 @@ jobs:
           docker logs systemd 2>&1 | tail -100
           docker exec systemd journalctl --no-pager -n 100 || true
 
+  # The TypeScript server that will replace the Go one (ADR 0024). It takes its
+  # Node from server/package.json, because that Node ships inside kman.
+  server-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm --prefix server ci
+      - name: Known vulnerabilities in the dependencies
+        run: npm --prefix server audit
+      - run: npm --prefix server run typecheck
+      - run: npm --prefix server run lint
+
+  server:
+    # Builds the executable on each target, because a build carries the Node of
+    # the machine it runs on, then starts it and compares it with the Go build.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          cache: test
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm --prefix server ci
+      - name: Build the Go kman to compare with
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/kman-go$(go env GOEXE)" ./cmd/kman
+          echo "KMAN_GO_BIN=$RUNNER_TEMP/kman-go$(go env GOEXE)" >> "$GITHUB_ENV"
+      - name: Build the executable, and run the unit tests, the import rule and the executable's tests
+        run: npm --prefix server test
+
   required:
     if: always()
-    needs: [lint, test, changes, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench]
+    needs: [lint, test, changes, dashboard-browser, sdk-e2e, canary-deadline, race, cross-compile, price-flags, systemd-creds, bench, server-lint, server]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
