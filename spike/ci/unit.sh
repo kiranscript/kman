@@ -13,7 +13,7 @@ rm -rf /var/lib/private/kman && mkdir /var/lib/private/kman && cp out/base/data/
 unit() { # NAME MODE COMMAND
   local flags="--node-options=--jitless "; [ "$2" = fast ] && flags=""
   sed -e "s#^ExecStart=.*#ExecStart=/usr/bin/kman ${flags}$3#" \
-      -e "s#^MemoryDenyWriteExecute=yes#&\nNoExecPaths=/ /tmp /var/tmp /dev/shm %S/kman\nExecPaths=/usr/bin/kman /usr/lib/kman -/usr/lib/x86_64-linux-gnu -/usr/lib/aarch64-linux-gnu -/usr/lib64\nEnvironment=SSL_CERT_FILE=/etc/kman/ca.pem#" \
+      -e "s#^MemoryDenyWriteExecute=yes#&\nNoExecPaths=/ /run -/dev/hugepages /etc/kman /tmp /var/tmp /dev/shm %S/kman\nExecPaths=/usr/bin/kman /usr/lib/kman -/usr/lib/x86_64-linux-gnu -/usr/lib/aarch64-linux-gnu -/usr/lib64\nEnvironment=SSL_CERT_FILE=/etc/kman/ca.pem#" \
       ../packaging/kman.service > "/etc/systemd/system/$1.service"
   # Fast mode makes machine code while it runs, which is the one restriction it can't have.
   [ "$2" = fast ] && sed -i '/^MemoryDenyWriteExecute=/d; s#^Restart=.*#Restart=no#' "/etc/systemd/system/$1.service"
