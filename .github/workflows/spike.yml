@@ -1,0 +1,83 @@
+# The checks of #299 that need machines I don't have. This branch is throwaway and is never merged.
+name: Spike
+on:
+  push:
+    branches: ["spike/**"]
+permissions:
+  contents: read
+concurrency:
+  group: spike-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  target:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          cache: test
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - name: Build both
+        run: |
+          mkdir -p spike/build
+          CGO_ENABLED=0 go build -trimpath -o "spike/build/kman-go$(go env GOEXE)" ./cmd/kman
+          cd spike && npm ci --ignore-scripts && npm run build
+      - name: Sizes, against 160 MB on disk and 60 MB to download
+        working-directory: spike
+        run: |
+          node -e '
+            const fs = require("fs"), zlib = require("zlib"), files = fs.readdirSync("build").filter((f) => /^kman-(spike|harden)/.test(f)).map((f) => "build/" + f);
+            const disk = files.reduce((n, f) => n + fs.statSync(f).size, 0) / 1e6, gz = files.reduce((n, f) => n + zlib.gzipSync(fs.readFileSync(f), { level: 9 }).length, 0) / 1e6;
+            console.log(`${disk <= 160 && gz <= 60 ? "PASS" : "FAIL"} ${process.platform}/${process.arch}: ${disk.toFixed(1)} MB on disk, ${gz.toFixed(1)} MB gzipped (${files})`);
+            process.exit(disk <= 160 && gz <= 60 ? 0 : 1);'
+      - name: Self-test, both modes
+        if: ${{ !cancelled() }}
+        working-directory: spike
+        run: |
+          for m in "" --node-options=--jitless; do ./build/kman-spike $m version; ./build/kman-spike $m selftest; done
+      - name: Serve an install Go made, both modes
+        if: ${{ !cancelled() }}
+        working-directory: spike
+        run: node harness/smoke.ts
+      - name: Prices and usage, against Go's record
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: |
+          mkdir -p spike/out && go run ./spike/goldengen > spike/out/golden.json
+          cd spike && npm run typecheck && npm test
+      - name: The yes-or-no checks
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        working-directory: spike
+        run: node harness/setup.ts 100000 && node harness/checks.ts
+      - name: The packaged unit under real systemd
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        working-directory: spike
+        run: systemctl --version | head -1; sudo env "PATH=$PATH" ./ci/unit.sh
+      - name: A minimal container
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        working-directory: spike
+        run: |
+          cp build/kman-spike build/kman-harden.node ci/ && docker build -q -t kman-spike ci
+          docker image inspect kman-spike --format '{{.Size}} bytes, user {{.Config.User}}'
+          for m in "" --node-options=--jitless; do
+            docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges kman-spike $m version
+            docker run --rm --read-only --cap-drop=ALL --security-opt=no-new-privileges kman-spike $m selftest
+          done
+          sudo chown -R 65532:65532 out/base/data out/base/config
+          for m in "" --node-options=--jitless; do
+            docker run -d --name k --read-only --cap-drop=ALL --security-opt=no-new-privileges -p 127.0.0.1:28080:8080 -v "$PWD/out/base/data:/data" -v "$PWD/out/base/config/master.key:/key:ro" kman-spike $m serve --proxy 0.0.0.0:8080 --control 127.0.0.1:8081 --data-dir /data --secret-file /key
+            for _ in $(seq 100); do code=$(curl -s -m 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:28080/v1/x || true); [ "$code" = 401 ] && break; sleep 0.1; done
+            docker logs k; docker stop k; docker inspect k --format 'exit {{.State.ExitCode}}'; docker rm k >/dev/null
+            [ "$code" = 401 ] && echo "PASS container serves (${m:-fast})" || { echo "FAIL container (${m:-fast})"; exit 1; }
+          done
