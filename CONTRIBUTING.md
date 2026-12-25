@@ -73,8 +73,9 @@ The end-to-end suite is moving from Go to TypeScript (#297). It drives any kman 
 ```sh
 npm --prefix e2e/ts ci --ignore-scripts
 go build -trimpath -o /tmp/kman ./cmd/kman
-KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test                    # every group
+KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test                    # every group but canary_deadline
 KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test -- spend gateway   # spend.test.ts and gateway.test.ts
+KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test -- canary_deadline # 5s alert-deadline load test, which runs alone
 npm --prefix e2e/ts run typecheck
 npm --prefix e2e/ts run lint
 ```

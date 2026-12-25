@@ -76,16 +76,61 @@ Every test of the Go suite (`e2e/*_test.go`) and its counterpart here. The Go te
 | TestOfficialSDKsWorkThroughKman | sdk | the python / node SDK works: … (10 scenarios each) |
 | **sdkdocs_test.go** | | |
 | TestTheSDKDocSnippetsRunThroughKman | sdk | the documented snippet runs: … (5 snippets) |
+| **events_test.go** | | |
+| TestEventsFollowShowsRequestsAsTheyHappenThroughTheRealBinary | events | the event stream shows requests as they happen, and addresses only once they are turned on |
+| TestKmanStopsWhileAClientFollowsTheFeed | events | kman stops while a client follows the events, without waiting for it |
+| **metrics_test.go** | | |
+| TestMetricsAreServedBehindTheAdminTokenAndOnTheOptInListener | metrics | metrics are served behind the admin token, and to anyone on the listener that is opted into |
+| TestThereIsNoMetricsListenerUnlessConfigured | metrics | there is no metrics listener unless one is configured |
+| **policypreview_test.go** | | |
+| TestKeyUpdateWarnsOfExactlyWhatTheProxyThenRefuses | policypreview | a policy preview warns of exactly what the proxy then refuses |
+| **canary_test.go** | | |
+| TestACanaryFiresAnAlertThatNamesItAndWhereItWasPlanted | canary | a canary fires an alert that names it and where it was planted |
+| **canary_deadline_test.go** | | |
+| TestCanaryDeadlineGate | canary_deadline, which runs alone | a canary's alert and a disabled key's arrive within 5 s, under 256-way load and with a channel hung |
+| **incidents_test.go** | | |
+| TestACanaryOpensAnIncidentThatIsAcknowledgedAndResolvedByCLI | incidents | a canary's use opens an incident that is acknowledged, resolved and audited |
+| **location_test.go** | | |
+| TestANewCountryAfterTheLearningPeriodOpensAnIncidentThroughTheRealBinary | location | a new country after the learning period opens an incident |
+| **retired_test.go** | | |
+| TestARotatedOutSecretUsedAgainOpensAnIncident | retired | a rotated-out secret used again opens an incident |
+| **alerts_test.go** | | |
+| TestAlertsReachAWebhookSignedAndAHungChannelHoldsUpNoOther | alerts | alerts reach a webhook, signed, and a hung channel holds up no other |
+| TestAnAlertThatCouldNotBeDeliveredIsSentAfterARestart | alerts | an alert that could not be delivered is sent after a restart |
+| TestAChannelTestSendsAlertAndSaysWhenItFails | alerts | a channel's test sends an alert, and says when it fails |
+| TestAProviderRefusingKmansCredentialIsAWarningThatHoldsNoSecret | alerts | an upstream refusing kman's credential is a warning that holds no secret |
+| **secrets_test.go** | | |
+| TestPlantedSecretsAppearOnlyWhereTheyAreMeantTo | secrets | planted secrets appear only where they are meant to |
+| **uiapi_test.go** | | |
+| TestMetricsRefusesTheDashboardCookie | uiapi | the metrics refuse a dashboard session |
+| TestDashboardUsesASeparateListenerWithUnixAdmin | uiapi | with the admin API on a Unix socket, the dashboard has a listener of its own |
+| TestDashboardDisabledKeepsTheAdminAPIAvailable | uiapi | the admin API is served when the dashboard … (2 settings) |
+| TestDashboardAuditUsesForwardedBrowserAddressOnlyFromATrustedPeer | uiapi | with …, a sign-in that names a forwarded address is audited from … (3 settings) |
+| TestAnOpenDashboardStreamDoesNotHoldKmanFromStopping | uiapi | an open dashboard stream does not hold kman from stopping |
+| **rekey_test.go** | | |
+| TestOnlineRekeyKeepsCredentialsAndInvalidatesOldMasterKey | rekey | a rekey while running keeps the credentials, and the old master key stops working |
+| TestServeRefusesWhileAnotherProcessHoldsTheDatabaseExclusively | rekey | kman will not start while another process holds the database |
+| **dayone_test.go** | | |
+| TestBackupAndRestoreRoundTripThroughTheRealBinary | dayone | a backup is restored, and rolls back what came after it |
+| TestRestoreWithTheWrongMasterKeyChangesNothing | dayone | a restore with the wrong master key changes nothing |
+| TestPruneThroughTheRealBinaryIsAudited | dayone | a prune is audited, and refused for the future |
+| TestNothingContactsGitHubUnlessTheOperatorRunsTheCheckOrOptsIn | dayone | nothing contacts GitHub unless the operator runs the check |
+| TestUpdateCheckTrueMakesServeAskGitHubAtStartupAndNothingElse | dayone | with update_check on, kman asks GitHub as it starts, and nobody else |
+| **admin_test.go** (its other tests) | | |
+| TestAnAdminTokenIsCreatedUsedRevokedAndAudited | admin | an admin token is created, used, revoked and audited |
+| TestTheAdminAPIServesItsOpenAPIDocument | admin | the admin API serves its OpenAPI document to anyone, and nothing else |
 
 ## Deliberate differences
 
 - The client that sends the requests is the suite's own, not Go's. Where a Go test expects kman to record `go-http-client/1`, this suite expects `kman-e2e/1`.
 - No behaviour of a moved test is left out.
+- The event stream is subscribed to once its headers are in, so the `events` tests send each request once, where the Go test sends again until an event shows.
+- `secrets` sweeps more than the Go test does: both APIs' event streams, a proxied stream, the dashboard's pages, alerts, a canary and a channel, and every GET route of the published OpenAPI document. The Go test misreads the lists of keys and upstreams, and so never asks for a single one.
+- `dayone` doesn't check the mode of the backup file, which the Go test writes itself.
 
 ## Not moved yet
 
 | Go tests | Ticket |
 |---|---|
-| events, metrics, policypreview, canary, canary_deadline, incidents, location, retired, alerts, secrets, uiapi, rekey | #302 |
 | install, install_ps1, init, launcher, demo, quickstart, docs, and TestTheSDKDocIsCurrent of sdkdocs | #303 |
-| keygen; version; dayone (backup, restore, prune and the update check); TestAnAdminTokenIsCreatedUsedRevokedAndAudited and TestTheAdminAPIServesItsOpenAPIDocument of admin; ci | named by no ticket |
+| keygen, version, ci | #303 |
