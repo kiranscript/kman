@@ -2,6 +2,7 @@
 // OpenAPI document, through the dashboard's generated file; only types do.
 import assert from "node:assert/strict";
 import type { components } from "../../../web/src/api/generated.ts";
+import { EventStream } from "./events.ts";
 import { open, send, type Answer } from "./http.ts";
 import type { Sink } from "./sink.ts";
 import { eventually } from "./wait.ts";
@@ -79,21 +80,30 @@ export class AdminClient {
   /** Sends one request and returns the decoded answer. An error status throws an AdminError. */
   async call<R>(method: Method, path: string, options: { query?: Query; body?: unknown } = {}): Promise<R> {
     const answer = await this.raw(method, path, options);
-    if (answer.status >= 300) {
-      let error: Partial<Schemas["Error"]> = {};
-      try {
-        error = (JSON.parse(answer.body) as Schemas["ErrorResponse"]).error;
-      } catch {
-        // Not the API's error: reported as it came.
-      }
-      throw new AdminError(answer.status, error.code ?? "", error.message ?? `${method} ${path} answered ${answer.status}: ${answer.body}`);
-    }
+    if (answer.status >= 300) throw this.#error(`${method} ${path}`, answer.status, answer.body);
     return JSON.parse(answer.body) as R;
+  }
+
+  #error(call: string, status: number, body: string): AdminError {
+    let error: Partial<Schemas["Error"]> = {};
+    try {
+      error = (JSON.parse(body) as Schemas["ErrorResponse"]).error;
+    } catch {
+      // Not the API's error: reported as it came.
+    }
+    return new AdminError(status, error.code ?? "", error.message ?? `${call} answered ${status}: ${body}`);
   }
 
   /** Opens an answer that is read as it arrives: the event stream, a backup. */
   open(method: Method, path: string, accept: string, query: Query = {}): Promise<IncomingMessage> {
     return open(this.addr, this.#path(path, query), { method, headers: this.#headers(accept) });
+  }
+
+  /** open, whose answer must not be an error. */
+  async #opened(method: Method, path: string, accept: string, query: Query = {}): Promise<IncomingMessage> {
+    const res = await this.open(method, path, accept, query);
+    if (res.statusCode! < 300) return res;
+    throw this.#error(`${method} ${path}`, res.statusCode!, Buffer.concat((await res.toArray()) as Buffer[]).toString("utf8"));
   }
 
   whoami(): Reply<"Whoami"> {
@@ -209,6 +219,10 @@ export class AdminClient {
   ): Reply<"EventPage"> {
     return this.call("GET", "/events", { query });
   }
+  /** Follows the request events from now on: what is sent once this has resolved shows in it. */
+  async streamEvents(query: { key?: string; kind?: string; code?: string } = {}): Promise<EventStream> {
+    return new EventStream(await this.#opened("GET", "/events/stream", "text/event-stream", query));
+  }
   createCanary(body: Schemas["CreateCanaryRequest"]): Reply<"CreatedCanary"> {
     return this.call("POST", "/canaries", { body });
   }
@@ -264,6 +278,11 @@ export class AdminClient {
   }
 
   // Maintenance.
+  /** A backup, whole. */
+  async backup(): Promise<Buffer> {
+    const res = await this.#opened("POST", "/backup", "application/octet-stream");
+    return Buffer.concat((await res.toArray()) as Buffer[]);
+  }
   exposure(): Reply<"Exposure"> {
     return this.call("GET", "/exposure");
   }
