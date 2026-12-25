@@ -102,7 +102,12 @@ export class Home {
 
   /** Starts kman serve, and waits until it listens. It is killed when the test ends. */
   serve(...args: string[]): Promise<Server> {
-    return Server.start(this, args);
+    return Server.start(this, ["serve", ...args]);
+  }
+
+  /** Starts another kman command that keeps running, such as plain kman, and waits until it is ready. */
+  start(args: string[], options?: StartOptions): Promise<Server> {
+    return Server.start(this, args, options);
   }
 
   /** An admin API client with the install's owner token, made on first use by going through the setup page. */
@@ -121,7 +126,20 @@ export class Home {
   }
 }
 
-/** A running kman serve. */
+export interface StartOptions {
+  /** The kman to run, if not the one under test itself. A bare name is looked up in the home's PATH. */
+  program?: string;
+  /** Whether it is ready, asked whenever it has written something. By default, it is once both its listeners are up. */
+  ready?: (server: Server) => boolean;
+  /** How long it may take to get ready, in milliseconds. */
+  timeout?: number;
+}
+
+function listening(server: Server): boolean {
+  return server.proxy !== "" && server.admin !== "" && /msg="kman is running"\r?\n/.test(server.logs);
+}
+
+/** A running kman serve, or another kman command that keeps running. */
 export class Server {
   /** host:port */
   proxy = "";
@@ -129,10 +147,14 @@ export class Server {
   admin = "";
   /** What it has written to stderr so far. */
   logs = "";
+  /** What it has written to stdout so far. */
+  output = "";
+  readonly #command: string;
   readonly #child: ChildProcess;
   readonly #exited: Promise<number>;
 
-  private constructor(child: ChildProcess) {
+  private constructor(command: string, child: ChildProcess) {
+    this.#command = command;
     this.#child = child;
     const { promise, resolve } = Promise.withResolvers<number>();
     this.#exited = promise;
@@ -143,35 +165,40 @@ export class Server {
     child.on("close", (code) => resolve(code ?? -1)); // after the last of its logs
   }
 
-  static async start(home: Home, args: string[]): Promise<Server> {
-    const child = spawn(kman, ["serve", ...args], { cwd: home.root, env: home.env, stdio: ["ignore", "ignore", "pipe"] });
+  static async start(home: Home, args: string[], { program = kman, ready = listening, timeout = 30_000 }: StartOptions = {}): Promise<Server> {
+    const command = ["kman", ...args].join(" ");
+    const child = spawn(program, args, { cwd: home.root, env: home.env, stdio: ["ignore", "pipe", "pipe"] });
     track(child);
-    const server = new Server(child);
+    const server = new Server(command, child);
     home.t.cleanup(() => server.kill());
-    home.t.evidence(() => `kman serve log:\n${server.logs}`);
+    home.t.evidence(() => `${command} log:\n${server.logs}`);
     const up = new Promise<"up">((resolve) => {
+      child.stdout.setEncoding("utf8").on("data", (text: string) => {
+        server.output += text;
+        if (ready(server)) resolve("up");
+      });
       child.stderr.setEncoding("utf8").on("data", (text: string) => {
         server.logs += text;
         for (const [, name, addr] of server.logs.matchAll(/msg="(proxy|admin) listening" addr=(\S+)\s/g)) {
           server[name as "proxy" | "admin"] ||= addr!;
         }
-        if (server.proxy && server.admin && /msg="kman is running"\r?\n/.test(server.logs)) resolve("up");
+        if (ready(server)) resolve("up");
       });
     });
-    const first = await Promise.race([up, server.#exited, sleep(30_000, "late" as const, { ref: false })]);
-    if (first === "late") throw new Error(`kman serve did not start listening:\n${server.logs}`);
-    if (first !== "up") throw new Error(`kman serve exited ${first}:\n${server.logs}`);
+    const first = await Promise.race([up, server.#exited, sleep(timeout, "late" as const, { ref: false })]);
+    if (first === "late") throw new Error(`${command} was not ready after ${timeout / 1000} s:\n${server.output}${server.logs}`);
+    if (first !== "up") throw new Error(`${command} exited ${first}:\n${server.output}${server.logs}`);
     return server;
   }
 
   signal(signal: NodeJS.Signals): void {
-    assert.ok(this.#child.kill(signal), `could not send ${signal} to kman serve`);
+    assert.ok(this.#child.kill(signal), `could not send ${signal} to ${this.#command}`);
   }
 
   /** Waits for it to exit, and returns its exit code (-1 if a signal ended it). */
-  async wait(): Promise<number> {
-    const code = await Promise.race([this.#exited, sleep(15_000, undefined, { ref: false })]);
-    if (code === undefined) throw new Error(`kman serve did not exit:\n${this.logs}`);
+  async wait(timeout = 15_000): Promise<number> {
+    const code = await Promise.race([this.#exited, sleep(timeout, undefined, { ref: false })]);
+    if (code === undefined) throw new Error(`${this.#command} did not exit:\n${this.logs}`);
     return code;
   }
 
@@ -191,7 +218,7 @@ export class Server {
 
   /** Waits for a line of the log to match. */
   waitLog(pattern: RegExp): Promise<RegExpMatchArray> {
-    return eventually(() => this.logs.match(pattern) ?? undefined, () => `kman serve did not log ${pattern}:\n${this.logs}`, { timeout: 10_000 });
+    return eventually(() => this.logs.match(pattern) ?? undefined, () => `${this.#command} did not log ${pattern}:\n${this.logs}`, { timeout: 10_000 });
   }
 }
 

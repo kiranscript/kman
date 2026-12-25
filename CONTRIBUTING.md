@@ -80,7 +80,7 @@ npm --prefix e2e/ts run typecheck
 npm --prefix e2e/ts run lint
 ```
 
-The `sdk` group skips until `e2e/testdata/sdk/install.sh` has run. For the Node build, `npm test -- --node` runs only what `e2e/ts/node-groups.json` switches on: `"all"` of a group, or a list of its tests' names, such as `{"serve": "all", "gateway": ["a stream passes through"]}`.
+The `sdk` group skips until `e2e/testdata/sdk/install.sh` has run. The `version` group needs a kman built from the commit that is checked out. The `install_ps1` group runs on Windows, and under WSL when `KMAN_E2E_WINDOWS_BIN` names a `kman.exe` (`GOOS=windows go build`). `KMAN_E2E_UPDATE=1 npm test -- docs` rewrites the generated parts of `docs/sdks.md`. For the Node build, `npm test -- --node` runs only what `e2e/ts/node-groups.json` switches on: `"all"` of a group, or a list of its tests' names, such as `{"serve": "all", "gateway": ["a stream passes through"]}`.
 
 ## Linting and generated docs
 
@@ -103,13 +103,14 @@ done
 
 ### Regenerating committed docs and TypeScript types
 
-If you edit CLI help/flags, admin API routes/schemas, or SDK snippets, regenerate committed artifacts before committing (tests fail when stale):
+If you edit CLI help/flags, admin API routes/schemas, SDK snippets, or change a calculation recorded in `golden/`, regenerate committed artifacts before committing (tests fail when stale):
 
 ```sh
 go test ./cmd/kman -run CLIReferenceIsCurrent -update               # docs/cli.md
 go test ./internal/adminapi -run OpenAPIDocumentIsCurrent -update   # docs/admin-api/openapi.json
 go test ./internal/adminapi -run AdminAPIReferenceIsCurrent -update # docs/admin-api/README.md
 go test ./e2e -run TheSDKDocIsCurrent -update                       # docs/sdks.md
+go test ./golden -run Recorded -update                              # golden/data (see golden/README.md)
 npm --prefix web run gen:api                                        # web/src/api/generated.ts
 ```
 

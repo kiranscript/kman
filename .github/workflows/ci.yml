@@ -602,6 +602,8 @@ jobs:
           echo "KMAN_GO_BIN=$RUNNER_TEMP/kman-go$(go env GOEXE)" >> "$GITHUB_ENV"
       - name: Build the executable, and run the unit tests, the import rule and the executable's tests
         run: npm --prefix server test
+      - name: End-to-end tests that node-groups.json switches on
+        run: KMAN_E2E_BIN="server/build/kman$(go env GOEXE)" npm --prefix e2e/ts test -- --node
 
   required:
     if: always()

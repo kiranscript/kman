@@ -76,6 +76,50 @@ Every test of the Go suite (`e2e/*_test.go`) and its counterpart here. The Go te
 | TestOfficialSDKsWorkThroughKman | sdk | the python / node SDK works: … (10 scenarios each) |
 | **sdkdocs_test.go** | | |
 | TestTheSDKDocSnippetsRunThroughKman | sdk | the documented snippet runs: … (5 snippets) |
+| TestTheSDKDocIsCurrent | docs | the SDK page is current |
+| **install_test.go** | | |
+| TestInstallVerifiesTheChecksumsSignatureWithCosignAgainstTheTagIdentity | install | cosign verifies the checksums' signature against the tag's identity |
+| TestInstallVerifiesTheArchiveAttestationWithGhWhenCosignIsAbsent | install | gh verifies the archive's attestation when there is no cosign |
+| TestInstallRefusesAnArchiveWhoseChecksumDiffers | install | an archive whose checksum differs is refused |
+| TestInstallRefusesAnArchiveMissingFromChecksums | install | an archive the checksums don't list is refused |
+| TestInstallRefusesWhenTheSignatureDoesNotVerify | install | a signature that does not verify is refused, and no other verifier is asked |
+| TestInstallWarnsLoudlyWithoutAVerifier | install | with no verifier, or a gh too old to be one, it installs with a loud warning |
+| TestInstallFailsClosedWithoutAVerifierWhenASignatureIsRequired | install | with no verifier, it refuses when a signature is required |
+| TestInstallRefusesATagThatIsNotAVersion | install | a tag that is not a version is refused |
+| **install_ps1_test.go** | | |
+| TestInstallPs1… (the eight above) | install_ps1 | the eight above, of install.ps1 |
+| TestInstallPs1SupportsArchOverrideAndArm64 | install_ps1 | KMAN_ARCH picks the arm64 archive |
+| TestInstallPs1DefaultsInstallDirToLocalAppDataPrograms | install_ps1 | it installs to Programs\kman in LOCALAPPDATA by default |
+| TestInstallPs1UpdatesUserPathIdempotently | install_ps1 | it adds its folder to the user's PATH once |
+| TestInstallPs1PinsExactWorkflowIdentityAndHardening | install_ps1 | the script pins the workflow's exact identity, and keeps its safeguards |
+| TestInstallPs1WorksWhenEvaluatedViaInvokeExpression | install_ps1 | it works evaluated by Invoke-Expression, as the quickstart runs it |
+| **init_test.go** | | |
+| TestRemovedOperationalCommandsAreRejected | init | the commands that moved to the dashboard are refused as unknown |
+| TestPlainKmanAutoInitializesWithoutCredentialsFile | init | plain kman sets up a fresh install, with no credentials file |
+| TestAutoInitInAContainerWithNoKeySourceRefusesAndPrintsDockerSteps | init | in a container with no key source, kman refuses, says the Docker steps and writes nothing |
+| TestEachExternalKeySourceAutoInitsAndServes | init | kman serve sets itself up with …, and makes no key of its own (3 key sources) |
+| TestAutoInitRefusesDataDirectoryHoldingMasterKey | init | a data directory that holds the master key is refused at setup |
+| TestServeRefusesAnotherMasterKey | init | another master key than the install's is refused |
+| **launcher_test.go** | | |
+| TestBinaryPlainKmanFreshAutoInitAndAlreadyRunning | launcher | plain kman sets itself up, and a second one opens the first's dashboard |
+| TestBinaryServeAutoInitEnvAndV031Upgrade | launcher | kman serve sets itself up with KMAN_MASTER_KEY, and asks for the dashboard's setup; an install from v0.3.1 gets a setup link and keeps its keys |
+| TestBinaryResetPasswordConcurrentAndStopped | launcher | reset-password works while kman runs, ending old sessions, and while it is stopped |
+| TestBinaryServiceLifecycleWithMockSystemctl | launcher | kman service installs, runs and removes a user service |
+| **demo_test.go** | | |
+| TestDemoRefusesARealConfig | demo | the demo refuses a real install, and leaves it as it was |
+| TestDemoRunsBesideAnInstallAndNeverTouchesIt | demo | the demo runs beside an install and never touches it |
+| TestDemoIsDeletedWhenTheTerminalCloses | demo | the demo ends and deletes itself on SIGHUP / SIGTERM, as when its terminal closes |
+| **quickstart_test.go** | | |
+| TestTheQuickstartRunsAsWritten | quickstart | the quickstart runs as written |
+| **docs_test.go** | | |
+| TestTheREADMEQuickstartIsTheQuickstart | docs | the README's quickstart is the quickstart |
+| TestThePolicyDocExamplesAreAccepted | docs | the policy page's examples are accepted |
+| **keygen_test.go** | | |
+| TestKeygenPrintsAFreshMasterKeyAndStoresNothing | keygen | keygen prints a fresh master key and stores nothing |
+| **version_test.go** | | |
+| TestVersionNamesTheCommitAndItsDate | version | version names the commit and its date |
+| **ci_test.go** | | |
+| TestNoLegacyBrowserOrTemplTestsRemainInE2E | ci | no legacy browser or templ test is left in the end-to-end suites; CI runs the Playwright browser tests, and no templ |
 | **events_test.go** | | |
 | TestEventsFollowShowsRequestsAsTheyHappenThroughTheRealBinary | events | the event stream shows requests as they happen, and addresses only once they are turned on |
 | TestKmanStopsWhileAClientFollowsTheFeed | events | kman stops while a client follows the events, without waiting for it |
@@ -123,14 +167,11 @@ Every test of the Go suite (`e2e/*_test.go`) and its counterpart here. The Go te
 ## Deliberate differences
 
 - The client that sends the requests is the suite's own, not Go's. Where a Go test expects kman to record `go-http-client/1`, this suite expects `kman-e2e/1`.
+- `install_ps1` takes the program to install as it is given one, and builds nothing. It always runs on Windows. Under WSL, where the Go tests cross-compile a `kman.exe`, it runs when `KMAN_E2E_WINDOWS_BIN` names one, and elsewhere only its check of the script's text runs. Its stand-ins for `cosign` and `gh` are batch files.
+- The SDK page's table of presets is checked against the presets the kman under test serves, not against Go's list.
+- The launcher and demo tests set up and sign in as the dashboard's own page does, with an `Origin`; the Go ones sent none.
+- `version` is of the kman under test, so that must be built from the commit that is checked out.
 - No behaviour of a moved test is left out.
 - The event stream is subscribed to once its headers are in, so the `events` tests send each request once, where the Go test sends again until an event shows.
 - `secrets` sweeps more than the Go test does: both APIs' event streams, a proxied stream, the dashboard's pages, alerts, a canary and a channel, and every GET route of the published OpenAPI document. The Go test misreads the lists of keys and upstreams, and so never asks for a single one.
 - `dayone` doesn't check the mode of the backup file, which the Go test writes itself.
-
-## Not moved yet
-
-| Go tests | Ticket |
-|---|---|
-| install, install_ps1, init, launcher, demo, quickstart, docs, and TestTheSDKDocIsCurrent of sdkdocs | #303 |
-| keygen, version, ci | #303 |

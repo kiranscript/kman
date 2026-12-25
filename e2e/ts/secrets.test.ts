@@ -5,9 +5,10 @@
 // secret may be only where it is meant to: in the response that creates it, the
 // file that holds it by design, and the one request that needs it.
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, join, relative } from "node:path";
 import { DashboardSession } from "./lib/dashboard.ts";
+import { filesUnder } from "./lib/files.ts";
 import { bearer, send, type Answer, type Request } from "./lib/http.ts";
 import { installed } from "./lib/kman.ts";
 import { closedPort, serveHTTP, type Received } from "./lib/servers.ts";
@@ -201,10 +202,7 @@ group("secrets", (test) => {
     }
 
     // The files: the raw database and everything beside it, the configuration and the key.
-    const files: string[] = [];
-    for (const dir of [home.dataDir, home.configDir]) {
-      for (const entry of await readdir(dir, { recursive: true, withFileTypes: true })) if (entry.isFile()) files.push(join(entry.parentPath, entry.name));
-    }
+    const files = (await Promise.all([home.dataDir, home.configDir].map(async (dir) => (await filesUnder(dir)).map((file) => join(dir, file))))).flat();
     for (const wanted of ["kman.db", "kman.yaml", "master.key"]) assert.ok(files.some((file) => basename(file) === wanted), `there is no ${wanted} in ${files.join(", ")}`);
     for (const file of files) add(`the file ${relative(home.root, file)}`, await readFile(file));
 
