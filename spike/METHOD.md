@@ -34,6 +34,10 @@ Changing one is the owner's decision, made on #297. This branch is throwaway and
 - Any response that is not a complete 200 makes the run void, and is reported.
 - Direct runs, with no proxy, show what the test itself adds.
 
+Fixed before the first run: 3 mock processes, 4 load processes; the measured window is 10 s at 256
+streams and 20 s at 32 (fewer streams give fewer first bytes); 5 rounds. A fresh copy of the
+install for every run. Short trial runs of the harness are not results.
+
 ## Conditions with a limit
 
 | Mode | Streams | Busy | Limit |

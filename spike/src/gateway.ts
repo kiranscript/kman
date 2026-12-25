@@ -51,7 +51,7 @@ export function startGateway(o: { port: Worker; prices: PriceData; host: string;
   const upstreams = new Map<string, Upstream>(), credentials = new Map<string, Buffer>();
   const patterns = new Map<string, RegExp[]>();
   const agent = { keepAlive: true, maxFreeSockets: 1024, timeout: 0, noDelay: true };
-  const plain = new http.Agent(agent), secure = new https.Agent({ ...agent, ca: tls.getCACertificates("system"), minVersion: "TLSv1.2" });
+  const plain = new http.Agent(agent), secure = new https.Agent({ ...agent, ca: tls.getCACertificates("system"), minVersion: "TLSv1.2", rejectUnauthorized: true }); // said here, or NODE_TLS_REJECT_UNAUTHORIZED=0 in the environment would turn the check off
   let queued: Event[] = [], dropped = 0, requests = 0, inFlight = 0;
 
   const routeOf = (key: Key): Route => {

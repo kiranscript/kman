@@ -63,7 +63,8 @@ function run() {
     VALUES (?, NULLIF(?, ''), ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const addHour = db.prepare(`INSERT INTO usage_hourly (key_id, hour, requests, blocked, tokens_in, tokens_out, cost_micro) VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET requests = requests + excluded.requests, blocked = blocked + excluded.blocked, tokens_in = tokens_in + excluded.tokens_in, tokens_out = tokens_out + excluded.tokens_out, cost_micro = cost_micro + excluded.cost_micro`);
-  const addCaller = db.prepare(`INSERT INTO caller_buckets (key_id, span, start, client, country, asn, requests, blocked, first_seen, last_seen) VALUES (?1, ?2, ?3 / ?2 * ?2, ?4, '', 0, ?5, ?6, ?3, ?3)
+  // Bucket starts are worked out here: node:sqlite binds a number as REAL, so a division in SQL would not be whole.
+  const addCaller = db.prepare(`INSERT INTO caller_buckets (key_id, span, start, client, country, asn, requests, blocked, first_seen, last_seen) VALUES (?, ?, ?, ?, '', 0, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET requests = requests + excluded.requests, blocked = blocked + excluded.blocked, last_seen = MAX(last_seen, excluded.last_seen)`);
   const addSpend = db.prepare(`INSERT INTO spend_daily (key_id, day, cost_micro, estimated_micro, requests, unmetered_requests) VALUES (?, ?, ?, ?, ?, ?)
     ON CONFLICT DO UPDATE SET cost_micro = cost_micro + excluded.cost_micro, estimated_micro = estimated_micro + excluded.estimated_micro, requests = requests + excluded.requests, unmetered_requests = unmetered_requests + excluded.unmetered_requests`);
@@ -73,7 +74,7 @@ function run() {
       if (!e.keyId) continue;
       const ok = e.kind === "request" ? 1 : 0;
       addHour.run(e.keyId, Math.floor(e.ts / 3_600_000) * 3_600_000, ok, 1 - ok, e.tokensIn, e.tokensOut, e.cost ?? 0n);
-      for (const span of [3_600_000, 86_400_000]) addCaller.run(e.keyId, span, e.ts, e.client, ok, 1 - ok);
+      for (const span of [3_600_000, 86_400_000]) addCaller.run(e.keyId, span, Math.floor(e.ts / span) * span, e.client, ok, 1 - ok, e.ts, e.ts);
     }
   });
   const saveSpend = (incs: Increment[]) => tx(() => { for (const i of incs) addSpend.run(i.keyId, i.day, i.cost, i.estimated, i.requests, i.unmetered); });
