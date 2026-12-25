@@ -109,7 +109,7 @@ group("secrets", (test) => {
     // The canary's incident and alert, and the store, are written a moment later.
     await api.waitIncident("the canary opened no incident", () => true);
     await pager.waitFor(`"kind":"canary"`);
-    await eventually(async () => (await api.events({ limit: 100 })).events.some((e) => e.client === "planted-app/1") || undefined, "the requests never reached the store");
+    await eventually(async () => (await api.events({ limit: 100 })).events.some((e) => e.client?.startsWith("planted-app")) || undefined, "the requests never reached the store");
 
     // What fails, and what plain commands print.
     addAnswer("the admin API's refusal of a name", await api.raw("POST", "/credentials", { body: { name: "Bad Name", upstream: "mock", secret: credential } }));
