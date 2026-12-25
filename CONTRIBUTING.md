@@ -61,7 +61,7 @@ Other common Go test commands:
 
 ```sh
 CGO_ENABLED=1 bash .github/scripts/test-go.sh -race   # Race detector
-go -C tools test ./...                                # Tools module tests
+go -C tools test -count=1 ./...                       # Tools module tests
 go test -count=1 ./gates                              # Architectural gates only
 go test -count=1 -v -run '^TestCanaryDeadlineGate$' ./e2e  # 5s alert-deadline load test
 ```

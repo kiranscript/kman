@@ -97,7 +97,9 @@ jobs:
         run: bash .github/scripts/test-go.sh
       - name: Tool tests
         if: runner.os == 'Linux'
-        run: go -C tools test ./...
+        # They read the workflows and scripts, which lie outside the tools module,
+        # where Go's test cache doesn't see a change.
+        run: go -C tools test -count=1 ./...
       - uses: ./.github/actions/save-go-cache
 
   # Frontend checks, TypeScript OpenAPI codegen sync, Vitest, Vite build, and
