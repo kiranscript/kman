@@ -5,6 +5,7 @@
 #
 #   sh scripts/update-price-data.sh
 #
+# It needs Node 26 and curl, and installs nothing.
 # It leaves the table as it is when no price changed.
 set -eu
 
@@ -20,5 +21,5 @@ fetch litellm.json https://raw.githubusercontent.com/BerriAI/litellm/main/model_
 fetch genai.json https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/new_data/v2/data.json
 fetch modelsdev.json https://models.dev/api.json
 
-go run ./internal/pricing/pricegen generate \
+node tools/ts/pricegen/main.ts generate \
 	--litellm "$dir/litellm.json" --genai "$dir/genai.json" --modelsdev "$dir/modelsdev.json"

@@ -13,11 +13,13 @@ kman's price table says what each model costs and how much it can output in one 
 
 ## How it's generated
 
-`sh scripts/update-price-data.sh` downloads the three datasets and runs `pricegen generate`, which reads files and nothing else. To run it on files you have:
+`sh scripts/update-price-data.sh` downloads the three datasets and runs the generator in `tools/ts/pricegen`, which reads files and nothing else. It needs Node 26 and nothing installed. To run it on files you have:
 
 ```sh
-go run ./internal/pricing/pricegen generate --litellm a.json --genai b.json --modelsdev c.json
+node tools/ts/pricegen/main.ts generate --litellm a.json --genai b.json --modelsdev c.json
 ```
+
+The Go generator in `internal/pricing/pricegen` gives the same table and stays until Go is removed. Both are tested against the results in `tools/ts/pricegen/testdata`.
 
 It leaves the table alone, `generated_at` included, when no price changed. It refuses a dataset with no rows for kman's providers.
 

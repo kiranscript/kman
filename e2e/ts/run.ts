@@ -1,7 +1,8 @@
 // Runs the suite against the kman executable KMAN_E2E_BIN names.
 //
-//   npm test                    every group
+//   npm test                    every group but those that run alone
 //   npm test -- spend gateway   these groups
+//   npm test -- canary_deadline a group that runs alone
 //   npm test -- --node          only what node-groups.json switches on, for the Node build
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
@@ -15,6 +16,8 @@ const asked = args.filter((arg) => arg !== "--node");
 const files = readdirSync(import.meta.dirname).filter((file) => file.endsWith(".test.ts"));
 const all = files.map((file) => file.slice(0, -".test.ts".length));
 const on = node ? Object.keys(readSwitches()) : all;
+/** Groups that measure time: they run by themselves, when they are asked for. */
+const alone = ["canary_deadline"];
 
 function stop(message: string): never {
   console.error(message);
@@ -28,7 +31,9 @@ const missing = [...asked, ...on].filter((group) => !all.includes(group));
 if (missing.length > 0) stop(`there is no group ${missing.join(", ")}; there are ${all.join(", ")}`);
 const off = asked.filter((group) => !on.includes(group));
 if (off.length > 0) stop(`node-groups.json does not switch on ${off.join(", ")}`);
-const groups = asked.length > 0 ? asked : on;
+const crowded = asked.length > 1 ? asked.filter((group) => alone.includes(group)) : [];
+if (crowded.length > 0) stop(`${crowded.join(", ")} runs alone: ask for nothing else with it`);
+const groups = asked.length > 0 ? asked : on.filter((group) => !alone.includes(group));
 if (groups.length === 0) {
   console.log("node-groups.json switches on no group yet: nothing to run");
   process.exit(0);

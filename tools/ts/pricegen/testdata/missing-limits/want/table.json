@@ -1,0 +1,20 @@
+{
+"schema": 1,
+"generated_at": "2026-11-06T00:00:00Z",
+"sources": [{"name":"litellm","url":"https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json","sha256":"fab1d28fd6bb8932243e0b861e1850a952dc31b1f59aaa12ad31459b5f797db5"},{"name":"genai-prices","url":"https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/new_data/v2/data.json","sha256":"6a73743ec6e2261e197f1654428d0092db110415829d108502a5121a2688995a"},{"name":"models.dev","url":"https://models.dev/api.json","sha256":"3294eb7509e7e292d3c9f420731cdf1913ce5db21c4a6c0607a451151f2ec0fc"}],
+"global": {
+"embed-9": {"mode":"embedding","input":100000},
+"gpt-a": {"mode":"chat","context":50,"max_output":5,"input":1000000,"output":2000000},
+"gpt-a-2026-01-01": {"mode":"chat","context":50,"max_output":5,"input":1000000,"output":2000000},
+"gpt-a-latest": {"mode":"chat","context":50,"max_output":5,"input":1000000,"output":2000000},
+"null-price": {"mode":"chat","max_output":5,"output":1000000},
+"reviewed-only": {"mode":"chat","max_output":4096,"reviewed":true,"input":1000000,"output":1000000},
+"voice-9": {"mode":"realtime","per_minute":50000},
+"voice-by-the-hour": {"mode":"realtime","per_minute":100000,"per_text_input":5000}
+},
+"presets": {
+"xai": {
+"voice-9": {"mode":"realtime","per_minute":80000,"per_text_input":4000}
+}
+}
+}

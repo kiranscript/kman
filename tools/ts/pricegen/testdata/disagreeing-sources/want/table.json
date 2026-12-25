@@ -1,0 +1,16 @@
+{
+"schema": 1,
+"generated_at": "2026-11-06T00:00:00Z",
+"sources": [{"name":"litellm","url":"https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json","sha256":"6f62e4c2b2f8f4d951f00aa651d4470a5678851c8a01656a5a30b8c91f6d26b9"},{"name":"genai-prices","url":"https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/new_data/v2/data.json","sha256":"2af26eeddc4045966fd54062d4d63d648899ff30046df03b9f040f6e9ea44d64"},{"name":"models.dev","url":"https://models.dev/api.json","sha256":"d51ab930d176697812e1157c6de5663444edef71f3712ce3cad1d77fc0ff05ca"}],
+"global": {
+"claude-9": {"mode":"chat","max_output":64000,"input":4000000,"output":25000000,"cache_write":5000000,"cache_write_1h":9000000,"long":[{"above":200000,"input":4000000,"output":25000000,"cache_write":5000000,"cache_write_1h":16000000}],"tiers":{"batch":{"input":2000000,"output":20000000,"cache_write":5000000,"cache_write_1h":9000000,"long":[{"above":200000,"input":2000000,"output":20000000,"cache_write":5000000,"cache_write_1h":16000000}]}}}
+},
+"presets": {
+"groq": {
+"llama-9": {"mode":"responses","context":2000,"max_output":150,"reviewed":true,"input":2000000,"output":3000000,"cached":500000,"cache_write":3000000,"tiers":{"fast":{"input":6000000,"output":2000000,"cached":100000,"cache_write":3000000},"flex":{"input":750000,"output":3000000,"cached":500000}},"tools":{"web_search":50000}}
+},
+"xai": {
+"grok-4.7": {"mode":"chat","context":256000,"max_output":256000,"reviewed":true,"input":2000000,"output":6000000,"long":[{"above":199999,"input":4000000,"output":12500000}]}
+}
+}
+}

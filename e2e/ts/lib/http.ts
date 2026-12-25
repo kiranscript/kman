@@ -12,8 +12,8 @@ export const testClient = "kman-e2e/1";
 export interface Request {
   method?: string;
   headers?: Record<string, string>;
-  /** A string is sent with its length, a stream in chunks. */
-  body?: string | Readable;
+  /** A string or a buffer is sent with its length, a stream in chunks. */
+  body?: string | Buffer | Readable;
   /** Speak TLS, trusting only this certificate (PEM). */
   ca?: string;
   /** Fails a request that is silent for this many milliseconds. */
@@ -59,7 +59,7 @@ export function open(addr: string, path: string, req: Request = {}): Promise<htt
   // answer counts, not the write that failed after it.
   out.on("error", (err) => reject(new Error(`${options.method} ${addr}${path}: ${err.message}`, { cause: err })));
   out.on("timeout", () => out.destroy(new Error("timed out")));
-  if (req.body === undefined || typeof req.body === "string") out.end(req.body);
+  if (req.body === undefined || typeof req.body === "string" || Buffer.isBuffer(req.body)) out.end(req.body);
   else req.body.on("error", () => {}).pipe(out);
   return promise;
 }

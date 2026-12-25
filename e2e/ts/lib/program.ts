@@ -1,5 +1,9 @@
 // Runs programs, and stops every one of them when the tests end, however they end.
 import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, symlink } from "node:fs/promises";
+import { delimiter, join } from "node:path";
+import { windows, type T } from "./suite.ts";
 
 const alive = new Set<ChildProcess>();
 process.on("exit", () => alive.forEach((child) => child.kill("SIGKILL")));
@@ -45,4 +49,32 @@ export async function runProgram(
     else resolve({ stdout, stderr, code: code ?? -1 });
   });
   return promise;
+}
+
+/** Where PATH has a program, by its file's name. */
+export function findProgram(name: string): string | undefined {
+  return (process.env.PATH ?? "")
+    .split(delimiter)
+    .map((dir) => join(dir, name))
+    .find((file) => existsSync(file));
+}
+
+/** Skips a test of something written for a Unix shell on Windows, and where one of the programs it runs is missing. */
+export function needsUnix(t: T, ...programs: string[]): void {
+  if (windows) t.skip("it is for a Unix shell");
+  for (const program of ["sh", ...programs]) if (!findProgram(program)) t.skip(`${program} is not installed`);
+}
+
+const systemTools = [
+  "tar", "gzip", "sha256sum", "shasum", "uname", "mktemp", "rm", "mkdir", "chmod", "mv", "cp", "awk", "grep", "sed", "cat", "head", "tail",
+  "tr", "id", "dirname", "basename", "wc", "cut",
+];
+
+/** Makes dir a PATH with only the system tools install.sh needs, and more: no program that verifies signatures. */
+export async function linkTools(dir: string, ...more: string[]): Promise<void> {
+  await mkdir(dir);
+  for (const name of [...systemTools, ...more]) {
+    const found = findProgram(name);
+    if (found) await symlink(found, join(dir, name));
+  }
 }

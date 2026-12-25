@@ -8,12 +8,12 @@
   "scripts": {
     "test": "node run.ts",
     "typecheck": "tsc",
-    "lint": "eslint --max-warnings 0 ."
+    "lint": "oxlint --type-aware --deny-warnings"
   },
   "devDependencies": {
     "@types/node": "26.1.1",
-    "eslint": "10.17.0",
-    "typescript": "5.9.3",
-    "typescript-eslint": "8.76.0"
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "5.9.3"
   }
 }

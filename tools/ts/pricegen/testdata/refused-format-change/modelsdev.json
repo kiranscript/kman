@@ -1,0 +1,1 @@
+{"openai": {"models": {"gpt-x": {"limit": {"output": 10}}}}, "someone-else": {"models": {"m": {"limit": {"output": "8k"}}}}}

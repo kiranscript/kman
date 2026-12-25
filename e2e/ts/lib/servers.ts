@@ -71,6 +71,27 @@ export async function closedPort(): Promise<number> {
   return port;
 }
 
+const givenPorts = new Set<number>();
+
+/**
+ * A free loopback port for a kman whose address must be known before it starts.
+ * It is outside the range the system hands out by itself, and picked at random
+ * because every test file is a process of its own.
+ */
+export async function freePort(): Promise<number> {
+  for (let tried = 0; tried < 100; tried++) {
+    const port = 22_000 + Math.floor(Math.random() * 8000);
+    if (givenPorts.has(port)) continue;
+    const server = http.createServer();
+    const free = await new Promise<boolean>((resolve) => server.on("error", () => resolve(false)).listen(port, "127.0.0.1", () => resolve(true)));
+    if (!free) continue;
+    await new Promise((resolve) => server.close(resolve));
+    givenPorts.add(port);
+    return port;
+  }
+  throw new Error("found no free port");
+}
+
 interface Exchange {
   request: { method: string; path: string };
   response: {
@@ -125,7 +146,7 @@ export class MockUpstream {
   /** The one request it must have been sent. */
   get only(): Received {
     assert.equal(this.requests.length, 1, `the upstream got ${this.requests.length} requests, want 1: ${JSON.stringify(this.requests)}`);
-    return this.requests[0]!;
+    return this.requests[0];
   }
 }
 

@@ -1,5 +1,7 @@
 // Writes small MaxMind DB files, in the shape DB-IP Lite and MaxMind publish
 // (https://maxmind.github.io/MaxMind-DB/), and serves them as DB-IP does.
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { serveHTTP } from "./servers.ts";
 import type { T } from "./suite.ts";
@@ -72,14 +74,14 @@ function networkBits(network: string): (0 | 1)[] {
   let bytes: number[];
   let prefix = Number(length);
   if (addr.includes(":")) {
-    const [head = "", tail] = addr.split("::").map((part) => part.split(":").filter(Boolean));
+    const [head = [], tail] = addr.split("::").map((part) => part.split(":").filter(Boolean));
     const groups = tail === undefined ? [...head] : [...head, ...Array<string>(8 - head.length - tail.length).fill("0"), ...tail];
     bytes = groups.flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]);
   } else {
     bytes = [...Array<number>(12).fill(0), ...addr.split(".").map(Number)];
     prefix += 96;
   }
-  return Array.from({ length: prefix }, (_, i) => ((bytes[i >> 3]! >> (7 - (i & 7))) & 1) as 0 | 1);
+  return Array.from({ length: prefix }, (_, i) => ((bytes[i >> 3] >> (7 - (i & 7))) & 1) as 0 | 1);
 }
 
 // The data section's encoding: a control byte with the type and the size, a byte
@@ -106,6 +108,15 @@ function uint(type: 5 | 6 | 9, value: number): Buffer {
 function map(fields: Record<string, Buffer>): Buffer {
   const entries = Object.entries(fields);
   return Buffer.concat([control(7, entries.length), ...entries.flatMap(([name, value]) => [text(name), value])]);
+}
+
+/** Writes a country and an ASN database of ranges, and returns the lines of kman.yaml that use them. */
+export async function geoipConfig(t: T, ranges: Range[]): Promise<string> {
+  const dir = await t.tempDir();
+  const files = { country_db: join(dir, "country.mmdb"), asn_db: join(dir, "asn.mmdb") };
+  await writeFile(files.country_db, mmdb("DBIP-Country-Lite", ranges.map(({ network, country }) => ({ network, country }))));
+  await writeFile(files.asn_db, mmdb("DBIP-ASN-Lite", ranges.map(({ network, asn, asOrg }) => ({ network, asn, asOrg }))));
+  return `\ngeoip:\n  country_db: ${files.country_db}\n  asn_db: ${files.asn_db}\n`;
 }
 
 /**

@@ -1,0 +1,3 @@
+generate: exit 0
+pricegen: no price changed; the table stays as it is
+check: exit 0

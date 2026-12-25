@@ -126,7 +126,7 @@ group("gateway", (test) => {
     test(`a metered response passes through unchanged: ${transcript}`, async (t) => {
       const p = await behindKman(t, { transcript, profile });
       const answer = await p.send("POST", path, body);
-      assert.deepEqual([answer.status, answer.body], [status, p.mock.exchanges[0]!.response.chunks.join("")]);
+      assert.deepEqual([answer.status, answer.body], [status, p.mock.exchanges[0].response.chunks.join("")]);
       const got = p.mock.only;
       assert.equal(got.body, sent);
       assert.deepEqual(got.headers["accept-encoding"], ["identity"]);

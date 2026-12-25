@@ -1,0 +1,13 @@
+{
+"schema": 1,
+"generated_at": "2026-11-06T00:00:00Z",
+"sources": [{"name":"litellm","url":"https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json","sha256":"626e30562144390902bc631fa4877f4a717eb73b10d8dec0545e08a7be4a7030"},{"name":"genai-prices","url":"https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/new_data/v2/data.json","sha256":"a1ad07155bc01db9908b47670cadfb0c298310d217759649ccfc730d18f67599"},{"name":"models.dev","url":"https://models.dev/api.json","sha256":"fab106fab8378f86649a3b60f61910cd25aa76d5dc65c0d13b0e8360c51d1805"}],
+"global": {
+"gpt-h": {"mode":"chat","max_output":1,"input":3000000,"output":2000000,"long":[{"above":200000,"input":3000000,"output":4000000}],"tiers":{"batch":{"input":250000,"output":2000000},"flex":{"input":500000,"output":2000000}}}
+},
+"presets": {
+"deepseek": {
+"deepseek-v4-pro": {"mode":"chat","max_output":393216,"input":1400000,"output":3960000}
+}
+}
+}

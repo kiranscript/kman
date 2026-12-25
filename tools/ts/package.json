@@ -1,0 +1,20 @@
+{
+  "name": "kman-tools",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "lint": "oxlint --type-aware --deny-warnings",
+    "test": "node --test --test-timeout=120000 \"pricegen/*.test.ts\" \"reference/*.test.ts\" \"releasecheck/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
+    "typescript": "5.9.3",
+    "yaml": "2.9.1"
+  }
+}
