@@ -19,8 +19,8 @@ group("version", (test) => {
     const { stdout } = await (await Home.create(t)).mustRun("version");
     const lines = stdout.trim().split("\n");
     assert.equal(lines.length, 3, stdout);
-    assert.ok(lines[0]!.startsWith("kman "), lines[0]);
-    assert.ok(lines[1]!.startsWith(`commit: ${commit}`), `${lines[1]}, want ${commit}: was this kman built from HEAD?`);
+    assert.ok(lines[0].startsWith("kman "), lines[0]);
+    assert.ok(lines[1].startsWith(`commit: ${commit}`), `${lines[1]}, want ${commit}: was this kman built from HEAD?`);
     assert.equal(lines[2], `built:  ${committed.toISOString().replace(".000Z", "Z")}`, "want the commit's date");
   });
 });

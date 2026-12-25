@@ -23,7 +23,7 @@ group("rekey", (test) => {
     // With the new master key the credential still decrypts: kman would not start otherwise.
     const again = await home.serve();
     const { credentials } = await (await home.admin(again)).getUpstream("openai");
-    assert.deepEqual(credentials?.map((c) => [c.id, c.last4]), [[before.credentials![0]!.id, "WXYZ"]]);
+    assert.deepEqual(credentials?.map((c) => [c.id, c.last4]), [[before.credentials![0].id, "WXYZ"]]);
     await again.stop();
 
     await writeFile(keyFile, oldKey);

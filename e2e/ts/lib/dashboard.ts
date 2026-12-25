@@ -25,8 +25,8 @@ export class DashboardSession {
    */
   static async setUp(server: Server, password = operatorPassword): Promise<DashboardSession> {
     const [, link] = await server.waitLog(/msg="dashboard setup required" url=(https?:\/\/[^\s"]+\/ui\/setup\/\S+)\r?\n/);
-    const addr = server.admin.startsWith("unix:") ? `127.0.0.1:${new URL(link!).port}` : server.admin;
-    return DashboardSession.follow(addr, link!, password);
+    const addr = server.admin.startsWith("unix:") ? `127.0.0.1:${new URL(link).port}` : server.admin;
+    return DashboardSession.follow(addr, link, password);
   }
 
   /** Sets the operator's password through a setup link, connecting to addr, which signs in and confirms it. */

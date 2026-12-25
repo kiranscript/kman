@@ -32,8 +32,8 @@ group("incidents", (test) => {
     await p.server.waitLog(/msg="incident opened"/);
     const lines = p.server.logs.split(/\r?\n/).filter((line) => line.includes("incident opened"));
     assert.equal(lines.length, 1, p.server.logs);
-    assert.ok(lines[0]!.includes(opened), lines[0]);
-    assert.ok(!lines[0]!.includes("127.0.0.1"), `the line gives out the client address: ${lines[0]}`);
+    assert.ok(lines[0].includes(opened), lines[0]);
+    assert.ok(!lines[0].includes("127.0.0.1"), `the line gives out the client address: ${lines[0]}`);
 
     // More uses are counted on the one incident; none of them is a second incident.
     await use();

@@ -37,11 +37,11 @@ group("location", (test) => {
     await used("203.0.113.9", "FR");
     const incidents = await open();
     assert.equal(incidents.length, 1, JSON.stringify(incidents));
-    const { id, severity, state, rules } = incidents[0]!;
+    const { id, severity, state, rules } = incidents[0];
     assert.deepEqual([id, severity, state, rules.length, rules[0]], [1, "high", "open", 2, "new_country"], JSON.stringify(rules));
     const alert = await pager.waitFor(
-      ...[`"kind":"incident"`, "new_country", "new country FR", "US (1 request)", "203.0.113.9", "/ui/incidents/1"],
-      ...[`POST /admin/v1/keys/${keyId}/disable`, `POST /admin/v1/keys/${keyId}/rotate`, "POST /admin/v1/incidents/1/this-was-me"],
+      `"kind":"incident"`, "new_country", "new country FR", "US (1 request)", "203.0.113.9", "/ui/incidents/1",
+      `POST /admin/v1/keys/${keyId}/disable`, `POST /admin/v1/keys/${keyId}/rotate`, "POST /admin/v1/incidents/1/this-was-me",
     );
     assert.ok(!alert.body.includes(p.secret), `the alert holds the secret:\n${alert.body}`);
     const detail = await api.getIncident(1);

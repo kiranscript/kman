@@ -73,11 +73,11 @@ group("metrics", (test) => {
     assert.equal(events.length, 2, JSON.stringify(events));
     const [request, blocked] = events;
     assert.deepEqual(
-      [request!.kind, request!.status, request!.key_id, request!.operation, request!.cost_micro, request!.client_ip],
+      [request.kind, request.status, request.key_id, request.operation, request.cost_micro, request.client_ip],
       ["request", 200, p.keyId, "POST /v1/chat/completions", 22, "127.0.0.1"],
     );
-    assert.ok(request!.model && request!.tokens_in && request!.upstream_id, JSON.stringify(request));
-    assert.deepEqual([blocked!.kind, blocked!.blocked_code, blocked!.status, blocked!.key_id], ["blocked", "invalid_key", 401, null]);
+    assert.ok(request.model && request.tokens_in && request.upstream_id, JSON.stringify(request));
+    assert.deepEqual([blocked.kind, blocked.blocked_code, blocked.status, blocked.key_id], ["blocked", "invalid_key", 401, null]);
     assert.deepEqual(usage.map((row) => ({ ...row })), [{ key_id: p.keyId, requests: 1, cost_micro: 22 }]);
   });
 

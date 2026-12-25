@@ -7,8 +7,8 @@ import { Home, installed, notInContainer } from "./lib/kman.ts";
 import { group } from "./lib/suite.ts";
 
 const removedCommands = [
-  ...["init", "rekey", "restore", "geoip", "scan", "login", "logout", "dashboard", "upstream", "credential", "key", "canary", "exposure"],
-  ...["events", "audit", "channel", "known-source", "incidents", "incident", "settings", "price", "admin-token", "backup", "prune", "tui"],
+  "init", "rekey", "restore", "geoip", "scan", "login", "logout", "dashboard", "upstream", "credential", "key", "canary", "exposure",
+  "events", "audit", "channel", "known-source", "incidents", "incident", "settings", "price", "admin-token", "backup", "prune", "tui",
 ];
 
 const anyPorts = { KMAN_PROXY_LISTEN: "127.0.0.1:0", KMAN_ADMIN_LISTEN: "127.0.0.1:0" };

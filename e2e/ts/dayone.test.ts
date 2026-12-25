@@ -18,7 +18,7 @@ async function recordingProxy(t: T): Promise<{ calls: string[]; env: Record<stri
       const whole = text.includes("\n");
       text += part;
       if (whole || !text.includes("\n")) return;
-      calls.push(text.split("\r\n")[0]!);
+      calls.push(text.split("\r\n")[0]);
       socket.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
     });
     socket.on("error", () => {});
@@ -96,7 +96,7 @@ group("dayone", (test) => {
     const { code, stderr } = await home.run(["version", "--check"]);
     assert.equal(code, 1, `version --check through a proxy that refuses: ${stderr}`);
     assert.equal(calls.length, 1, JSON.stringify(calls));
-    assert.match(calls[0]!, /^CONNECT api\.github\.com:443/);
+    assert.match(calls[0], /^CONNECT api\.github\.com:443/);
   });
 
   test("with update_check on, kman asks GitHub as it starts, and nobody else", async (t) => {
@@ -110,6 +110,6 @@ group("dayone", (test) => {
     const { stdout } = await home.with({ KMAN_ADMIN_URL: `http://${server.admin}` }).mustRun();
     assert.ok(stdout.includes("kman.localhost") && stdout.includes("/ui/"), stdout);
     assert.equal(calls.length, 1, JSON.stringify(calls));
-    assert.match(calls[0]!, /^CONNECT api\.github\.com:443/);
+    assert.match(calls[0], /^CONNECT api\.github\.com:443/);
   });
 });

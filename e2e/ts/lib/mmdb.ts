@@ -74,14 +74,14 @@ function networkBits(network: string): (0 | 1)[] {
   let bytes: number[];
   let prefix = Number(length);
   if (addr.includes(":")) {
-    const [head = "", tail] = addr.split("::").map((part) => part.split(":").filter(Boolean));
+    const [head = [], tail] = addr.split("::").map((part) => part.split(":").filter(Boolean));
     const groups = tail === undefined ? [...head] : [...head, ...Array<string>(8 - head.length - tail.length).fill("0"), ...tail];
     bytes = groups.flatMap((g) => [parseInt(g, 16) >> 8, parseInt(g, 16) & 255]);
   } else {
     bytes = [...Array<number>(12).fill(0), ...addr.split(".").map(Number)];
     prefix += 96;
   }
-  return Array.from({ length: prefix }, (_, i) => ((bytes[i >> 3]! >> (7 - (i & 7))) & 1) as 0 | 1);
+  return Array.from({ length: prefix }, (_, i) => ((bytes[i >> 3] >> (7 - (i & 7))) & 1) as 0 | 1);
 }
 
 // The data section's encoding: a control byte with the type and the size, a byte

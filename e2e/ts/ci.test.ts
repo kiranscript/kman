@@ -12,7 +12,7 @@ group("ci", (test) => {
   test("no legacy browser or templ test is left in the end-to-end suites", async () => {
     for (const file of (await readdir(e2e)).filter((name) => name.endsWith("_test.go"))) {
       const source = await readFile(join(e2e, file), "utf8");
-      const imports = [...source.matchAll(/^(?:import)?\s*(?:[\w.]+\s+)?"([^"]+)"\r?$/gm)].map(([, path]) => path!);
+      const imports = [...source.matchAll(/^(?:import)?\s*(?:[\w.]+\s+)?"([^"]+)"\r?$/gm)].map(([, path]) => path);
       assert.ok(imports.length > 0, `found no import in ${file}`);
       for (const path of imports) assert.doesNotMatch(path, /chromedp|a-h\/templ/, `${file} still imports it`);
     }
@@ -30,7 +30,7 @@ group("ci", (test) => {
     assert.ok(rest !== undefined, "ci.yml has no dashboard-browser job");
     const [job] = rest.split(/\n {2}\S.*:\s*\n/); // up to the next job
     for (const command of ["npm --prefix web ci", "npm --prefix web run test:e2e"]) {
-      assert.ok(job!.includes(command), `the dashboard-browser job lacks ${JSON.stringify(command)}`);
+      assert.ok(job.includes(command), `the dashboard-browser job lacks ${JSON.stringify(command)}`);
     }
   });
 });

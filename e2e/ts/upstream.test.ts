@@ -17,7 +17,7 @@ group("upstream", (test) => {
     await server.stop();
     const after = await (await home.admin(await home.serve())).getUpstream("openai");
     assert.equal(after.host, before.host);
-    assert.deepEqual(after.credentials?.map((c) => c.id), before.credentials!.map((c) => c.id));
+    assert.deepEqual(after.credentials?.map((c) => c.id), before.credentials.map((c) => c.id));
   });
 
   test("a credential reaches no output, log or file in the clear", async (t) => {
@@ -43,7 +43,7 @@ group("upstream", (test) => {
 
   test("kman will not start with a credential that does not decrypt", async (t) => {
     const { home, server, api } = await serveWithAdmin(t);
-    const { id } = (await api.addOpenAI()).credentials![0]!;
+    const { id } = (await api.addOpenAI()).credentials![0];
     await server.stop();
 
     const db = new DatabaseSync(join(home.dataDir, "kman.db"));

@@ -66,8 +66,8 @@ export function needsUnix(t: T, ...programs: string[]): void {
 }
 
 const systemTools = [
-  ...["tar", "gzip", "sha256sum", "shasum", "uname", "mktemp", "rm", "mkdir", "chmod", "mv", "cp", "awk", "grep", "sed", "cat"],
-  ...["head", "tail", "tr", "id", "dirname", "basename", "wc", "cut"],
+  "tar", "gzip", "sha256sum", "shasum", "uname", "mktemp", "rm", "mkdir", "chmod", "mv", "cp", "awk", "grep", "sed", "cat", "head", "tail",
+  "tr", "id", "dirname", "basename", "wc", "cut",
 ];
 
 /** Makes dir a PATH with only the system tools install.sh needs, and more: no program that verifies signatures. */

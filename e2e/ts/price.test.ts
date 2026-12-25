@@ -17,8 +17,8 @@ group("price", (test) => {
 
     const { overrides } = await api.listPrices({ model: "gpt-5.4" });
     assert.equal(overrides.length, 2, JSON.stringify(overrides));
-    assert.deepEqual([overrides[0]!.model, overrides[0]!.input_micro], ["gpt-5.4", 3_000_000]);
-    assert.ok(overrides[0]!.hides?.length, "the install-wide override hides nothing");
+    assert.deepEqual([overrides[0].model, overrides[0].input_micro], ["gpt-5.4", 3_000_000]);
+    assert.ok(overrides[0].hides?.length, "the install-wide override hides nothing");
     const filtered = await api.listPrices({ model: "gpt-5.4-new" });
     assert.deepEqual(filtered.overrides.map((o) => o.upstream), ["openai"]);
     assert.equal((await api.getUpstream("openai")).price_multiplier_ppm, 1_100_000);

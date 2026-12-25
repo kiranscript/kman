@@ -27,7 +27,9 @@ export async function startLoad(t: T, clients: number): Promise<Load> {
   const start = (data: LoadThread): Worker => {
     const worker = new Worker(new URL("./load-thread.ts", import.meta.url), { workerData: data });
     worker.on("error", (err) => t.fail(`a load thread failed: ${String(err)}`));
-    t.cleanup(async () => void (await worker.terminate()));
+    t.cleanup(async () => {
+      await worker.terminate();
+    });
     return worker;
   };
   const shared = new SharedArrayBuffer(clients * Int32Array.BYTES_PER_ELEMENT);

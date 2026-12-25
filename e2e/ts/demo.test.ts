@@ -23,7 +23,7 @@ async function startDemo(home: Home): Promise<Demo> {
   const [, link, port] = kman.output.match(demoLink)!;
   const dir = kman.output.match(/a throwaway install in (\S+),/)?.[1];
   assert.ok(dir, `kman demo did not say where its install is:\n${kman.output}`);
-  return { kman, dir, browser: new DashboardSession(`127.0.0.1:${port}`, new URL(link!).origin) };
+  return { kman, dir, browser: new DashboardSession(`127.0.0.1:${port}`, new URL(link).origin) };
 }
 
 /** An install's files: the config directory's contents, and the data directory's names, as a running server's database changes by itself. */

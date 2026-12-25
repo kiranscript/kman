@@ -29,7 +29,7 @@ group("key", (test) => {
 
     const { keys } = await api.listKeys({ name: "my-app" });
     assert.equal(keys.length, 1);
-    const key = keys[0]!;
+    const key = keys[0];
     assert.deepEqual([key.name, key.upstream, key.note], ["my-app", "openai", "billing"]);
     const byId = await api.getKey(key.id);
     for (const field of ["id", "name", "upstream", "note", "expires_at"] as const) assert.equal(byId[field], key[field], field);
@@ -51,7 +51,7 @@ group("key", (test) => {
     const kept = await (await home.admin(restarted)).getKey(key.id);
     assert.deepEqual([kept.id, kept.note], [key.id, "moved"]);
     await restarted.stop();
-    const random = secret.split("_")[2]!.slice(0, 43); // the secret itself, without the key id or checksum
+    const random = secret.split("_")[2].slice(0, 43); // the secret itself, without the key id or checksum
     for (const [name, bytes] of await storeFiles(home)) assert.ok(!bytes.includes(random), `${name} holds the secret`);
   });
 });

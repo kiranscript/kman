@@ -107,7 +107,7 @@ group("geoip", (test) => {
     await eventually(
       async () => {
         ({ places } = await p.api.places(p.keyId));
-        return (places.length === 4 && places[0]!.requests + places[0]!.refused === 2) || undefined;
+        return (places.length === 4 && places[0].requests + places[0].refused === 2) || undefined;
       },
       () => `the places never arrived: ${JSON.stringify(places)}`,
     );

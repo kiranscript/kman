@@ -146,7 +146,7 @@ export class MockUpstream {
   /** The one request it must have been sent. */
   get only(): Received {
     assert.equal(this.requests.length, 1, `the upstream got ${this.requests.length} requests, want 1: ${JSON.stringify(this.requests)}`);
-    return this.requests[0]!;
+    return this.requests[0];
   }
 }
 

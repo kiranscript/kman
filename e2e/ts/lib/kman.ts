@@ -180,7 +180,7 @@ export class Server {
       child.stderr.setEncoding("utf8").on("data", (text: string) => {
         server.logs += text;
         for (const [, name, addr] of server.logs.matchAll(/msg="(proxy|admin) listening" addr=(\S+)\s/g)) {
-          server[name as "proxy" | "admin"] ||= addr!;
+          server[name as "proxy" | "admin"] ||= addr;
         }
         if (ready(server)) resolve("up");
       });

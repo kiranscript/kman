@@ -60,7 +60,7 @@ group("events", (test) => {
     );
     const refused = await p.api.events({ kind: "refused" });
     assert.equal(refused.events.length, 1);
-    wantProbe(refused.events[0]!);
+    wantProbe(refused.events[0]);
     assert.equal(all.client_addresses_withheld, true);
     for (const text of [JSON.stringify(all), stream.text]) {
       for (const leak of ["api_key", "sk-leaked", "127.0.0.1", "::1", p.secret, bad, "scanner", "probe@example.com", "2.31"]) {
