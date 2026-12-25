@@ -22,7 +22,7 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: npm
-    directory: /e2e/testdata/sdk/node
+    directories: ["/e2e/testdata/sdk/node", "/e2e/ts"]
     schedule:
       interval: weekly
     cooldown:
