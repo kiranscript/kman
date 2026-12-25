@@ -80,3 +80,12 @@ So fast busy gets 10 more rounds on the same build, with nothing else running. T
 together with attempt 2's five: the median over all 15 rounds must be at most 5 ms for both numbers.
 The number of rounds over the limit is reported beside it. No round is left out, and there are no
 more runs after this one.
+
+## After the verdict: exploratory, not part of the gate
+
+Written before running. The verdict stands whatever these show: fast busy failed. They are only to
+inform the owner's decision on #297, five rounds each on the same build:
+
+- fast, 128 streams, busy as before;
+- fast, 256 streams, "paced": a backup every 5 s, and two loops that each rest 2 s between full
+  sets of dashboard reads, so that Go and Node are asked for about as much.

@@ -6,6 +6,7 @@ import path from "node:path";
 import { base, MOCK, out, root } from "./lib.ts";
 
 const pad = "x".repeat(60);
+let received = 0;
 const transcripts = new Map<string, any>();
 const server = https.createServer({ key: fs.readFileSync(path.join(base, "server.key")), cert: fs.readFileSync(path.join(base, "server.pem")), ALPNProtocols: ["http/1.1"], noDelay: true, keepAliveTimeout: 120_000 }, (req, res) => {
   const how = String(req.headers["x-mock"] ?? "");
@@ -26,6 +27,11 @@ const server = https.createServer({ key: fs.readFileSync(path.join(base, "server
     if (how.startsWith("slow:")) {
       fs.appendFileSync(path.join(out, "received"), how.split(":")[2] + "\n"); // counted here, whichever mock process gets it
       setTimeout(() => { res.writeHead(200, { "Content-Type": "application/json" }); res.end('{"model":"gpt-4o-mini","usage":{"prompt_tokens":10,"completion_tokens":5}}'); }, Number(how.split(":")[1]));
+      return;
+    }
+    if (how.startsWith("costly:")) { // answers at once or a little later, and costs 601 or 602 millionths, most of the 1006 reserved
+      fs.appendFileSync(path.join(out, "received"), how.slice(7) + "\n");
+      setTimeout(() => { res.writeHead(200, { "Content-Type": "application/json" }); res.end('{"model":"gpt-4o-mini","usage":{"prompt_tokens":10,"completion_tokens":1000}}'); }, received++ % 40);
       return;
     }
     if (how === "quick") { const b = '{"model":"gpt-4o-mini","usage":{"prompt_tokens":10,"completion_tokens":5}}'; res.writeHead(200, { "Content-Type": "application/json", "Content-Length": b.length }); res.end(b); return; }

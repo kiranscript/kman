@@ -19,7 +19,7 @@ if (!part) {
   await Promise.all(PARTS.map((p, i) => new Promise<void>((ok) => {
     const c = spawn(process.execPath, [import.meta.filename, p], { env: { ...process.env, SPIKE_OFFSET: String(10 * (i + 1)) }, stdio: ["ignore", "pipe", "inherit"], timeout: 60_000 });
     let text = ""; c.stdout.on("data", (d) => { text += d; });
-    c.on("close", (code) => { if (code) failed++; console.log(`== ${p} (exit ${code})\n${text}`); ok(); });
+    c.on("close", (code) => { /* null: it was killed */ if (code !== 0) failed++; console.log(`== ${p} (exit ${code})\n${text}`); ok(); });
   })));
   m.stop();
   console.log(failed ? `FAILED PARTS: ${failed}` : "EVERY PART PASSED", "in", took());
@@ -82,7 +82,15 @@ async function caps(kind: Kind) {
     admitted.push(got);
     if (kind !== "go") say(BigInt(got) * held <= 20_000n && got > 0 && rs.filter((r) => r.status === 200).length === got && [...codes].sort().join() === "200 ,403 spend_cap_reached", `${kind}: 300 parallel on a 20000 cap: ${got} reached the upstream x ${held} reserved = ${BigInt(got) * held}`);
   }
+  // Now with real spend in it: requests keep coming while others settle, so the cap is held by both together.
+  // Three keys, whose first wave above left almost nothing spent.
+  const spent: number[] = [], left = inst.capKeys.slice(0, 3);
+  for (const k of left) { const rs = (await Promise.all(Array.from({ length: 24 }, async () => { const all = []; for (let i = 0; i < 12; i++) all.push(await send(k.secret, `costly:${kind}-costly-${k.id}`, undefined, b)); return all; }))).flat(); if (!rs.every((r) => r.status === 200 || r.headers["x-kman-error"] === "spend_cap_reached") || !rs.some((r) => r.status === 403)) spent.push(NaN); }
   await s.stop();
+  const db = new DatabaseSync(path.join(d, "data/kman.db"), { readOnly: true });
+  for (const k of left) spent.push((db.prepare("SELECT SUM(cost_micro) c FROM spend_daily WHERE key_id = ?").get(k.id) as any).c);
+  db.close();
+  say(spent.length === 3 && spent.every((c) => c <= 20_000 && c > 20_000 - 1006 - 602), `${kind}: 288 more, settling as they go: ${left.map((k) => received(`${kind}-costly-${k.id}`))} let through, and ${spent} spent of 20000`);
   return admitted;
 }
 if (part === "cap") {
@@ -157,7 +165,8 @@ if (part === "inject") for (const kind of kinds) {
   await sleep(300); plain.kill("SIGUSR1"); await sleep(300);
   say(debugging(), "SIGUSR1 does open one in plain Node, so the test can fail");
   plain.kill("SIGKILL"); await sleep(100);
-  for (const bad of ["--node-options=--inspect", `--node-options=--require=${evil}`]) { const r = spawnSync(nodeBin, [bad, "version"], { env, encoding: "utf8" }); console.log(`     ${kind}: ${bad.slice(0, 32)} on the command line: exit ${r.status} ${r.stderr.trim().split("\n").pop()!.slice(0, 90)}`); }
+  fs.rmSync(mark, { force: true });
+  for (const bad of ["--node-options=--inspect", `--node-options=--require=${evil}`]) { const r = spawnSync(nodeBin, [bad, "version"], { env, encoding: "utf8" }); const ran = fs.existsSync(mark); fs.rmSync(mark, { force: true }); console.log(`     ${kind}: ${bad.slice(0, 32)} (${ran ? "its preload HAD RUN" : "no preload ran"}) on the command line: exit ${r.status} ${r.stderr.trim().split("\n").pop()!.slice(0, 90)}`); }
 }
 console.log("took", took());
 process.exit(failed ? 1 : 0);

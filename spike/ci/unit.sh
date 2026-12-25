@@ -31,15 +31,16 @@ systemctl start kman || { journalctl -u kman --no-pager | tail -40; exit 1; }
 for _ in $(seq 100); do [ "$(curl -s -m 1 -o /dev/null -w '%{http_code}' http://127.0.0.1:28080/v1/x || true)" = 401 ] && break; sleep 0.1; done
 pid=$(systemctl show -p MainPID --value kman)
 echo "== the running process"; ps -o user,pid,args -p "$pid"; grep -E '^(CapEff|NoNewPrivs|Seccomp):' "/proc/$pid/status"; grep 'Max core' "/proc/$pid/limits"; stat -c '%U owns /proc/PID/mem' "/proc/$pid/mem"
-[ "$(ps -o user= -p "$pid")" != root ]; grep -q '^CapEff:.*0000000000000000' "/proc/$pid/status"; grep -q '^NoNewPrivs:.*1' "/proc/$pid/status"; grep -q '^Seccomp:.*2' "/proc/$pid/status"; grep -q 'Max core file size *0 *0' "/proc/$pid/limits"
+[ "$(ps -o user= -p "$pid")" != root ]; grep -q '^CapEff:.*0000000000000000' "/proc/$pid/status"; grep -q '^NoNewPrivs:.*1' "/proc/$pid/status"; grep -q '^Seccomp:.*2' "/proc/$pid/status"; grep -q 'Max core file size *0 *0' "/proc/$pid/limits"; [ "$(stat -c %U "/proc/$pid/mem")" = root ]
 systemctl show kman -p DynamicUser,MemoryDenyWriteExecute,NoExecPaths,ExecPaths
 node harness/unit.ts
 systemctl stop kman
-[ "$(systemctl show -p Result --value kman)" = success ] && echo "PASS stopped cleanly"
+[ "$(systemctl show -p Result --value kman)" = success ] || { echo "FAIL did not stop cleanly"; exit 1; }
+echo "PASS stopped cleanly"
 node harness/unit.ts saved /var/lib/private/kman/kman.db
 journalctl -u kman --no-pager -o cat | tail -12
 for m in safe fast; do echo "== the probe in the unit, $m mode"; systemctl start "kman-probe-$m" || { journalctl -u "kman-probe-$m" --no-pager -o cat; exit 1; }; journalctl -u "kman-probe-$m" --no-pager -o cat | grep -vE '^(Starting|Finished)'; journalctl -u "kman-probe-$m" --no-pager -o cat | grep -q 'PROBE OK'; done
 # The probe has to be able to fail: without the rule, a program written to the data folder runs.
 sed '/^NoExecPaths=/d; /^ExecPaths=/d' /etc/systemd/system/kman-probe-safe.service > /etc/systemd/system/kman-probe-none.service
 systemctl daemon-reload; systemctl start kman-probe-none 2>/dev/null || true
-journalctl -u kman-probe-none --no-pager -o cat | grep -q 'PROBE FAILED' && echo "PASS without the rule the probe does run its programs" || { journalctl -u kman-probe-none --no-pager -o cat; exit 1; }
+journalctl -u kman-probe-none --no-pager -o cat | grep -q '^/var/lib/private/kman: run RAN; .* load LOADED' && echo "PASS without the rule, a program and a library written to the data folder do run" || { journalctl -u kman-probe-none --no-pager -o cat; exit 1; }
