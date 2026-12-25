@@ -282,7 +282,7 @@ function entryOf(value: unknown, at: string): Entry {
   const e = fields(value, at, ["mode", "context", "max_output", "reviewed", ...rateFields, "long", "tiers", "per_minute", "per_text_input", "tools"]);
   return {
     ...scheduleOf(e, at),
-    mode: String(e.mode ?? ""),
+    mode: typeof e.mode === "string" ? e.mode : "",
     contextWindow: whole(e.context, at),
     maxOutput: whole(e.max_output, at),
     reviewed: e.reviewed === true,
