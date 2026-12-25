@@ -1,0 +1,66 @@
+# Spike method (#299)
+
+Written and committed before any measurement. Limits come from the gate table in #297.
+Changing one is the owner's decision, made on #297. This branch is throwaway and is never merged.
+
+## What is compared
+
+- **Go**: this branch's `cmd/kman`, built with `CGO_ENABLED=0 -trimpath`, unmodified.
+- **Node**: the spike, bundled and built as a single-file executable, never run from source.
+  Fast mode is the default. Safe mode adds `--node-options=--jitless`.
+- Both open a copy of the same data directory, which Go created: same upstream, keys, caps and
+  about 400,000 seeded events. One listens at a time.
+
+## Load
+
+- The upstream is a mock over **TLS** in several processes. Each stream is an OpenAI chat stream
+  of 100 events, one every 20 ms, ending in a usage event. Each event carries the monotonic time
+  it was written.
+- The load generator runs in several processes. N concurrent streams means N clients that each
+  start a new stream when the last one ends. Request bodies are about 4 KB. Every key has a cap,
+  so every request goes through reservation and settlement.
+- **Chunk delay**: time from the mock writing an event to the client reading it.
+- **First byte**: time from the client sending a request to the first body byte, less nothing:
+  the mock's own delay is the same for both builds.
+- The busy condition adds, for the whole run, a loop of full backups and two loops of the heaviest
+  dashboard reads (usage, clients, callers, events, policy preview) on the control side.
+
+## Rounds and the number judged
+
+- Each round runs Go then Node, or Node then Go, alternating. Each run discards a warm-up of 3 s.
+- At least 5 rounds per condition. The number judged is the **median over rounds of
+  (Node p99 − Go p99)**, for chunk delay and for first byte. **Both must be at most 5 ms.**
+  Every round is reported, and so is the worst one.
+- Any response that is not a complete 200 makes the run void, and is reported.
+- Direct runs, with no proxy, show what the test itself adds.
+
+## Conditions with a limit
+
+| Mode | Streams | Busy | Limit |
+|---|---|---|---|
+| fast | 256 | no | 5 ms |
+| fast | 256 | yes | 5 ms |
+| safe | 32 | no | 5 ms |
+| safe | 32 | yes | 5 ms |
+
+Without a limit: safe at 256, memory, CPU, requests per second, start time, and both builds
+against direct (published targets: p50 under 1 ms, p99 under 5 ms at 256 concurrent).
+
+## Other checks
+
+- **Prices**: Go's own usage reader, price table and meter record the charge for every transcript
+  and for a generated set over every model in the price table. The Node modules must match
+  exactly. The built executable then replays every metered transcript, and its saved spend must
+  equal the Go executable's.
+- **Cap**: many parallel requests on one capped key, to the built executable. The number the
+  mock receives, times the reservation, must not pass the cap.
+- **Revoke**: under load, a request sent the moment a revoke is answered must be refused, for
+  every one of at least 200 keys.
+- **Platforms**: CI builds and starts the executable on six targets and in a minimal container.
+- **Hardening**: the secret file is a FIFO, so the process stops at the moment it asks for the
+  secret. Its core limit and `/proc` ownership are inspected from outside at that moment.
+- **Packaged unit**: the repository's unit with only the changes the port needs, under real
+  systemd in CI, with `DynamicUser` and an encrypted credential.
+- **No outside programs**: from inside the unit, a program and a library are written to every
+  writable folder, then run and loaded.
+- **Injection**: `NODE_OPTIONS` with a preload, and `SIGUSR1`, against the built executable.
