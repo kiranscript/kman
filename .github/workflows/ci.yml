@@ -636,6 +636,42 @@ jobs:
       - name: End-to-end tests that node-groups.json switches on
         run: KMAN_E2E_BIN="server/build/kman$(go env GOEXE)" npm --prefix e2e/ts test -- --node
 
+  systemd-unit:
+    # The packaged unit of the Node build (packaging/node) under real systemd,
+    # with its dynamic user and an encrypted credential, in safe mode and in
+    # fast mode. The runner is a virtual machine that systemd booted, and it is
+    # thrown away, so the service is installed on the runner itself, as the
+    # packages install it. A probe in the service tries to run and load what it
+    # writes, and does the same without the rule, where it has to succeed
+    # (server/testing/unit).
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm --prefix server ci
+      - run: npm --prefix server run build
+      - name: The packaged unit, in safe mode and in fast mode
+        run: |
+          systemctl --version | head -1
+          sudo env "PATH=$PATH" KMAN_THROWAWAY_MACHINE=yes node --test --test-timeout=60000 server/testing/unit/unit.check.ts
+      - name: Logs of the service and the probes
+        if: failure()
+        run: sudo journalctl --no-pager -n 200 -u kman -u 'kman-probe-*'
+
   tools-ts:
     # The project's tools in TypeScript (tools/ts): the price generator against
     # the results the Go one recorded, the release checks, and the generated
@@ -669,7 +705,7 @@ jobs:
 
   required:
     if: always()
-    needs: [lint, test, changes, dashboard-browser, sdk-e2e, e2e-ts, canary-deadline, canary-deadline-ts, race, cross-compile, price-flags, systemd-creds, bench, server-lint, server, tools-ts]
+    needs: [lint, test, changes, dashboard-browser, sdk-e2e, e2e-ts, canary-deadline, canary-deadline-ts, race, cross-compile, price-flags, systemd-creds, bench, server-lint, server, systemd-unit, tools-ts]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0

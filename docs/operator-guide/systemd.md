@@ -32,6 +32,31 @@ journalctl -u kman -n 30 --no-pager
 
 Forward port `8081` over SSH (`ssh -L 127.0.0.1:8081:127.0.0.1:8081 -L "[::1]:8081:127.0.0.1:8081" user@host`) and open the setup link in your browser to finish onboarding.
 
+## Safe mode and fast mode
+
+This applies to packages of the Node build ([ADR 0024](../adr/0024-the-server-moves-to-typescript-on-nodejs.md)), which is not released yet. The packages of today have one mode and nothing to choose.
+
+The packaged service runs in **safe mode**: Node's compiler is off, and systemd refuses kman any memory that it could write machine code to and then run (`MemoryDenyWriteExecute=yes`). That costs CPU time, and latency when many streams run at once. If the service is too slow for your traffic, switch it to **fast mode**, as root:
+
+<!-- fast-mode:begin -->
+
+```sh
+mkdir -p /etc/systemd/system/kman.service.d
+ln -s /usr/lib/kman/fast-mode.conf /etc/systemd/system/kman.service.d/
+systemctl daemon-reload
+systemctl restart kman
+```
+
+<!-- fast-mode:end -->
+
+To go back, delete `/etc/systemd/system/kman.service.d/fast-mode.conf`, then run the last two commands again. The same executable runs both modes, and kman in a terminal, in a container or as a `kman service` always runs in fast mode.
+
+Fast mode removes `MemoryDenyWriteExecute` and nothing else. What it gives up: someone who has already found a way to run code inside kman could then build machine code in memory and run it.
+
+In both modes the service can run and load only `/usr/bin/kman`, `/usr/lib/kman` and the system's library folders. A program, script or library written anywhere else, the data directory and the temporary folders included, does not run, and neither does one held only in memory. The rule is about machine code and programs. It does not stop JavaScript: whoever can already run code inside kman can have it run more.
+
+kman takes no Node option except `--node-options=--jitless`, which is safe mode, and ignores `NODE_OPTIONS`. With any other it exits before it reads the master key. Node acts on its options before kman's own code starts, so a script named with `--require` on the command line has run by then. Only root can change the service's command line, so keep the unit and its drop-ins writable by root alone.
+
 ## User or system service via `kman service`
 
 On systems where you install `kman` via `install.sh` rather than `.deb`/`.rpm`, register a systemd user or system service directly:
