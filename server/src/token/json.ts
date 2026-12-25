@@ -177,25 +177,31 @@ export class Finder {
   }
 }
 
+// How far to look a byte at a time before searching natively. A search costs as much to start as reading a few bytes, and
+// text such as code has an escape every few characters.
+const near = 24;
+
 // Finds where strings end.
 export class Strings {
+  readonly #b: Buffer;
   readonly #quotes: Finder;
   readonly #escapes: Finder;
-  readonly #length: number;
 
   constructor(b: Buffer) {
+    this.#b = b;
     this.#quotes = new Finder(b, 0x22);
     this.#escapes = new Finder(b, 0x5c);
-    this.#length = b.length;
+  }
+
+  // The first quote or backslash at or after i, or the length of the text when there is none.
+  stop(i: number): number {
+    for (const far = Math.min(i + near, this.#b.length); i < far; i++) if (this.#b[i] === 0x22 || this.#b[i] === 0x5c) return i;
+    return Math.min(this.#quotes.next(i), this.#escapes.next(i));
   }
 
   // The closing quote of the string that opens at i, or -1. An escape is skipped, good or not.
   end(i: number): number {
-    for (i++; i < this.#length; ) {
-      const [quoted, escaped] = [this.#quotes.next(i), this.#escapes.next(i)];
-      if (quoted < escaped) return quoted;
-      i = escaped + 2;
-    }
+    for (i = this.stop(i + 1); i < this.#b.length; i = this.stop(i + 2)) if (this.#b[i] === 0x22) return i;
     return -1;
   }
 }

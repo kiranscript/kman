@@ -1,6 +1,6 @@
 // What a response reports it used, read as it passes through. A reader holds no more of a response than the few small
 // fields it wants, however long the response is and however it is split into chunks.
-import { decodeUTF8, Finder, foldName, isSpace, readJSON, unquote, type Value } from "../token/json.ts";
+import { decodeUTF8, Finder, foldName, isSpace, readJSON, Strings, unquote, type Value } from "../token/json.ts";
 import { maxCount } from "./request.ts";
 
 // What a response reports about itself. Token counts are disjoint: an input token that was cached or audio is counted
@@ -183,15 +183,13 @@ function microdollars(dollars: string): bigint {
 // One piece of a response, with what has been found in it.
 class Chunk {
   readonly bytes: Buffer;
-  readonly quotes: Finder;
-  readonly escapes: Finder;
+  readonly strings: Strings;
   readonly returns: Finder;
   readonly feeds: Finder;
 
   constructor(bytes: Buffer) {
     this.bytes = bytes;
-    this.quotes = new Finder(bytes, 0x22);
-    this.escapes = new Finder(bytes, 0x5c);
+    this.strings = new Strings(bytes);
     this.returns = new Finder(bytes, 0x0d);
     this.feeds = new Finder(bytes, 0x0a);
   }
@@ -364,14 +362,14 @@ class FieldScanner {
   // Reads a value, up to its end, and returns where it stopped. Most of a response is a string nobody wants, so strings
   // are searched for their end natively, and only the rest is looked at a byte at a time.
   #value(chunk: Chunk, start: number, to: number, got: Reported): number {
-    const { bytes, quotes, escapes } = chunk;
+    const { bytes, strings } = chunk;
     for (let i = start; i < to; i++) {
       if (this.#inString) {
         if (this.#escaped) {
           this.#escaped = false;
           continue;
         }
-        i = Math.min(quotes.next(i), escapes.next(i));
+        i = strings.stop(i);
         if (i >= to) break;
         if (bytes[i] === 0x5c) this.#escaped = true;
         else {
