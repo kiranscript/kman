@@ -6,7 +6,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { readSwitches } from "./lib/switches.ts";
 
 const args = process.argv.slice(2);
@@ -21,7 +21,9 @@ function stop(message: string): never {
   process.exit(1);
 }
 
-if (!existsSync(process.env.KMAN_E2E_BIN ?? "")) stop("set KMAN_E2E_BIN to the kman executable to test");
+// npm runs this in e2e/ts: a relative path is from where npm was called.
+const kman = resolve(process.env.INIT_CWD ?? "", process.env.KMAN_E2E_BIN ?? "");
+if (!process.env.KMAN_E2E_BIN || !existsSync(kman)) stop("set KMAN_E2E_BIN to the kman executable to test");
 const missing = [...asked, ...on].filter((group) => !all.includes(group));
 if (missing.length > 0) stop(`there is no group ${missing.join(", ")}; there are ${all.join(", ")}`);
 const off = asked.filter((group) => !on.includes(group));
@@ -36,6 +38,6 @@ const { status } = spawnSync(
   process.execPath,
   // Each file is a process that starts several kmans at a time (lib/suite.ts).
   ["--test", `--test-concurrency=${Math.min(4, availableParallelism())}`, ...groups.map((group) => join(import.meta.dirname, `${group}.test.ts`))],
-  { stdio: "inherit", env: { ...process.env, KMAN_E2E_SERVER: node ? "node" : "" } },
+  { stdio: "inherit", env: { ...process.env, KMAN_E2E_BIN: kman, KMAN_E2E_SERVER: node ? "node" : "" } },
 );
 process.exit(status ?? 1);
