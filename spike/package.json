@@ -1,0 +1,1 @@
+{"name":"kman-spike","private":true,"type":"module","scripts":{"typecheck":"tsc --noEmit","test":"node --test test/*.test.ts","build":"node build.mjs"},"devDependencies":{"@types/node":"26.1.1","esbuild":"0.27.3","typescript":"5.9.3"}}
