@@ -5,7 +5,7 @@ This guide covers local development, testing, code generation, and the checks CI
 ## Prerequisites
 
 - **Go** matching [`go.mod`](go.mod) (`toolchain go1.27.5`). Development tools (`staticcheck`, `govulncheck`, `benchstat`) are pinned in [`tools/go.mod`](tools/go.mod) and run via `go tool`.
-- **Node.js 22+** and `npm` for the React dashboard (`web/`) and Node SDK end-to-end tests.
+- **Node.js 22+** and `npm` for the React dashboard (`web/`) and Node SDK end-to-end tests. The Node server (`server/`) needs the exact version pinned in [`server/package.json`](server/package.json), because a build carries the Node that made it.
 - **Optional** (only needed for opt-in suites): Playwright Chromium (`npx playwright install chromium` in `web/`), Python 3 with `venv`/`pip` (Python SDK e2e), Linux unprivileged user namespaces (`scripts/record-network.sh`), or root + systemd as PID 1 (`systemd-creds` tests).
 
 ## Day-to-day testing
@@ -23,6 +23,29 @@ npm --prefix web run test           # Vitest unit tests
 npm --prefix web run build          # builds SPA into internal/dashboard/spadist/
 npm --prefix web run test:e2e       # Playwright browser & CSP/security suite
 ```
+
+### Node server (`server/`)
+
+The TypeScript server that will replace the Go one ([ADR 0024](docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md)). The Go build stays the released kman until then.
+
+```sh
+npm --prefix server ci
+npm --prefix server run build       # the single-file executable, server/build/kman
+npm --prefix server run typecheck
+npm --prefix server run lint
+npm --prefix server test            # builds, then runs the unit tests, the import rule and the executable's tests
+```
+
+To compare the executable with the Go build, make both from the same commit:
+
+```sh
+go build -trimpath -o /tmp/kman-go ./cmd/kman
+KMAN_GO_BIN=/tmp/kman-go npm --prefix server test
+```
+
+- A module is a folder in `server/src/`, named like its package in `internal/`. Commands are in `server/src/cmd/`. A test sits beside the code it tests.
+- `server/gates/` holds the import rule. Its test also runs on a planted tree that breaks the rule on purpose.
+- Files run as they are under Node, so imports end in `.ts` and only erasable TypeScript syntax is used.
 
 ### Go tests, gates, and e2e
 
