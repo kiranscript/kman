@@ -84,6 +84,8 @@ async function startAlertReceiver(): Promise<{
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
+        // kman may still hold a connection open, and close waits for it.
+        server.closeAllConnections();
       }),
   };
 }
@@ -145,6 +147,8 @@ async function startMockProvider(): Promise<{
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((err) => (err ? reject(err) : resolve()));
+        // kman may still hold a connection open, and close waits for it.
+        server.closeAllConnections();
       }),
   };
 }

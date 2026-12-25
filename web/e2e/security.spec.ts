@@ -136,7 +136,11 @@ async function startMockUpstream(): Promise<{
   return {
     port: addr.port,
     close: () =>
-      new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+      new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+        // kman may still hold a connection open, and close waits for it.
+        server.closeAllConnections();
+      }),
   };
 }
 
@@ -153,7 +157,11 @@ async function startStaticHTMLServer(html: string): Promise<{
   return {
     port: addr.port,
     close: () =>
-      new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+      new Promise<void>((resolve, reject) => {
+        server.close((err) => (err ? reject(err) : resolve()));
+        // kman may still hold a connection open, and close waits for it.
+        server.closeAllConnections();
+      }),
   };
 }
 
@@ -304,7 +312,9 @@ test("XSS defense-in-depth and strict zero-violation CSP across all dashboard ro
     });
     expect(patchRes.status).toBe(200);
 
-    const db = new DatabaseSync(path.join(kman.dataDir, "kman.db"));
+    // kman is still running: wait for its writes, as its own connections do, or
+    // an overlapping one fails this with "database is locked".
+    const db = new DatabaseSync(path.join(kman.dataDir, "kman.db"), { timeout: 5000 });
     try {
       db.prepare("UPDATE upstreams SET name = ? WHERE id = ?").run(XSS_SCRIPT, upRes.data.id);
       db.prepare("UPDATE credentials SET name = ? WHERE id = ?").run(XSS_IMG, credId);
