@@ -1,16 +1,17 @@
-// The systemd unit the packages ship.
+// The systemd unit the packages ship, and the one they will ship with the Node build.
 import assert from "node:assert/strict";
 import { read } from "./repo.ts";
 
 export const unitFile = "packaging/kman.service";
+export const nodeUnitFile = "packaging/node/kman.service";
 
 // Section, then key, then its values in file order.
 export type Unit = Record<string, Record<string, string[]>>;
 
-export function readUnit(): Unit {
+export function readUnit(file = unitFile): Unit {
   const unit: Unit = {};
   let section: Record<string, string[]> | undefined;
-  for (const [i, raw] of read(unitFile).split("\n").entries()) {
+  for (const [i, raw] of read(file).split("\n").entries()) {
     const line = raw.trim();
     if (line === "" || line.startsWith("#") || line.startsWith(";")) continue;
     if (line.startsWith("[") && line.endsWith("]")) {
@@ -18,7 +19,7 @@ export function readUnit(): Unit {
       continue;
     }
     const at = line.indexOf("=");
-    assert.ok(at > 0 && section, `${unitFile}:${i + 1}: ${line} is not a key=value in a section`);
+    assert.ok(at > 0 && section, `${file}:${i + 1}: ${line} is not a key=value in a section`);
     (section[line.slice(0, at)] ??= []).push(line.slice(at + 1));
   }
   return unit;
