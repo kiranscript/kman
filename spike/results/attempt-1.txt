@@ -1,0 +1,43 @@
+machine:  13th Gen Intel(R) Core(TM) i5-13420H, 12 threads, 5925 MB, 6.6.87.2-microsoft-standard-WSL2
+node v26.13.1, go1.27.5, commit fb45d09, load before: 2.37 1.72 1.33
+# fast mode, 256 streams, idle, 10 s a run, 2026-12-25T11:52:10.988Z
+  direct chunk p50    0.25 p99    0.70 p99.9    1.32 max    3.83 (127961) | first p50    0.82 p99    1.45 (1280)
+round 1 (go then fast)
+  go     chunk p50    0.54 p99    1.32 p99.9    2.22 max    4.84 (127890) | first p50    1.65 p99    3.26 (1280) | cpu 15.1 s, peak 81 MB, up in 78 ms
+  fast   chunk p50    0.57 p99    4.69 p99.9    7.98 max   10.26 (127878) | first p50    1.84 p99   10.58 (1280) | cpu 7.5 s, peak 195 MB, up in 750 ms
+round 2 (fast then go)
+  fast   chunk p50    0.62 p99    5.10 p99.9   13.45 max   15.99 (127841) | first p50    2.04 p99    9.16 (1280) | cpu 8.1 s, peak 196 MB, up in 747 ms
+  go     chunk p50    0.62 p99    2.19 p99.9    9.58 max   23.78 (127835) | first p50    1.99 p99    4.98 (1280) | cpu 17.0 s, peak 82 MB, up in 80 ms
+round 3 (go then fast)
+  go     chunk p50    0.54 p99    1.36 p99.9    3.28 max    7.88 (127880) | first p50    1.70 p99    3.24 (1280) | cpu 15.5 s, peak 82 MB, up in 94 ms
+  fast   chunk p50    0.66 p99    5.93 p99.9   20.70 max   31.13 (127828) | first p50    2.22 p99   11.69 (1280) | cpu 8.7 s, peak 195 MB, up in 750 ms
+round 4 (fast then go)
+  fast   chunk p50    0.56 p99    3.89 p99.9   16.20 max   20.11 (127871) | first p50    1.85 p99    5.89 (1280) | cpu 7.8 s, peak 197 MB, up in 754 ms
+  go     chunk p50    0.54 p99    1.36 p99.9    3.06 max    8.64 (127885) | first p50    1.67 p99    3.12 (1280) | cpu 15.5 s, peak 81 MB, up in 79 ms
+round 5 (go then fast)
+  go     chunk p50    0.54 p99    1.37 p99.9    2.66 max    6.50 (127885) | first p50    1.66 p99    3.17 (1280) | cpu 15.2 s, peak 83 MB, up in 76 ms
+  fast   chunk p50    0.57 p99    3.09 p99.9    9.32 max   13.39 (127879) | first p50    1.83 p99    6.26 (1280) | cpu 7.5 s, peak 191 MB, up in 754 ms
+chunk p99, fast - go: median    2.91 ms, worst    4.56 ms  [3.38, 2.91, 4.56, 2.52, 1.72]
+first p99, fast - go: median    4.19 ms, worst    8.45 ms  [7.32, 4.19, 8.45, 2.77, 3.10]
+machine:  13th Gen Intel(R) Core(TM) i5-13420H, 12 threads, 5925 MB, 6.6.87.2-microsoft-standard-WSL2
+node v26.13.1, go1.27.5, build 83d5186260d9, load before: 1.63 1.76 1.42
+# fast mode, 256 streams, busy, 10 s a run, 2026-12-25T11:55:13.327Z
+  direct chunk p50    0.25 p99    0.68 p99.9    1.02 max    2.00 (127952) | first p50    0.80 p99    1.53 (1279), 0 backups, 0 reads
+round 1 (go then fast)
+  go     chunk p50    0.75 p99    7.26 p99.9   10.26 max   14.17 (127733) | first p50    2.58 p99   14.27 (1277) | cpu 31.9 s, peak 98 MB, up in 81 ms, 7 backups, 10 reads
+  fast   chunk p50    0.75 p99   13.17 p99.9   27.44 max   36.01 (127737) | first p50    2.49 p99   29.34 (1277) | cpu 26.2 s, peak 229 MB, up in 755 ms, 9 backups, 41 reads
+round 2 (fast then go)
+  fast   chunk p50    0.84 p99   22.77 p99.9   44.45 max   58.96 (127652) | first p50    2.96 p99   47.22 (1278) | cpu 26.3 s, peak 224 MB, up in 752 ms, 9 backups, 39 reads
+  go     chunk p50    0.80 p99    6.58 p99.9    9.95 max   20.38 (127730) | first p50    2.61 p99   13.48 (1277) | cpu 32.3 s, peak 102 MB, up in 96 ms, 6 backups, 10 reads
+round 3 (go then fast)
+  go     chunk p50    0.89 p99    7.15 p99.9   10.60 max   18.28 (127673) | first p50    3.09 p99   16.24 (1278) | cpu 33.0 s, peak 98 MB, up in 84 ms, 8 backups, 10 reads
+  fast   chunk p50    0.81 p99   15.89 p99.9   25.89 max   29.63 (127731) | first p50    2.70 p99   27.16 (1277) | cpu 25.9 s, peak 221 MB, up in 754 ms, 8 backups, 40 reads
+round 4 (fast then go)
+  fast   chunk p50    0.77 p99   12.72 p99.9   25.27 max   28.17 (127775) | first p50    2.54 p99   23.92 (1280) | cpu 26.4 s, peak 219 MB, up in 754 ms, 9 backups, 40 reads
+  go     chunk p50    0.80 p99    7.34 p99.9   10.42 max   18.39 (127713) | first p50    2.65 p99   15.35 (1278) | cpu 32.4 s, peak 98 MB, up in 82 ms, 6 backups, 11 reads
+round 5 (go then fast)
+  go     chunk p50    0.84 p99    7.95 p99.9   10.62 max   16.73 (127699) | first p50    2.81 p99   15.84 (1275) | cpu 32.4 s, peak 97 MB, up in 96 ms, 7 backups, 10 reads
+  fast   chunk p50    0.77 p99   10.42 p99.9   26.88 max   32.43 (127728) | first p50    2.76 p99   20.24 (1279) | cpu 26.1 s, peak 230 MB, up in 763 ms, 9 backups, 39 reads
+chunk p99, fast - go: median    5.91 ms, worst   16.18 ms  [5.91, 16.18, 8.74, 5.38, 2.47]
+first p99, fast - go: median   10.91 ms, worst   33.73 ms  [15.07, 33.73, 10.91, 8.57, 4.40]
+(stopped here: the busy condition failed, and the build changed after it)

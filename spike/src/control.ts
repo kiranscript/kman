@@ -4,17 +4,20 @@ import { DatabaseSync } from "node:sqlite";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import type { Key, ToControl, ToGateway, Event } from "./types.ts";
 import type { Increment } from "./meter.ts";
 
 const port = parentPort!;
-if (workerData.backup) {
-  // A backup has a thread and a connection of its own, or a revoke would wait for it.
+// Database work gives way to the gateway thread when both want the CPU. Linux has a priority for each thread.
+if (process.platform === "linux") os.setPriority(Number(fs.readlinkSync("/proc/thread-self").split("/").pop()), 10);
+if (workerData.backups) {
+  // Backups have a thread and a connection of their own, or a revoke would wait for one. The thread is made
+  // once: starting one means a new V8 in this process, which every other thread feels.
   const db = new DatabaseSync(workerData.db, { readOnly: true });
   db.exec("PRAGMA busy_timeout=5000");
-  db.prepare("VACUUM INTO ?").run(workerData.backup);
-  db.close(); port.postMessage("done");
+  port.on("message", (to: string) => { let error = ""; try { db.prepare("VACUUM INTO ?").run(to); } catch (e) { error = (e as Error).message; } port.postMessage(error); });
 } else run();
 
 function run() {
@@ -102,7 +105,7 @@ function run() {
       events: all("SELECT e.*, k.name FROM events e LEFT JOIN virtual_keys k ON k.key_id = e.key_id ORDER BY e.id DESC LIMIT 200"),
     };
   };
-  let backups = 0;
+  let backups = 0, backupWorker: Worker | undefined; // one backup at a time: the harness asks for no more
   const server = http.createServer(async (req, res) => {
     const json = (status: number, v: unknown) => { const b = JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)); res.writeHead(status, { "Content-Type": "application/json" }); res.end(b); };
     try {
@@ -123,8 +126,8 @@ function run() {
       if (what === "spend") return json(200, all("SELECT COALESCE(SUM(cost_micro), 0) cost, COALESCE(SUM(requests), 0) requests, COALESCE(SUM(estimated_micro), 0) estimated FROM spend_daily WHERE key_id = ?", id)[0]);
       if (what === "backup") {
         const to = path.join(o.dataDir, `backup-${process.pid}-${backups++}.db`);
-        const w = new Worker(workerData.self, { eval: true, workerData: { backup: to, db: file } });
-        await new Promise<void>((ok, bad) => { w.once("message", () => ok()); w.once("error", bad); });
+        const error = await new Promise<string>((ok) => { backupWorker ??= new Worker(workerData.self, { eval: true, workerData: { backups: true, db: file } }); backupWorker.once("message", ok); backupWorker.postMessage(to); });
+        if (error) throw new Error(error);
         const size = fs.statSync(to).size; fs.unlinkSync(to);
         return json(200, { size });
       }

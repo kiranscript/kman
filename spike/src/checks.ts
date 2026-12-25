@@ -42,6 +42,8 @@ export function probe(dirs: string[]) {
   const lib = ["/lib/x86_64-linux-gnu/libm.so.6", "/lib/aarch64-linux-gnu/libm.so.6", "/lib64/libm.so.6"].find((f) => fs.existsSync(f))!;
   const loader = ["/lib64/ld-linux-x86-64.so.2", "/lib/ld-linux-aarch64.so.1"].find((f) => fs.existsSync(f))!;
   const result = (r: ReturnType<typeof spawnSync>) => (r.error ? "blocked " + (r.error as NodeJS.ErrnoException).code : r.status === 0 ? "RAN" : "blocked, exit " + (r.signal ?? r.status));
+  // The mounts an attacker would look for: any that can be written to, or run from.
+  for (const l of fs.readFileSync("/proc/self/mountinfo", "utf8").split("\n")) { const p = l.split(" "); if (p[5] && (p[5].startsWith("rw") || !p[5].includes("noexec"))) console.log(`mount ${p[4]} ${p[5]}`); }
   for (const dir of all) {
     const put = (from: string, name: string) => { const to = path.join(dir, name + process.pid); fs.writeFileSync(to, fs.readFileSync(from), { mode: 0o755 }); return to; };
     let p: string, l: string;
