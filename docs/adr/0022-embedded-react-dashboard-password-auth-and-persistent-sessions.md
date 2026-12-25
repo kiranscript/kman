@@ -1,5 +1,7 @@
 # Embedded React dashboard with browser-native password auth, persistent sessions, and step-up elevation
 
+> **Amended by [ADR 0024](0024-the-server-moves-to-typescript-on-nodejs.md).** The dashboard is carried inside the Node executable, not a Go binary, and takes its API types from the server's own definitions. Everything else here stays.
+
 Supersedes [ADR 0016](0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md) (and replaces the restricted dashboard scope amended in [ADR 0018](0018-the-dashboard-manages-alert-channels.md)) (#247).
 
 ADR 0016 relied on server-rendered `templ` + vendored `htmx`, terminal-minted 60-second login links (with a pasted admin-token fallback), RAM-only sessions wiped on every restart, and a restricted command allowlist. That design forced operators back to a terminal after every server restart or upgrade, mixed long-lived admin tokens into browser sign-in, and locked settings, pricing overrides, upstream edits, GeoIP downloads, backups, restore, rekey, and admin-token management out of the dashboard.

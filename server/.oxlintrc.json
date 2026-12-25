@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "import", "promise"],
+  "categories": { "correctness": "error" },
+  "ignorePatterns": ["build", "gates/testdata"],
+  "rules": {
+    "eqeqeq": "error",
+    "no-var": "error",
+    "prefer-const": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": ["error", { "allowForKnownSafeCalls": [{ "from": "package", "package": "node:test", "name": ["test", "describe", "it", "suite"] }] }],
+    "typescript/no-misused-promises": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    "typescript/prefer-promise-reject-errors": "error",
+    "typescript/switch-exhaustiveness-check": ["error", { "considerDefaultExhaustiveForUnions": true }],
+    // The packaged unit's system-call filter kills a process that copies a file this way.
+    "no-restricted-properties": [
+      "error",
+      { "object": "fs", "property": "copyFile" },
+      { "object": "fs", "property": "copyFileSync" },
+      { "object": "fs", "property": "cp" },
+      { "object": "fs", "property": "cpSync" }
+    ]
+  }
+}
