@@ -43,6 +43,21 @@ go test -count=1 ./gates                              # Architectural gates only
 go test -count=1 -v -run '^TestCanaryDeadlineGate$' ./e2e  # 5s alert-deadline load test
 ```
 
+### End-to-end tests in TypeScript (`e2e/ts/`)
+
+The end-to-end suite is moving from Go to TypeScript (#297). It drives any kman executable from outside, and needs Node 26. [`COVERAGE.md`](e2e/ts/COVERAGE.md) lists what has moved.
+
+```sh
+npm --prefix e2e/ts ci --ignore-scripts
+go build -trimpath -o /tmp/kman ./cmd/kman
+KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test                    # every group
+KMAN_E2E_BIN=/tmp/kman npm --prefix e2e/ts test -- spend gateway   # spend.test.ts and gateway.test.ts
+npm --prefix e2e/ts run typecheck
+npm --prefix e2e/ts run lint
+```
+
+The `sdk` group skips until `e2e/testdata/sdk/install.sh` has run. For the Node build, `npm test -- --node` runs only what `e2e/ts/node-groups.json` switches on: `"all"` of a group, or a list of its tests' names, such as `{"serve": "all", "gateway": ["a stream passes through"]}`.
+
 ## Linting and generated docs
 
 These match CI's `lint` and `cross-compile` jobs ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). On pull requests, CI also runs `bench` (`benchstat` + `go -C tools run ./benchgate`) and `price-flags` (`internal/pricing/pricegen check`):
