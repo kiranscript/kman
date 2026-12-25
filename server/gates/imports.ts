@@ -2,12 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
+import { isTest, root, sourceFiles } from "./files.ts";
 
 // The modules over admin that nothing may import.
 const transports = ["adminapi", "dashboard"];
-
-// The composition root wires the modules together, so it may import any of them and none may import it.
-const root = ["main.ts", "cmd", "run"];
 
 // The closed import list of the modules ADR 0006 constrains, besides token, which every module may import.
 const allowed: Record<string, string[] | undefined> = {
@@ -24,11 +22,10 @@ const modules = [...transports, "admin", "alerts", "detect", "events", "gateway"
 // production code counts: a test may reach further.
 export function checkImports(src: string): string[] {
   const violations: string[] = [];
-  for (const entry of fs.readdirSync(src, { recursive: true, withFileTypes: true })) {
-    const file = path.join(entry.parentPath, entry.name);
-    const from = owner(src, file);
-    if (!entry.isFile() || root.includes(from) || !/\.[cm]?[jt]sx?$/.test(file) || file.endsWith(".test.ts")) continue;
-    const report = (problem: string) => violations.push(`${path.relative(src, file).replaceAll(path.sep, "/")}: ${problem}`);
+  for (const source of sourceFiles(src)) {
+    const { path: file, module: from } = source;
+    if (root.includes(from) || isTest(source)) continue;
+    const report = (problem: string) => violations.push(`${source.name}: ${problem}`);
     if (!modules.includes(from)) report("is in no module of ADR 0006");
     if (!file.endsWith(".ts")) report("is not TypeScript, so nothing checks it");
     for (const { fileName } of ts.preProcessFile(fs.readFileSync(file, "utf8"), true, true).importedFiles) {

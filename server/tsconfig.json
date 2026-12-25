@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["src", "gates/*.ts", "scripts"]
+  "include": ["src", "gates/*.ts", "scripts", "testing"]
 }

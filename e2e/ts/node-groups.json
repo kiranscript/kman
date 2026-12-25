@@ -1,1 +1,18 @@
-{ "keygen": "all", "version": "all" }
+{
+  "health": "all",
+  "init": [
+    "the commands that moved to the dashboard are refused as unknown",
+    "kman serve sets itself up with a key file, and makes no key of its own",
+    "kman serve sets itself up with a key in the environment, and makes no key of its own",
+    "kman serve sets itself up with a systemd credential, and makes no key of its own",
+    "a data directory that holds the master key is refused at setup",
+    "another master key than the install's is refused"
+  ],
+  "keygen": "all",
+  "refuse": "all",
+  "rekey": [
+    "kman will not start while another process holds the database"
+  ],
+  "serve": "all",
+  "version": "all"
+}

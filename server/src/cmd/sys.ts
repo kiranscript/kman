@@ -7,10 +7,13 @@ export type Output = {
   write(data: string | Uint8Array): void;
 };
 
+export type Env = Record<string, string | undefined>;
+
 export type Sys = {
   stdout: Output;
   stderr: Output;
-  env: Record<string, string | undefined>;
+  env: Env;
+  now: () => number; // Unix milliseconds
 };
 
 export function fileOutput(fd: number, name: string): Output {

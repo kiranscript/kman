@@ -44,16 +44,34 @@ async function bundle(entry, name) {
 // Code that runs in a worker thread is a bundle of its own, carried as an asset: list src/run/<name>.ts here, and start
 // it with new Worker(getAsset("<name>.js", "utf8"), { eval: true }).
 /** @type {string[]} */
-const workers = [];
+const workers = ["control-thread"];
 const assets = {};
 for (const name of workers) assets[`${name}.js`] = await bundle(`src/run/${name}.ts`, `${name}.cjs`);
+
+// What turns off core dumps and ptrace in safe mode, where node:ffi can't run. It sits beside the executable. Its C API is
+// Node's stable one, whose headers come with Node.
+if (process.platform !== "win32") {
+  const include = path.join(path.dirname(process.execPath), "..", "include", "node");
+  const shared = process.platform === "darwin" ? ["-bundle", "-undefined", "dynamic_lookup"] : ["-shared", "-fPIC"];
+  const args = [...shared, "-O2", "-Wall", "-Wextra", "-Werror", "-I", include, "-o", "build/kman-harden.node", "src/vault/harden.c"];
+  execFileSync(process.env.CC || "cc", args, { stdio: "inherit" });
+}
 
 const config = {
   main: await bundle("src/main.ts", "main.cjs"),
   output: out,
   assets,
   disableExperimentalSEAWarning: true,
-  execArgv: ["--disable-sigusr1", "--disable-warning=ExperimentalWarning"],
+  execArgv: [
+    "--disable-sigusr1",
+    // OPENSSL_CONF can name a library to load.
+    `--openssl-config=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+    // Nothing kman runs is new to it. Safe mode warns, as a plain Warning, that it can't use the code cache.
+    "--disable-warning=ExperimentalWarning",
+    "--disable-warning=Warning",
+  ],
+  // Otherwise NODE_COMPILE_CACHE can name a folder of compiled code to run instead of kman's.
+  useCodeCache: true,
   // NODE_OPTIONS must load nothing into kman. Safe mode is asked for on the command line: --node-options=--jitless.
   execArgvExtension: "cli",
 };

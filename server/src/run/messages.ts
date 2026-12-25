@@ -1,0 +1,23 @@
+// Everything the two threads say to each other. They share no memory, so this list is their whole interface.
+import type { Config } from "../cmd/config.ts";
+import type { Change } from "../registry/registry.ts";
+import type { DashboardPlan } from "./dashboard-plan.ts";
+
+// What the control thread is started with.
+export type Start = { config: Config; dashboard: DashboardPlan };
+
+export type ToGateway =
+  // A committed change, with the secret of each credential in it. The bytes are moved, not copied: the gateway thread
+  // then holds the only ones. It answers "applied" with the same id once the next request will see the change, and only
+  // then does the control thread answer whoever made it.
+  | { type: "change"; id: number; change: Change; secrets: [credentialId: string, secret: Uint8Array<ArrayBuffer>][] }
+  | { type: "listening" } // the admin side is up
+  | { type: "failed"; error: string } // it could not start: it has closed everything, and ends
+  | { type: "listener failed"; error: string } // one that was up
+  | { type: "probed"; error: string }; // the answer to "probe"; an empty error is a store that takes writes
+
+export type ToControl =
+  | { type: "applied"; id: number }
+  | { type: "listen" } // the proxy is up, so the admin side may open
+  | { type: "probe" } // take the store's write lock and let it go
+  | { type: "stop"; graceMs: number }; // finish the requests in flight, close the store, and end

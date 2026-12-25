@@ -1,0 +1,123 @@
+// The control thread: the database, the vault and the admin side. The gateway thread starts it and tells it when to end.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { parentPort, workerData } from "node:worker_threads";
+import { load, type Secrets } from "../admin/load.ts";
+import { isLoopbackHost, splitHostPort } from "../cmd/hostport.ts";
+import { keySource } from "../cmd/keysource.ts";
+import { fileOutput } from "../cmd/sys.ts";
+import type { Change } from "../registry/registry.ts";
+import { currentDataKey } from "../store/datakeys.ts";
+import { Store } from "../store/store.ts";
+import { textLogger } from "../token/log.ts";
+import { errorText } from "../token/text.ts";
+import { Vault } from "../vault/vault.ts";
+import { Listener, openOnLoopbackPair, type ListenerOptions } from "./listeners.ts";
+import type { Start, ToControl, ToGateway } from "./messages.ts";
+import { notYet } from "./not-yet.ts";
+
+const bodyTimeoutMs = 30_000; // of the admin side: a request there is a form or a small JSON document
+const niceness = 10; // so that the gateway thread runs first when the processor is busy
+
+const { config, dashboard } = workerData as Start;
+const gateway = parentPort!;
+const send = (message: ToGateway, moved: ArrayBuffer[] = []) => gateway.postMessage(message, moved);
+const stderr = fileOutput(2, "/dev/stderr");
+const log = textLogger((line) => stderr.write(line), Date.now);
+
+const closers: (() => void)[] = []; // of the store and the vault, last first
+const listeners: Listener[] = [];
+const told = Promise.withResolvers<void>(); // to listen
+const waiting = new Map<number, () => void>();
+let changes = 0;
+
+gateway.on("message", (message: ToControl) => {
+  switch (message.type) {
+    case "applied":
+      waiting.get(message.id)?.();
+      waiting.delete(message.id);
+      return;
+    case "listen":
+      return told.resolve();
+    case "probe":
+      return probe();
+    case "stop":
+      void stop(message.graceMs);
+  }
+});
+
+let store: Store;
+
+start().catch(async (err: unknown) => {
+  await Promise.all(listeners.map((listener) => listener.close(0)));
+  close();
+  send({ type: "failed", error: errorText(err) });
+  gateway.close(); // the thread's last hold on life
+});
+
+async function start(): Promise<void> {
+  if (process.platform === "linux") os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness); // only this thread, there
+  store = Store.open(config.data_dir, Date.now(), log);
+  closers.unshift(() => store.close());
+  const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
+  closers.unshift(() => vault.close());
+  const { change, secrets } = load(store, vault);
+  await publish(change, secrets);
+  await told.promise;
+  await listen();
+  send({ type: "listening" });
+}
+
+// Puts a committed change into effect. Whoever made the change is answered after this returns, so that the next request
+// already sees it.
+function publish(change: Change, secrets: Secrets): Promise<void> {
+  const id = ++changes;
+  const applied = new Promise<void>((resolve) => waiting.set(id, resolve));
+  send(
+    { type: "change", id, change, secrets },
+    secrets.map(([, secret]) => secret.buffer),
+  );
+  return applied;
+}
+
+async function listen(): Promise<void> {
+  const common = { bodyTimeoutMs, log, failed: (err: Error) => send({ type: "listener failed", error: err.message }) };
+  const admin: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: notYet("the admin listener") };
+  if (dashboard.shared) listeners.push(...(await openOnLoopbackPair(admin)));
+  else {
+    listeners.push(await Listener.open(admin));
+    if (dashboard.address !== "") {
+      listeners.push(...(await openOnLoopbackPair({ ...common, name: "dashboard", address: dashboard.address, tls: dashboard.tls, handler: notYet("the dashboard listener") })));
+    }
+  }
+  if (config.metrics_listen === "") return;
+  listeners.push(await Listener.open({ ...common, name: "metrics", address: config.metrics_listen, tls: { cert_file: "", key_file: "" }, handler: notYet("the metrics listener") }));
+  if (!isLoopbackHost(splitHostPort(config.metrics_listen)[0])) {
+    log.warn("metrics_listen is not a loopback address, and it serves metrics with no authentication", { addr: config.metrics_listen });
+  }
+}
+
+function probe(): void {
+  let error = "";
+  try {
+    store.do(() => {});
+  } catch (err) {
+    error = errorText(err);
+  }
+  send({ type: "probed", error });
+}
+
+async function stop(graceMs: number): Promise<void> {
+  await Promise.all(
+    listeners.map(async (listener) => {
+      if (!(await listener.close(graceMs))) log.error("shutdown", { listener: listener.name, err: "context deadline exceeded" });
+    }),
+  );
+  close();
+  gateway.close();
+}
+
+function close(): void {
+  for (const closer of closers.splice(0)) closer();
+}

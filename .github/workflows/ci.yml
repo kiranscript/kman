@@ -618,7 +618,20 @@ jobs:
         run: |
           go build -trimpath -o "$RUNNER_TEMP/kman-go$(go env GOEXE)" ./cmd/kman
           echo "KMAN_GO_BIN=$RUNNER_TEMP/kman-go$(go env GOEXE)" >> "$GITHUB_ENV"
-      - name: Build the executable, and run the unit tests, the import rule and the executable's tests
+      # What the Node build upgrades, the last Go release must still open.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: v0.4.0
+          path: last-release
+          persist-credentials: false
+      - name: Build the last Go release
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go -C last-release build -trimpath -o "$RUNNER_TEMP/kman-last$(go env GOEXE)" ./cmd/kman
+          echo "KMAN_LAST_RELEASE_BIN=$RUNNER_TEMP/kman-last$(go env GOEXE)" >> "$GITHUB_ENV"
+          rm -rf last-release # it would make both builds say that the checkout was modified
+      - name: Build the executable, and run the unit tests, the gates and the executable's tests
         run: npm --prefix server test
       - name: End-to-end tests that node-groups.json switches on
         run: KMAN_E2E_BIN="server/build/kman$(go env GOEXE)" npm --prefix e2e/ts test -- --node
