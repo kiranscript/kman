@@ -1,0 +1,118 @@
+machine:  13th Gen Intel(R) Core(TM) i5-13420H, 12 threads, 5925 MB, 6.6.87.2-microsoft-standard-WSL2
+node v26.13.1, go1.27.5, build b912203b698f, load before: 0.31 0.33 0.95
+# fast mode, 256 streams, idle, 10 s a run, 2026-12-25T12:15:03.172Z
+  direct chunk p50    0.24 p99    0.70 p99.9    1.44 max    4.52 (127951) | first p50    0.79 p99    1.93 (1280)
+round 1 (go then fast)
+  go     chunk p50    0.60 p99    2.05 p99.9    3.83 max    8.25 (127839) | first p50    2.08 p99    5.54 (1276) | cpu 16.4 s, peak 89 MB, up in 133 ms
+  fast   chunk p50    0.56 p99    2.21 p99.9    5.11 max    7.21 (127876) | first p50    1.84 p99    4.79 (1279) | cpu 7.4 s, peak 196 MB, up in 752 ms
+round 2 (fast then go)
+  fast   chunk p50    0.55 p99    2.56 p99.9   10.33 max   22.56 (127890) | first p50    1.81 p99    4.96 (1280) | cpu 7.5 s, peak 195 MB, up in 746 ms
+  go     chunk p50    0.54 p99    1.58 p99.9    3.44 max    6.59 (127878) | first p50    1.74 p99    4.24 (1280) | cpu 15.4 s, peak 82 MB, up in 83 ms
+round 3 (go then fast)
+  go     chunk p50    0.56 p99    1.86 p99.9    5.22 max   11.16 (127879) | first p50    1.77 p99    5.01 (1280) | cpu 15.9 s, peak 81 MB, up in 77 ms
+  fast   chunk p50    0.58 p99    4.55 p99.9   19.83 max   23.76 (127853) | first p50    1.88 p99   10.12 (1279) | cpu 7.8 s, peak 198 MB, up in 748 ms
+round 4 (fast then go)
+  fast   chunk p50    0.57 p99    2.27 p99.9    8.96 max   12.55 (127893) | first p50    1.84 p99    4.91 (1280) | cpu 7.5 s, peak 194 MB, up in 748 ms
+  go     chunk p50    0.60 p99    2.08 p99.9    6.03 max   19.93 (127860) | first p50    1.88 p99    4.82 (1280) | cpu 16.9 s, peak 88 MB, up in 77 ms
+round 5 (go then fast)
+  go     chunk p50    0.54 p99    1.45 p99.9    3.19 max    6.93 (127902) | first p50    1.71 p99    3.94 (1280) | cpu 15.7 s, peak 81 MB, up in 77 ms
+  fast   chunk p50    0.57 p99    2.35 p99.9    5.66 max    7.51 (127881) | first p50    1.82 p99    5.03 (1280) | cpu 7.6 s, peak 193 MB, up in 746 ms
+chunk p99, fast - go: median    0.90 ms, worst    2.69 ms  [0.15, 0.98, 2.69, 0.19, 0.90]
+first p99, fast - go: median    0.73 ms, worst    5.12 ms  [-0.75, 0.73, 5.12, 0.09, 1.09]
+# fast mode, 256 streams, busy, 10 s a run, 2026-12-25T12:17:44.662Z
+  direct chunk p50    0.25 p99    0.67 p99.9    1.30 max    5.11 (127951) | first p50    0.82 p99    1.41 (1280), 0 backups, 0 reads
+round 1 (go then fast)
+  go     chunk p50    0.85 p99    6.66 p99.9    9.74 max   14.65 (127698) | first p50    2.88 p99   14.96 (1276) | cpu 32.7 s, peak 96 MB, up in 79 ms, 6 backups, 10 reads
+  fast   chunk p50    0.81 p99    8.00 p99.9   20.62 max   24.89 (127756) | first p50    2.77 p99   16.62 (1278) | cpu 26.1 s, peak 222 MB, up in 748 ms, 8 backups, 39 reads
+round 2 (fast then go)
+  fast   chunk p50    0.81 p99   10.97 p99.9   22.45 max   39.28 (127770) | first p50    2.77 p99   20.89 (1276) | cpu 25.7 s, peak 219 MB, up in 753 ms, 9 backups, 41 reads
+  go     chunk p50    1.01 p99    9.13 p99.9   13.55 max   23.20 (127643) | first p50    3.48 p99   17.01 (1277) | cpu 33.9 s, peak 95 MB, up in 85 ms, 7 backups, 9 reads
+round 3 (go then fast)
+  go     chunk p50    0.97 p99    9.09 p99.9   13.15 max   26.78 (127650) | first p50    3.39 p99   17.15 (1275) | cpu 33.6 s, peak 97 MB, up in 84 ms, 7 backups, 10 reads
+  fast   chunk p50    0.77 p99    9.22 p99.9   23.35 max   29.90 (127776) | first p50    2.58 p99   17.85 (1277) | cpu 25.4 s, peak 222 MB, up in 753 ms, 8 backups, 40 reads
+round 4 (fast then go)
+  fast   chunk p50    1.08 p99   23.47 p99.9   44.97 max   53.63 (127453) | first p50    3.68 p99   53.84 (1273) | cpu 26.4 s, peak 224 MB, up in 747 ms, 7 backups, 37 reads
+  go     chunk p50    1.08 p99   12.23 p99.9   20.22 max   43.84 (127553) | first p50    3.87 p99   24.47 (1275) | cpu 33.4 s, peak 97 MB, up in 80 ms, 6 backups, 8 reads
+round 5 (go then fast)
+  go     chunk p50    1.08 p99   11.16 p99.9   22.13 max   35.73 (127617) | first p50    3.53 p99   17.61 (1275) | cpu 32.6 s, peak 98 MB, up in 85 ms, 5 backups, 8 reads
+  fast   chunk p50    6.65 p99   55.48 p99.9   80.83 max   95.58 (126236) | first p50   18.36 p99  113.88 (1245) | cpu 30.6 s, peak 217 MB, up in 791 ms, 10 backups, 29 reads
+chunk p99, fast - go: median    1.84 ms, worst   44.32 ms  [1.34, 1.84, 0.13, 11.24, 44.32]
+first p99, fast - go: median    3.89 ms, worst   96.27 ms  [1.66, 3.89, 0.70, 29.36, 96.27]
+# safe mode, 32 streams, idle, 20 s a run, 2026-12-25T12:20:36.464Z
+  direct chunk p50    0.32 p99    0.85 p99.9    1.49 max    2.29 (31982) | first p50    1.02 p99    1.85 (320)
+round 1 (go then safe)
+  go     chunk p50    0.39 p99    1.05 p99.9    2.03 max    3.86 (31979) | first p50    1.32 p99    2.59 (320) | cpu 2.9 s, peak 45 MB, up in 93 ms
+  safe   chunk p50    0.48 p99    1.63 p99.9    3.26 max   10.90 (31968) | first p50    1.86 p99    5.18 (320) | cpu 4.4 s, peak 95 MB, up in 115 ms
+round 2 (safe then go)
+  safe   chunk p50    0.47 p99    1.58 p99.9    3.23 max    7.90 (31969) | first p50    1.86 p99    5.04 (320) | cpu 4.5 s, peak 96 MB, up in 117 ms
+  go     chunk p50    0.44 p99    1.19 p99.9    2.22 max    6.59 (31982) | first p50    1.53 p99    2.95 (320) | cpu 3.2 s, peak 46 MB, up in 75 ms
+round 3 (go then safe)
+  go     chunk p50    0.44 p99    1.75 p99.9    5.01 max    9.66 (31974) | first p50    1.44 p99    5.55 (320) | cpu 3.3 s, peak 46 MB, up in 76 ms
+  safe   chunk p50    0.49 p99    1.74 p99.9    3.75 max    7.14 (31965) | first p50    1.84 p99    3.70 (320) | cpu 4.5 s, peak 95 MB, up in 148 ms
+round 4 (safe then go)
+  safe   chunk p50    0.49 p99    1.49 p99.9    2.74 max    9.50 (31968) | first p50    1.84 p99    3.36 (320) | cpu 4.4 s, peak 95 MB, up in 146 ms
+  go     chunk p50    0.38 p99    1.01 p99.9    2.12 max    6.13 (31978) | first p50    1.26 p99    2.49 (320) | cpu 2.8 s, peak 46 MB, up in 88 ms
+round 5 (go then safe)
+  go     chunk p50    0.37 p99    0.98 p99.9    1.95 max    3.18 (31978) | first p50    1.21 p99    2.38 (320) | cpu 2.8 s, peak 46 MB, up in 77 ms
+  safe   chunk p50    0.46 p99    1.39 p99.9    3.12 max    8.77 (31970) | first p50    1.78 p99    4.09 (320) | cpu 4.4 s, peak 95 MB, up in 114 ms
+chunk p99, safe - go: median    0.41 ms, worst    0.58 ms  [0.58, 0.38, -0.01, 0.47, 0.41]
+first p99, safe - go: median    1.71 ms, worst    2.58 ms  [2.58, 2.10, -1.85, 0.87, 1.71]
+# safe mode, 32 streams, busy, 20 s a run, 2026-12-25T12:24:55.028Z
+  direct chunk p50    0.28 p99    0.78 p99.9    1.43 max    3.70 (31987) | first p50    0.93 p99    1.80 (320), 0 backups, 0 reads
+round 1 (go then safe)
+  go     chunk p50    0.61 p99    6.13 p99.9    9.68 max   14.54 (31946) | first p50    2.05 p99   11.24 (320) | cpu 26.5 s, peak 61 MB, up in 92 ms, 18 backups, 23 reads
+  safe   chunk p50    0.63 p99    3.25 p99.9    8.61 max   11.78 (31958) | first p50    2.37 p99    8.89 (320) | cpu 32.9 s, peak 120 MB, up in 123 ms, 20 backups, 85 reads
+round 2 (safe then go)
+  safe   chunk p50    0.64 p99    3.47 p99.9    7.01 max   12.15 (31949) | first p50    2.27 p99    8.78 (320) | cpu 32.7 s, peak 120 MB, up in 121 ms, 18 backups, 83 reads
+  go     chunk p50    0.57 p99   10.00 p99.9   14.41 max   19.42 (31934) | first p50    1.96 p99   13.95 (320) | cpu 26.3 s, peak 61 MB, up in 97 ms, 20 backups, 22 reads
+round 3 (go then safe)
+  go     chunk p50    0.51 p99    6.45 p99.9    9.66 max   16.09 (31959) | first p50    1.63 p99    9.72 (320) | cpu 26.2 s, peak 61 MB, up in 110 ms, 14 backups, 26 reads
+  safe   chunk p50    0.59 p99    2.91 p99.9    5.71 max    9.83 (31953) | first p50    2.16 p99    8.21 (320) | cpu 33.5 s, peak 120 MB, up in 165 ms, 28 backups, 88 reads
+round 4 (safe then go)
+  safe   chunk p50    0.64 p99    3.03 p99.9    7.03 max   16.21 (31959) | first p50    2.26 p99    9.66 (320) | cpu 34.4 s, peak 121 MB, up in 154 ms, 28 backups, 84 reads
+  go     chunk p50    0.53 p99    6.41 p99.9   12.52 max   20.33 (31951) | first p50    1.80 p99    9.50 (320) | cpu 26.0 s, peak 60 MB, up in 79 ms, 16 backups, 23 reads
+round 5 (go then safe)
+  go     chunk p50    0.50 p99    7.49 p99.9   10.60 max   21.70 (31952) | first p50    1.61 p99   10.17 (320) | cpu 26.1 s, peak 60 MB, up in 84 ms, 13 backups, 24 reads
+  safe   chunk p50    0.64 p99    2.74 p99.9    6.61 max   12.33 (31958) | first p50    2.28 p99    5.38 (320) | cpu 34.1 s, peak 119 MB, up in 117 ms, 25 backups, 83 reads
+chunk p99, safe - go: median   -3.54 ms, worst   -2.88 ms  [-2.88, -6.53, -3.54, -3.38, -4.76]
+first p99, safe - go: median   -2.35 ms, worst    0.17 ms  [-2.35, -5.17, -1.51, 0.17, -4.78]
+# safe mode, 256 streams, idle, 10 s a run, 2026-12-25T12:29:23.798Z
+  direct chunk p50    0.26 p99    0.80 p99.9    1.64 max    4.03 (127937) | first p50    0.88 p99    2.14 (1280)
+round 1 (go then safe)
+  go     chunk p50    0.61 p99    2.38 p99.9    7.07 max   21.73 (127834) | first p50    1.90 p99    5.81 (1280) | cpu 16.9 s, peak 84 MB, up in 79 ms
+  safe   chunk p50   26.40 p99  145.75 p99.9  245.60 max  319.76 (120569) | first p50  118.59 p99  511.92 (1207) | cpu 13.2 s, peak 182 MB, up in 120 ms
+round 2 (safe then go)
+  safe   chunk p50   27.71 p99  224.52 p99.9  360.59 max  599.94 (118437) | first p50  139.69 p99  651.46 (1126) | cpu 13.0 s, peak 175 MB, up in 132 ms
+  go     chunk p50    0.62 p99    2.12 p99.9    5.28 max    9.19 (127863) | first p50    1.97 p99    5.90 (1280) | cpu 17.4 s, peak 81 MB, up in 83 ms
+round 3 (go then safe)
+  go     chunk p50    0.59 p99    1.88 p99.9    5.26 max   17.14 (127878) | first p50    1.90 p99    5.41 (1280) | cpu 17.2 s, peak 82 MB, up in 79 ms
+  safe   chunk p50   33.28 p99  161.72 p99.9  246.07 max  340.25 (118661) | first p50  167.06 p99  399.88 (1129) | cpu 12.8 s, peak 174 MB, up in 113 ms
+chunk p99, safe - go: median  159.84 ms, worst  222.40 ms  [143.37, 222.40, 159.84]
+first p99, safe - go: median  506.11 ms, worst  645.56 ms  [506.11, 645.56, 394.47]
+# fast mode, 256 streams, quick, 10 s a run, 2026-12-25T12:31:07.468Z
+  direct chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   14.71 p99   52.24 (149347), 14935 requests/s
+round 1 (go then fast)
+  go     chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   29.14 p99   96.44 (76483) | cpu 57.0 s, peak 126 MB, up in 82 ms, 7648 requests/s
+  fast   chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   52.57 p99   79.06 (47897) | cpu 15.0 s, peak 203 MB, up in 756 ms, 4790 requests/s
+round 2 (fast then go)
+  fast   chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   63.08 p99  195.70 (34029) | cpu 14.8 s, peak 205 MB, up in 750 ms, 3403 requests/s
+  go     chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   33.40 p99  117.41 (66170) | cpu 51.2 s, peak 128 MB, up in 89 ms, 6617 requests/s
+round 3 (go then fast)
+  go     chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   31.33 p99  105.75 (70666) | cpu 57.3 s, peak 129 MB, up in 79 ms, 7067 requests/s
+  fast   chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   57.92 p99  111.29 (42384) | cpu 15.1 s, peak 203 MB, up in 813 ms, 4238 requests/s
+chunk p99, fast - go: median     NaN ms, worst     NaN ms  [NaN, NaN, NaN]
+first p99, fast - go: median    5.54 ms, worst   78.30 ms  [-17.38, 78.30, 5.54]
+# safe mode, 256 streams, quick, 10 s a run, 2026-12-25T12:32:42.259Z
+  direct chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   15.23 p99   46.93 (147733), 14773 requests/s
+round 1 (go then safe)
+  go     chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   29.96 p99   93.38 (74829) | cpu 58.9 s, peak 131 MB, up in 83 ms, 7483 requests/s
+  safe   chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50  150.27 p99  219.11 (15891) | cpu 12.8 s, peak 164 MB, up in 114 ms, 1589 requests/s
+round 2 (safe then go)
+  safe   chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50  141.49 p99  206.18 (16912) | cpu 12.9 s, peak 165 MB, up in 118 ms, 1691 requests/s
+  go     chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   32.26 p99  103.70 (69650) | cpu 53.6 s, peak 130 MB, up in 82 ms, 6965 requests/s
+round 3 (go then safe)
+  go     chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50   32.88 p99  106.45 (67862) | cpu 53.8 s, peak 126 MB, up in 79 ms, 6786 requests/s
+  safe   chunk p50     NaN p99     NaN p99.9     NaN max     NaN (0) | first p50  136.77 p99  228.15 (17093) | cpu 12.9 s, peak 165 MB, up in 113 ms, 1709 requests/s
+chunk p99, safe - go: median     NaN ms, worst     NaN ms  [NaN, NaN, NaN]
+first p99, safe - go: median  121.69 ms, worst  125.73 ms  [125.73, 102.47, 121.69]
+finished

@@ -68,3 +68,15 @@ against direct (published targets: p50 under 1 ms, p99 under 5 ms at 256 concurr
 - **No outside programs**: from inside the unit, a program and a library are written to every
   writable folder, then run and loaded.
 - **Injection**: `NODE_OPTIONS` with a preload, and `SIGUSR1`, against the built executable.
+
+## Added after attempt 2, before the runs it describes
+
+Attempt 1 (results/attempt-1.txt) passed fast idle and failed fast busy. The build then changed:
+database threads run at a lower priority, and backups keep one thread. Attempt 2 ran every condition
+on the new build (results/attempt-2.txt). All four medians are within the limit, but in fast busy two
+rounds of five were far over it.
+
+So fast busy gets 10 more rounds on the same build, with nothing else running. They are judged
+together with attempt 2's five: the median over all 15 rounds must be at most 5 ms for both numbers.
+The number of rounds over the limit is reported beside it. No round is left out, and there are no
+more runs after this one.
