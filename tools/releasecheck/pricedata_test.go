@@ -36,7 +36,7 @@ func TestThePriceDataJobOpensAPullRequestEveryWeek(t *testing.T) {
 	}
 	for _, want := range []string{
 		"scripts/update-price-data.sh",
-		"pricegen check --base",
+		"node tools/ts/pricegen/main.ts check --base",
 		"gh pr create",
 		"git diff --quiet -- internal/pricing/table.json",
 	} {
@@ -63,7 +63,7 @@ func TestCIFlagsPriceDataOnEveryPullRequest(t *testing.T) {
 	for _, s := range j.Steps {
 		all += s.Run + "\n"
 	}
-	for _, want := range []string{"pricegen check --base", "--github", "GITHUB_STEP_SUMMARY", "BASE_SHA"} {
+	for _, want := range []string{"pricegen check --base", "node tools/ts/pricegen/main.ts check --base", "--github", "GITHUB_STEP_SUMMARY", "BASE_SHA"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("the job's steps lack %q:\n%s", want, all)
 		}
@@ -82,7 +82,7 @@ func TestTheRepoSettingsLetTheWeeklyJobOpenAPullRequest(t *testing.T) {
 
 func TestOnlyTheUpdateScriptDownloadsPriceData(t *testing.T) {
 	script := string(read(t, "scripts/update-price-data.sh"))
-	for _, want := range []string{"BerriAI/litellm", "pydantic/genai-prices/main/prices/new_data/v2/data.json", "models.dev/api.json", "pricegen generate"} {
+	for _, want := range []string{"BerriAI/litellm", "pydantic/genai-prices/main/prices/new_data/v2/data.json", "models.dev/api.json", "node tools/ts/pricegen/main.ts generate"} {
 		if !strings.Contains(script, want) {
 			t.Errorf("scripts/update-price-data.sh lacks %q", want)
 		}
