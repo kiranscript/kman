@@ -267,6 +267,11 @@ jobs:
         run: |
           e2e/testdata/sdk/install.sh
           echo "KMAN_E2E_SDK=required" >> "$GITHUB_ENV"
+      - name: Build dashboard assets
+        # Without them kman serves a placeholder, and the planted-secrets sweep searches no real page.
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
       - name: Build the Go kman
         env:
           CGO_ENABLED: "0"
