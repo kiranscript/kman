@@ -35,10 +35,10 @@ Each file is an object of named lists. Each item of a list is a case: its inputs
 | Int | An integer as a decimal string, such as `"9007199254740993"`, because it may pass 2^53. It fits in a signed 64-bit integer. Read it with `BigInt`. |
 | number | A JSON number, always a safe integer. |
 | Text | A string or bytes, in one of the four forms below. |
-| Refusal | `{"error": Text}`: the input is refused with this message. `"go_json_error": true` says part of the message is the wording of Go's JSON decoder. Whether to match that wording is the port's choice; that the input is refused is not. |
+| Refusal | `{"error": Text}`: the input is refused with this message. `"go_json_error": true` says part of the message is the wording of Go's JSON decoder, so a test can tell those from the messages kman wrote. |
 | time | RFC 3339, in UTC. |
 
-"`X` or null" is always spelled out: null has a meaning of its own, given in the table.
+Where a value can be null, its table says what null means.
 
 A Text is one of:
 
