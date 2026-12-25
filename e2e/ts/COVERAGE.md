@@ -172,6 +172,7 @@ Every test of the Go suite (`e2e/*_test.go`) and its counterpart here. The Go te
 - The launcher and demo tests set up and sign in as the dashboard's own page does, with an `Origin`; the Go ones sent none.
 - `version` is of the kman under test, so that must be built from the commit that is checked out.
 - No behaviour of a moved test is left out.
+- `health` has no Go counterpart: `cmd/kman/health_test.go` tests the routes and `kman healthcheck` within the process.
 - The event stream is subscribed to once its headers are in, so the `events` tests send each request once, where the Go test sends again until an event shows.
 - `secrets` sweeps more than the Go test does: both APIs' event streams, a proxied stream, the dashboard's pages, alerts, a canary and a channel, and every GET route of the published OpenAPI document. The Go test misreads the lists of keys and upstreams, and so never asks for a single one.
 - `dayone` doesn't check the mode of the backup file, which the Go test writes itself.

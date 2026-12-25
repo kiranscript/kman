@@ -53,7 +53,7 @@ for (const name of fixtures) {
     const ready = await fetch(`http://${await kman.address("proxy")}/kman/readyz`);
     assert.deepEqual([ready.status, await ready.json()], [200, { status: "ready", checks: { master_key: "ok", store: "ok", spend_flush: "ok" } }]);
     assert.equal(await kman.stop(), 0);
-    assert.match(kman.log, /msg="shutting down"\n.*msg=stopped\n$/);
+    if (process.platform !== "win32") assert.match(kman.log, /msg="shutting down"\n.*msg=stopped\n$/);
     assert.equal(fs.existsSync(path.join(home.data, "kman.db.pre-0004")), !name.startsWith("v0.4.0"));
   });
 }
@@ -276,7 +276,7 @@ test("a new install is made once, and not at all when it can't be", async (t) =>
   }
   const kman = new Serving(t, ["serve", "--config-dir", config], env);
   await kman.address("proxy");
-  assert.match(kman.log, new RegExp(`msg="auto-initialized kman install" config_dir=${config} data_dir=${data} key_source=env\n`));
+  assert.ok(kman.log.includes(`msg="auto-initialized kman install" config_dir=${config} data_dir=${data} key_source=env\n`), kman.log);
   assert.equal(await kman.stop(), 0);
   if (process.platform !== "win32") {
     for (const [file, mode] of [[config, 0o700], [data, 0o700], [path.join(config, "kman.yaml"), 0o600], [path.join(data, "kman.db"), 0o600]] as const) assert.equal(fs.statSync(file).mode & 0o777, mode, file);

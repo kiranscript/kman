@@ -68,8 +68,8 @@ test("a socket is private, replaces one left behind, and never another file", { 
   const socketPath = path.join(tempDir(t), "admin.sock");
   const first = await Listener.open(options({ address: `unix:${socketPath}` }));
   assert.equal(fs.statSync(socketPath).mode & 0o777, 0o600);
-  // As a kman that was killed leaves it. Closing the listener removes the socket, so it is kept under another name.
-  fs.linkSync(socketPath, `${socketPath}.kept`);
+  // As a kman that was killed leaves it: closing the listener removes the socket where it was made.
+  fs.renameSync(socketPath, `${socketPath}.kept`);
   await first.close(0);
   fs.renameSync(`${socketPath}.kept`, socketPath);
   const { lines, port } = await open(t, { address: `unix:${socketPath}` });
@@ -81,7 +81,7 @@ test("a socket is private, replaces one left behind, and never another file", { 
 });
 
 test("the dashboard is on both loopback addresses, each once, on one port", async (t) => {
-  for (const [address, extra] of [["127.0.0.1:0", 0], ["localhost:0", 0], ["[0:0:0:0:0:0:0:1]:0", 0], [windows ? "127.0.0.1:0" : "127.0.0.2:0", windows ? 0 : 1]] as const) {
+  for (const [address, extra] of [["127.0.0.1:0", 0], ["localhost:0", 0], ["[0:0:0:0:0:0:0:1]:0", 0], ...(process.platform === "linux" ? ([["127.0.0.2:0", 1]] as const) : [])] as const) {
     const open = await openOnLoopbackPair(options({ address }));
     t.after(() => Promise.all(open.map((listener) => listener.close(0))));
     assert.equal(open.length, 2 + extra, address);

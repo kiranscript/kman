@@ -8,7 +8,13 @@ const internal = path.join(import.meta.dirname, "..", "..", "internal");
 // A directory of the test's own, gone when it ends.
 export function tempDir(t: TestContext): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "kman-test-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.after(() => {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch (err) {
+      if (process.platform !== "win32") throw err; // it can't delete what is still open
+    }
+  });
   return dir;
 }
 

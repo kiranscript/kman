@@ -1,1 +1,1 @@
-{ "keygen": "all", "version": "all" }
+{ "health": "all", "keygen": "all", "refuse": "all", "serve": "all", "version": "all" }

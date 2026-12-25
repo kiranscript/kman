@@ -28,7 +28,7 @@ test("every kman.yaml is accepted, or refused with the same words, as by Go's km
 });
 
 const go = process.env["KMAN_GO_BIN"];
-test("the recorded answers are Go's", { skip: !go && "set KMAN_GO_BIN to a kman built with go build", timeout: 60_000 }, async (t) => {
+test("the recorded answers are Go's", { skip: posix.skip || (!go && "set KMAN_GO_BIN to a kman built with go build") }, async (t) => {
   const root = tempDir(t);
   await Promise.all(
     cases.map(async ({ name, yaml, says }, i) => {

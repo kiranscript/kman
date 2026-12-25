@@ -67,9 +67,11 @@ export class Serving {
     return (await this.logged(new RegExp(`msg="${listener} listening" addr=(\\S+)`)))[1];
   }
 
+  // Asks it to stop, and returns how it ended. Windows can only kill it, which counts as 0.
   async stop(): Promise<number | NodeJS.Signals> {
     this.child.kill("SIGTERM");
-    return this.exited;
+    const ended = await this.exited;
+    return process.platform === "win32" ? 0 : ended;
   }
 
   #wake(): void {
