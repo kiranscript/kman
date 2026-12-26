@@ -34,11 +34,14 @@ export function header(from: { headers: NodeJS.Dict<string[]> }, name: string): 
 
 const plain = new http.Agent({ keepAlive: true });
 
+/** How often a request that got no connection, for want of a free local port, is tried again. */
+const retries = 5;
+
 /**
  * Sends a request to addr, a host:port or unix:<path>, and returns the response
  * once its headers are in. The caller reads or destroys it.
  */
-export function open(addr: string, path: string, req: Request = {}): Promise<http.IncomingMessage> {
+export function open(addr: string, path: string, req: Request = {}, retry = retries): Promise<http.IncomingMessage> {
   const { promise, resolve, reject } = Promise.withResolvers<http.IncomingMessage>();
   const options: https.RequestOptions = {
     method: req.method ?? "GET",
@@ -53,14 +56,22 @@ export function open(addr: string, path: string, req: Request = {}): Promise<htt
     options.hostname = at.hostname.replace(/^\[|\]$/g, "");
     options.port = at.port;
   }
+  const isStream = !(req.body === undefined || typeof req.body === "string" || Buffer.isBuffer(req.body));
   const out = req.ca === undefined ? http.request({ ...options, agent: plain }) : https.request({ ...options, ca: req.ca, agent: false });
   out.on("response", resolve);
   // A server may answer before it has read the whole body, and stop reading. The
   // answer counts, not the write that failed after it.
-  out.on("error", (err) => reject(new Error(`${options.method} ${addr}${path}: ${err.message}`, { cause: err })));
+  out.on("error", (err: NodeJS.ErrnoException) => {
+    // Windows may pick a local port that an earlier connection to addr still holds,
+    // mostly when kman is back on the port it had. Nothing was sent, so nothing of
+    // kman's is hidden. A stream may have been read from, so it isn't sent again.
+    const noPort = err.code === "EADDRINUSE" && err.syscall === "connect";
+    if (noPort && retry > 0 && !isStream) setTimeout(() => resolve(open(addr, path, req, retry - 1)), 200);
+    else reject(new Error(`${options.method} ${addr}${path}: ${err.message}`, { cause: err }));
+  });
   out.on("timeout", () => out.destroy(new Error("timed out")));
-  if (req.body === undefined || typeof req.body === "string" || Buffer.isBuffer(req.body)) out.end(req.body);
-  else req.body.on("error", () => {}).pipe(out);
+  if (isStream) (req.body as Readable).on("error", () => {}).pipe(out);
+  else out.end(req.body);
   return promise;
 }
 
