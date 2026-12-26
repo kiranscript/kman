@@ -1,7 +1,7 @@
 // The gateway thread's hold on the control thread.
 import { getAsset } from "node:sea";
 import { Worker } from "node:worker_threads";
-import type { Start, ToControl, ToGateway } from "./messages.ts";
+import type { ServedDashboard, Start, ToControl, ToGateway } from "./messages.ts";
 
 export const startControlThread = (start: Start): Worker => new Worker(getAsset("control-thread.js", "utf8"), { eval: true, name: "control", workerData: start });
 
@@ -10,7 +10,7 @@ export type Settings = Extract<ToGateway, { type: "settings" }>;
 
 export class Control {
   readonly loaded: Promise<void>; // the first change is applied
-  readonly listening: Promise<void>;
+  readonly listening: Promise<ServedDashboard | undefined>;
   readonly listenerFailed: Promise<Error>;
   // Rejects when the thread could not start, or ended without being told to. Everything that waits for the thread must
   // race this: kman does not run with one thread.
@@ -22,7 +22,7 @@ export class Control {
 
   // apply and set put a change into effect for the next request.
   constructor(worker: Worker, apply: (change: Change) => void, set: (settings: Settings) => void) {
-    const [loaded, listening, listenerFailed, died] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<Error>(), Promise.withResolvers<never>()];
+    const [loaded, listening, listenerFailed, died] = [Promise.withResolvers<void>(), Promise.withResolvers<ServedDashboard | undefined>(), Promise.withResolvers<Error>(), Promise.withResolvers<never>()];
     this.#worker = worker;
     [this.loaded, this.listening, this.listenerFailed, this.died] = [loaded.promise, listening.promise, listenerFailed.promise, died.promise];
     this.died.catch(() => {}); // it may happen while nobody waits
@@ -36,7 +36,7 @@ export class Control {
           set(message);
           return this.#send({ type: "applied", id: message.id });
         case "listening":
-          return listening.resolve();
+          return listening.resolve(message.dashboard);
         case "failed":
           return died.reject(new Error(message.error));
         case "listener failed":

@@ -64,11 +64,7 @@ test("an unknown command is a usage error", async () => {
 });
 
 test("a command that is not ported yet says so and fails", async () => {
-  for (const args of [[], ["--no-open"], ["service", "status"], ["reset-password"], ["demo"]]) {
-    const { code, stdout, stderr } = await kman(...args);
-    assert.deepEqual({ code, stdout }, { code: 1, stdout: "" });
-    assert.match(stderr, /^kman( [a-z-]+)?: not in the Node build yet\n$/);
-  }
+  assert.deepEqual(await kman("demo"), { code: 1, stdout: "", stderr: "kman demo: not in the Node build yet\n" });
 });
 
 test("version prints the version, the commit and the build date", async () => {
@@ -111,6 +107,12 @@ test("every command line answers as the Go build does", { skip: !go && "set KMAN
     "keygen --help", "keygen --", "help", "-h", "-help", "--help", "help version", "nope", "Version", "n\u00f6\u001b\u007f\u00a0\"", "scan", "init",
     "serve -h", "serve x", "serve --nope", "serve --config-dir", "serve --config-dir=/nope", "serve --config-dir /nope x", "serve --allow-debug=2",
     "healthcheck --help", "healthcheck x", "healthcheck --url", "healthcheck --live=x", "healthcheck --config-dir /nope", "healthcheck",
+    // Only what ends before kman service asks a program: this test has the real PATH.
+    "service", "service -h", "service -help", "service --help x", "service help", "service bogus", "service install -h", "service uninstall --help", "service start -h",
+    "service stop -h", "service status -h", "service install x", "service status x", "service status --allow-debug", "service install --nope", "service start --name",
+    "service install --config-dir /nope --name ../bad", "service status --config-dir /nope --name=", "service stop --system=2", "reset-password -h", "reset-password x",
+    "reset-password --nope", "reset-password --config-dir", "reset-password --config-dir /nope", "reset-password", "demo -h", "demo x", "demo --nope", "",
+    "--nope", "--no-open x", "--no-open=2", "--no-open -h", "--allow-debug --help", "--config-dir", "-", "-- x", "--config-dir= --help",
   ];
   await Promise.all(
     lines.map(async (line) => {

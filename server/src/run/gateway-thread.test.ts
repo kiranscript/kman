@@ -5,7 +5,7 @@ import { test, type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import { fullConfig } from "../cmd/config.ts";
 import { textLogger } from "../token/log.ts";
-import { runGateway } from "./gateway-thread.ts";
+import { runGateway, type Served } from "./gateway-thread.ts";
 
 const config = fullConfig({ data_dir: "/nowhere", key_source: "env", master_key_file: "", proxy_listen: "127.0.0.1:0", admin_listen: "127.0.0.1:0", allow_plain_http: false });
 
@@ -24,7 +24,7 @@ gateway.on("message", (message) => on[message.type](message));
 const start = () => gateway.postMessage({ type: "change", id: 1, change, secrets }, secrets.map(([, s]) => s.buffer));
 `;
 
-function running(t: TestContext, code: string) {
+function running(t: TestContext, code: string, ready?: (served: Served) => Promise<void>) {
   const worker = new Worker(code, { eval: true });
   t.after(() => worker.terminate());
   const stop = new AbortController();
@@ -34,7 +34,7 @@ function running(t: TestContext, code: string) {
     log += line.replace(/^time=\S+ /, "");
     if (line.includes("kman is running")) up.resolve(/addr=(\S+)/.exec(log)![1]);
   }, () => 0);
-  const ended = runGateway(worker, { config, log: logger, now: Date.now, monotonic: () => performance.now(), warmUpMs: 0, stop: stop.signal });
+  const ended = runGateway(worker, { config, log: logger, now: Date.now, monotonic: () => performance.now(), warmUpMs: 0, ready, stop: stop.signal });
   ended.catch(() => {});
   const address = Promise.race([up.promise, ended.then(() => "")]);
   address.catch(() => {});
@@ -54,6 +54,21 @@ test("it serves until it is asked to stop, and then both threads end", async (t)
   assert.equal(await exited, 0);
   await refuses(address);
   assert.match(kman.log(), /msg="shutting down"\n$/);
+});
+
+test("whoever started kman is told where it serves, and is done with that before kman ends", async (t) => {
+  const [told, done] = [Promise.withResolvers<Served>(), Promise.withResolvers<void>()];
+  const dashboard = { url: "http://kman.localhost:1", setupURL: "" };
+  const kman = running(t, `${behaved} on.listen = () => gateway.postMessage({ type: "listening", dashboard: ${JSON.stringify(dashboard)} }); start();`, (served) => {
+    told.resolve(served);
+    return done.promise;
+  });
+  assert.deepEqual(await told.promise, { proxyURL: `http://${await kman.address}`, dashboard });
+  kman.stop();
+  const address = await kman.address;
+  assert.equal(await Promise.race([kman.ended, get(address, "/kman/readyz")]), 200, "it did not wait");
+  done.resolve();
+  await kman.ended;
 });
 
 const deaths: [how: string, code: string, says: RegExp][] = [

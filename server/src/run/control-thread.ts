@@ -9,6 +9,7 @@ import type { Admin, Effects } from "../admin/service.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
+import { addressFile } from "../cmd/paths.ts";
 import { fileOutput } from "../cmd/sys.ts";
 import { originURL, parseOrigin, type Origin } from "../dashboard/origin.ts";
 import { currentDataKey } from "../store/datakeys.ts";
@@ -18,7 +19,7 @@ import { errorText } from "../token/text.ts";
 import { Vault } from "../vault/vault.ts";
 import { adminHandler, announce, dashboardHandler, makeAdmin } from "./admin-side.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
-import type { Start, ToControl, ToGateway } from "./messages.ts";
+import type { ServedDashboard, Start, ToControl, ToGateway } from "./messages.ts";
 import { notYet } from "./not-yet.ts";
 
 const bodyTimeoutMs = 30_000; // of the admin side: a request there is a form or a small JSON document
@@ -74,8 +75,7 @@ async function start(): Promise<void> {
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
   await publish({ ...load(store, vault), settings });
   await told.promise;
-  await listen(admin);
-  send({ type: "listening" });
+  send({ type: "listening", dashboard: await listen(admin) });
 }
 
 // Puts a committed change into effect. Whoever made the change is answered after this returns, so that the next request
@@ -97,7 +97,7 @@ function applied(tell: (id: number) => void): Promise<void> {
   return done;
 }
 
-async function listen(admin: Admin): Promise<void> {
+async function listen(admin: Admin): Promise<ServedDashboard | undefined> {
   const common = { bodyTimeoutMs, log, failed: (err: Error) => send({ type: "listener failed", error: err.message }) };
   const adminOptions: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: adminHandler(admin, log) };
   if (!dashboard.shared) listeners.push(await Listener.open(adminOptions));
@@ -113,15 +113,15 @@ async function listen(admin: Admin): Promise<void> {
     }
   }
   tellAddress(dashboard.shared || !origin ? "admin" : "dashboard", origin);
-  if (origin) await announce(admin, log, origin);
+  return origin && announce(admin, log, origin);
 }
 
-// Leaves the address in the data directory, where kman open finds this kman. Without it, that asks where kman.yaml says.
+// Leaves the address in the data directory, where plain kman finds this kman. Without it, that asks where kman.yaml says.
 function tellAddress(name: string, origin: Origin | undefined): void {
   const bound = listeners.find((listener) => listener.name === name)!.bound;
   if (bound === "") return;
   const [host, port] = splitHostPort(bound);
-  const file = path.join(config.data_dir, ".kman-serve-addr");
+  const file = path.join(config.data_dir, addressFile);
   try {
     fs.writeFileSync(file, `${!origin}\t${joinHostPort(host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host, port)}\t${origin ? originURL(origin) : ""}\n`, { mode: 0o600 });
     closers.unshift(() => fs.rmSync(file, { force: true }));

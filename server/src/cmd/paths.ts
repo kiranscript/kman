@@ -4,6 +4,8 @@ import path from "node:path";
 import { errorCode } from "../token/text.ts";
 import type { Env } from "./sys.ts";
 
+export const addressFile = ".kman-serve-addr"; // in the data directory, while a kman serves it: where to reach that one
+
 // The config and data directories of this system: ~/.config/kman and ~/.local/share/kman on Linux and macOS, or under
 // $XDG_CONFIG_HOME and $XDG_DATA_HOME, and under %APPDATA% and %LOCALAPPDATA% on Windows.
 export function defaultDirs(env: Env, platform: string = process.platform): { config: string; data: string } {

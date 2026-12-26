@@ -18,6 +18,7 @@ export function quote(s: string): string {
 // Where libuv has words of its own for what the system calls something else.
 const systemWords: Record<string, string> = {
   EADDRNOTAVAIL: "cannot assign requested address",
+  EEXIST: "file exists",
   EHOSTUNREACH: "no route to host",
   EIO: "input/output error",
   EISDIR: "is a directory",

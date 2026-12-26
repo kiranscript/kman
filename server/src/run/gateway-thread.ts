@@ -12,11 +12,15 @@ import { Credentials } from "../vault/credentials.ts";
 import { Control } from "./control.ts";
 import { Readiness, withHealth } from "./health.ts";
 import { Listener } from "./listeners.ts";
+import type { ServedDashboard } from "./messages.ts";
 import { warmUp } from "./warm.ts";
 
 // How long requests in flight may take to end once kman is asked to stop.
 const shutdownGraceMs = 10_000;
 const probeTimeoutMs = 2000;
+
+// What a kman that serves tells whoever started it.
+export type Served = { proxyURL: string; dashboard?: ServedDashboard };
 
 export type GatewayOptions = {
   config: Config;
@@ -25,11 +29,12 @@ export type GatewayOptions = {
   now: () => number; // Unix milliseconds
   monotonic: () => number; // milliseconds, from a clock that nobody sets
   warmUpMs: number; // how long to warm up before the proxy opens, or 0
+  ready?: (served: Served) => Promise<void>; // called once kman serves; it shuts down only after this has returned
   stop: AbortSignal; // aborted when kman is asked to stop
 };
 
 // Serves until it is asked to stop. It throws when kman could not start, when a listener failed and when a thread did.
-export async function runGateway(worker: Worker, { config, geoip, log, now, monotonic, warmUpMs, stop }: GatewayOptions): Promise<void> {
+export async function runGateway(worker: Worker, { config, geoip, log, now, monotonic, warmUpMs, ready, stop }: GatewayOptions): Promise<void> {
   const registry = new Registry();
   const credentials = new Credentials();
   let trustedProxies: readonly Network[] = [];
@@ -85,12 +90,14 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
       throw err;
     }
     control.listen(proxy.url);
-    await during(control.listening);
+    const dashboard = await during(control.listening);
     log.info("kman is running");
+    const told = ready?.({ proxyURL: proxy.url, dashboard });
 
     const failure = await Promise.race([asked, listenerFailed.promise, control.died]);
     if (failure) log.error("a listener failed; shutting down", { err: failure });
     else log.info("shutting down");
+    await told;
     const deadline = monotonic() + shutdownGraceMs;
     if (!(await Promise.race([proxy.close(shutdownGraceMs), control.died]))) log.error("shutdown", { listener: "proxy", err: "context deadline exceeded" });
     await control.stop(Math.max(0, deadline - monotonic()));
