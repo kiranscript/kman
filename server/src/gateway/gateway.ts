@@ -85,7 +85,7 @@ export class Gateway {
     const x: Exchange = {
       req, res, headers, target: targetOf(req.url ?? ""), start: this.#options.now(),
       address: clientAddress(req.socket.remoteAddress, headers["x-forwarded-for"], this.#options.trustedProxies?.() ?? []),
-      keyId: "", route: undefined, body: undefined, held: 0, settled: false, out: undefined, status: 0,
+      keyId: "", unproven: undefined, route: undefined, body: undefined, held: 0, settled: false, out: undefined, status: 0,
       usage: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
     };
     res.on("close", () => this.#gone(x));
@@ -107,8 +107,9 @@ export class Gateway {
   #authenticate(x: Exchange): Refusal | undefined {
     const { limiter, lookup } = this.#options;
     if (!limiter.mayPresentKeys(x.address ?? nowhere)) return tooManyInvalid;
-    const { keyId, route, refusal } = authenticate(x.headers, lookup, x.start);
+    const { keyId, unproven, route, refusal } = authenticate(x.headers, lookup, x.start);
     x.keyId = keyId;
+    x.unproven = unproven;
     x.route = route;
     if (route) return undefined;
     if (refusal.code === "invalid_key") limiter.recordInvalid(x.address ?? nowhere);

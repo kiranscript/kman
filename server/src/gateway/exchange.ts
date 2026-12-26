@@ -1,6 +1,6 @@
 import type http from "node:http";
 import type { UsageReader } from "../profiles/profile.ts";
-import type { LiveRoute } from "./authenticate.ts";
+import type { LiveRoute, Unproven } from "./authenticate.ts";
 import type { Address } from "../token/address.ts";
 import type { Code } from "./errors.ts";
 import type { Headers } from "./headers.ts";
@@ -15,6 +15,7 @@ export type Exchange = {
   readonly start: number; // Unix milliseconds
   readonly address: Address | undefined; // the client's, by the connection or a trusted proxy
   keyId: string; // the key whose secret the request holds, or empty
+  unproven: Unproven | undefined; // the key that a wrong secret came with the id of
   route: LiveRoute | undefined;
   body: Buffer | undefined; // once it is read
   held: number; // bytes of the body counted against the bound across requests, until the request ends

@@ -12,21 +12,30 @@ export type LiveRoute = Required<Route>;
 export type Found = {
   keyId: string; // the key whose secret the request holds, or empty: what a refused request may be known by
   route?: LiveRoute; // set when it may go on
+  unproven?: Unproven; // set for a secret that is not the key's, or no longer
   refusal: Refusal;
 };
+
+// The key whose id came with a wrong secret. An id is no secret, so the request need not have anything to do with the key,
+// but for when the secret is one that a rotation replaced. replacedAt says when that was, and is 0 for any other.
+export type Unproven = { keyId: string; replacedAt: number };
 
 const invalid: Refusal = { code: "invalid_key" };
 const nobody: Found = { keyId: "", refusal: invalid };
 
 // A token's checksum is checked before anything looks it up, and a key's state is told only to who holds its secret.
 // Whether a key id exists, and whether a secret was rotated out, is told to nobody.
-// TODO(#312): what the event says of a refused key: a wrong or retired secret, a canary, the priority lane.
+// TODO(#312): what the event says of a refused key: a canary, the priority lane.
 export function authenticate(headers: Headers, lookup: Lookup, now: number): Found {
   const presented = presentedKey(headers);
   const token = parse(presented);
   if (token.kind !== "virtual key") return { keyId: "", refusal: { code: "invalid_key", message: noKmanKey(headers, presented) } };
   const { key, credential, upstream } = lookup(token.id) ?? {};
-  if (!key || !secretWorks(key, token.hash, now)) return nobody;
+  if (!key) return nobody;
+  if (!secretWorks(key, token.hash, now)) {
+    // A canary's events say that it was used, which takes its secret.
+    return key.credentialId === "" ? nobody : { ...nobody, unproven: { keyId: key.id, replacedAt: replacedAt(key, token.hash, now) } };
+  }
   const refused = (code: Refusal["code"]): Found => ({ keyId: key.id, refusal: { code } });
   if (key.status === "revoked") return refused("key_revoked");
   if (key.status === "disabled") return refused("key_disabled");
@@ -42,6 +51,13 @@ function secretWorks({ secrets }: Key, hash: Uint8Array, now: number): boolean {
   let works = false;
   for (const secret of secrets) if (sameHash(secret.hash, hash) && (secret.validUntil === 0 || now < secret.validUntil)) works = true;
   return works;
+}
+
+// When a rotation replaced the secret, if it is one that the key has retired, or 0. It looks at every one, as above.
+function replacedAt({ retired }: Key, hash: Uint8Array, now: number): number {
+  let at = 0;
+  for (const secret of retired) if (sameHash(secret.hash, hash) && now >= secret.from && now < secret.until) at = secret.replacedAt;
+  return at;
 }
 
 // The virtual key where an app's SDK puts it: in Authorization as Bearer, GitHub's token scheme, bare, or Basic with the
