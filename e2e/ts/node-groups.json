@@ -3,7 +3,8 @@
   "ci": "all",
   "docs": [
     "the README's quickstart is the quickstart",
-    "the SDK page is current"
+    "the SDK page is current",
+    "the policy page's examples are accepted"
   ],
   "gateway": "all",
   "geoip": [
