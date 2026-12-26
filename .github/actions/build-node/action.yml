@@ -1,0 +1,64 @@
+# kman's executable from the Node server for the system this runs on, where
+# GoReleaser looks for it (.goreleaser.node.yaml). Node can only be built into
+# an executable on its own system, so a release needs one runner per target.
+# The dashboard's pages must be built already: they are the same for every
+# target. Nothing here is published, and no cache is used.
+name: Build kman from the Node server
+description: Builds one target's executable into server/release, and starts it.
+inputs:
+  version:
+    description: The tag the build is for, such as v1.2.3. The commit and its date come from the checkout.
+    required: true
+  folder:
+    description: The checkout to build in.
+    required: false
+    default: .
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: server/package.json
+        package-manager-cache: false # a release never reuses a cache
+    # build.mjs refuses a Node that is not the one nodejs.org signed, and a
+    # release without the dashboard.
+    - name: Build
+      shell: bash
+      working-directory: ${{ inputs.folder }}
+      env:
+        KMAN_VERSION: ${{ inputs.version }}
+      run: |
+        KMAN_COMMIT=$(git rev-parse HEAD)
+        KMAN_DATE=$(TZ=UTC git log -1 --no-show-signature --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)
+        export KMAN_COMMIT KMAN_DATE
+        npm --prefix server ci --ignore-scripts
+        npm --prefix server run build
+    - name: Start it
+      shell: bash
+      working-directory: ${{ inputs.folder }}
+      env:
+        KMAN_VERSION: ${{ inputs.version }}
+      run: |
+        exe=server/build/kman
+        if [ "$RUNNER_OS" = Windows ]; then exe=$exe.exe; fi
+        if [ "$RUNNER_OS" = macOS ]; then
+          codesign --verify --strict --verbose=2 "$exe"
+          codesign --display --verbose=2 "$exe" 2>&1 | grep -Fx 'Signature=adhoc'
+        fi
+        "$exe" version | tr -d '\r' | tee "$RUNNER_TEMP/version.txt"
+        grep -Fx "kman $KMAN_VERSION" "$RUNNER_TEMP/version.txt"
+        test -n "$("$exe" keygen)"
+        "$exe" --node-options=--jitless version | tr -d '\r' | cmp - "$RUNNER_TEMP/version.txt"
+    - name: Put it where GoReleaser looks
+      shell: bash
+      working-directory: ${{ inputs.folder }}
+      run: |
+        case $RUNNER_OS in Linux) os=linux ;; macOS) os=darwin ;; Windows) os=windows ;; esac
+        case $RUNNER_ARCH in X64) arch=amd64 ;; ARM64) arch=arm64 ;; esac
+        out="$GITHUB_WORKSPACE/server/release/$os/$arch"
+        mkdir -p "$out"
+        for file in kman kman.exe kman-harden.node kman-launcher contents.json NOTICE-third-party; do
+          if [ -e "server/build/$file" ]; then cp "server/build/$file" "$out/"; fi
+        done
+        cd "$out"
+        if command -v sha256sum >/dev/null; then sha256sum -- *; else shasum -a 256 -- *; fi
