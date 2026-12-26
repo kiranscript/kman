@@ -9,6 +9,7 @@ import { once } from "node:events";
 import http from "node:http";
 import https from "node:https";
 import type net from "node:net";
+import { eventOf } from "../gateway/event.ts";
 import { Gateway } from "../gateway/gateway.ts";
 import { Limiter } from "../limiter/limiter.ts";
 import { Meter } from "../meter/meter.ts";
@@ -50,6 +51,7 @@ export async function warmUp({ now, ms, stop, listening }: WarmUpOptions): Promi
     limiter: new Limiter({ now }),
     meter: new Meter({ prices: new Prices(builtin()), monotonic: now }),
     log: noLog,
+    emit: (x) => void eventOf(x, now()), // which goes nowhere
     trust: { ...cipher, pskCallback: () => ({ psk, identity: "kman" }), checkServerIdentity: () => undefined },
   });
   const agent = new http.Agent({ keepAlive: true });
@@ -62,7 +64,7 @@ export async function warmUp({ now, ms, stop, listening }: WarmUpOptions): Promi
     const { port } = (front = await Listener.open({ name: "warm-up", address: "127.0.0.1:0", tls: { cert_file: "", key_file: "" }, handler: gateway.handler, asksForBodies: true, log: noLog, failed: () => {} }));
     listening?.(port);
     const body = JSON.stringify({ model: "gpt-4o-mini", stream: true, max_tokens: 9, messages: [{ role: "user", content: "k".repeat(2000) }] });
-    const headers = { Authorization: `Bearer ${secret}`, "Content-Type": "application/json", "Content-Length": body.length };
+    const headers = { Authorization: `Bearer ${secret}`, "Content-Type": "application/json", "Content-Length": body.length, "User-Agent": "warm-up/1.0" };
     const ask = (path: string) =>
       new Promise<void>((resolve) => {
         const req = http.request({ host: "127.0.0.1", port, method: "POST", path, agent, headers, signal: stop }, (res) => {

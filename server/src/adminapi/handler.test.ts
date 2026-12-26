@@ -2,43 +2,15 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { test, type TestContext } from "node:test";
-import { bench, owner, type Bench } from "../../testing/admin.ts";
+import { test } from "node:test";
+import { owner } from "../../testing/admin.ts";
+import { api, served } from "../../testing/adminapi.ts";
 import { boolean, int64, object, string, time } from "../admin/schema.ts";
-import type { Options } from "../admin/service.ts";
 import { createAdminToken, revokeAdminToken } from "../admin/tokens.ts";
 import { answer } from "../token/http.ts";
-import { textLogger, type Logger } from "../token/log.ts";
-import { adminAPI, adminAPIAt, type Handler } from "./handler.ts";
+import { adminAPI, adminAPIAt } from "./handler.ts";
 import { route } from "./route.ts";
 import { routes } from "./routes.ts";
-
-type Reply = { status: number; headers: http.IncomingHttpHeaders; text: string; json: () => unknown };
-
-async function served(t: TestContext, handler: Handler): Promise<(method: string, path: string, body?: string, headers?: http.OutgoingHttpHeaders) => Promise<Reply>> {
-  const server = http.createServer((req, res) => void handler(req, res)).listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(() => server.close());
-  const { port } = server.address() as AddressInfo;
-  return async (method, path, body, headers = {}) => {
-    const req = http.request({ host: "127.0.0.1", port, method, path, headers, agent: false });
-    req.end(body);
-    const [res] = (await once(req, "response")) as [http.IncomingMessage];
-    let text = "";
-    for await (const chunk of res.setEncoding("utf8")) text += chunk;
-    return { status: res.statusCode!, headers: res.headers, text, json: () => JSON.parse(text) as unknown };
-  };
-}
-
-type Served = Bench & { call: Awaited<ReturnType<typeof served>>; secret: string; bearer: http.OutgoingHttpHeaders; logged: string[]; log: Logger };
-
-async function api(t: TestContext, options?: Partial<Options>): Promise<Served> {
-  const b = await bench(t, options);
-  const { secret } = await createAdminToken(b.admin, owner, { name: "owner" });
-  const logged: string[] = [];
-  const log = textLogger((line) => logged.push(line), () => 0);
-  return { ...b, secret, bearer: { Authorization: `Bearer ${secret}` }, logged, log, call: await served(t, adminAPI(b.admin, log)) };
-}
 
 const error = (code: string, message: string) => ({ error: { code, message } });
 

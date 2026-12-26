@@ -205,11 +205,14 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
   });
   // Windows can only kill them, so there they have to save by themselves first, which each does every 5 seconds.
   const within = AbortSignal.timeout(20_000);
-  while (process.platform === "win32" && !within.aborted && !(spent()[1].length >= 4 && isDeepStrictEqual(...(spent() as [unknown, unknown])))) await new Promise((resolve) => setTimeout(resolve, 100));
+  while (process.platform === "win32" && !within.aborted && !(spent()[1].length >= 4 && isDeepStrictEqual(...(spent() as [unknown, unknown])) && isDeepStrictEqual(recordedIn(home), recordedIn(twin)))) await new Promise((resolve) => setTimeout(resolve, 100));
   assert.deepEqual([await node.stop(), await reference.stop()], [0, 0]);
   const [ours, theirs] = spent();
   assert.deepEqual(ours, theirs);
   assert.ok(ours.length >= 4, JSON.stringify(ours));
+  const recorded = recordedIn(home);
+  assert.deepEqual(recorded, recordedIn(twin));
+  assert.ok(recorded["events"].length > 90 && recorded["caller_buckets"].length > 20, JSON.stringify(recorded));
 });
 
 // Sends a request as it is written, and returns the answer in a form that tells only what matters.
@@ -234,4 +237,13 @@ async function raw(address: string, text: string) {
     body = `${whole}|${body}`;
   }
   return { status, headers: headers.sort(), body };
+}
+
+// What a kman stored of its requests, but for the times.
+function recordedIn({ data }: Install): Record<string, unknown[]> {
+  const db = new DatabaseSync(`${data}/kman.db`, { readOnly: true });
+  const all = (table: string) => db.prepare(`SELECT * FROM ${table}`).all().map(({ ts: _ts, latency_ms: _latency, first_seen: _first, last_seen: _last, ...row }) => row);
+  const tables = Object.fromEntries(["events", "usage_hourly", "caller_buckets"].map((table) => [table, all(table)]));
+  db.close();
+  return tables;
 }

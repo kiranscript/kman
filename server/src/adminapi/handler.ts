@@ -10,6 +10,7 @@ import { quote } from "../token/text.ts";
 import { documentPath, ErrorResponse, openAPI, prefix } from "./openapi.ts";
 import type { Route } from "./route.ts";
 import { routes as all } from "./routes.ts";
+import { serveStream } from "./stream.ts";
 
 const maxBody = 1 << 20;
 
@@ -34,19 +35,20 @@ export function adminAPIAt(prefix: string, admin: Admin, log: Logger, authorize:
     const found = find(method, below);
     if (!found) return refuse(req, res, new AdminError("not_found", `no such admin API route: ${req.method} ${decoded(path) ?? path}`));
     const { route, params } = found;
-    let body: string;
+    let [status, body] = [200, ""];
     try {
       const caller = await authorize(req, res, route);
       if (!caller) return;
       const request = { params, query: queryOf(route.query, query), body: await bodyOf(route.body, req) };
-      body = `${encode(route.response, await route.run(admin, caller, request))}\n`;
+      if ("open" in route) return serveStream(res, (options) => route.open(admin, caller, request, options));
+      [status, body] = [route.status ?? 200, `${encode(route.response, await route.run(admin, caller, request))}\n`];
     } catch (err) {
       if (req.destroyed && !req.complete) return; // its client has gone
       if (err instanceof AdminError) return refuse(req, res, err);
       log.error("admin API", { err: err as Error });
       return answerError(req, res, 500, "internal", "internal error: see the kman serve log");
     }
-    answerJSON(req, res, route.status ?? 200, body);
+    answerJSON(req, res, status, body);
   };
 }
 

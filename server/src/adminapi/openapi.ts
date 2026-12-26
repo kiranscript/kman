@@ -9,6 +9,10 @@ export const ErrorResponse = object("ErrorResponse", {
   error: object("Error", { code: oneOf("invalid", "not_found", "conflict", "unauthorized", "internal"), message: string }),
 });
 
+const streamed =
+  "A stream of server-sent events that lasts until the client leaves. Each message's data is one Event as JSON; an event: dropped message says how many events this client has missed, " +
+  'as {"missed": n}; lines that start with a colon are keep-alives.';
+
 // The API's OpenAPI 3.1 document, made from its routes and the types of what they take and answer.
 export function openAPI(routes: readonly Route[]): string {
   const components: JSONSchema = {};
@@ -16,14 +20,18 @@ export function openAPI(routes: readonly Route[]): string {
   const add = (path: string, method: string, operation: JSONSchema) => ((paths[prefix + path] ??= {})[method.toLowerCase()] = operation);
   const json = (description: string, schema: JSONSchema) => ({ description, content: { "application/json": { schema } } });
   const refer = (type: Schema<unknown>) => type.codec.describe(components);
-  for (const { method, path, id, summary, status = 200, params, query, body, response } of routes) {
+  const success = (route: Route) =>
+    "open" in route ? { 200: { description: streamed, content: { "text/event-stream": { schema: { type: "string" }, "x-message-schema": refer(route.message) } } } }
+    : { [route.status ?? 200]: json(route.status === 201 ? "Created" : "OK", refer(route.response)) };
+  for (const route of routes) {
+    const { method, path, id, summary, params, query, body } = route;
     const parameters = [...parametersOf("path", params, components), ...parametersOf("query", query, components)];
     add(path, method, {
       operationId: id,
       summary,
       parameters: parameters.length > 0 ? parameters : undefined,
       requestBody: body && { required: true, content: { "application/json": { schema: refer(body) } } },
-      responses: { [status]: json(status === 201 ? "Created" : "OK", refer(response)), default: json("An error", refer(ErrorResponse)) },
+      responses: { ...success(route), default: json("An error", refer(ErrorResponse)) },
     });
   }
   add(documentPath, "GET", {

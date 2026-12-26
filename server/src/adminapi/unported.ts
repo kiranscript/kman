@@ -2,15 +2,6 @@
 // here and adds its route: a test fails for an operation that is in both places, or in neither. When this is empty, the
 // file goes, and the whole document is compared.
 export const unported: readonly string[] = [
-  // #312: what keys did
-  "listEvents", // GET /events
-  "streamEvents", // GET /events/stream
-  "listKeyPlaces", // GET /keys/{id}/places
-  "getKeyClients", // GET /keys/{id}/clients
-  "listKeyCallers", // GET /keys/{id}/callers
-  "previewKeyPolicy", // POST /keys/{id}/policy-preview
-  "getUsage", // GET /usage
-
   // #313: alert channels
   "listChannels", // GET /channels
   "addChannel", // POST /channels

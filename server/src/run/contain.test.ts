@@ -194,9 +194,10 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     await apps.more(200);
     const { expires_at } = json<{ expires_at: string }>(await api("PATCH", `/keys/${id}`, { ttl_seconds: 1 }));
     const expiry = Date.parse(expires_at);
-    while (Date.now() <= expiry + 50) await apps.more(20);
+    const apart = 50; // kman reads a clock of its own, which on Windows is some milliseconds off this one
+    while (Date.now() <= expiry + 2 * apart) await apps.more(20);
     await apps.stop();
-    const [before, after] = [apps.outcomes.filter(({ ended }) => ended < expiry), apps.outcomes.filter(({ began }) => began >= expiry)];
+    const [before, after] = [apps.outcomes.filter(({ ended }) => ended < expiry - apart), apps.outcomes.filter(({ began }) => began >= expiry + apart)];
     assert.ok(before.length > 200 && after.length > 0);
     assert.deepEqual([[...new Set(before.map(({ got }) => got))], [...new Set(after.map(({ got }) => got))]], [["ok"], ["401 key_expired"]]);
   });

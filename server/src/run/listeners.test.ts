@@ -103,10 +103,11 @@ test("the dashboard is on both loopback addresses, each once, on one port", asyn
 });
 
 test("a port given for the dashboard that is taken on ::1 is refused, and nothing stays open", async (t) => {
-  const taken = net.createServer().listen(0, "::1");
-  await once(taken, "listening");
-  t.after(() => taken.close());
-  const { port } = taken.address() as net.AddressInfo;
+  // A port that was free on both, so that no other program has it on 127.0.0.1.
+  const [free, taken] = await openOnLoopbackPair(options({ address: "127.0.0.1:0" }));
+  t.after(() => taken.close(0));
+  await free.close(0);
+  const { port } = free;
   await assert.rejects(openOnLoopbackPair(options({ address: `127.0.0.1:${port}` })), /^Error: admin listener on \[::1\]:/);
   (await Listener.open(options({ address: `127.0.0.1:${port}` }))).close(0).catch(assert.fail);
 });

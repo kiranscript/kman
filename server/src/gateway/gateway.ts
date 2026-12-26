@@ -8,9 +8,8 @@ import type http2 from "node:http2";
 import type net from "node:net";
 import type { Limiter } from "../limiter/limiter.ts";
 import type { Meter } from "../meter/meter.ts";
-import { evaluate, evaluateOrigin } from "../policy/evaluate.ts";
+import { evaluateOrigin } from "../policy/evaluate.ts";
 import { unknownPlace, type GeoIP } from "../policy/geoip.ts";
-import { modelOf } from "../policy/model.ts";
 import { profileOf } from "../profiles/profile.ts";
 import type { Address, Network } from "../token/address.ts";
 import { cutOff, http2Response } from "../token/http.ts";
@@ -23,6 +22,7 @@ import { clientAddress } from "./client-address.ts";
 import { errorBody, statusOf, type Refusal } from "./errors.ts";
 import type { Exchange } from "./exchange.ts";
 import { first, outboundHeaders, readHeaders, returnedHeaders } from "./headers.ts";
+import { policyRefusal, reserve } from "./judge.ts";
 import { keepOnKman } from "./redirect.ts";
 import { decodedPath, escapePath, targetOf } from "./target.ts";
 import { hostHeader, Upstreams } from "./upstreams.ts";
@@ -50,7 +50,6 @@ const lingerMs = 500;
 const copiedBytes = 16 << 10;
 
 const tooManyInvalid: Refusal = { code: "rate_limited", retryAfterMs: 60_000, message: "Too many invalid virtual keys have come from this address. Try again in a minute." };
-const safeModel = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/; // what providers use, without a quote or a space
 const nowhere: Address = { bytes: new Uint8Array(0), zone: "" }; // what a connection with no address counts as
 
 export class Gateway {
@@ -92,8 +91,8 @@ export class Gateway {
     const x: Exchange = {
       req, res, headers, target: targetOf(req.url ?? ""), start: this.#options.now(),
       address: clientAddress(req.socket.remoteAddress, headers["x-forwarded-for"], this.#options.trustedProxies?.() ?? []),
-      geo: unknownPlace, keyId: "", unproven: undefined, route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
-      usage: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
+      geo: unknownPlace, keyId: "", unproven: undefined, use: undefined, route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
+      usage: undefined, reported: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
     };
     this.#live.add(x);
     res.on("close", () => this.#gone(x));
@@ -115,9 +114,10 @@ export class Gateway {
   #authenticate(x: Exchange): Refusal | undefined {
     const { limiter, lookup } = this.#options;
     if (!limiter.mayPresentKeys(x.address ?? nowhere)) return tooManyInvalid;
-    const { keyId, unproven, route, refusal } = authenticate(x.headers, lookup, x.start);
+    const { keyId, unproven, use, route, refusal } = authenticate(x.headers, lookup, x.start);
     x.keyId = keyId;
     x.unproven = unproven;
+    x.use = use;
     x.route = route;
     if (route) return undefined;
     if (refusal.code === "invalid_key") limiter.recordInvalid(x.address ?? nowhere);
@@ -136,10 +136,10 @@ export class Gateway {
     return evaluateOrigin({ address: x.address, country: x.geo.country }, compiled) === "allow" ? undefined : { code: "address_not_allowed" };
   }
 
-  // Looks up where a request came from, once. One that holds no key's secret is not placed: its event belongs to no key,
-  // and a flood of made-up keys must stay cheap.
+  // Looks up where a request came from, once. One that names no key is not placed: its event belongs to none, and a flood
+  // of made-up keys must stay cheap.
   #place(x: Exchange): void {
-    if (x.geo === unknownPlace && x.keyId !== "") x.geo = this.#options.geoip?.()?.lookup(x.address) ?? unknownPlace;
+    if (x.geo === unknownPlace && (x.keyId !== "" || x.unproven)) x.geo = this.#options.geoip?.()?.lookup(x.address) ?? unknownPlace;
   }
 
   async #buffer(x: Exchange): Promise<Refusal | undefined> {
@@ -161,15 +161,11 @@ export class Gateway {
     return undefined;
   }
 
-  // Holds a request to the paths its upstream or its key allows, and to the key's models. The path is matched as it was
-  // sent, so what is matched is what is forwarded.
   #policy({ req, route, target, body }: Exchange): Refusal | undefined {
-    const { key, upstream } = route!;
-    const model = key.compiled.needsModel ? modelOf(body!) : undefined;
-    const code = evaluate({ method: req.method!, path: target.path, model, upstream: upstream.rules }, key.compiled);
-    if (code === "allow") return undefined;
-    if (key.compiled.error) this.#options.log.error("a key's policy cannot be read, so it allows nothing", { key: key.id, err: key.compiled.error });
-    return code === "unmetered_request" ? { code, message: "This virtual key is limited to certain models, and kman cannot read a model from this request." } : { code };
+    const { key } = route!;
+    const refusal = policyRefusal({ method: req.method!, path: target.path, body: body! }, route!);
+    if (refusal && key.compiled.error) this.#options.log.error("a key's policy cannot be read, so it allows nothing", { key: key.id, err: key.compiled.error });
+    return refusal;
   }
 
   #limit({ route }: Exchange): Refusal | undefined {
@@ -180,29 +176,10 @@ export class Gateway {
 
   // Takes a reservation against the key's spend before anything is forwarded, or refuses the request.
   #reserve(x: Exchange): Refusal | undefined {
-    const { key, upstream } = x.route!;
-    const { dailyCapMicro, monthlyCapMicro, requiresMetering: strict } = key.compiled;
-    const profile = profileOf(upstream.profile);
-    const asked = profile.ask(x.body!);
-    x.model = asked.model;
-    const got = this.#options.meter.reserve(this.#options.now(), {
-      keyId: key.id, upstreamId: upstream.id, preset: upstream.preset, multiplierPPM: upstream.priceMultiplierPPM,
-      meters: profile.meters, metered: asked.metered, model: asked.model, maxTokens: asked.maxTokens, serviceTier: asked.serviceTier, requestBytes: x.body!.length,
-      dailyCapMicro, monthlyCapMicro, strict,
-    });
-    switch (got) {
-      case "cap reached":
-        return { code: "spend_cap_reached" };
-      case "unmetered":
-        return { code: "unmetered_request" };
-      case "unknown price":
-        return { code: "unknown_model_price", message: unknownPrice(asked.model, upstream.name) };
-      case "store unavailable":
-        return { code: "store_unavailable" };
-      default:
-        x.reservation = got;
-        return undefined;
-    }
+    const { model, reservation, refusal } = reserve(this.#options.meter, this.#options.now(), x.body!, x.route!);
+    x.model = model;
+    x.reservation = reservation;
+    return refusal;
   }
 
   // Sends the request to the upstream with the credential in place of the key, and starts to pass the answer back.
@@ -361,9 +338,10 @@ export class Gateway {
   #release(x: Exchange): void {
     this.#buffered -= x.held;
     x.held = 0;
+    x.reported ??= x.usage?.usage();
     if (!x.reservation || x.charge) return;
     const free = profileOf(x.route!.upstream.profile).free(decodedPath(x.target.path));
-    x.charge = this.#options.meter.settle(this.#options.now(), x.reservation, { status: x.status, usage: x.usage?.usage(), broken: x.broken, free });
+    x.charge = this.#options.meter.settle(this.#options.now(), x.reservation, { status: x.status, usage: x.reported, broken: x.broken, free });
   }
 
   // Runs once for each request, however it ends.
@@ -374,7 +352,7 @@ export class Gateway {
     this.#release(x);
     if (!this.#options.emit) return;
     this.#place(x); // now, and not while the app waits, unless a lock had to know
-    this.#options.emit(x); // TODO(#312): the request's event
+    this.#options.emit(x);
   }
 
   // A fault of kman's own ends the request it happened in, and no other.
@@ -392,13 +370,6 @@ export class Gateway {
       }
     };
   }
-}
-
-// Says which model has no price, and where the operator can set one. A model name that isn't a plain id is the app's to
-// choose, and isn't repeated.
-function unknownPrice(model: string, upstream: string): string {
-  if (!safeModel.test(model)) return `kman has no price for this model on upstream ${upstream}. Ask the operator to set a price override in the dashboard Pricing page or via PUT /admin/v1/price-overrides.`;
-  return `kman has no price for model ${model} on upstream ${upstream}. Set a price override in the dashboard Pricing page or via PUT /admin/v1/price-overrides.`;
 }
 
 // Node and Go have different words for one status that kman gives. HTTP/2 has no words.

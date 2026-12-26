@@ -184,7 +184,7 @@ function told({ status, headers, body }: Reply): unknown[] {
       .replace(/(?<=kman_session_9=)[\w-]+/, "<token>")
       .replace(/(?<="id":")\w+/g, "<id>")
       .replace(/\bkmn_\w{40,}/g, "<secret>")
-      .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, "<time>")
+      .replace(/"\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)"/g, "<time>") // Go gives one, previous_valid_until, in the local zone
       .replace(/(?<=Expires=)[^;]+/, "<time>")
       .replace(/(?<=Max-Age=)259\d+/, "<30 days>");
   const text = same(body).replace(/(?<="message":"invalid request body: ).*(?=")/, "<the JSON reader's words>");

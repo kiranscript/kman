@@ -12,6 +12,7 @@ export type LiveRoute = Required<Route>;
 export type Found = {
   keyId: string; // the key whose secret the request holds, or empty: what a refused request may be known by
   route?: LiveRoute; // set when it may go on
+  use?: Alarm; // set for a use that is told at once
   unproven?: Unproven; // set for a secret that is not the key's, or no longer
   refusal: Refusal;
 };
@@ -20,12 +21,14 @@ export type Found = {
 // but for when the secret is one that a rotation replaced. replacedAt says when that was, and is 0 for any other.
 export type Unproven = { keyId: string; replacedAt: number };
 
+// The secret of a disabled key, or of a canary, which nobody should have.
+export type Alarm = "disabled" | "canary";
+
 const invalid: Refusal = { code: "invalid_key" };
 const nobody: Found = { keyId: "", refusal: invalid };
 
 // A token's checksum is checked before anything looks it up, and a key's state is told only to who holds its secret.
-// Whether a key id exists, and whether a secret was rotated out, is told to nobody.
-// TODO(#312): what the event says of a refused key: a canary, the priority lane.
+// Whether a key id exists, and whether a secret was rotated out, is told to nobody: only the event knows.
 export function authenticate(headers: Headers, lookup: Lookup, now: number): Found {
   const presented = presentedKey(headers);
   const token = parse(presented);
@@ -36,12 +39,13 @@ export function authenticate(headers: Headers, lookup: Lookup, now: number): Fou
     // A canary's events say that it was used, which takes its secret.
     return key.credentialId === "" ? nobody : { ...nobody, unproven: { keyId: key.id, replacedAt: replacedAt(key, token.hash, now) } };
   }
-  const refused = (code: Refusal["code"]): Found => ({ keyId: key.id, refusal: { code } });
+  const refused = (code: Refusal["code"], use?: Alarm): Found => ({ keyId: key.id, use, refusal: { code } });
   if (key.status === "revoked") return refused("key_revoked");
-  if (key.status === "disabled") return refused("key_disabled");
+  if (key.status === "disabled") return refused("key_disabled", "disabled");
   if (key.status !== "active") return refused("invalid_key"); // fail closed on a status this kman doesn't know
   if (key.expiresAt !== 0 && now >= key.expiresAt) return refused("key_expired");
   // A canary has no credential on purpose, and looks like any other bad key.
+  if (key.credentialId === "") return refused("invalid_key", "canary");
   if (!credential || !upstream) return refused("invalid_key");
   return { keyId: key.id, route: { key, credential, upstream }, refusal: invalid };
 }
