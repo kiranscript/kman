@@ -1,8 +1,14 @@
 {
+  "alerts-upstreams": [
+    "upstreams and credentials: preset/custom create, step-up edit with redirect risk, visual preset sync diff & apply, credential add/edit/compromise multi-key rotation, and dependency-checked deletion"
+  ],
   "auth-onboarding": [
     "password login, 30-day persistence across server restart, and login rate limiting",
     "inline session-expired and step-up overlays preserve form inputs",
     "loopback alias origin notice enforces kman.localhost isolation"
+  ],
+  "feed-audit": [
+    "audit log supports pagination, actor/action/search filtering, live SSE updates, XSS-safe diffs, and JSON/CSV export"
   ],
   "security": [
     "CSRF protection, host isolation, framing denial, admin cookie boundary, SW & Clear-Site-Data"
