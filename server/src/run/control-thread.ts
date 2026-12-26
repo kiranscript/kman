@@ -10,13 +10,14 @@ import { loadSettings, type Settings } from "../admin/settings.ts";
 import { isLoopbackHost, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
 import { fileOutput } from "../cmd/sys.ts";
+import { parseOrigin, type Origin } from "../dashboard/origin.ts";
 import { currentDataKey } from "../store/datakeys.ts";
 import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
 import { errorText } from "../token/text.ts";
 import { Vault } from "../vault/vault.ts";
-import { adminHandler, makeAdmin } from "./admin-side.ts";
-import { Listener, openOnLoopbackPair, type ListenerOptions } from "./listeners.ts";
+import { adminHandler, announce, dashboardHandler, makeAdmin } from "./admin-side.ts";
+import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
 import type { Start, ToControl, ToGateway } from "./messages.ts";
 import { notYet } from "./not-yet.ts";
 
@@ -33,6 +34,7 @@ const closers: (() => void)[] = []; // of the store and the vault, last first
 const listeners: Listener[] = [];
 const told = Promise.withResolvers<void>(); // to listen
 let proxyURL = "";
+let dashboardProxies: readonly string[] = [];
 const waiting = new Map<number, () => void>();
 let changes = 0;
 
@@ -82,7 +84,10 @@ async function publish({ change, secrets, settings }: Effects): Promise<void> {
   await Promise.all([settings && publishSettings(settings), applied((id) => send({ type: "change", id, change, secrets }, moved))]);
 }
 
-const publishSettings = (settings: Settings) => applied((id) => send({ type: "settings", id, trustedProxies: proxyNetworks(settings.trusted_proxies) }));
+function publishSettings(settings: Settings): Promise<void> {
+  dashboardProxies = settings.dashboard_trusted_proxies;
+  return applied((id) => send({ type: "settings", id, trustedProxies: proxyNetworks(settings.trusted_proxies) }));
+}
 
 function applied(tell: (id: number) => void): Promise<void> {
   const id = ++changes;
@@ -91,21 +96,32 @@ function applied(tell: (id: number) => void): Promise<void> {
   return done;
 }
 
-async function listen(control: Admin): Promise<void> {
+async function listen(admin: Admin): Promise<void> {
   const common = { bodyTimeoutMs, log, failed: (err: Error) => send({ type: "listener failed", error: err.message }) };
-  const admin: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: adminHandler(control, log) };
-  if (dashboard.shared) listeners.push(...(await openOnLoopbackPair(admin)));
-  else {
-    listeners.push(await Listener.open(admin));
-    if (dashboard.address !== "") {
-      listeners.push(...(await openOnLoopbackPair({ ...common, name: "dashboard", address: dashboard.address, tls: dashboard.tls, handler: notYet("the dashboard listener") })));
+  const adminOptions: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: adminHandler(admin, log) };
+  if (!dashboard.shared) listeners.push(await Listener.open(adminOptions));
+  let origin: Origin | undefined;
+  if (dashboard.address !== "") {
+    const alone = { ...common, name: "dashboard", address: dashboard.address, tls: dashboard.tls, handler: notYet("the dashboard listener") };
+    origin = await openDashboard(admin, dashboard.shared ? adminOptions : alone);
+  }
+  if (config.metrics_listen !== "") {
+    listeners.push(await Listener.open({ ...common, name: "metrics", address: config.metrics_listen, tls: { cert_file: "", key_file: "" }, handler: notYet("the metrics listener") }));
+    if (!isLoopbackHost(splitHostPort(config.metrics_listen)[0])) {
+      log.warn("metrics_listen is not a loopback address, and it serves metrics with no authentication", { addr: config.metrics_listen });
     }
   }
-  if (config.metrics_listen === "") return;
-  listeners.push(await Listener.open({ ...common, name: "metrics", address: config.metrics_listen, tls: { cert_file: "", key_file: "" }, handler: notYet("the metrics listener") }));
-  if (!isLoopbackHost(splitHostPort(config.metrics_listen)[0])) {
-    log.warn("metrics_listen is not a loopback address, and it serves metrics with no authentication", { addr: config.metrics_listen });
-  }
+  if (origin) await announce(admin, log, origin);
+}
+
+// Opens the listener that has the dashboard. Its origin follows from the port it got, so a request that comes before
+// that is known waits.
+async function openDashboard(admin: Admin, options: ListenerOptions): Promise<Origin> {
+  const ready = Promise.withResolvers<Handler>();
+  listeners.push(...(await openOnLoopbackPair({ ...options, handler: async (req, res) => (await ready.promise)(req, res) })));
+  const origin = dashboard.origin ?? parseOrigin(`http://kman.localhost:${listeners.at(-1)!.port}`, false);
+  ready.resolve(dashboardHandler(admin, log, origin, options.handler, () => dashboardProxies));
+  return origin;
 }
 
 function probe(): void {

@@ -1,0 +1,38 @@
+// The operator, who follows the setup link of a kman that runs and makes an admin token.
+import assert from "node:assert/strict";
+import http from "node:http";
+import type { Serving } from "./kman.ts";
+
+export type Reply = { status: number; headers: http.IncomingHttpHeaders; body: string };
+export type Request = { method?: string; headers?: http.OutgoingHttpHeaders; body?: unknown };
+
+// Connects to address, whatever host the request is for. A body is sent as JSON.
+export function request(address: string, path: string, { method = "GET", headers = {}, body }: Request = {}): Promise<Reply> {
+  const [host, port] = [address.slice(0, address.lastIndexOf(":")), address.slice(address.lastIndexOf(":") + 1)];
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host, port, path, method, headers: { "Content-Type": "application/json", ...headers }, agent: false }, (res) => {
+      let text = "";
+      res.setEncoding("utf8").on("data", (chunk: string) => (text += chunk));
+      res.on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body: text }));
+      res.on("error", reject);
+    });
+    req.on("error", reject);
+    req.end(body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body));
+  });
+}
+
+export const password = "correct-horse-battery";
+
+// Sets the operator's password, and returns the secret of a new admin token.
+export async function adminToken(kman: Serving, address: string): Promise<string> {
+  const [, origin, path] = await kman.logged(/msg="dashboard setup required" url=(http:\/\/[^/]+)\/ui(\/setup\/\S+)\n/);
+  const headers: http.OutgoingHttpHeaders = { Host: new URL(origin).host, Origin: origin };
+  const post = async (path: string, body?: unknown) => {
+    const reply = await request(address, `/ui/api${path}`, { method: "POST", headers, body });
+    assert.ok(reply.status < 300, `${path}: ${reply.status} ${reply.body}`);
+    return reply;
+  };
+  headers["Cookie"] = (await post(`/auth${path}`, { password })).headers["set-cookie"]![0].split(";")[0];
+  await post("/auth/step-up", { password });
+  return (JSON.parse((await post("/v1/admin-tokens", { name: "tester" })).body) as { secret: string }).secret;
+}

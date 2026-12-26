@@ -1,0 +1,158 @@
+// The admin side of the built executable, from outside.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test, type TestContext } from "node:test";
+import { adminToken, request, type Reply } from "../../testing/dashboard.ts";
+import { install, serve } from "../../testing/install.ts";
+import { exe, type Serving } from "../../testing/kman.ts";
+
+type Api = (method: string, path: string, body?: unknown) => Promise<Reply>;
+
+// Runs kman, and calls its admin API as the token "tester".
+async function administered(kman: Serving): Promise<Api> {
+  const address = await kman.address("admin");
+  const headers = { Authorization: `Bearer ${await adminToken(kman, address)}` };
+  return (method, path, body) => request(address, `/admin/v1${path}`, { method, headers, body });
+}
+
+const json = <T>({ status, body }: Reply): T => {
+  assert.ok(status < 300, `${status} ${body}`);
+  return JSON.parse(body) as T;
+};
+
+async function upstream(t: TestContext) {
+  const seen: (string | undefined)[] = [];
+  const server = http.createServer((req, res) => {
+    seen.push(req.headers.authorization);
+    req.resume().on("end", () => res.end("ok"));
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  t.after(() => server.close().closeAllConnections());
+  return { seen, port: (server.address() as AddressInfo).port };
+}
+
+test("an upstream, its credential and a key are made over the admin API, and each change holds from the next request", async (t) => {
+  const { seen, port } = await upstream(t);
+  const kman = serve(t, install(t, "v0.4.0.db"));
+  const [proxy, api] = [await kman.address("proxy"), await administered(kman)];
+  const real = "sk-real-secret-0123456789";
+  json(await api("POST", "/upstreams", { name: "local", preset: "openai", host: "127.0.0.1", port, tls: false }));
+  json(await api("POST", "/credentials", { name: "main", upstream: "local", secret: real }));
+  const { key, secret, proxy_url } = json<{ key: { id: string }; secret: string; proxy_url: string }>(await api("POST", "/keys", { upstream: "local", name: "app" }));
+  assert.equal(proxy_url, `http://${proxy}`);
+  const use = async (more: http.OutgoingHttpHeaders = {}) => {
+    const reply = await request(proxy, "/v1/models", { headers: { Authorization: `Bearer ${secret}`, ...more } });
+    return reply.status === 200 ? 200 : [reply.status, reply.headers["x-kman-error"]];
+  };
+  assert.deepEqual([await use(), seen], [200, [`Bearer ${real}`]]);
+
+  // Many changes, each of which the very next request obeys.
+  for (let i = 0; i < 20; i++) {
+    json(await api("PATCH", `/keys/${key.id}`, { policy: { allowed_paths: [i % 2 === 0 ? "GET /v1/files" : "GET /v1/models"] } }));
+    assert.deepEqual(await use(), i % 2 === 0 ? [403, "path_not_allowed"] : 200);
+  }
+  json(await api("PATCH", `/keys/${key.id}`, { policy: { allowed_cidrs: ["192.0.2.0/24"] } }));
+  const from = { "X-Forwarded-For": "192.0.2.1" };
+  assert.deepEqual(await use(from), [403, "address_not_allowed"]);
+  json(await api("PATCH", "/settings", { trusted_proxies: ["127.0.0.1"] }));
+  assert.equal(await use(from), 200);
+
+  const audit = json<{ entries: { actor: string; action: string }[] }>(await api("GET", "/audit?limit=1000")).entries;
+  assert.equal(audit.filter(({ actor, action }) => actor === "tester" && action === "key.update").length, 21);
+  assert.equal(await kman.stop(), 0);
+  for (const leak of [real, secret]) assert.ok(!kman.log.includes(leak) && !JSON.stringify(audit).includes(leak));
+});
+
+test("no change is made that the audit log can't record", async (t) => {
+  const home = install(t, "v0.4.0.db");
+  const db = new DatabaseSync(path.join(home.data, "kman.db"));
+  db.exec("CREATE TRIGGER refuse BEFORE INSERT ON audit_log WHEN NEW.action = 'upstream.create' BEGIN SELECT RAISE(ABORT, 'full'); END");
+  db.close();
+  const api = await administered(serve(t, home));
+  const before = (await api("GET", "/upstreams")).body;
+  const refused = await api("POST", "/upstreams", { preset: "anthropic", name: "another" });
+  assert.deepEqual([refused.status, JSON.parse(refused.body)], [500, { error: { code: "internal", message: "internal error: see the kman serve log" } }]);
+  assert.equal((await api("GET", "/upstreams")).body, before);
+});
+
+test("over a Unix socket the admin API records no address, and has no dashboard", { skip: process.platform === "win32" && "a socket's path is POSIX here" }, async (t) => {
+  const home = install(t, "v0.4.0.db");
+  const file = path.join(home.config, "kman.yaml");
+  const socketPath = path.join(home.dir, "admin.sock");
+  fs.writeFileSync(file, `${fs.readFileSync(file, "utf8").replace(/^admin_listen: .*$/m, `admin_listen: unix:${socketPath}`)}dashboard_listen: 127.0.0.1:0\n`);
+  const kman = serve(t, home);
+  const secret = await adminToken(kman, await kman.address("dashboard"));
+  const overSocket = async (method: string, path: string) => {
+    const req = http.request({ socketPath, method, path, headers: { Authorization: `Bearer ${secret}` }, agent: false }).end(method === "POST" ? `{"name":"other"}` : undefined);
+    const [res] = (await once(req, "response")) as [http.IncomingMessage];
+    let text = "";
+    for await (const chunk of res.setEncoding("utf8")) text += chunk;
+    return { status: res.statusCode!, headers: res.headers, body: text };
+  };
+  json(await overSocket("POST", "/admin/v1/admin-tokens"));
+  const { entries } = json<{ entries: { target_id: string; client_ip?: string }[] }>(await overSocket("GET", "/admin/v1/audit?action=admin_token.create"));
+  const from = Object.fromEntries(entries.map(({ target_id, client_ip }) => [target_id, client_ip]));
+  assert.deepEqual([from["tester"], "other" in from, from["other"]], ["127.0.0.1", true, undefined]);
+  assert.equal((await overSocket("GET", "/ui/api/auth/status")).status, 404);
+});
+
+// What differs from one run to the next, by the order it comes in.
+function normalized(replies: [string, Reply][]): unknown[] {
+  const names = new Map<string, string>();
+  const name = (kind: string) => (text: string) => names.get(text) ?? (names.set(text, `<${kind} ${names.size}>`), names.get(text)!);
+  const started = new Date(Date.now() - 600_000).toISOString().slice(0, 10);
+  return replies.map(([what, { status, headers, body }]) => {
+    const text = body
+      .replace(/\b(?:kma|kmn)_\w{40,}/g, name("secret"))
+      .replace(/\b(?:up|cr|ds|st)_[0-9A-Za-z]{12}\b/g, name("id"))
+      .replace(/(?<="(?:key_|target_)?id":")[0-9A-Za-z]{8}(?=")/g, name("key"))
+      .replace(/(?<="revision":")[0-9a-f]{16}(?=")/g, name("revision")) // of a new key: what it is made from differs
+      .replace(/(?<=depend on it \()[^)]*/, "<keys>")
+      .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, (at) => (at.slice(1, 11) >= started ? '"<time>"' : at))
+      .replace(/127\.0\.0\.1:\d+/g, "<address>");
+    return [what, status, headers["content-type"], headers["cache-control"], headers["www-authenticate"], withoutSpend(JSON.parse(text))];
+  });
+}
+
+// What a key has spent is metered from #311 on.
+function withoutSpend(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSpend);
+  if (typeof value !== "object" || value === null) return value;
+  return Object.fromEntries(Object.entries(value).filter(([name]) => name !== "spend").map(([name, value]) => [name, withoutSpend(value)]));
+}
+
+const go = process.env["KMAN_GO_BIN"];
+
+test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
+  const mine = { preset: "openai", name: "mine" };
+  const requests: [method: string, path: string, body?: unknown][] = [
+    ["GET", "/whoami"], ["GET", "/presets"], ["GET", "/settings"], ["GET", "/upstreams"], ["GET", "/keys"], ["GET", "/admin-tokens"], ["GET", "/audit?limit=5"],
+    ["POST", "/upstreams", mine], ["POST", "/upstreams", mine], ["POST", "/upstreams", { preset: "nope" }], ["POST", "/upstreams", { ...mine, name: "Bad" }], ["POST", "/upstreams", {}],
+    ["POST", "/upstreams", { name: "own", host: "10.0.0.1", auth: { style: "bearer" } }], ["POST", "/upstreams", { name: "own", host: "api.example.com", port: 8443, auth: { style: "header", header: "X-Key" } }],
+    ["GET", "/upstreams/own"], ["GET", "/upstreams/nope"], ["PATCH", "/upstreams/mine", { host: "eu.example.com" }], ["PATCH", "/upstreams/mine", {}], ["GET", "/upstreams/mine/sync"], ["POST", "/upstreams/mine/sync", { revision: 999 }],
+    ["POST", "/credentials", { upstream: "mine", name: "main", secret: "sk-one-0123456789" }], ["POST", "/credentials", { upstream: "mine", name: "main", secret: "sk-one-0123456789" }],
+    ["POST", "/credentials", { upstream: "mine", name: "spare", secret: "sk-two-0123456789" }], ["POST", "/credentials", { upstream: "mine", name: "x", secret: "" }], ["POST", "/credentials", { upstream: "mine", name: "x", secret: "a\nb" }],
+    ["GET", "/credentials/spare"], ["PATCH", "/credentials/spare", { name: "other" }], ["PATCH", "/credentials/other", { secret: "sk-three-0123456789" }], ["GET", "/upstreams/mine"],
+    ["POST", "/keys", { upstream: "mine" }], ["POST", "/keys", { upstream: "mine", credential: "main", name: "app", note: "for <b>", tags: ["prod", "team:a"], ttl_seconds: 86400, policy: { rpm_limit: 5, daily_cap_micro: 1000000 } }],
+    ["POST", "/keys", { upstream: "mine", credential: "main", name: "app" }], ["POST", "/keys", { upstream: "nope" }], ["POST", "/keys", { upstream: "own" }], ["POST", "/keys", { upstream: "mine", credential: "main", ttl_seconds: 1 }],
+    ["POST", "/keys", { upstream: "mine", credential: "main", ttl_seconds: 99999999999 }], ["POST", "/keys", { upstream: "mine", credential: "main", policy: { rpm_limit: -1 } }], ["POST", "/keys", { upstream: "mine", credential: "main", policy: { allowed_countries: ["DE"] } }],
+    ["GET", "/keys?upstream=mine"], ["GET", "/keys?tag=prod"], ["GET", "/keys?status=nope"], ["GET", "/keys/00000000"], ["DELETE", "/upstreams/mine"], ["DELETE", "/credentials/main"], ["DELETE", "/credentials/other"], ["DELETE", "/upstreams/own"], ["GET", "/upstreams/own"],
+    ["PATCH", "/settings", { default_key_ttl_seconds: 3600, soft_budget_defaults: [10, 20] }], ["PATCH", "/settings", { spend_timezone: "Mars/Base" }], ["PATCH", "/settings", {}], ["GET", "/settings"],
+    ["POST", "/admin-tokens", { name: "second" }], ["POST", "/admin-tokens/second/rotate"], ["POST", "/admin-tokens/second/revoke"], ["POST", "/admin-tokens/second/revoke"], ["POST", "/admin-tokens/tester/revoke"],
+    ["GET", "/audit?limit=1000"], ["GET", "/audit?action=settings.set"], ["GET", "/audit/names"], ["GET", "/nope"], ["PUT", "/keys"],
+  ];
+  const [ours, theirs] = await Promise.all(
+    [exe, go].map(async (file) => {
+      const api = await administered(serve(t, install(t, "v0.4.0.db"), [], file));
+      const replies: [string, Reply][] = [];
+      for (const [method, path, body] of requests) replies.push([`${method} ${path} ${JSON.stringify(body) ?? ""}`, await api(method, path, body)]);
+      return normalized(replies);
+    }),
+  );
+  for (const [i, reply] of ours.entries()) assert.deepEqual(reply, theirs[i]);
+});

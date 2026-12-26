@@ -1,12 +1,18 @@
 // What the control thread gives the admin module and its transports: ADR 0006 keeps them from reaching for it themselves.
 import { defaultSettings, type Settings } from "../admin/settings.ts";
 import { Admin, type Options } from "../admin/service.ts";
-import { adminAPI } from "../adminapi/handler.ts";
+import { createSetupToken, needsSetup } from "../admin/browser-auth.ts";
+import { proxyNetworks } from "../admin/proxies.ts";
+import { adminAPI, adminAPIAt } from "../adminapi/handler.ts";
 import { prefix } from "../adminapi/openapi.ts";
 import type { Config } from "../cmd/config.ts";
+import { originURL, type Origin } from "../dashboard/origin.ts";
+import { Dashboard } from "../dashboard/uiapi.ts";
+import { clientAddress } from "../gateway/client-address.ts";
 import { normalize, parsePolicy, type Normalized } from "../policy/policy.ts";
 import { builtin } from "../pricing/builtin.ts";
 import { presets } from "../profiles/presets.ts";
+import { formatAddress } from "../token/address.ts";
 import type { Logger } from "../token/log.ts";
 import type { Handler } from "./listeners.ts";
 import { notYet } from "./not-yet.ts";
@@ -18,6 +24,30 @@ export const makeAdmin = (config: Config, rest: Pick<Options, "store" | "vault" 
 export function adminHandler(admin: Admin, log: Logger): Handler {
   const [api, other] = [adminAPI(admin, log), notYet("the admin listener")];
   return (req, res) => (req.url?.startsWith(`${prefix}/`) ? api : other)(req, res);
+}
+
+// Serves the dashboard at its origin, and leaves what is not its own to other.
+export function dashboardHandler(admin: Admin, log: Logger, origin: Origin, other: Handler, trustedProxies: () => readonly string[]): Handler {
+  const dashboard = new Dashboard({
+    origin,
+    admin,
+    log,
+    clientIP: (req) => {
+      const address = clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], proxyNetworks(trustedProxies()));
+      return address ? formatAddress(address.bytes) : "";
+    },
+  });
+  const api = "/ui/api/v1";
+  dashboard.mount(api, adminAPIAt(api, admin, log, dashboard.authorize));
+  return dashboard.wrap(other);
+}
+
+// Tells the operator where the dashboard is: the link that sets the password, until there is one.
+export async function announce(admin: Admin, log: Logger, origin: Origin): Promise<void> {
+  const url = `${originURL(origin)}/ui`;
+  if (!needsSetup(admin)) return log.info("dashboard ready", { url: `${url}/` });
+  const { token } = await createSetupToken(admin, { actor: "system:setup", clientIP: "" }, "setup");
+  log.info("dashboard setup required", { url: `${url}/setup/${token}` });
 }
 
 // The settings that kman.yaml also has hold until an operator changes them.
