@@ -176,12 +176,14 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     assert.ok(inGrace.length > 0 && past.length > 0);
     assert.deepEqual([[...new Set(inGrace.map(({ got }) => got))], [...new Set(past.map(({ got }) => got))]], [["ok"], refused]);
 
-    await kman.stop();
-    const db = new DatabaseSync(path.join(home.data, "kman.db"));
-    const states = db.prepare("SELECT state, count(*) AS n, count(forget_at) AS kept FROM key_secrets WHERE key_id = ? GROUP BY state ORDER BY state").all(id).map((row) => Object.values(row));
+    // No request waits for the store to call a secret retired once its grace has ended, and kman does that by itself.
+    const db = new DatabaseSync(path.join(home.data, "kman.db"), { readOnly: true });
+    const count = db.prepare("SELECT state, count(*) AS n, count(forget_at) AS kept FROM key_secrets WHERE key_id = ? GROUP BY state ORDER BY state");
+    const states = () => count.all(id).map((row) => Object.values(row));
+    while (states().some(([state]) => state === "previous")) await api("GET", "/whoami");
+    assert.deepEqual(states(), [["current", 1, 0], ["retired", 4, 4]]);
     db.close();
-    assert.equal(states.reduce((sum, [, n]) => sum + Number(n), 0), secrets.length);
-    assert.deepEqual(states[0], ["current", 1, 0]);
+    await kman.stop();
     for (const secret of secrets) assert.ok(!kman.log.includes(secret.split("_")[2]), "the log holds a secret");
   });
 
