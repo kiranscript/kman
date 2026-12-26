@@ -19,6 +19,7 @@ export class Store {
   readonly file: string;
   readonly #db: DatabaseSync;
   readonly #statements = new Map<string, StatementSync>();
+  readonly #watchers = new Set<() => void>();
 
   private constructor(file: string) {
     this.file = file;
@@ -60,14 +61,27 @@ export class Store {
     } catch (err) {
       throw new Error(`store: begin: ${(err as Error).message}`, { cause: err });
     }
+    let result: T & (T extends Promise<unknown> ? never : unknown);
+    let changed = false;
     try {
-      const result = fn(new Tx(this.#db, this.#statements));
+      const tx = new Tx(this.#db, this.#statements);
+      const before = this.#watchers.size > 0 ? tx.changes() : 0;
+      result = fn(tx);
+      changed = this.#watchers.size > 0 && tx.changes() - tx.quiet > before;
       this.#db.exec("COMMIT");
-      return result;
     } catch (err) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw err;
     }
+    if (changed) for (const tell of this.#watchers) tell();
+    return result;
+  }
+
+  // Calls changed after each transaction that changed something, whoever it was for. It says only that, so a watcher
+  // reads again to learn what, but not before changed has returned. Returns what ends the watching.
+  watch(changed: () => void): () => void {
+    this.#watchers.add(changed);
+    return () => void this.#watchers.delete(changed);
   }
 
   version(): number {

@@ -15,6 +15,7 @@ import { StoreError } from "./errors.ts";
 import { readMeta } from "./meta.ts";
 import { networkOf } from "./places.ts";
 import { databaseFile, Store } from "./store.ts";
+import type { Tx } from "./tx.ts";
 
 const now = Date.UTC(2026, 11, 1);
 const windows = process.platform === "win32";
@@ -145,6 +146,30 @@ test("a transaction that throws leaves nothing, and the store goes on", (t) => {
   const { fingerprint, wrapped } = store.do(currentDataKey);
   assert.deepEqual([fingerprint, [...wrapped]], ["mkf_1", [1]]);
   assert.throws(() => store.do((tx) => createDataKey(tx, { ...key, id: "dek_2" }, now)), (err) => err instanceof StoreError && err.problem === "conflict");
+});
+
+test("a watcher hears of committed changes, and of nothing else", (t) => {
+  const store = Store.open(tempDir(t), 0);
+  t.after(() => store.close());
+  let heard = 0;
+  const stop = store.watch(() => heard++);
+  const add = (tx: Tx) => tx.run("add", "INSERT INTO settings VALUES (?, '1', 0, 1) ON CONFLICT DO UPDATE SET updated_at = updated_at + 1", "x");
+  store.do((tx) => void tx.all("read", "SELECT * FROM settings"));
+  assert.throws(() => store.do((tx) => {
+    add(tx);
+    throw new Error("no");
+  }), /no/);
+  store.do((tx) => tx.quietly(() => add(tx)));
+  assert.equal(heard, 0);
+  store.do((tx) => {
+    tx.quietly(() => add(tx));
+    add(tx);
+    add(tx);
+  });
+  assert.equal(heard, 1);
+  stop();
+  store.do(add);
+  assert.equal(heard, 1);
 });
 
 test("a whole number is bound as one, so that SQL divides it as one", (t) => {
