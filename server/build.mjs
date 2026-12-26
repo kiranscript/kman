@@ -32,7 +32,16 @@ function stamp() {
   const next = !last ? "v0.0.0-" : last.includes("-") ? `${last}.0.` : `${last.replace(/\d+$/, (patch) => Number(patch) + 1)}-0.`;
   return { version: (release("--points-at", "HEAD") ?? next + since) + (modified ? "+dirty" : ""), commit, built, modified };
 }
-const define = { KMAN_STAMP: JSON.stringify(stamp()) };
+const nodeOptions = [
+  "--disable-sigusr1",
+  // OPENSSL_CONF can name a library to load.
+  `--openssl-config=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
+  // Nothing kman runs is new to it. Safe mode warns, as a plain Warning, that it can't use the code cache.
+  "--disable-warning=ExperimentalWarning",
+  "--disable-warning=Warning",
+];
+// src/cmd/runtime-options.ts refuses any other but safe mode's.
+const define = { KMAN_STAMP: JSON.stringify(stamp()), KMAN_NODE_OPTIONS: JSON.stringify(nodeOptions) };
 
 async function bundle(entry, name) {
   const outfile = path.join("build", name);
@@ -62,14 +71,7 @@ const config = {
   output: out,
   assets,
   disableExperimentalSEAWarning: true,
-  execArgv: [
-    "--disable-sigusr1",
-    // OPENSSL_CONF can name a library to load.
-    `--openssl-config=${process.platform === "win32" ? "NUL" : "/dev/null"}`,
-    // Nothing kman runs is new to it. Safe mode warns, as a plain Warning, that it can't use the code cache.
-    "--disable-warning=ExperimentalWarning",
-    "--disable-warning=Warning",
-  ],
+  execArgv: nodeOptions,
   // Otherwise NODE_COMPILE_CACHE can name a folder of compiled code to run instead of kman's.
   useCodeCache: true,
   // NODE_OPTIONS must load nothing into kman. Safe mode is asked for on the command line: --node-options=--jitless.

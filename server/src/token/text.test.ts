@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import fs from "node:fs";
 import net from "node:net";
+import path from "node:path";
 import { test } from "node:test";
 import { errorCode, errorText, quote } from "./text.ts";
 
@@ -19,8 +20,9 @@ function failure(fn: () => void): unknown {
 }
 
 test("a system error reads as Go's do, and keeps its code when it is wrapped", () => {
-  const err = failure(() => fs.readFileSync("/no/such/file"));
-  assert.equal(errorText(err), "open /no/such/file: no such file or directory");
+  const file = path.resolve("/no/such/file"); // Windows names the drive too
+  const err = failure(() => fs.readFileSync(file));
+  assert.equal(errorText(err), `open ${file}: no such file or directory`);
   if (process.platform === "linux") assert.equal(errorText(failure(() => fs.readFileSync("/"))), "read is a directory");
   assert.equal(errorText(new Error("plain")), "plain");
   assert.equal(errorText("text"), "text");

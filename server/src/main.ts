@@ -2,6 +2,7 @@
 import { healthcheck } from "./cmd/healthcheck.ts";
 import { help } from "./cmd/help.ts";
 import { keygen } from "./cmd/keygen.ts";
+import { refuseRuntimeOptions } from "./cmd/runtime-options.ts";
 import { ignoreRuntimeOptions } from "./cmd/runtime.ts";
 import { serve } from "./cmd/serve.ts";
 import { stamp } from "./cmd/stamp.ts";
@@ -39,6 +40,7 @@ async function run(args: string[], sys: Sys): Promise<number> {
   return 1;
 }
 
+refuseRuntimeOptions(process.execArgv);
 ignoreRuntimeOptions(process.env);
 const sys: Sys = { stdout: fileOutput(1, "/dev/stdout"), stderr: fileOutput(2, "/dev/stderr"), env: process.env, now: Date.now };
 run(process.argv.slice(2), sys).then(

@@ -46,7 +46,7 @@ KMAN_GO_BIN=/tmp/kman-go npm --prefix server test
 With `KMAN_LAST_RELEASE_BIN=<kman of the last Go release>` as well, that release must open every install this build has upgraded.
 
 - A module is a folder in `server/src/`, named like its package in `internal/`. Commands are in `server/src/cmd/`. A test sits beside the code it tests.
-- `server/gates/` holds the import rule, the clock seam (only `main.ts`, `cmd/` and `run/` read the clock) and the rule that every module has a test. Their tests also run on a planted tree that breaks each rule on purpose.
+- `server/gates/` holds the import rule, the clock seam (only `main.ts`, `cmd/` and `run/` read the clock), the rule that every module has a test, and the one that price data is never fetched. Their tests also run on a planted tree that breaks each rule on purpose.
 - Files run as they are under Node, so imports end in `.ts` and only erasable TypeScript syntax is used.
 
 ### Go tests, gates, and e2e
