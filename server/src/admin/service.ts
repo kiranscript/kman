@@ -11,7 +11,7 @@
 //
 // The audit entries commit with the change or not at all, and the command returns once the gateway thread has applied it.
 import type { Bus } from "../events/bus.ts";
-import type { Change } from "../registry/registry.ts";
+import type { Change, Upstream } from "../registry/registry.ts";
 import type { Preset } from "../registry/spec.ts";
 import { appendAudit, type AuditEntry } from "../store/audit.ts";
 import type { Store } from "../store/store.ts";
@@ -54,6 +54,9 @@ export type Options = {
   alerts?: Alerter;
   prices?: () => PriceTable; // the built-in one, which never changes
   spend?: ReadSpend; // without it a key shows no spend
+  // Says what the proxy would answer a request on this upstream under a policy: the code of a refusal, or "". Path and model
+  // are as an event has them.
+  tryPolicy?: (upstream: Upstream, version: number, policy: string) => (method: string, path: string, model: string) => string;
   events?: Bus; // of the requests this process serves
   geoip?: () => { country: boolean; asn: boolean }; // which GeoIP databases are loaded
 };

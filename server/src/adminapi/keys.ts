@@ -1,6 +1,7 @@
 import * as admin from "../admin/keys.ts";
 import * as lifecycle from "../admin/lifecycle.ts";
 import * as places from "../admin/places.ts";
+import * as preview from "../admin/policy-preview.ts";
 import * as rotation from "../admin/rotation.ts";
 import { object, string } from "../admin/schema.ts";
 import { route } from "./route.ts";
@@ -104,6 +105,16 @@ export const keyRoutes = [
     params: keyParams,
     response: places.KeyCallers,
     run: (service, caller, { params }) => places.listKeyCallers(service, caller, params),
+  }),
+  route({
+    method: "POST",
+    path: "/keys/{id}/policy-preview",
+    id: "previewKeyPolicy",
+    summary: "Say which of the requests a virtual key was forwarded in the last 7 days a policy would refuse and its own does not; changes nothing",
+    params: object("PolicyPreviewKey", { id: string }), // which the document says nothing of
+    body: preview.PolicyPreviewRequest,
+    response: preview.PolicyPreview,
+    run: (service, caller, { params, body }) => preview.previewKeyPolicy(service, caller, params, body),
   }),
   route({
     method: "GET",
