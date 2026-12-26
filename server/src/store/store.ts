@@ -5,11 +5,13 @@ import path from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { noLog, type Logger } from "../token/log.ts";
 import { errorCode, errorText } from "../token/text.ts";
+import { dropOldCopies } from "./backup.ts";
 import { isBusy, StoreError } from "./errors.ts";
 import { checkSchema, migrate } from "./migrate.ts";
+import { databaseFile, swap, syncFile } from "./swap.ts";
 import { Tx } from "./tx.ts";
 
-export const databaseFile = "kman.db"; // in the data directory
+export { databaseFile };
 
 const dirMode = 0o700;
 const fileMode = 0o600;
@@ -17,16 +19,13 @@ const busyTimeoutMs = 5000;
 
 export class Store {
   readonly file: string;
-  readonly #db: DatabaseSync;
+  #db: DatabaseSync;
   readonly #statements = new Map<string, StatementSync>();
   readonly #watchers = new Set<() => void>();
 
   private constructor(file: string) {
     this.file = file;
-    this.#db = new DatabaseSync(file, { timeout: busyTimeoutMs, enableForeignKeyConstraints: true });
-    // auto_vacuum first: it can't be changed once there is a table.
-    this.#db.exec(`PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
-      PRAGMA trusted_schema = OFF; PRAGMA journal_size_limit = 67108864; PRAGMA secure_delete = ON`);
+    this.#db = connect(file);
   }
 
   // Opens the database in dir, or makes one, keeps it private to this user, and brings its schema up to date.
@@ -73,8 +72,86 @@ export class Store {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw err;
     }
-    if (changed) for (const tell of this.#watchers) tell();
+    if (changed) this.#tell();
     return result;
+  }
+
+  // The same, for a change that must outlast a power cut from the moment this returns. Any other may be lost to one, and never
+  // a part of it.
+  durably<T>(fn: (tx: Tx) => T & (T extends Promise<unknown> ? never : unknown)): T {
+    this.#db.exec("PRAGMA synchronous = FULL");
+    try {
+      return this.do(fn);
+    } finally {
+      this.#db.exec("PRAGMA synchronous = NORMAL");
+    }
+  }
+
+  // Empties the write-ahead log, which holds what was replaced lately. The database itself holds none of it: secure_delete
+  // has it overwritten. Returns whether it could, which another process that reads the database keeps it from.
+  forgetReplaced(waitMs = busyTimeoutMs): boolean {
+    return this.#waiting(waitMs, () => {
+      try {
+        return this.#db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get()!["busy"] === 0;
+      } catch (err) {
+        if (isBusy(err)) return false;
+        throw err;
+      }
+    });
+  }
+
+  // Puts the database of stage, which prepareBackup made ready, in the place of this one, which is kept as
+  // kman.db.before-restore. When it throws, the store goes on with the database it had. stage is the caller's to remove.
+  replace(stage: string, waitMs = busyTimeoutMs): void {
+    const next = path.join(stage, databaseFile);
+    try {
+      if (fs.existsSync(`${next}-wal`)) throw new Error(`${next} is in use`);
+      syncFile(next);
+      // To leave this mode takes that nobody else has the database open, and folds the write-ahead log into it.
+      this.#waiting(waitMs, () => this.#db.exec("PRAGMA journal_mode = DELETE"));
+    } catch (err) {
+      if (isBusy(err)) throw new StoreError("held", this.file, "", err);
+      throw new Error(`store: replace: ${errorText(err)}`, { cause: err });
+    }
+    this.close();
+    let swapped: ReturnType<typeof swap> | undefined;
+    try {
+      swapped = swap(this.file, next);
+      this.#connect();
+      this.do(checkSchema);
+    } catch (err) {
+      this.close();
+      swapped?.undo();
+      this.#connect();
+      throw new Error(`store: replace: ${errorText(err)}`, { cause: err });
+    }
+    // The new one is in place, so what goes wrong now costs only a copy.
+    try {
+      swapped.keep();
+      const dir = path.dirname(this.file);
+      for (const name of fs.readdirSync(stage)) if (name.startsWith(`${databaseFile}.pre-`)) fs.renameSync(path.join(stage, name), path.join(dir, name));
+      dropOldCopies(dir);
+    } catch {}
+    this.#tell();
+  }
+
+  #connect(): void {
+    this.#statements.clear();
+    this.#db = connect(this.file);
+  }
+
+  // Runs what waits at most this long for another process that has the database.
+  #waiting<T>(ms: number, run: () => T): T {
+    this.#db.exec(`PRAGMA busy_timeout = ${ms}`);
+    try {
+      return run();
+    } finally {
+      this.#db.exec(`PRAGMA busy_timeout = ${busyTimeoutMs}`);
+    }
+  }
+
+  #tell(): void {
+    for (const tell of this.#watchers) tell();
   }
 
   // Calls changed after each transaction that changed something, whoever it was for. It says only that, so a watcher
@@ -108,6 +185,19 @@ export class Store {
   close(): void {
     if (this.#db.isOpen) this.#db.close();
   }
+}
+
+function connect(file: string): DatabaseSync {
+  const db = new DatabaseSync(file, { timeout: busyTimeoutMs, enableForeignKeyConstraints: true });
+  // auto_vacuum first: it can't be changed once there is a table.
+  try {
+    db.exec(`PRAGMA auto_vacuum = INCREMENTAL; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;
+      PRAGMA trusted_schema = OFF; PRAGMA journal_size_limit = 67108864; PRAGMA secure_delete = ON`);
+  } catch (err) {
+    db.close();
+    throw err;
+  }
+  return db;
 }
 
 function tighten(file: string, want: number, log: Logger): void {
