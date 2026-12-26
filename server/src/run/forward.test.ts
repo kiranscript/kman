@@ -114,7 +114,7 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
     res.end("data: [DONE]\n\n");
   });
   const policies = ["{}", '{"allowed_paths":["GET /v1/models"]}', '{"allowed_models":["gpt-4o"]}', '{"allowed_cidrs":["192.0.2.0/24"]}', '{"rpm_limit":1}',
-    '{"allowed_countries":["US","JP"]}', '{"allowed_countries":["FR","US"],"allowed_cidrs":["192.0.2.0/25","203.0.113.0/24"]}', '{"allowed_paths":["GET /v1/models/*","* /v1/files/**"],"rpm_limit":4}', '{"allowed_models":["gpt-4o","o1-*"]}'];
+    '{"allowed_countries":["US","JP"]}', '{"allowed_countries":["FR","US"],"allowed_cidrs":["192.0.2.0/25","203.0.113.0/24"]}', '{"allowed_paths":["GET /v1/models/*","* /v1/files/**"],"rpm_limit":3}', '{"allowed_models":["gpt-4o","o1-*"]}'];
   const home = install(t, "v0.4.0.db");
   const secrets = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, ...policies);
   const [open, paths, models, networks, rated, countries, places, wild, prefixes] = secrets.map((secret) => `Authorization: Bearer ${secret}\r\n`);
