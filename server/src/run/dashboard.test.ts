@@ -82,15 +82,15 @@ test("over TLS the dashboard is served on HTTP/2, with a cookie that is bound to
   const change = { "origin": "https://localhost:8443", "content-type": "application/json" };
   const done = await ask("POST", `/ui/api/auth/setup/${token}`, change, JSON.stringify({ password }));
   const cookie = done.head["set-cookie"]![0];
-  assert.match(cookie, /^__Host-kman_session_8443=\w+; Path=\/; HttpOnly; Secure; SameSite=Strict$/);
+  assert.match(cookie, /^__Host-kman_session_8443=[\w-]+; Path=\/; HttpOnly; Secure; SameSite=Strict$/);
   assert.equal((await ask("GET", "/ui/api/auth/sessions", { cookie: cookie.split(";")[0] })).status, 200);
   assert.equal((await ask("GET", "/ui/", { ":authority": "evil.example" })).status, 421);
 
+  if (process.platform === "win32") return void session.destroy(); // before kman is killed, which is all it can do
   // An open stream ends at once when kman is asked to stop, which waits for what is not finished.
   const stream = session.request({ ":path": "/ui/api/stream", ":authority": "localhost:8443", cookie: cookie.split(";")[0] });
   await once(stream, "data");
   const ended = once(stream.resume(), "end");
-  if (process.platform === "win32") return;
   const asked = performance.now();
   assert.equal(await kman.stop(), 0);
   await ended;
@@ -175,7 +175,7 @@ function told({ status, headers, body }: Reply): unknown[] {
   const rest = Object.entries(headers).filter(([name]) => !["date", "connection", "keep-alive"].includes(name)).sort(([a], [b]) => (a < b ? -1 : 1));
   const same = (text: string) =>
     text
-      .replace(/(?<=kman_session_9=)\w+/, "<token>")
+      .replace(/(?<=kman_session_9=)[\w-]+/, "<token>")
       .replace(/(?<="id":")\w+/g, "<id>")
       .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, "<time>")
       .replace(/(?<=Expires=)[^;]+/, "<time>")
