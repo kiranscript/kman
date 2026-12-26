@@ -197,7 +197,7 @@ jobs:
       # packages declare.
       - name: The Linux files need no newer system libraries than declared
         run: |
-          newest() { readelf -W --version-info "$1" | grep -o "Name: $2_[0-9.]*" | sed 's/.*_//' | sort -Vu | tail -n 1; }
+          newest() { readelf -W --version-info "$1" | sed -n "s/.*Name: $2_\([0-9.]*\).*/\1/p" | sort -Vu | tail -n 1; }
           for file in server/release/linux/*/kman server/release/linux/*/kman-harden.node; do
             glibc=$(newest "$file" GLIBC)
             cxx=$(newest "$file" GLIBCXX)
