@@ -1,8 +1,8 @@
 # Recorded results
 
 The Go code's exact answers for the calculations with too many cases to test
-through a running kman: tokens, policy decisions, prices, usage reading, charges,
-the calling client and detection. The TypeScript code must give the same ones.
+through a running kman: tokens, policy decisions, GeoIP lookups, prices, usage reading,
+charges, the calling client and detection. The TypeScript code must give the same ones.
 `go test ./golden` computes every answer again and fails when one differs from its
 file, so CI's `go test ./...` keeps the files true. It also fails on a file that
 nothing checks, and on text that looks like a key.
@@ -85,6 +85,20 @@ open nothing.
 | `decisions` | Whether a request may go out: `policy_version` (number) and `policy` (Text); `upstream_paths`, the upstream's list of path rules, or null when it has none; `method`; `path` (Text); `model` (Text, or null when none could be read). `want` is `allow` or the refusal's code. A policy that can't be read is a case too. |
 | `origins` | Whether an address may use the key: `policy_version` and `policy` as above; `address`, empty when kman has none; `country`, empty when no database says. `want` is `allow` or the refusal's code. |
 | `model_of` | `body` is a request body, a Text. `want` is the model that the policy is checked against, a Text, or null when no single model is sure. |
+
+## geoip.json
+
+What kman reads from a GeoIP database, given as its country database and its ASN
+database at once.
+
+| List | Case |
+| --- | --- |
+| `written` | Databases in the shapes that MaxMind and DB-IP publish, for each size of record and both IP versions. |
+| `records`, `metadata`, `trees` | Databases put together by hand, most of them broken in one place: in the record of every address, in the file's metadata, or in the search tree. |
+
+`database` is the file, a Text. `refused` says that kman doesn't open it, and `lookups` is
+then null. Otherwise each lookup is an `address` and what is known of it, `want`:
+`country`, `asn` (number) and `as_org` (Text), which are empty and 0 when nothing is.
 
 ## pricing.json
 
