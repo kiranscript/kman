@@ -8,7 +8,7 @@ import type net from "node:net";
 import type { Duplex } from "node:stream";
 import { hasTLS, unixPrefix, type ListenerTLS } from "../cmd/config.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
-import { cutOff } from "../gateway/exchange.ts";
+import { cutOff } from "../token/http.ts";
 import type { Logger } from "../token/log.ts";
 import { formatAddress, parseAddress, plain } from "../token/address.ts";
 import { errorCode, errorText } from "../token/text.ts";
@@ -36,6 +36,7 @@ const backlog = 4096;
 export class Listener {
   readonly name: string;
   readonly port: number; // 0 for a Unix socket
+  readonly bound: string; // the host:port it got, empty for a Unix socket
   readonly url: string; // where this host reaches it, empty for a Unix socket
   readonly #server: http.Server | http2.Http2SecureServer;
   readonly #sockets: Set<net.Socket>;
@@ -43,6 +44,7 @@ export class Listener {
   private constructor({ name, address, tls }: ListenerOptions, server: http.Server | http2.Http2SecureServer, sockets: Set<net.Socket>) {
     const bound = server.address() as net.AddressInfo | string;
     this.name = name;
+    this.bound = typeof bound === "string" ? "" : joinHostPort(bound.address, bound.port);
     [this.port, this.url] = typeof bound === "string" ? [0, ""] : [bound.port, `${hasTLS(tls) ? "https" : "http"}://${joinHostPort(localHost(address, bound.address), bound.port)}`];
     this.#server = server;
     this.#sockets = sockets;
@@ -56,14 +58,11 @@ export class Listener {
       sockets.add(socket);
       socket.once("close", () => sockets.delete(socket));
     });
-    let shown = address;
     try {
       if (address.startsWith(unixPrefix)) await bindSocket(server, address.slice(unixPrefix.length));
       else {
         const [host, port] = splitHostPort(address);
         await bind(server, { host: await resolve(host), port: Number(port), backlog });
-        const bound = server.address() as net.AddressInfo;
-        shown = joinHostPort(bound.address, bound.port);
       }
     } catch (err) {
       server.close();
@@ -71,8 +70,9 @@ export class Listener {
     }
     server.on("error", (err) => failed(new Error(`${name} listener: ${errorText(err)}`, { cause: err })));
     if (server instanceof http.Server) server.maxHeadersCount = maxHeaders;
-    log.info(`${name} listening`, { addr: shown, tls: hasTLS(tls) });
-    return new Listener(options, server, sockets);
+    const listener = new Listener(options, server, sockets);
+    log.info(`${name} listening`, { addr: listener.bound || address, tls: hasTLS(tls) });
+    return listener;
   }
 
   // Stops taking connections, lets the requests in flight end, and cuts off what is left after graceMs. Returns
