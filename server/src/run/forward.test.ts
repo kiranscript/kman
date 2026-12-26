@@ -5,6 +5,7 @@ import fs from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
+import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { selfSigned } from "../../testing/cert.ts";
 import { tempDir } from "../../testing/files.ts";
@@ -115,9 +116,12 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
   const home = install(t, "v0.4.0.db");
   const secrets = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, ...policies);
   const [open, paths, models, networks, rated] = secrets.map((secret) => `Authorization: Bearer ${secret}\r\n`);
+  const db = new DatabaseSync(`${home.data}/kman.db`);
+  db.exec(`INSERT INTO settings (key, value_json, updated_at, generation) VALUES ('trusted_proxies', '["127.0.0.1"]', 1767225600000, 1)`); // in place of kman.yaml's
+  db.close();
   const twin: Install = install(t, "v0.4.0.db");
   fs.writeFileSync(`${twin.data}/kman.db`, fs.readFileSync(`${home.data}/kman.db`));
-  for (const each of [home, twin]) fs.appendFileSync(`${each.config}/kman.yaml`, "trusted_proxies: [127.0.0.1]\n");
+  for (const each of [home, twin]) fs.appendFileSync(`${each.config}/kman.yaml`, "trusted_proxies: [203.0.113.0/24]\n");
 
   const sized = (body: string) => `Content-Length: ${Buffer.byteLength(body, "latin1")}\r\n\r\n${body}`;
   const chat = '{"model":"gpt-4o","stream":true}';

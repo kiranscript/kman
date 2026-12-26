@@ -1,4 +1,4 @@
-import { formatNetwork, network, parseAddress, parseNetwork, plain, type Network } from "../token/address.ts";
+import { formatNetwork, network, parseAddress, parseNetwork, plain } from "../token/address.ts";
 import { quote } from "../token/text.ts";
 
 const maxNetworks = 64;
@@ -42,5 +42,3 @@ function networkOf(text: string): { network?: string; problem?: string } {
   if (Buffer.compare(masked.bytes, address.bytes) !== 0) return { problem: `it has bits set past its prefix; did you mean ${formatNetwork(masked)}?` };
   return { network: formatNetwork(masked) };
 }
-
-export const holds = (within: Network, bytes: Uint8Array) => bytes.length === within.bytes.length && Buffer.compare(network(bytes, within.bits).bytes, within.bytes) === 0;

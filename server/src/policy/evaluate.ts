@@ -1,6 +1,5 @@
 // The decision about a request: a pure function of it and its key's policy.
-import { parseNetwork, plain, type Address, type Network } from "../token/address.ts";
-import { holds } from "./locks.ts";
+import { contains, parseNetwork, plain, type Address, type Network } from "../token/address.ts";
 import { Paths } from "./paths.ts";
 import { parsePolicy, requiresMetering, version as readable, type Policy } from "./policy.ts";
 
@@ -102,7 +101,7 @@ export function evaluateOrigin({ address, country }: Origin, policy: Compiled): 
   const { networks, countries } = policy.rules;
   if (networks.length > 0) {
     const bytes = address && plain(address);
-    if (!bytes || !networks.some((network) => holds(network, bytes))) return "address_not_allowed";
+    if (!bytes || !networks.some((network) => contains(network, bytes))) return "address_not_allowed";
   }
   return countries.length > 0 && !countries.includes(country) ? "address_not_allowed" : "allow";
 }
