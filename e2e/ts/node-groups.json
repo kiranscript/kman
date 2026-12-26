@@ -1,11 +1,8 @@
 {
   "admin": "all",
   "ci": "all",
-  "docs": [
-    "the README's quickstart is the quickstart",
-    "the SDK page is current",
-    "the policy page's examples are accepted"
-  ],
+  "docs": "all",
+  "events": "all",
   "gateway": "all",
   "geoip": [
     "a key locked to networks fails from anywhere else",
@@ -22,10 +19,13 @@
   "health": "all",
   "init": "all",
   "install": "all",
+  "key": "all",
   "keygen": "all",
   "launcher": "all",
   "lifecycle": "all",
+  "metrics": "all",
   "policy": "all",
+  "policypreview": "all",
   "price": "all",
   "quickstart": [
     "the quickstart's lines install kman and open its dashboard"
@@ -35,24 +35,10 @@
     "kman will not start while another process holds the database"
   ],
   "rotation": "all",
-  "sdk": [
-    "the documented snippet runs: openai-python",
-    "the documented snippet runs: openai-node",
-    "the documented snippet runs: anthropic-python",
-    "the documented snippet runs: anthropic-node",
-    "the documented snippet runs: curl"
-  ],
+  "sdk": "all",
   "serve": "all",
   "spend": "all",
-  "uiapi": [
-    "an open dashboard stream does not hold kman from stopping",
-    "with the admin API on a Unix socket, the dashboard has a listener of its own",
-    "the admin API is served when the dashboard is turned off",
-    "the admin API is served when the dashboard has a plain HTTP address that is not loopback",
-    "with no trusted proxy, a sign-in that names a forwarded address is audited from 127.0.0.1",
-    "with a trusted proxy of the proxy listener only, a sign-in that names a forwarded address is audited from 127.0.0.1",
-    "with a trusted proxy of the dashboard, a sign-in that names a forwarded address is audited from 198.51.100.2"
-  ],
+  "uiapi": "all",
   "upstream": "all",
   "version": "all"
 }
