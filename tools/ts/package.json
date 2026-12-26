@@ -8,7 +8,7 @@
   "scripts": {
     "typecheck": "tsc",
     "lint": "oxlint --type-aware --deny-warnings",
-    "test": "node --test --test-timeout=120000 \"pricegen/*.test.ts\" \"reference/*.test.ts\" \"releasecheck/*.test.ts\""
+    "test": "node --test --test-timeout=120000 \"pricegen/*.test.ts\" \"reference/*.test.ts\" \"release/*.test.ts\" \"releasecheck/*.test.ts\""
   },
   "devDependencies": {
     "@types/node": "26.6.12",
