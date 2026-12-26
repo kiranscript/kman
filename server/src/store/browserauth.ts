@@ -65,9 +65,16 @@ export function dashboardSessionByHash(tx: Tx, hash: Uint8Array): DashboardSessi
   return tx.one("dashboard session by hash", `SELECT ${sessionColumns} FROM dashboard_sessions WHERE token_hash = ?`, hash);
 }
 
+// The sessions that are live, newest first.
+export function listDashboardSessions(tx: Tx, now: number): DashboardSession[] {
+  const sql = `SELECT ${sessionColumns} FROM dashboard_sessions WHERE revoked_at IS NULL AND expires_at > ?1 AND idle_until > ?1 ORDER BY created_at DESC, id DESC`;
+  return tx.all("list active dashboard sessions", sql, now);
+}
+
+// Quietly: a page that reads again when something changed would, by reading, change something again.
 export function touchDashboardSession(tx: Tx, id: string, at: number, idleUntil: number): DashboardSession {
   const sql = `UPDATE dashboard_sessions SET last_used_at = ?, idle_until = ? WHERE id = ? AND revoked_at IS NULL RETURNING ${sessionColumns}`;
-  return tx.one(`touch dashboard session ${id}`, sql, at, idleUntil, id);
+  return tx.quietly(() => tx.one(`touch dashboard session ${id}`, sql, at, idleUntil, id));
 }
 
 export function elevateDashboardSession(tx: Tx, id: string, until: number): DashboardSession {
@@ -80,13 +87,19 @@ export function revokeDashboardSession(tx: Tx, id: string, at: number): Dashboar
   return tx.one(`revoke dashboard session ${id}`, sql, at, id);
 }
 
-// Returns how many there were.
-export function revokeAllDashboardSessions(tx: Tx, at: number): number {
-  return tx.all("revoke all dashboard sessions", "UPDATE dashboard_sessions SET revoked_at = ? WHERE revoked_at IS NULL RETURNING id", at).length;
+const ids = (rows: { id: string }[]) => rows.map(({ id }) => id);
+
+// These three return the ids of the sessions they end.
+export function revokeAllDashboardSessions(tx: Tx, at: number): string[] {
+  return ids(tx.all("revoke all dashboard sessions", "UPDATE dashboard_sessions SET revoked_at = ? WHERE revoked_at IS NULL RETURNING id", at));
 }
 
-export function deleteExpiredDashboardSessions(tx: Tx, now: number): void {
-  tx.run("delete expired dashboard sessions", "DELETE FROM dashboard_sessions WHERE expires_at <= ?1 OR idle_until <= ?1", now);
+export function revokeOtherDashboardSessions(tx: Tx, keep: string, at: number): string[] {
+  return ids(tx.all("revoke other dashboard sessions", "UPDATE dashboard_sessions SET revoked_at = ? WHERE id <> ? AND revoked_at IS NULL RETURNING id", at, keep));
+}
+
+export function deleteExpiredDashboardSessions(tx: Tx, now: number): string[] {
+  return ids(tx.all("delete expired dashboard sessions", "DELETE FROM dashboard_sessions WHERE expires_at <= ?1 OR idle_until <= ?1 RETURNING id", now));
 }
 
 export function createSetupToken(tx: Tx, hash: Uint8Array, purpose: SetupPurpose, at: number, expiresAt: number): SetupToken {

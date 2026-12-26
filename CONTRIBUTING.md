@@ -22,6 +22,7 @@ npm --prefix web run typecheck
 npm --prefix web run test           # Vitest unit tests
 npm --prefix web run build          # builds SPA into internal/dashboard/spadist/
 npm --prefix web run test:e2e       # Playwright browser & CSP/security suite
+npm --prefix web run test:e2e:node  # What of it web/e2e/node-tests.json lists, against server/build/kman
 ```
 
 ### Node server (`server/`)

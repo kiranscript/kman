@@ -1,0 +1,14 @@
+{
+  "auth-onboarding": [
+    "password login, 30-day persistence across server restart, and login rate limiting",
+    "inline session-expired and step-up overlays preserve form inputs",
+    "loopback alias origin notice enforces kman.localhost isolation"
+  ],
+  "security": [
+    "CSRF protection, host isolation, framing denial, admin cookie boundary, SW & Clear-Site-Data"
+  ],
+  "settings-security": [
+    "step-up admin tokens lifecycle: create show-once, rotate show-once, revoke, and last-token guard",
+    "security & active sessions: individual revoke, password change revoking other sessions, and sign out everywhere"
+  ]
+}

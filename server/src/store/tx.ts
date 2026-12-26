@@ -11,6 +11,7 @@ export class Tx {
   readonly #db: DatabaseSync;
   readonly #statements: Map<string, StatementSync>;
   #generation = 0;
+  #quiet = 0;
 
   constructor(db: DatabaseSync, statements: Map<string, StatementSync>) {
     this.#db = db;
@@ -47,6 +48,21 @@ export class Tx {
   // A count that rises with every row changed.
   changes(): number {
     return this.one<{ changes: number }>("count changes", "SELECT total_changes() AS changes").changes;
+  }
+
+  // Runs fn, whose changes are no news to whoever watches the store.
+  quietly<T>(fn: () => T): T {
+    const before = this.changes();
+    try {
+      return fn();
+    } finally {
+      this.#quiet += this.changes() - before;
+    }
+  }
+
+  // How many of the changes were made quietly.
+  get quiet(): number {
+    return this.#quiet;
   }
 
   // The rows one at a time, for more than fit in memory.

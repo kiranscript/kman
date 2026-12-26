@@ -124,4 +124,8 @@ test("CI builds the dashboard and tests it in a browser", () => {
   assert.equal(job.strategy, undefined);
   assert.ok(stepsUsing(job, "actions/setup-node").some((step) => step.with["node-version"] === "24"));
   assertIncludes(scriptOf(job), ["ci", "run check:api", "run typecheck", "run test", "run build", "run test:e2e"].map((command) => `npm --prefix web ${command}`), "dashboard-browser");
+  // The Node kman takes the dashboard in as it is built.
+  const node = scriptOf(readJob("ci.yml", "dashboard-browser-node"));
+  const steps = ["web run build", "server run build", "web run test:e2e:node"].map((command) => node.indexOf(`npm --prefix ${command}`));
+  assert.ok(steps[0] >= 0 && steps[0] < steps[1] && steps[1] < steps[2], node);
 });

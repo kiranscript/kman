@@ -1,3 +1,4 @@
+import type { IncomingMessage } from "node:http";
 import { formatAddress, isLoopback, parseAddress } from "../token/address.ts";
 
 // The dashboard's one browser-facing origin. Its port may differ from the listener's, behind a TLS reverse proxy.
@@ -16,12 +17,24 @@ export function parseOrigin(text: string, listenerTLS: boolean): Origin {
   const address = parseAddress(name);
   const isName = !bracketed && /^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/i.test(name);
   if ((address ? address.zone !== "" || (bracketed && address.bytes.length !== 16) : !isName) || port === "") throw new Error("dashboard.url has an invalid host");
-  const local = address ? isLoopback(address) : /^(.*\.)?localhost$/i.test(name);
+  const local = address ? isLoopback(address) : isLocalhost(name);
   if (scheme === "http" && !local) throw new Error("dashboard.url requires HTTPS off loopback");
   if (port !== undefined && (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535)) throw new Error("dashboard.url has an invalid port");
   const host = address?.bytes.length === 16 ? `[${browserAddress(address.bytes)}]` : name;
   return { scheme, host: port === undefined ? host : `${host}:${port}`, port: port ?? defaultPorts[scheme] };
 }
+
+const isLocalhost = (name: string) => /^(.*\.)?localhost$/i.test(name);
+
+// Whether an authority, with or without a port, is one of this machine's own names or addresses.
+export function isLoopbackName(authority: string): boolean {
+  const name = authority.replace(/:[^:\]]*$/, "").replace(/^\[(.*)\]$/, "$1");
+  const address = parseAddress(name);
+  return address ? isLoopback(address) : isLocalhost(name);
+}
+
+// The authority that a request is for.
+export const hostOf = ({ headers }: IncomingMessage): string => String(headers[":authority"] ?? headers.host ?? "");
 
 // Browsers write an IPv4 address inside an IPv6 one as hexadecimal groups.
 function browserAddress(bytes: Uint8Array): string {

@@ -36,3 +36,23 @@ export async function adminToken(kman: Serving, address: string): Promise<string
   await post("/auth/step-up", { password });
   return (JSON.parse((await post("/v1/admin-tokens", { name: "tester" })).body) as { secret: string }).secret;
 }
+
+// A browser at the dashboard: it is on a page of the origin's, and keeps the cookie it is given.
+export class Browser {
+  cookie = "";
+  readonly origin: string;
+  readonly address: string; // where the origin's name leads
+
+  constructor(address: string, origin: string) {
+    this.address = address;
+    this.origin = origin;
+  }
+
+  async ask(method: string, path: string, body?: unknown, more: http.OutgoingHttpHeaders = {}): Promise<Reply> {
+    const from: http.OutgoingHttpHeaders = method === "GET" ? {} : { Origin: this.origin };
+    const reply = await request(this.address, path, { method, body, headers: { Host: new URL(this.origin).host, "User-Agent": "Test/1", Cookie: this.cookie, ...from, ...more } });
+    const set = reply.headers["set-cookie"]?.[0].split(";")[0];
+    if (set) this.cookie = set;
+    return reply;
+  }
+}
