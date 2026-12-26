@@ -48,7 +48,7 @@ async function start(t: TestContext, file: string): Promise<Kman> {
   return { home, kman, api, proxy, up, create };
 }
 
-type Outcome = { began: number; ended: number; asOf: number; got: string };
+type Outcome = { began: number; ended: number; at: number; asOf: number; got: string }; // at is ended, by a clock that nobody sets
 
 // An address of its own for each request, as kman slows down one that keeps sending bad keys.
 let requests = 0;
@@ -73,7 +73,7 @@ function load(t: TestContext, proxy: string, secret: () => string) {
     while (running) {
       const [asOf, began] = [changes, Date.now()];
       const got = await ask();
-      outcomes.push({ began, ended: Date.now(), asOf, got });
+      outcomes.push({ began, ended: Date.now(), at: performance.now(), asOf, got });
       for (const { upTo, resolve } of waiting) if (outcomes.length >= upTo) resolve();
       waiting = waiting.filter(({ upTo }) => outcomes.length < upTo);
     }
@@ -148,9 +148,11 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     };
     await old.more(200);
     assert.ok((await replace(3600))! > Date.now()); // both work
+    const firstEnds = performance.now();
     await replace(3600); // which ends the first at once, and gives the second a grace
     const second = load(t, proxy, () => secrets[1]);
     await second.more(200);
+    const secondEnds = performance.now();
     await replace(0); // which ends the second, though its grace was to go on
     second.changed();
     const third = load(t, proxy, () => secrets[2]);
@@ -161,12 +163,14 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     await Promise.all([old, current, second, third, fourth].map((apps) => apps.stop()));
 
     const refused = ["401 invalid_key"];
-    assert.deepEqual([kinds(old.outcomes, 0), kinds(old.outcomes, 1).includes("ok"), kinds(old.outcomes, 2), kinds(old.outcomes, 4)], [["ok"], true, refused, refused]);
+    // A slow request may begin before one rotation and be answered after the next, which may have ended its secret.
+    const answeredBy = (time: number, { outcomes }: typeof old, asOf: number) => kinds(outcomes.filter(({ at }) => at < time), asOf);
+    assert.deepEqual([answeredBy(firstEnds, old, 0), answeredBy(firstEnds, old, 1)], [["ok"], ["ok"]]);
     for (const asOf of [2, 3, 4]) assert.deepEqual(kinds(old.outcomes, asOf), refused);
     assert.deepEqual([kinds(second.outcomes, 0).includes("ok"), kinds(second.outcomes, 1)], [true, refused]);
     assert.deepEqual(kinds(third.outcomes, 0), refused);
-    // The current secret always works, but for a request that a rotation with no grace overtook.
-    for (const asOf of [0, 1, 3, 4]) assert.deepEqual(kinds(current.outcomes, asOf), ["ok"]);
+    // The current secret always works, but for a request that the end of its secret overtook.
+    for (const [asOf, end] of [[0, firstEnds], [1, secondEnds], [4, Infinity]]) assert.deepEqual(answeredBy(end, current, asOf), ["ok"]);
     const [inGrace, past] = [fourth.outcomes.filter(({ ended }) => ended < until), fourth.outcomes.filter(({ began }) => began >= until)];
     assert.ok(inGrace.length > 0 && past.length > 0);
     assert.deepEqual([[...new Set(inGrace.map(({ got }) => got))], [...new Set(past.map(({ got }) => got))]], [["ok"], refused]);

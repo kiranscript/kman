@@ -112,16 +112,17 @@ function withoutSpend(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([name]) => name !== "spend").map(([name, value]) => [name, withoutSpend(value)]));
 }
 
-// Two keys' incidents, one of them acknowledged, and a canary's.
+// Two keys' incidents, one of them acknowledged, and a canary's. They are new, as the Go kman expires a quiet one.
 function withIncidents({ data }: Install): void {
+  const at = Date.now();
   const db = new DatabaseSync(path.join(data, "kman.db"));
   db.exec(`
     INSERT INTO virtual_keys (key_id, name, kind, status, policy_version, created_at, generation) VALUES ('canary01', 'trap', 'canary', 'active', 1, 1767225600000, 1);
     INSERT INTO canaries (key_id, planted, armed_at) VALUES ('canary01', 'the old wiki', 1767225600000);
     INSERT INTO incidents (id, key_id, state, severity, rules_json, detection_count, opened_at, last_fired_at, acknowledged_at, acknowledged_by, generation) VALUES
-      (1, 'lrkG3iXP', 'open', 'high', '["new_country","new_client"]', 3, 1767225600000, 1767225700000, NULL, NULL, 1),
-      (2, 'YTdcQ8Sv', 'acknowledged', 'low', '[]', 1, 1767225600000, 1767225600000, 1767225800000, 'owner', 1),
-      (3, 'canary01', 'open', 'critical', '["canary"]', 1, 1767225600000, 1767225600000, NULL, NULL, 1);
+      (1, 'lrkG3iXP', 'open', 'high', '["new_country","new_client"]', 3, ${at}, ${at}, NULL, NULL, 1),
+      (2, 'YTdcQ8Sv', 'acknowledged', 'low', '[]', 1, ${at}, ${at}, ${at}, 'owner', 1),
+      (3, 'canary01', 'open', 'critical', '["canary"]', 1, ${at}, ${at}, NULL, NULL, 1);
   `);
   db.close();
 }
