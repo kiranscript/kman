@@ -111,8 +111,12 @@ function unsigned(exe) {
   bare.fill(0, entry, entry + 8);
   return bare;
 }
-const executable = process.platform === "win32" ? path.join("build", "node.exe") : process.execPath;
+// Node for Linux comes with its symbol table, a quarter of its size, which only a debugger reads. Without it the image and
+// the packages keep within the limits of #297. What add-ons link to is in another table, which stays.
+const changed = process.platform === "win32" || process.platform === "linux";
+const executable = changed ? path.join("build", "node") : process.execPath;
 if (process.platform === "win32") fs.writeFileSync(executable, unsigned(node));
+if (process.platform === "linux") execFileSync("strip", ["--strip-all", "-o", executable, process.execPath], { stdio: "inherit" });
 
 const config = {
   main: await bundle("src/main.ts", "main.cjs"),
@@ -130,7 +134,7 @@ fs.writeFileSync("build/sea.json", JSON.stringify(config));
 // Compiled code has the order of V8's hash tables in it, which is random unless it is given a seed. That is for this step
 // alone: kman picks its own seed each time it starts. V8 would refuse code compiled under --hash-seed.
 execFileSync(process.execPath, ["--random-seed=1", "--build-sea=build/sea.json"], { stdio: ["ignore", "ignore", "inherit"] });
-if (process.platform === "win32") fs.rmSync(executable);
+if (changed) fs.rmSync(executable);
 // Apple silicon runs no unsigned code. "-" is an ad-hoc signature.
 if (process.platform === "darwin") execFileSync("codesign", ["--sign", "-", "--force", out], { stdio: "inherit" });
 
