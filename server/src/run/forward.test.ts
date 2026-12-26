@@ -9,6 +9,7 @@ import { test, type TestContext } from "node:test";
 import { selfSigned } from "../../testing/cert.ts";
 import { tempDir } from "../../testing/files.ts";
 import { adoptOpenAI, install, serve, type Install } from "../../testing/install.ts";
+import type { Answering } from "../../testing/gateway.ts";
 import { exe } from "../../testing/kman.ts";
 import { isDeepStrictEqual } from "node:util";
 import { mint, newKeyId } from "../token/token.ts";
@@ -16,7 +17,7 @@ import { mint, newKeyId } from "../token/token.ts";
 type Seen = { method: string; url: string; headers: string[]; body: string };
 
 // An upstream that remembers what it gets.
-async function upstream(t: TestContext, answer: http.RequestListener, tls?: https.ServerOptions) {
+async function upstream(t: TestContext, answer: Answering, tls?: https.ServerOptions) {
   const got: Seen[] = [];
   const handler: http.RequestListener = (req, res) => {
     let body = "";
@@ -24,7 +25,7 @@ async function upstream(t: TestContext, answer: http.RequestListener, tls?: http
     req.on("end", () => {
       const headers = Array.from({ length: req.rawHeaders.length / 2 }, (_, i) => `${req.rawHeaders[2 * i].toLowerCase()}: ${req.rawHeaders[2 * i + 1]}`);
       got.push({ method: req.method!, url: req.url!, headers: headers.filter((line) => !line.startsWith("connection:")).sort(), body });
-      answer(req, res);
+      void answer(req, res);
     });
   };
   const server = tls ? https.createServer(tls, handler) : http.createServer(handler);

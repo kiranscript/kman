@@ -95,9 +95,9 @@ test("in HTTP/2 a refusal, a break and a fault end their stream, and no other", 
   await once(left, "response");
   left.close(http2.constants.NGHTTP2_CANCEL);
   await once(left, "close");
+  await until(() => read(open({ authorization: "none" })), () => proxy.ended.filter(({ broken }) => broken).length === 2);
   hold.resolve();
   assert.equal((await fine).body, "begun and done");
-  assert.equal(proxy.ended.filter(({ broken }) => broken).length, 2);
 });
 
 function frame(type: number, flags: number, stream: number, payload: Buffer = Buffer.alloc(0)): Buffer {
