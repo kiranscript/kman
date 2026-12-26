@@ -25,6 +25,7 @@ import type { Cost } from "./password.ts";
 import type { Infer } from "./schema.ts";
 import { SessionEnds } from "./session-ends.ts";
 import type { Settings } from "./settings.ts";
+import { Settling } from "./settling.ts";
 
 // Who a command is run for: an admin token's name, "operator" for the dashboard, or "system:<what>" for kman itself. The
 // address is empty when there is none, as over a Unix socket.
@@ -80,6 +81,7 @@ export class Admin {
   readonly options: Options;
   readonly backoff = new Backoff(); // after wrong passwords of the operator's
   readonly sessionEnds = new SessionEnds(); // of the dashboard's sessions
+  readonly settling = new Settling(this); // of rotated-out secrets, once it is started
 
   constructor(options: Options) {
     this.options = options;

@@ -46,6 +46,12 @@ export function listAudit(tx: Tx, { afterId, beforeId, actor, action, newest }: 
   return newest ? page.reverse() : page;
 }
 
+// Every entry of an action on one target, newest first.
+export function auditEntriesOf(tx: Tx, targetKind: string, targetId: string, action: string): AuditEntry[] {
+  const sql = `SELECT ${columns} FROM audit_log WHERE target_kind = ? AND target_id = ? AND action = ? ORDER BY ts DESC, id DESC`;
+  return tx.all("list audit entries", sql, targetKind, targetId, action);
+}
+
 // Who the log names, and what it says they did.
 export function auditNames(tx: Tx): { actors: string[]; actions: string[] } {
   const distinct = (column: "actor" | "action") =>
