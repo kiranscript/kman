@@ -43,7 +43,12 @@ export class Control {
     worker.on("message", (message: ToGateway) => {
       switch (message.type) {
         case "change":
-          apply(message);
+          try {
+            apply(message);
+          } catch (err) {
+            // It is stored, so the snapshot here is now a wrong one, and may allow what the change was to stop.
+            return died.reject(new Error(`the gateway thread could not apply a change: ${trace(err)}`, { cause: err }));
+          }
           this.#send({ type: "applied", id: message.id });
           return loaded.resolve();
         case "settings":

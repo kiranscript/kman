@@ -94,6 +94,12 @@ test("a listener of the control thread that fails shuts kman down, and that is a
   assert.match(kman.log(), /level=ERROR msg="a listener failed; shutting down" err="admin listener: gone"\n/);
 });
 
+test("kman ends rather than serve on without a change it could not put into effect", async (t) => {
+  const kman = running(t, `${behaved} on.probe = () => { gateway.postMessage({ type: "change", id: 2, change: { ...change, generation: 2, keys: [null] }, secrets: [] }); }; start();`);
+  get(await kman.address, "/kman/readyz").catch(() => {});
+  await assert.rejects(kman.ended, /^Error: the gateway thread could not apply a change: TypeError: /);
+});
+
 test("a control thread too busy to answer makes kman not ready, not dead", async (t) => {
   const kman = running(t, `${behaved} on.probe = () => {}; start();`);
   assert.equal(await get(await kman.address, "/kman/readyz"), 503);
