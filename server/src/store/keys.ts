@@ -7,10 +7,16 @@ export type VirtualKey = {
   id: string; // the key id inside the token
   name: string; // empty for none; unique among those not revoked
   credentialId: string; // empty for a canary
+  kind: "standard" | "canary";
   status: KeyStatus;
+  note: string;
+  tagsJSON: string;
   policyJSON: string;
   policyVersion: number;
   expiresAt: number; // 0 for never
+  createdAt: number;
+  disabledAt: number; // 0 for not
+  revokedAt: number; // 0 for not
   generation: number;
 };
 
@@ -23,20 +29,52 @@ export type KeySecret = {
   forgetAt: number; // 0 for no limit
 };
 
+const columns = `key_id AS id, COALESCE(name, '') AS name, COALESCE(credential_id, '') AS credentialId, kind, status, note, tags_json AS tagsJSON,
+  policy_json AS policyJSON, policy_version AS policyVersion, COALESCE(expires_at, 0) AS expiresAt, created_at AS createdAt, COALESCE(disabled_at, 0) AS disabledAt,
+  COALESCE(revoked_at, 0) AS revokedAt, generation`;
+
 // Every key, revoked or not, oldest first.
 export function listKeys(tx: Tx): VirtualKey[] {
-  return tx.all(
-    "list keys",
-    `SELECT key_id AS id, COALESCE(name, '') AS name, COALESCE(credential_id, '') AS credentialId, status, policy_json AS policyJSON, policy_version AS policyVersion,
-      COALESCE(expires_at, 0) AS expiresAt, generation FROM virtual_keys ORDER BY created_at, key_id`,
+  return tx.all("list keys", `SELECT ${columns} FROM virtual_keys ORDER BY created_at, key_id`);
+}
+
+export function keyById(tx: Tx, id: string): VirtualKey {
+  return tx.one(`key ${id}`, `SELECT ${columns} FROM virtual_keys WHERE key_id = ?`, id);
+}
+
+// The key with that name, which a revoked one gives up.
+export function keyByName(tx: Tx, name: string): VirtualKey {
+  return tx.one(`key ${name}`, `SELECT ${columns} FROM virtual_keys WHERE name = ? AND status <> 'revoked'`, name);
+}
+
+// Adds an active key with its first secret.
+export function createKey(tx: Tx, k: Omit<VirtualKey, "status" | "disabledAt" | "revokedAt" | "generation">, secretHash: Uint8Array): VirtualKey {
+  const created = tx.one<VirtualKey>(
+    `create key ${k.id}`,
+    `INSERT INTO virtual_keys (key_id, name, credential_id, kind, status, note, tags_json, policy_json, policy_version, expires_at, created_at, generation)
+      VALUES (?, NULLIF(?, ''), NULLIF(?, ''), ?, 'active', ?, ?, ?, ?, NULLIF(?, 0), ?, ?) RETURNING ${columns}`,
+    k.id, k.name, k.credentialId, k.kind, k.note, k.tagsJSON, k.policyJSON, k.policyVersion, k.expiresAt, k.createdAt, tx.generation(),
+  );
+  tx.run(`create key ${k.id} secret`, `INSERT INTO key_secrets (key_id, secret_hash, state, created_at) VALUES (?, ?, 'current', ?)`, k.id, secretHash, k.createdAt);
+  return created;
+}
+
+// Writes everything about a key that can change, except its secrets.
+export function updateKey(tx: Tx, k: VirtualKey): VirtualKey {
+  return tx.one(
+    `update key ${k.id}`,
+    `UPDATE virtual_keys SET name = NULLIF(?, ''), status = ?, note = ?, tags_json = ?, policy_json = ?, policy_version = ?, expires_at = NULLIF(?, 0),
+      disabled_at = NULLIF(?, 0), revoked_at = NULLIF(?, 0), generation = ? WHERE key_id = ? RETURNING ${columns}`,
+    k.name, k.status, k.note, k.tagsJSON, k.policyJSON, k.policyVersion, k.expiresAt, k.disabledAt, k.revokedAt, tx.generation(), k.id,
   );
 }
 
-// Every key's secrets, each key's newest first.
-export function listKeySecrets(tx: Tx): KeySecret[] {
+// Every key's secrets, or only one key's, each key's newest first.
+export function listKeySecrets(tx: Tx, keyId = ""): KeySecret[] {
   return tx.all(
     "list key secrets",
     `SELECT key_id AS keyId, secret_hash AS hash, state, created_at AS createdAt, COALESCE(valid_until, 0) AS validUntil, COALESCE(forget_at, 0) AS forgetAt
-      FROM key_secrets ORDER BY key_id, created_at DESC`,
+      FROM key_secrets WHERE ?1 = '' OR key_id = ?1 ORDER BY key_id, created_at DESC`,
+    keyId,
   );
 }

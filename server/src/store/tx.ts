@@ -10,6 +10,7 @@ export type Value = SQLInputValue | boolean;
 export class Tx {
   readonly #db: DatabaseSync;
   readonly #statements: Map<string, StatementSync>;
+  #generation = 0;
 
   constructor(db: DatabaseSync, statements: Map<string, StatementSync>) {
     this.#db = db;
@@ -34,6 +35,18 @@ export class Tx {
     const row = this.#typed(what, () => this.#prepare(sql).get(...values.map(bind)));
     if (row === undefined) throw new StoreError("not_found", what);
     return row as Row;
+  }
+
+  // Takes the generation of this transaction's changes, once however often it is asked for. Every row a gateway reads
+  // carries that of its last change.
+  generation(): number {
+    this.#generation ||= this.one<{ generation: number }>("next generation", `UPDATE meta SET generation = generation + 1 WHERE id = 1 RETURNING generation`).generation;
+    return this.#generation;
+  }
+
+  // A count that rises with every row changed.
+  changes(): number {
+    return this.one<{ changes: number }>("count changes", "SELECT total_changes() AS changes").changes;
   }
 
   // The rows one at a time, for more than fit in memory.
