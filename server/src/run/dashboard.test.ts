@@ -41,15 +41,15 @@ test("the executable has the files of the React build, and serves them on both l
   const port = address.split(":")[1];
   const host = { Host: `kman.localhost:${port}` };
   const hosts = kman.log.includes(`msg="admin listening" addr=[::1]:${port}`) ? ["127.0.0.1", "::1"] : ["127.0.0.1"];
-  for (const host1 of hosts) {
-    const page = await request(`${host1}:${port}`, "/ui/", { headers: host });
+  for (const place of hosts) {
+    const page = await request(`${place}:${port}`, "/ui/", { headers: host });
     if (files.length === 0) assert.deepEqual([page.status, page.body.includes("Dashboard assets are not built")], [503, true]);
     else assert.deepEqual([page.status, page.body], [200, fs.readFileSync(path.join(spadist, "index.html"), "utf8")]);
     for (const name of files) {
-      const { status, headers, body } = await request(`${host1}:${port}`, `/ui/${name}`, { headers: host });
+      const { status, headers, body } = await request(`${place}:${port}`, `/ui/${name}`, { headers: host });
       assert.deepEqual([status, body === fs.readFileSync(path.join(spadist, name), "utf8"), headers["cache-control"]?.includes("immutable")], [200, true, name.startsWith("assets/")], name);
     }
-    assert.equal((await request(`${host1}:${port}`, "/ui/api/auth/status", { headers: host })).body, `{"needs_setup":true,"authenticated":false}\n`);
+    assert.equal((await request(`${place}:${port}`, "/ui/api/auth/status", { headers: host })).body, `{"needs_setup":true,"authenticated":false}\n`);
   }
 
   const told = path.join(home.data, ".kman-serve-addr");
