@@ -178,9 +178,8 @@ const estimated = spent({ costMicro: reservation, estimatedMicro: reservation, r
 const begin: Answering = (_req, res) => void res.writeHead(200, { "Content-Type": "text/event-stream" }).write('data: {"model":"m","choices":[{"delta":{"content":"a"}}]}\n\n');
 
 test("a stream the upstream breaks off is charged the whole reservation, as an estimate", async (t) => {
-  const { send, today } = await spending(t, '{"daily_cap_micro":100000}', async (req, res) => {
-    await begin(req, res);
-    setImmediate(() => res.destroy());
+  const { send, today } = await spending(t, '{"daily_cap_micro":100000}', (_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/event-stream" }).write("data: {}\n\n", () => res.destroy());
   });
   await assert.rejects(send(), "the app read a cut stream to its end as if it were whole");
   assert.deepEqual(today(), estimated);
