@@ -229,9 +229,9 @@ const go = process.env["KMAN_GO_BIN"];
 
 // What differs from one run to the next: times, how long a request took, and the prices' age.
 function normalized(text: string): string {
-  const started = new Date(Date.now() - 600_000).toISOString();
+  const started = Date.now() - 600_000;
   return text
-    .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, (at) => (at.slice(1) >= started ? '"<time>"' : at))
+    .replace(/"(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d))"/g, (all, at: string) => (Date.parse(at) >= started ? '"<time>"' : all)) // Go's events have the machine's time zone
     .replace(/"since":"[^"]*"/g, '"since":"<time>"')
     .replace(/"latency_ms":\d+/g, '"latency_ms":0')
     .replace(/^.*kman_(price_data_age_seconds|update_available).*\n/gm, "");
