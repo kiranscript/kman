@@ -6,6 +6,7 @@ import type { Start, ToControl, ToGateway } from "./messages.ts";
 export const startControlThread = (start: Start): Worker => new Worker(getAsset("control-thread.js", "utf8"), { eval: true, name: "control", workerData: start });
 
 export type Change = Extract<ToGateway, { type: "change" }>;
+export type Settings = Extract<ToGateway, { type: "settings" }>;
 
 export class Control {
   readonly loaded: Promise<void>; // the first change is applied
@@ -19,8 +20,8 @@ export class Control {
   #stopping = false;
   #probe: PromiseWithResolvers<void> | undefined;
 
-  // apply puts a change into effect for the next request.
-  constructor(worker: Worker, apply: (change: Change) => void) {
+  // apply and set put a change into effect for the next request.
+  constructor(worker: Worker, apply: (change: Change) => void, set: (settings: Settings) => void) {
     const [loaded, listening, listenerFailed, died] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<Error>(), Promise.withResolvers<never>()];
     this.#worker = worker;
     [this.loaded, this.listening, this.listenerFailed, this.died] = [loaded.promise, listening.promise, listenerFailed.promise, died.promise];
@@ -31,6 +32,9 @@ export class Control {
           apply(message);
           this.#send({ type: "applied", id: message.id });
           return loaded.resolve();
+        case "settings":
+          set(message);
+          return this.#send({ type: "applied", id: message.id });
         case "listening":
           return listening.resolve();
         case "failed":

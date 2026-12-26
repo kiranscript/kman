@@ -34,7 +34,7 @@ function running(t: TestContext, code: string) {
     log += line.replace(/^time=\S+ /, "");
     if (line.includes("kman is running")) up.resolve(/addr=(\S+)/.exec(log)![1]);
   }, () => 0);
-  const ended = runGateway(worker, { config, log: logger, now: () => performance.now(), stop: stop.signal });
+  const ended = runGateway(worker, { config, log: logger, now: Date.now, monotonic: () => performance.now(), warmUpMs: 0, stop: stop.signal });
   ended.catch(() => {});
   const address = Promise.race([up.promise, ended.then(() => "")]);
   address.catch(() => {});

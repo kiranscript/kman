@@ -28,7 +28,7 @@ async function run(args: string[], sys: Sys): Promise<number> {
   }
   switch (name) {
     case "serve":
-      return serve(rest, { ...sys, monotonic: () => performance.now(), startControl: startControlThread });
+      return serve(rest, { ...sys, monotonic: () => performance.now(), safeMode: process.execArgv.includes("--jitless"), startControl: startControlThread });
     case "healthcheck":
       return healthcheck(rest, sys);
     case "keygen":

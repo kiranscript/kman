@@ -1,6 +1,7 @@
 // The health routes on the proxy listener. They are under /kman/, a path no provider API uses, so they never hide an
 // upstream's own.
 import type { Logger } from "../token/log.ts";
+import { decodedPath, targetOf } from "../gateway/target.ts";
 import { errorText } from "../token/text.ts";
 import { answer } from "./answer.ts";
 import type { Handler } from "./listeners.ts";
@@ -70,7 +71,7 @@ export class Readiness {
 // Answers the health routes, and leaves every other path to the proxy exactly as it came.
 export function withHealth(proxy: Handler, readiness: Readiness): Handler {
   return async (req, res) => {
-    const path = pathOf(req.url ?? "");
+    const path = decodedPath(targetOf(req.url ?? "").path);
     if (path !== livePath && path !== readyPath) return proxy(req, res);
     if (req.method !== "GET" && req.method !== "HEAD") {
       return answer(req, res, 405, "method not allowed\n", { Allow: "GET, HEAD", "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff" });
@@ -78,13 +79,4 @@ export function withHealth(proxy: Handler, readiness: Readiness): Handler {
     const body = path === livePath ? { status: "ok" } : await readiness.report();
     answer(req, res, body.status === "not_ready" ? 503 : 200, `${JSON.stringify(body)}\n`, { "Content-Type": "application/json", "Cache-Control": "no-store" });
   };
-}
-
-function pathOf(url: string): string {
-  const path = url.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/?]*/i, "").split("?", 1)[0];
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
 }

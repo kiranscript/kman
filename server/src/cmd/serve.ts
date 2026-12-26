@@ -4,6 +4,7 @@ import type { Worker } from "node:worker_threads";
 import { noDashboard, planDashboard, type DashboardPlan } from "../run/dashboard-plan.ts";
 import { runGateway } from "../run/gateway-thread.ts";
 import type { Start } from "../run/messages.ts";
+import { warmUpMs } from "../run/warm.ts";
 import { databaseFile } from "../store/store.ts";
 import { textLogger, type Logger } from "../token/log.ts";
 import { errorText } from "../token/text.ts";
@@ -25,6 +26,7 @@ const command = {
 
 export type ServeSys = Sys & {
   monotonic: () => number; // milliseconds, from a clock that nobody sets
+  safeMode: boolean; // nothing is compiled, so there is nothing to warm up
   startControl: (start: Start) => Worker;
 };
 
@@ -43,7 +45,7 @@ export async function serve(args: string[], sys: ServeSys): Promise<number> {
   try {
     if (!parsed.flags["allow-debug"]) hardened();
     const start = await prepare(parsed.flags["config-dir"], sys, log);
-    await runGateway(sys.startControl(start), { config: start.config, log, now: sys.monotonic, stop: stop.signal });
+    await runGateway(sys.startControl(start), { config: start.config, log, now: sys.now, monotonic: sys.monotonic, warmUpMs: sys.safeMode ? 0 : warmUpMs, stop: stop.signal });
   } catch (err) {
     sys.stderr.write(`kman serve: ${errorText(err)}\n`);
     return 1;

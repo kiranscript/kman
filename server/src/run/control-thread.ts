@@ -4,11 +4,13 @@ import os from "node:os";
 import path from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { load, type Secrets } from "../admin/load.ts";
+import { trustedProxies } from "../admin/settings.ts";
 import { isLoopbackHost, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
 import { fileOutput } from "../cmd/sys.ts";
 import type { Change } from "../registry/registry.ts";
 import { currentDataKey } from "../store/datakeys.ts";
+import { listSettings } from "../store/settings.ts";
 import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
 import { errorText } from "../token/text.ts";
@@ -63,6 +65,7 @@ async function start(): Promise<void> {
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
   const { change, secrets } = load(store, vault);
+  await publishSettings();
   await publish(change, secrets);
   await told.promise;
   await listen();
@@ -72,13 +75,25 @@ async function start(): Promise<void> {
 // Puts a committed change into effect. Whoever made the change is answered after this returns, so that the next request
 // already sees it.
 function publish(change: Change, secrets: Secrets): Promise<void> {
-  const id = ++changes;
-  const applied = new Promise<void>((resolve) => waiting.set(id, resolve));
-  send(
-    { type: "change", id, change, secrets },
-    secrets.map(([, secret]) => secret.buffer),
+  return applied((id) =>
+    send(
+      { type: "change", id, change, secrets },
+      secrets.map(([, secret]) => secret.buffer),
+    ),
   );
-  return applied;
+}
+
+// The same for the settings that the gateway thread obeys.
+function publishSettings(): Promise<void> {
+  const settings = store.do(listSettings);
+  return applied((id) => send({ type: "settings", id, trustedProxies: trustedProxies(settings, config.trusted_proxies) }));
+}
+
+function applied(tell: (id: number) => void): Promise<void> {
+  const id = ++changes;
+  const done = new Promise<void>((resolve) => waiting.set(id, resolve));
+  tell(id);
+  return done;
 }
 
 async function listen(): Promise<void> {

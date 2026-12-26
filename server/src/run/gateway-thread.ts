@@ -2,13 +2,16 @@
 // so nothing the control thread does can hold a request up.
 import type { Worker } from "node:worker_threads";
 import type { Config } from "../cmd/config.ts";
+import { Gateway } from "../gateway/gateway.ts";
+import { Limiter } from "../limiter/limiter.ts";
 import { Registry } from "../registry/registry.ts";
+import type { Network } from "../token/address.ts";
 import type { Logger } from "../token/log.ts";
 import { Credentials } from "../vault/credentials.ts";
 import { Control } from "./control.ts";
 import { Readiness, withHealth } from "./health.ts";
 import { Listener } from "./listeners.ts";
-import { notYet } from "./not-yet.ts";
+import { warmUp } from "./warm.ts";
 
 // How long requests in flight may take to end once kman is asked to stop.
 const shutdownGraceMs = 10_000;
@@ -17,19 +20,27 @@ const probeTimeoutMs = 2000;
 export type GatewayOptions = {
   config: Config;
   log: Logger;
-  now: () => number; // milliseconds, from a clock that nobody sets
+  now: () => number; // Unix milliseconds
+  monotonic: () => number; // milliseconds, from a clock that nobody sets
+  warmUpMs: number; // how long to warm up before the proxy opens, or 0
   stop: AbortSignal; // aborted when kman is asked to stop
 };
 
 // Serves until it is asked to stop. It throws when kman could not start, when a listener failed and when a thread did.
-export async function runGateway(worker: Worker, { config, log, now, stop }: GatewayOptions): Promise<void> {
+export async function runGateway(worker: Worker, { config, log, now, monotonic, warmUpMs, stop }: GatewayOptions): Promise<void> {
   const registry = new Registry();
   const credentials = new Credentials();
-  const control = new Control(worker, ({ change, secrets }) => {
-    for (const [id, secret] of secrets) credentials.put(id, secret);
-    registry.apply(change);
-    for (const id of credentials.ids()) if (!registry.snapshot.credentials.has(id)) credentials.delete(id);
-  });
+  let trustedProxies: readonly Network[] = [];
+  const gateway = new Gateway({ lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), log, trustedProxies: () => trustedProxies });
+  const control = new Control(
+    worker,
+    ({ change, secrets }) => {
+      for (const [id, secret] of secrets) credentials.put(id, secret);
+      registry.apply(change);
+      for (const id of credentials.ids()) if (!registry.snapshot.credentials.has(id)) credentials.delete(id);
+    },
+    (settings) => (trustedProxies = settings.trustedProxies),
+  );
   const listenerFailed = Promise.withResolvers<Error>();
   void control.listenerFailed.then(listenerFailed.resolve);
   const asked = new Promise<void>((resolve) => stop.addEventListener("abort", () => resolve(), { once: true }));
@@ -37,16 +48,26 @@ export async function runGateway(worker: Worker, { config, log, now, stop }: Gat
   // While kman starts there is nothing to finish: SQLite survives a process that ends halfway.
   const during = <T>(step: Promise<T>) => Promise.race([step, control.died, asked.then(() => Promise.reject<never>(new Error("asked to stop")))]);
 
+  const warming = new AbortController();
+  const warm = async () => {
+    if (warmUpMs === 0) return;
+    try {
+      await warmUp({ now: monotonic, ms: warmUpMs, stop: warming.signal });
+    } catch (err) {
+      log.warn("the warm-up failed, so the first answers may be slow", { err: err as Error });
+    }
+  };
   let proxy: Listener | undefined;
   try {
-    await during(control.loaded);
-    const readiness = new Readiness({ masterKey: () => credentials.open, store: () => control.probe(probeTimeoutMs), spendRefused: () => false }, now, log);
+    await during(Promise.all([control.loaded, warm()]));
+    const readiness = new Readiness({ masterKey: () => credentials.open, store: () => control.probe(probeTimeoutMs), spendRefused: () => false }, monotonic, log);
     try {
       proxy = await Listener.open({
         name: "proxy",
         address: config.proxy_listen,
         tls: config.tls.proxy,
-        handler: withHealth(notYet("the proxy listener"), readiness),
+        handler: withHealth(gateway.handler, readiness),
+        asksForBodies: true,
         log,
         failed: listenerFailed.resolve,
       });
@@ -61,12 +82,14 @@ export async function runGateway(worker: Worker, { config, log, now, stop }: Gat
     const failure = await Promise.race([asked, listenerFailed.promise, control.died]);
     if (failure) log.error("a listener failed; shutting down", { err: failure });
     else log.info("shutting down");
-    const deadline = now() + shutdownGraceMs;
+    const deadline = monotonic() + shutdownGraceMs;
     if (!(await Promise.race([proxy.close(shutdownGraceMs), control.died]))) log.error("shutdown", { listener: "proxy", err: "context deadline exceeded" });
-    await control.stop(Math.max(0, deadline - now()));
+    await control.stop(Math.max(0, deadline - monotonic()));
     if (failure) throw failure;
   } finally {
+    warming.abort();
     await proxy?.close(0);
+    gateway.close();
     credentials.close();
   }
 }
