@@ -19,10 +19,11 @@ import type { Random } from "../token/token.ts";
 import type { Vault } from "../vault/vault.ts";
 import { Backoff } from "./backoff.ts";
 import { AdminError } from "./errors.ts";
-import type { KeySpend } from "./keys.ts";
+import type { ReadSpend } from "./keys.ts";
 import type { Secrets } from "./load.ts";
 import type { Cost } from "./password.ts";
-import type { Infer } from "./schema.ts";
+import type { PublishedOverride } from "./priceoverrides.ts";
+import type { PriceTable } from "./prices.ts";
 import type { Settings } from "./settings.ts";
 
 // Who a command is run for: an admin token's name, "operator" for the dashboard, or "system:<what>" for kman itself. The
@@ -44,10 +45,8 @@ export type Options = {
   random?: Random;
   passwordCost?: Cost; // of hashing the operator's password, which a test makes cheap
   alerts?: Alerter;
-  // The sections of the built-in price table that hold a model: "global", or a preset's name.
-  priceSections?: (model: string) => readonly string[];
-  // What a key with this policy has spent and may spend.
-  spend?: (keyId: string, policy: string) => Infer<typeof KeySpend>;
+  prices?: () => PriceTable; // the built-in one, which never changes
+  spend?: ReadSpend; // without it a key shows no spend
 };
 
 // Alerts about what the audit log records.
@@ -61,6 +60,7 @@ export type Effects = {
   change: Change;
   secrets: Secrets; // of the credentials in the change that are new or have a new one
   settings?: Settings; // all of them, when one has changed
+  overrides?: PublishedOverride[]; // the same for the price overrides
 };
 
 // An audit entry. before and after are JSON, and never hold a secret.

@@ -1,10 +1,13 @@
 // The gateway thread with a control thread that does what a test says, among others things no real one should.
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import http from "node:http";
+import type { AddressInfo } from "node:net";
 import { test, type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import { fullConfig } from "../cmd/config.ts";
 import { textLogger } from "../token/log.ts";
+import { mint, newKeyId, type Minted } from "../token/token.ts";
 import { runGateway } from "./gateway-thread.ts";
 
 const config = fullConfig({ data_dir: "/nowhere", key_source: "env", master_key_file: "", proxy_listen: "127.0.0.1:0", admin_listen: "127.0.0.1:0", allow_plain_http: false });
@@ -13,7 +16,7 @@ const config = fullConfig({ data_dir: "/nowhere", key_source: "env", master_key_
 const behaved = `
 const { parentPort: gateway } = require("node:worker_threads");
 const change = { generation: 1, reset: true, upstreams: [], credentials: [{ id: "c", upstreamId: "u" }], keys: [], deletedUpstreams: [], deletedCredentials: [], deletedKeys: [] };
-const secrets = [["c", new Uint8Array(4).fill(7)], ["gone", new Uint8Array(4)]];
+const secrets = [["c", new Uint8Array(4).fill(65)], ["gone", new Uint8Array(4)]];
 const on = {
   applied({ id }) { if (id !== 1 || secrets[0][1].length !== 0) throw new Error("the secret is still in the control thread"); },
   listen() { gateway.postMessage({ type: "listening" }); },
@@ -24,7 +27,7 @@ gateway.on("message", (message) => on[message.type](message));
 const start = () => gateway.postMessage({ type: "change", id: 1, change, secrets }, secrets.map(([, s]) => s.buffer));
 `;
 
-function running(t: TestContext, code: string) {
+function running(t: TestContext, code: string, monotonic = () => performance.now()) {
   const worker = new Worker(code, { eval: true });
   t.after(() => worker.terminate());
   const stop = new AbortController();
@@ -34,7 +37,7 @@ function running(t: TestContext, code: string) {
     log += line.replace(/^time=\S+ /, "");
     if (line.includes("kman is running")) up.resolve(/addr=(\S+)/.exec(log)![1]);
   }, () => 0);
-  const ended = runGateway(worker, { config, log: logger, now: Date.now, monotonic: () => performance.now(), warmUpMs: 0, stop: stop.signal });
+  const ended = runGateway(worker, { config, log: logger, now: Date.now, monotonic, warmUpMs: 0, stop: stop.signal });
   ended.catch(() => {});
   const address = Promise.race([up.promise, ended.then(() => "")]);
   address.catch(() => {});
@@ -97,6 +100,51 @@ test("a control thread too busy to answer makes kman not ready, not dead", async
   assert.match(kman.log(), /msg="kman is not ready" master_key=ok store=failing store_err="the store did not answer in 2 s"/);
   kman.stop();
   await kman.ended;
+});
+
+// A control thread with one capped key, on an upstream where a token out costs a microdollar, and at most 10 come out. It
+// confirms what it was asked to save when the test says so.
+const metered = (port: number, { id, hash }: Minted) => `${behaved}
+change.upstreams.push({ id: "u", name: "up", preset: "", presetVersion: 0, profile: "openai", host: "127.0.0.1", port: ${port}, tls: false, serverName: "", paths: ["* /**"], injectUsage: false,
+  auth: { style: "header", header: "Authorization: Bearer {key}", basicUsername: "" }, sdkEnv: "", sdkBasePath: "", priceMultiplierPPM: 1_000_000, generation: 1 });
+change.keys.push({ id: "${id}", name: "app", credentialId: "c", status: "active", secrets: [{ hash: Buffer.from("${hash.toString("hex")}", "hex"), validUntil: 0 }], retired: [],
+  expiresAt: 0, policy: '{"daily_cap_micro":100}', policyVersion: 1, generation: 1 });
+let last;
+Object.assign(on, { applied() {}, "save spend"({ id }) { last = id; }, confirm() { gateway.postMessage({ type: "spend saved", id: last, error: "" }); }, spend() {} });
+gateway.postMessage({ type: "meter", timeZone: "UTC", rows: [{ keyId: "${id}", day: new Date().toISOString().slice(0, 10), costMicro: 70n, estimatedMicro: 0n, requests: 1, unmetered: 0 }] });
+gateway.postMessage({ type: "prices", id: 0, overrides: [{ upstreamId: "", model: "m", input: 0n, output: 1_000_000n, maxOutput: 10n }] });
+start();`;
+
+test("a control thread that does not confirm a save for a minute makes kman refuse capped keys, and not ready, until it does", async (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const upstream = http.createServer((_req, res) => void res.writeHead(200, { "Content-Type": "application/json" }).end('{"model":"m","usage":{"prompt_tokens":1,"completion_tokens":3}}'));
+  await once(upstream.listen(0, "127.0.0.1"), "listening");
+  t.after(() => upstream.close().closeAllConnections());
+  const minted = mint("virtual key", newKeyId());
+  let ahead = 0;
+  const kman = running(t, metered((upstream.address() as AddressInfo).port, minted), () => performance.now() + ahead);
+  const address = await kman.address;
+  const use = async () => {
+    const answer = await fetch(`http://${address}/v1/x`, { method: "POST", headers: { Authorization: `Bearer ${minted.reveal()}` }, body: '{"model":"m"}' });
+    await answer.text();
+    return answer.headers.get("x-kman-error") ?? answer.status;
+  };
+  const pass = (ms: number) => {
+    ahead += ms;
+    t.mock.timers.tick(ms);
+  };
+  assert.deepEqual([await use(), await get(address, "/kman/readyz")], [200, 200]);
+  pass(5000); // the save begins
+  pass(55_000);
+  assert.deepEqual([await use(), await get(address, "/kman/readyz")], [200, 200]);
+  pass(5000);
+  assert.deepEqual([await use(), await get(address, "/kman/readyz")], ["store_unavailable", 503]);
+  assert.match(kman.log(), /msg="kman is not ready" master_key=ok store=ok store_err=<nil> spend_flush=failing/);
+  kman.worker.postMessage({ type: "confirm" });
+  pass(1000);
+  assert.equal(await get(address, "/kman/readyz"), 200); // by a probe, which is answered after the save is
+  for (let i = 0; i < 5; i++) assert.equal(await use(), 200);
+  assert.equal(await use(), "spend_cap_reached"); // 70 before kman started, and 7 requests of 3
 });
 
 test("kman that is asked to stop while it starts ends at once", async (t) => {

@@ -10,13 +10,6 @@ export const unported: readonly string[] = [
   "listKeyRotations", // GET /keys/{id}/rotations
   "compromiseCredential", // POST /credentials/{ref}/compromise
 
-  // #311: prices
-  "listPrices", // GET /prices
-  "getPriceDataStatus", // GET /prices/status
-  "setPriceOverride", // PUT /price-overrides
-  "removePriceOverride", // DELETE /price-overrides
-  "importPriceOverrides", // POST /price-overrides/import
-
   // #312: what keys did
   "listEvents", // GET /events
   "streamEvents", // GET /events/stream

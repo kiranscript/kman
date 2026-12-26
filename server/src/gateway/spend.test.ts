@@ -28,8 +28,8 @@ async function spending(t: TestContext, policy: string, answer: Answering = json
   publish();
   const send = (sent: Sent = {}) => proxy.send({ method: "POST", path: chat, body, ...sent, headers: { ...bearer(secret), ...(sent.headers as http.OutgoingHttpHeaders) } });
   const today = () => {
-    const { label, ...spent } = proxy.meter.spend(key.id, proxy.now).day;
-    return spent;
+    const { costMicro, estimatedMicro, reservedMicro, requests, unmetered } = proxy.meter.spend(key.id, proxy.now).day;
+    return { costMicro, estimatedMicro, reservedMicro, requests, unmetered };
   };
   return { proxy, mock, send, publish, today, secret };
 }
