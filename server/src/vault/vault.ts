@@ -15,14 +15,21 @@ export type WrappedKey = {
 // One secret as it is stored, bound to its id.
 export type Sealed = { dataKeyId: string; nonce: Uint8Array; ciphertext: Uint8Array };
 
+// The master key is not the one that wraps the data key.
+export class WrongMasterKey extends Error {}
+
 export class Vault {
-  readonly dataKeyId: string;
-  readonly #key: Uint8Array;
+  #dataKeyId: string;
+  #key: Uint8Array;
   #closed = false;
 
   private constructor(id: string, key: Uint8Array) {
-    this.dataKeyId = id;
+    this.#dataKeyId = id;
     this.#key = key;
+  }
+
+  get dataKeyId(): string {
+    return this.#dataKeyId;
   }
 
   // Makes a data key and wraps it under the master key from source. The wrapping binds id.
@@ -38,7 +45,7 @@ export class Vault {
     return withMasterKey(source, (mk) => {
       const [got, wanted] = [Buffer.from(fingerprint(mk)), Buffer.from(want)];
       const key = got.length === wanted.length && timingSafeEqual(got, wanted) ? open(mk, nonce, wrapped, wrapping(id)) : undefined;
-      if (!key) throw new Error(`unlock with the master key from ${source.name}: vault: the master key does not unwrap the data key`);
+      if (!key) throw new WrongMasterKey(`unlock with the master key from ${source.name}: vault: the master key does not unwrap the data key`);
       return new Vault(id, key);
     });
   }
@@ -56,6 +63,14 @@ export class Vault {
     const plain = open(key, nonce, ciphertext, id);
     if (!plain) throw new Error(`credential ${id}: vault: ciphertext does not decrypt`);
     return plain;
+  }
+
+  // Goes on with the data key of other, and closes that. What the one before sealed opens no more.
+  become(other: Vault): void {
+    const key = Uint8Array.from(other.#open());
+    this.#open().fill(0);
+    [this.#dataKeyId, this.#key] = [other.#dataKeyId, key];
+    other.close();
   }
 
   close(): void {
