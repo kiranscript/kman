@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { Event } from "../events/event.ts";
+import { anEvent } from "../../testing/events.ts";
 import { tempDir } from "../../testing/files.ts";
 import { addEvents, callersFromEvents, dayMs, forwardedShapes, hourMs, keyAddresses, keyCallers, listEvents, type EventFilter } from "./events.ts";
 import { maxPlacesPerKind, placesOf, type NewPlace, type Place } from "./places.ts";
@@ -13,11 +14,7 @@ const now = Date.UTC(2026, 10, 20, 9, 0);
 const [key, other] = ["kkkk1111", "kkkk2222"];
 const everything: EventFilter = { keyId: "", kinds: [], blockedCode: "", since: undefined, until: undefined, beforeId: 0 };
 
-const event = (changes: Partial<Event> = {}): Event => ({
-  time: now, kind: "request", keyId: key, unproven: false, rotatedAt: 0, clientIP: "", country: "", asn: 0, asOrg: "", client: "", upstreamId: "", model: "", operation: "",
-  status: 200, blockedCode: "", latencyMs: 0, reqBytes: 0, respBytes: 0, tokensIn: 0, tokensOut: 0, tokensCached: 0, tokensCacheWrite: 0, tokensAudioIn: 0, tokensAudioOut: 0,
-  costMicro: undefined, estimated: false, priority: false, canary: false, ...changes,
-});
+const event = (changes: Partial<Event> = {}) => anEvent({ time: now, keyId: key, ...changes });
 const blocked = (blockedCode: string, changes: Partial<Event> = {}) => event({ kind: "blocked", blockedCode, status: 403, ...changes });
 
 function open(t: TestContext) {

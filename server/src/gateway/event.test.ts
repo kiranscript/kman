@@ -4,20 +4,16 @@ import { test } from "node:test";
 import type { Event } from "../events/event.ts";
 import type { GeoIP } from "../policy/geoip.ts";
 import { mint, newKeyId } from "../token/token.ts";
+import { anEvent } from "../../testing/events.ts";
 import { aKey, anUpstream, bearer, behind, Mock, Proxy, soon, t0, wantRefusal } from "../../testing/gateway.ts";
 import { eventOf } from "./event.ts";
 
 const geoip = () => ({ hasCountries: true, lookup: () => ({ country: "DE", asn: 3320, asOrg: "Deutsche Telekom AG" }) }) as unknown as GeoIP;
 const events = (proxy: Proxy) => proxy.ended.splice(0).map((x) => eventOf(x, proxy.now));
 
-// An event of a key that did no more than what changes say.
-const anEvent = (changes: Partial<Event>): Event => ({
-  time: t0, kind: "request", keyId: "", unproven: false, rotatedAt: 0, clientIP: "127.0.0.1", country: "", asn: 0, asOrg: "", client: "none", upstreamId: "", model: "", operation: "GET /v1/things",
-  status: 200, blockedCode: "", latencyMs: 0, reqBytes: 0, respBytes: 0, tokensIn: 0, tokensOut: 0, tokensCached: 0, tokensCacheWrite: 0, tokensAudioIn: 0, tokensAudioOut: 0,
-  costMicro: undefined, estimated: false, priority: false, canary: false, ...changes,
-});
+const event = (changes: Partial<Event>) => anEvent({ time: t0, clientIP: "127.0.0.1", client: "none", operation: "GET /v1/things", ...changes });
 const placed = { country: "DE", asn: 3320, asOrg: "Deutsche Telekom AG" };
-const refused = (code: string, status: number, more: Partial<Event> = {}) => anEvent({ kind: "blocked", status, blockedCode: code, ...more });
+const refused = (code: string, status: number, more: Partial<Event> = {}) => event({ kind: "blocked", status, blockedCode: code, ...more });
 
 test("a forwarded request's event has who, where, what and what it cost, and nothing that was said", async (t) => {
   const answer = '{"model":"m","usage":{"prompt_tokens":15,"completion_tokens":4,"prompt_tokens_details":{"cached_tokens":5}},"marked":"response"}';
@@ -30,12 +26,12 @@ test("a forwarded request's event has who, where, what and what it cost, and not
   const body = '{"model":"m","messages":"marked"}';
   const sent = await proxy.send({ method: "POST", path: "/v1/chat/completions?token=marked", headers: { ...bearer(secret), "User-Agent": "OpenAI/Python 1.2.3 (marked)", "X-Marked": "marked" }, body });
   assert.equal(sent.status, 200);
-  const [event] = events(proxy);
-  assert.deepEqual(event, anEvent({
+  const [got] = events(proxy);
+  assert.deepEqual(got, event({
     keyId: key.id, ...placed, client: "openai-python/1", upstreamId: "up_test", model: "m", operation: "POST /v1/chat/completions", latencyMs: 250,
     reqBytes: body.length, respBytes: answer.length, tokensIn: 10, tokensOut: 4, tokensCached: 5, costMicro: 23n,
   }));
-  assert.ok(!Object.values(event).some((value) => String(value).includes("marked") || String(value).includes(secret)));
+  assert.ok(!Object.values(got).some((value) => String(value).includes("marked") || String(value).includes(secret)));
 });
 
 test("a request at an unknown cost, or charged as an estimate, says so", async (t) => {
@@ -115,10 +111,10 @@ test("a request that found no upstream was forwarded all the same, and one whose
   proxy.gateway.close();
   await assert.rejects(req);
   const common = { keyId: key.id, upstreamId: "up_test" };
-  assert.deepEqual(events(proxy), [anEvent({ ...common, status: 0 })]);
+  assert.deepEqual(events(proxy), [event({ ...common, status: 0 })]);
   proxy.publish(anUpstream());
   wantRefusal(await proxy.send({ headers }), 502, "upstream_unavailable");
-  assert.deepEqual(events(proxy), [anEvent({ ...common, status: 502, blockedCode: "upstream_unavailable" })]);
+  assert.deepEqual(events(proxy), [event({ ...common, status: 502, blockedCode: "upstream_unavailable" })]);
 });
 
 test("an operation is the method and the path in the clear, cut short, never with the query", async (t) => {
