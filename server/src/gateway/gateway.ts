@@ -21,6 +21,7 @@ import { authenticate, type Lookup } from "./authenticate.ts";
 import { defaultBounds, nothing, readBody, statedLength, type Bounds } from "./body.ts";
 import { clientAddress } from "./client-address.ts";
 import { errorBody, statusOf, type Refusal } from "./errors.ts";
+import { safeModel } from "./event.ts";
 import type { Exchange } from "./exchange.ts";
 import { first, outboundHeaders, readHeaders, returnedHeaders } from "./headers.ts";
 import { keepOnKman } from "./redirect.ts";
@@ -50,7 +51,6 @@ const lingerMs = 500;
 const copiedBytes = 16 << 10;
 
 const tooManyInvalid: Refusal = { code: "rate_limited", retryAfterMs: 60_000, message: "Too many invalid virtual keys have come from this address. Try again in a minute." };
-const safeModel = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/; // what providers use, without a quote or a space
 const nowhere: Address = { bytes: new Uint8Array(0), zone: "" }; // what a connection with no address counts as
 
 export class Gateway {
@@ -92,8 +92,8 @@ export class Gateway {
     const x: Exchange = {
       req, res, headers, target: targetOf(req.url ?? ""), start: this.#options.now(),
       address: clientAddress(req.socket.remoteAddress, headers["x-forwarded-for"], this.#options.trustedProxies?.() ?? []),
-      geo: unknownPlace, keyId: "", route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
-      usage: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
+      geo: unknownPlace, keyId: "", unproven: false, rotatedAt: 0, priority: false, canary: false, route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
+      usage: undefined, reported: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
     };
     this.#live.add(x);
     res.on("close", () => this.#gone(x));
@@ -115,9 +115,8 @@ export class Gateway {
   #authenticate(x: Exchange): Refusal | undefined {
     const { limiter, lookup } = this.#options;
     if (!limiter.mayPresentKeys(x.address ?? nowhere)) return tooManyInvalid;
-    const { keyId, route, refusal } = authenticate(x.headers, lookup, x.start);
-    x.keyId = keyId;
-    x.route = route;
+    const { keyId, unproven, rotatedAt, priority, canary, route, refusal } = authenticate(x.headers, lookup, x.start);
+    [x.keyId, x.unproven, x.rotatedAt, x.priority, x.canary, x.route] = [keyId, unproven, rotatedAt, priority, canary, route];
     if (route) return undefined;
     if (refusal.code === "invalid_key") limiter.recordInvalid(x.address ?? nowhere);
     return refusal;
@@ -135,8 +134,8 @@ export class Gateway {
     return evaluateOrigin({ address: x.address, country: x.geo.country }, compiled) === "allow" ? undefined : { code: "address_not_allowed" };
   }
 
-  // Looks up where a request came from, once. One that holds no key's secret is not placed: its event belongs to no key,
-  // and a flood of made-up keys must stay cheap.
+  // Looks up where a request came from, once. One that names no key is not placed: its event belongs to none, and a flood
+  // of made-up keys must stay cheap.
   #place(x: Exchange): void {
     if (x.geo === unknownPlace && x.keyId !== "") x.geo = this.#options.geoip?.()?.lookup(x.address) ?? unknownPlace;
   }
@@ -360,9 +359,10 @@ export class Gateway {
   #release(x: Exchange): void {
     this.#buffered -= x.held;
     x.held = 0;
+    x.reported ??= x.usage?.usage();
     if (!x.reservation || x.charge) return;
     const free = profileOf(x.route!.upstream.profile).free(decodedPath(x.target.path));
-    x.charge = this.#options.meter.settle(this.#options.now(), x.reservation, { status: x.status, usage: x.usage?.usage(), broken: x.broken, free });
+    x.charge = this.#options.meter.settle(this.#options.now(), x.reservation, { status: x.status, usage: x.reported, broken: x.broken, free });
   }
 
   // Runs once for each request, however it ends.
@@ -373,7 +373,7 @@ export class Gateway {
     this.#release(x);
     if (!this.#options.emit) return;
     this.#place(x); // now, and not while the app waits, unless a lock had to know
-    this.#options.emit(x); // TODO(#312): the request's event
+    this.#options.emit(x);
   }
 
   // A fault of kman's own ends the request it happened in, and no other.

@@ -67,7 +67,7 @@ test("a key's state refuses it, and is told only to who holds its secret", async
     const stranger = await proxy.send({ headers: bearer(mint("virtual key", key.id).reveal()) });
     wantRefusal(stranger, 401, "invalid_key");
     assert.equal(message(stranger), "This is not a valid kman virtual key.");
-    assert.deepEqual(proxy.ended.splice(0).map(({ keyId, refused }) => [keyId, refused]), [[key.id, code], ["", "invalid_key"]]);
+    assert.deepEqual(proxy.ended.splice(0).map(({ keyId, unproven, refused }) => [keyId, unproven, refused]), [[key.id, false, code], [key.credentialId && key.id, key.credentialId !== "", "invalid_key"]]);
   }
   assert.equal(mock.got.length, 0);
 });

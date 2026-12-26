@@ -10,31 +10,39 @@ export type Lookup = (keyId: string) => Route | undefined;
 export type LiveRoute = Required<Route>;
 
 export type Found = {
-  keyId: string; // the key whose secret the request holds, or empty: what a refused request may be known by
+  keyId: string; // the key to record the request as, or empty: the one whose secret it holds, or whose id it names
+  unproven: boolean; // it only names the key, which anyone who knows the id can do
+  rotatedAt: number; // when the secret it holds was replaced, if it is one that the key has retired, and else 0
+  priority: boolean; // the use of a disabled key or a canary, which is told at once
+  canary: boolean;
   route?: LiveRoute; // set when it may go on
   refusal: Refusal;
 };
 
 const invalid: Refusal = { code: "invalid_key" };
-const nobody: Found = { keyId: "", refusal: invalid };
+const nobody: Found = { keyId: "", unproven: false, rotatedAt: 0, priority: false, canary: false, refusal: invalid };
 
 // A token's checksum is checked before anything looks it up, and a key's state is told only to who holds its secret.
-// Whether a key id exists, and whether a secret was rotated out, is told to nobody.
-// TODO(#312): what the event says of a refused key: a wrong or retired secret, a canary, the priority lane.
+// Whether a key id exists, and whether a secret was rotated out, is told to nobody: only the event knows.
 export function authenticate(headers: Headers, lookup: Lookup, now: number): Found {
   const presented = presentedKey(headers);
   const token = parse(presented);
-  if (token.kind !== "virtual key") return { keyId: "", refusal: { code: "invalid_key", message: noKmanKey(headers, presented) } };
+  if (token.kind !== "virtual key") return { ...nobody, refusal: { code: "invalid_key", message: noKmanKey(headers, presented) } };
   const { key, credential, upstream } = lookup(token.id) ?? {};
-  if (!key || !secretWorks(key, token.hash, now)) return nobody;
-  const refused = (code: Refusal["code"]): Found => ({ keyId: key.id, refusal: { code } });
+  if (!key) return nobody;
+  if (!secretWorks(key, token.hash, now)) {
+    // A canary's events say that it was used, which takes its secret.
+    return key.credentialId === "" ? nobody : { ...nobody, keyId: key.id, unproven: true, rotatedAt: rotatedOut(key, token.hash, now) };
+  }
+  const refused = (code: Refusal["code"], more?: Partial<Found>): Found => ({ ...nobody, keyId: key.id, refusal: { code }, ...more });
   if (key.status === "revoked") return refused("key_revoked");
-  if (key.status === "disabled") return refused("key_disabled");
+  if (key.status === "disabled") return refused("key_disabled", { priority: true });
   if (key.status !== "active") return refused("invalid_key"); // fail closed on a status this kman doesn't know
   if (key.expiresAt !== 0 && now >= key.expiresAt) return refused("key_expired");
   // A canary has no credential on purpose, and looks like any other bad key.
+  if (key.credentialId === "") return refused("invalid_key", { priority: true, canary: true });
   if (!credential || !upstream) return refused("invalid_key");
-  return { keyId: key.id, route: { key, credential, upstream }, refusal: invalid };
+  return { ...nobody, keyId: key.id, route: { key, credential, upstream } };
 }
 
 // Looks at every secret, in constant time, so that timing tells nothing about which one matched.
@@ -42,6 +50,13 @@ function secretWorks({ secrets }: Key, hash: Uint8Array, now: number): boolean {
   let works = false;
   for (const secret of secrets) if (sameHash(secret.hash, hash) && (secret.validUntil === 0 || now < secret.validUntil)) works = true;
   return works;
+}
+
+// When the secret of this hash was replaced, if the key has retired it and kman still knows it. It looks at every one too.
+function rotatedOut({ retired }: Key, hash: Uint8Array, now: number): number {
+  let at = 0;
+  for (const secret of retired) if (sameHash(secret.hash, hash) && now >= secret.from && now < secret.until) at = secret.replacedAt;
+  return at;
 }
 
 // The virtual key where an app's SDK puts it: in Authorization as Bearer, GitHub's token scheme, bare, or Basic with the
