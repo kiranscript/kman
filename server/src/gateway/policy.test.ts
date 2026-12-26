@@ -1,4 +1,4 @@
-// What a key is held to: paths, models, addresses, its rate, and what this build can't enforce yet.
+// What a key is held to: paths, models, addresses and its rate. spend.test.ts has its caps.
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { Limiter } from "../limiter/limiter.ts";
@@ -43,15 +43,6 @@ test("a model allowlist refuses other models, and a request with none that kman 
     assert.match(answer.body, /limited to certain models/);
   }
   assert.equal(mock.got.length, 0);
-});
-
-// Until #311 there is no meter, so the spend of a capped key and the price of a model can't be held to anything.
-test("a key that may send only metered requests is refused while nothing meters them", async (t) => {
-  for (const policy of ['{"daily_cap_micro":1000000}', '{"monthly_cap_micro":1000000}', '{"allowed_models":["m"]}']) {
-    const { mock, send } = await held(t, policy);
-    wantRefusal(await send({ method: "POST", body: '{"model":"m"}' }), 503, "store_unavailable");
-    assert.equal(mock.got.length, 0);
-  }
 });
 
 test("a policy that can't be read allows nothing, and the log says so", async (t) => {

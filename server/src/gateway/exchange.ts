@@ -1,6 +1,7 @@
 import type http from "node:http";
 import type net from "node:net";
 import http2, { type Http2ServerResponse } from "node:http2";
+import type { Charge, Reservation } from "../meter/meter.ts";
 import type { UsageReader } from "../profiles/profile.ts";
 import type { LiveRoute } from "./authenticate.ts";
 import type { Address } from "../token/address.ts";
@@ -20,7 +21,9 @@ export type Exchange = {
   route: LiveRoute | undefined;
   body: Buffer | undefined; // once it is read
   held: number; // bytes of the body counted against the bound across requests, until the request ends
-  settled: boolean;
+  model: string; // the one asked for, if kman can read it
+  reservation: Reservation | undefined;
+  charge: Charge | undefined; // once it is settled
   out: http.ClientRequest | undefined;
   status: number; // the upstream's, or 0 while it has not answered
   usage: UsageReader | undefined; // of a response that is metered and can be read
