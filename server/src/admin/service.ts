@@ -26,6 +26,7 @@ import type { Secrets } from "./load.ts";
 import type { Cost } from "./password.ts";
 import type { PublishedOverride } from "./priceoverrides.ts";
 import type { PriceTable } from "./prices.ts";
+import { Retention } from "./retention.ts";
 import { SessionEnds } from "./session-ends.ts";
 import type { Settings } from "./settings.ts";
 import { Settling } from "./settling.ts";
@@ -91,6 +92,7 @@ export class Admin {
   readonly backoff = new Backoff(); // after wrong passwords of the operator's
   readonly sessionEnds = new SessionEnds(); // of the dashboard's sessions
   readonly settling = new Settling(this); // of rotated-out secrets, once it is started
+  readonly retention = new Retention(this); // once it is started
   readonly eventStreams = new EventStreams(16); // of the admin API
   readonly watchedStreams = new EventStreams(64); // of the dashboard, apart, so that open pages leave the API its own (ADR 0016)
 

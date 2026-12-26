@@ -7,6 +7,7 @@ import { load } from "../admin/load.ts";
 import { proxyNetworks } from "../admin/proxies.ts";
 import type { Admin, Effects } from "../admin/service.ts";
 import { publishedOverrides } from "../admin/priceoverrides.ts";
+import type { Retention } from "../admin/retention.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
@@ -75,6 +76,7 @@ gateway.on("message", (message: ToControl) => {
 
 let store: Store;
 let events: EventPipeline;
+let retention: Retention;
 
 start().catch(async (err: unknown) => {
   await Promise.all(listeners.map((listener) => listener.close(0)));
@@ -92,6 +94,7 @@ async function start(): Promise<void> {
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
   const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "", events: events.bus, geoip: () => ({ country: geoip.country !== "", asn: geoip.asn !== "" }) }, readSpend, () => geoip.country !== "", prices);
+  retention = admin.retention;
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
   startMeter(settings.spend_timezone);
   const overrides = store.do(publishedOverrides);
@@ -100,6 +103,8 @@ async function start(): Promise<void> {
   closers.unshift(() => admin.settling.stop());
   await told.promise;
   await listen(admin);
+  closers.unshift(() => retention.stop());
+  retention.start(log);
   send({ type: "listening" });
 }
 
@@ -154,6 +159,7 @@ async function publish({ change, secrets, settings, overrides }: Effects): Promi
 
 function publishSettings(settings: Settings): Promise<void> {
   dashboardProxies = settings.dashboard_trusted_proxies;
+  retention.follow(settings);
   return applied((id) => send({ type: "settings", id, trustedProxies: proxyNetworks(settings.trusted_proxies) }));
 }
 
