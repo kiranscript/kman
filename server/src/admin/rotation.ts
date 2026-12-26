@@ -5,7 +5,7 @@ import { upstreamById } from "../store/upstreams.ts";
 import { mint } from "../token/token.ts";
 import { conflict, found, invalid, stored } from "./errors.ts";
 import { confirmIncident, incidentForKey } from "./incidents.ts";
-import { Key, liveNames, refuseCanary, shownKey, type KeyRef } from "./keys.ts";
+import { Key, liveNames, refuseCanary, shownKey, withSpend, type KeyRef } from "./keys.ts";
 import { publishedKeyNow, retiredForMs } from "./published.ts";
 import { array, encode, int, int64, object, string, time, type Infer } from "./schema.ts";
 import type { Admin, Caller, Command } from "./service.ts";
@@ -39,7 +39,7 @@ export async function rotateKey(admin: Admin, caller: Caller, { id }: KeyRef, { 
     return out;
   });
   admin.settling.wake();
-  return withSpend(admin, rotated);
+  return (await showingSpend(admin, [rotated]))[0];
 }
 
 // Rotates one key as part of a command.
@@ -60,9 +60,11 @@ export function rotate({ options: { random } }: Admin, { tx, now, effects, audit
   return { key, secret: minted.reveal(), previous_valid_until, sdk_env };
 }
 
-// The key also with what it has spent, which the audit log does not record.
-export const withSpend = ({ options: { spend } }: Admin, rotated: Rotated): Rotated =>
-  spend ? { ...rotated, key: { ...rotated.key, spend: spend(rotated.key.id, rotated.key.policy) } } : rotated;
+// The keys also with what they have spent, which the audit log does not record.
+export async function showingSpend(admin: Admin, rotated: Rotated[]): Promise<Rotated[]> {
+  const keys = await withSpend(admin, rotated.map(({ key }) => key));
+  return rotated.map((one, i) => ({ ...one, key: keys[i] }));
+}
 
 export const KeyRotation = object("KeyRotation", {
   at: time,

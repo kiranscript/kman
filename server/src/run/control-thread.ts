@@ -6,17 +6,21 @@ import { parentPort, workerData } from "node:worker_threads";
 import { load } from "../admin/load.ts";
 import { proxyNetworks } from "../admin/proxies.ts";
 import type { Admin, Effects } from "../admin/service.ts";
+import { publishedOverrides } from "../admin/priceoverrides.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
 import { fileOutput } from "../cmd/sys.ts";
 import { originURL, parseOrigin, type Origin } from "../dashboard/origin.ts";
+import { builtin } from "../pricing/builtin.ts";
+import type { Override } from "../pricing/table.ts";
 import { currentDataKey } from "../store/datakeys.ts";
+import { addSpend, spendLabels, spendSince, type SpendRow } from "../store/spend.ts";
 import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
-import { errorText } from "../token/text.ts";
+import { errorText, quote } from "../token/text.ts";
 import { Vault } from "../vault/vault.ts";
-import { adminHandler, announce, dashboardHandler, makeAdmin } from "./admin-side.ts";
+import { adminHandler, announce, dashboardHandler, makeAdmin, type KeysSpent } from "./admin-side.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
 import type { Start, ToControl, ToGateway } from "./messages.ts";
 import { notYet } from "./not-yet.ts";
@@ -24,7 +28,7 @@ import { notYet } from "./not-yet.ts";
 const bodyTimeoutMs = 30_000; // of the admin side: a request there is a form or a small JSON document
 const niceness = 10; // so that the gateway thread runs first when the processor is busy
 
-const { config, dashboard } = workerData as Start;
+const { config, dashboard, geoip } = workerData as Start;
 const gateway = parentPort!;
 const send = (message: ToGateway, moved: ArrayBuffer[] = []) => gateway.postMessage(message, moved);
 const stderr = fileOutput(2, "/dev/stderr");
@@ -38,6 +42,8 @@ let proxyURL = "";
 let dashboardProxies: readonly string[] = [];
 const waiting = new Map<number, () => void>();
 let changes = 0;
+const reading = new Map<number, (spend: KeysSpent) => void>();
+let reads = 0;
 
 gateway.on("message", (message: ToControl) => {
   switch (message.type) {
@@ -50,6 +56,12 @@ gateway.on("message", (message: ToControl) => {
       return told.resolve();
     case "probe":
       return probe();
+    case "save spend":
+      return save(message.id, message.rows);
+    case "spend":
+      reading.get(message.id)?.(message.spend);
+      reading.delete(message.id);
+      return;
     case "stop":
       void stop(message.graceMs);
   }
@@ -70,9 +82,12 @@ async function start(): Promise<void> {
   closers.unshift(() => store.close());
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
-  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" });
+  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" }, readSpend, () => geoip.country !== "");
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
-  await publish({ ...load(store, vault), settings });
+  startMeter(settings.spend_timezone);
+  const overrides = store.do(publishedOverrides);
+  checkOverrides(overrides);
+  await publish({ ...load(store, vault), settings, overrides });
   admin.settling.start();
   closers.unshift(() => admin.settling.stop());
   await told.promise;
@@ -80,11 +95,52 @@ async function start(): Promise<void> {
   send({ type: "listening" });
 }
 
+// Gives the meter the zone that its days are in, which holds until kman stops, and what this month has cost so far.
+function startMeter(timeZone: string): void {
+  let labels: ReturnType<typeof spendLabels>;
+  try {
+    labels = spendLabels(timeZone);
+  } catch (err) {
+    throw new Error(`the spend_timezone setting, ${quote(timeZone)}: ${errorText(err)}`, { cause: err });
+  }
+  send({ type: "meter", timeZone, rows: store.do((tx) => spendSince(tx, `${labels(Date.now()).month}-01`)) });
+}
+
+// Finds overrides that can't be enforced here, where it stops the start. A command refuses to store one.
+function checkOverrides(overrides: Override[]): void {
+  try {
+    if (overrides.length > 0) builtin().withOverrides(overrides);
+  } catch (err) {
+    throw new Error(`load price overrides: ${errorText(err)}`, { cause: err });
+  }
+}
+
+// Not a quiet change: it is how an open dashboard learns, at most every 5 seconds, that there is spend to read again.
+function save(id: number, rows: SpendRow[]): void {
+  let error = "";
+  try {
+    store.do((tx) => addSpend(tx, rows));
+  } catch (err) {
+    error = errorText(err) || "unknown error"; // an empty one would say that it is saved
+  }
+  send({ type: "spend saved", id, error });
+}
+
+// What these keys have spent as of now, which only the gateway thread knows.
+function readSpend(keyIds: string[]): Promise<KeysSpent> {
+  const id = ++reads;
+  const { promise, resolve } = Promise.withResolvers<KeysSpent>();
+  reading.set(id, resolve);
+  send({ type: "read spend", id, keyIds });
+  return promise;
+}
+
 // Puts a committed change into effect. Whoever made the change is answered after this returns, so that the next request
 // already sees it.
-async function publish({ change, secrets, settings }: Effects): Promise<void> {
+async function publish({ change, secrets, settings, overrides }: Effects): Promise<void> {
   const moved = secrets.map(([, secret]) => secret.buffer);
-  await Promise.all([settings && publishSettings(settings), applied((id) => send({ type: "change", id, change, secrets }, moved))]);
+  const prices = overrides && applied((id) => send({ type: "prices", id, overrides }));
+  await Promise.all([prices, settings && publishSettings(settings), applied((id) => send({ type: "change", id, change, secrets }, moved))]);
 }
 
 function publishSettings(settings: Settings): Promise<void> {

@@ -85,7 +85,7 @@ test("a rotation is audited with its grace, and no answer but its own holds a se
   assert.equal(entry.afterJSON, `{"key":${encode(Key, b.key)},"grace_seconds":10800,"previous_valid_until":"2026-11-24T12:30:00Z"}`);
   await rotate(b, b.key.id);
   assert.equal(b.audit().at(-1)!.afterJSON, `{"key":${encode(Key, b.key)},"grace_seconds":0}`);
-  const said = JSON.stringify([b.audit(), getKey(b.admin, owner, { id: b.key.id }), listKeyRotations(b.admin, owner, { id: b.key.id })]);
+  const said = JSON.stringify([b.audit(), await getKey(b.admin, owner, { id: b.key.id }), listKeyRotations(b.admin, owner, { id: b.key.id })]);
   for (const hidden of [b.secret, secret]) assert.ok(!said.includes(hidden) && !said.includes(hidden.split("_")[2]) && !said.includes(hashOf(hidden)));
 });
 
@@ -116,6 +116,14 @@ test("a rotation for an incident resolves it as confirmed", async (t) => {
 });
 
 // The same randomness again gives the secret that the key has, which the store refuses after it has moved the old ones.
+test("a rotation is answered with what the key has spent, which the audit log does not record", async (t) => {
+  const spent = { period: "2026-11-24", cost_micro: 5n, estimated_micro: 0n, reserved_micro: 0n, requests: 1n, unmetered_requests: 0n, cap_micro: 0n, projected_micro: 0n };
+  const spend = { today: spent, month: spent, warn_percents: [] };
+  const b = await withKey(t, { spend: async (keys) => keys.map(() => spend) });
+  assert.deepEqual((await rotate(b, b.key.id)).key.spend, spend);
+  assert.ok(!b.audit().at(-1)!.afterJSON.includes("spend"));
+});
+
 test("a rotation that the store refuses halfway leaves the key exactly as it was", async (t) => {
   const b = await withKey(t, { random: (size) => new Uint8Array(size).fill(7) });
   const before = [states(b, { old: b.secret }), b.published.length, b.audit(), load(b.store, b.vault).change];

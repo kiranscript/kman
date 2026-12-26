@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bench, owner, start, type Bench } from "../../testing/admin.ts";
+import { bench, owner, priceTable, start, type Bench } from "../../testing/admin.ts";
 import { addCredential } from "./credentials.ts";
 import { createKey, CreateKeyRequest } from "./keys.ts";
 import { listPresets } from "./presets.ts";
@@ -120,7 +120,7 @@ test("an update that changes nothing records nothing, and a bad one is refused",
 });
 
 test("deleting an upstream takes its credentials and price overrides with it", async (t) => {
-  const b = await bench(t, { priceSections: (model) => (model === "gpt-x" ? ["global", "openai"] : []) });
+  const b = await bench(t, { prices: () => priceTable(["", "gpt-x"], ["openai", "gpt-x"]) });
   const { id } = await add(b, { preset: "openai", credential: { name: "main", secret } });
   await addCredential(b.admin, owner, { name: "second", upstream: "openai", secret });
   b.store.do((tx) => {
@@ -136,6 +136,7 @@ test("deleting an upstream takes its credentials and price overrides with it", a
   );
   const { change } = b.published.at(-1)!;
   assert.deepEqual([change.deletedUpstreams, change.deletedCredentials], [[id], removed.credentials.map((c) => c.id)]);
+  assert.deepEqual(b.published.at(-1)!.overrides!.map(({ upstreamId, model }) => [upstreamId, model]), [["", "gpt-x"]]);
   const entries = b.audit().slice(-4);
   assert.deepEqual(
     entries.map(({ action }) => action),
@@ -162,4 +163,5 @@ test("an upstream that a key depends on is not deleted, and the refusal names th
   assert.equal(listUpstreams(b.admin, owner).upstreams[0].credentials.length, 1);
   b.store.do((tx) => tx.run("revoke", "UPDATE virtual_keys SET status = 'revoked', revoked_at = 1"));
   await removeUpstream(b.admin, owner, { ref: "openai" });
+  assert.equal(b.published.at(-1)!.overrides, undefined); // it had none
 });

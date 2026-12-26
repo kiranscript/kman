@@ -1,5 +1,8 @@
 // What the control thread gives the admin module and its transports: ADR 0006 keeps them from reaching for it themselves.
 import { getAssetKeys, getRawAsset } from "node:sea";
+import type { KeySpend, ReadSpend } from "../admin/keys.ts";
+import type { PriceModel, PriceTable } from "../admin/prices.ts";
+import type { Infer } from "../admin/schema.ts";
 import { defaultSettings, type Settings } from "../admin/settings.ts";
 import { Admin, type Options } from "../admin/service.ts";
 import { createSetupToken, needsSetup } from "../admin/browser-auth.ts";
@@ -10,8 +13,10 @@ import type { Config } from "../cmd/config.ts";
 import { originURL, type Origin } from "../dashboard/origin.ts";
 import { Dashboard } from "../dashboard/uiapi.ts";
 import { clientAddress } from "../gateway/client-address.ts";
+import type { Spent } from "../meter/meter.ts";
 import { normalize, parsePolicy, type Normalized } from "../policy/policy.ts";
 import { builtin } from "../pricing/builtin.ts";
+import { staleAfter, type Listed } from "../pricing/table.ts";
 import { presets } from "../profiles/presets.ts";
 import { Registry, type Change } from "../registry/registry.ts";
 import { formatAddress } from "../token/address.ts";
@@ -19,8 +24,11 @@ import type { Logger } from "../token/log.ts";
 import type { Handler } from "./listeners.ts";
 import { notYet } from "./not-yet.ts";
 
-export const makeAdmin = (config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed">): Admin =>
-  new Admin({ ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy, priceSections, check });
+export const makeAdmin = (
+  config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed">,
+  readSpend: (keyIds: string[]) => Promise<KeysSpent>, hasCountries: () => boolean,
+): Admin =>
+  new Admin({ ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy: normalizePolicy(hasCountries), prices, spend: spendOf(readSpend), check });
 
 // Does what the gateway thread will do with the change, in the same way, so that one which it can't take is never stored.
 const check = (change: Change): void => new Registry().apply(structuredClone(change));
@@ -74,11 +82,52 @@ const noCountryDatabase =
   "download GeoIP databases in Settings -> GeoIP (/ui/settings/geoip) (or set geoip.country_db in kman.yaml and restart kman), then set the policy again";
 
 // A country lock that nothing could check is refused where it is set, with what to do, and never stored to fail a request
-// later. Until #310 there is no database, so that is each of them.
-function normalizePolicy(policy: string): Normalized {
+// later.
+const normalizePolicy = (hasCountries: () => boolean) => (policy: string): Normalized => {
   const normalized = normalize(policy);
-  if (parsePolicy(normalized.policy).allowedCountries.length > 0) throw new Error(`the policy: ${noCountryDatabase}`);
+  if (parsePolicy(normalized.policy).allowedCountries.length > 0 && !hasCountries()) throw new Error(`the policy: ${noCountryDatabase}`);
   return normalized;
+};
+
+// What keys have spent, as the meter has it.
+export type KeysSpent = { day: Spent; month: Spent }[];
+
+const spendOf =
+  (read: (keyIds: string[]) => Promise<KeysSpent>): ReadSpend =>
+  async (keys) => {
+    const spent = await read(keys.map(({ id }) => id));
+    return keys.map(({ policy }, i): Infer<typeof KeySpend> => {
+      const { dailyCapMicro, monthlyCapMicro } = capsOf(policy);
+      return { today: shownSpend(spent[i].day, dailyCapMicro), month: shownSpend(spent[i].month, monthlyCapMicro), warn_percents: [] };
+    });
+  };
+
+// A policy that kman can't read has no caps to show.
+function capsOf(policy: string): { dailyCapMicro: bigint; monthlyCapMicro: bigint } {
+  try {
+    return parsePolicy(policy);
+  } catch {
+    return { dailyCapMicro: 0n, monthlyCapMicro: 0n };
+  }
 }
 
-const priceSections = (model: string): string[] => builtin().all().filter((row) => row.model === model).map(({ preset }) => preset || "global");
+const shownSpend = ({ label, costMicro, estimatedMicro, reservedMicro, requests, unmetered }: Spent, cap: bigint) => ({
+  period: label, cost_micro: costMicro, estimated_micro: estimatedMicro, reserved_micro: reservedMicro, requests, unmetered_requests: unmetered, cap_micro: cap, projected_micro: 0n,
+});
+
+let table: PriceTable | undefined;
+
+// The built-in price table as admin serves it.
+const prices = (): PriceTable => (table ??= { generatedAt: builtin().generatedAt.getTime(), staleAfterMs: staleAfter, models: builtin().all().map(priceModel) });
+
+function priceModel({ preset, model, entry }: Listed): Infer<typeof PriceModel> {
+  const optional = (price: Listed["entry"]["cached"]) => (price === undefined ? undefined : BigInt(price));
+  return {
+    preset, model, mode: entry.mode, input_micro: BigInt(entry.input), output_micro: BigInt(entry.output),
+    cached_micro: optional(entry.cached), cache_write_micro: optional(entry.cacheWrite), audio_input_micro: optional(entry.audioInput), audio_output_micro: optional(entry.audioOutput),
+    max_output: BigInt(entry.maxOutput), reviewed: entry.reviewed, context_window: BigInt(entry.contextWindow),
+    long_context: entry.long.map(({ above, input, output }) => ({ above_tokens: BigInt(above), input_micro: BigInt(input), output_micro: BigInt(output) })),
+    service_tiers: [...entry.tiers.keys()].sort(), per_minute_micro: BigInt(entry.perMinute), per_text_input_micro: BigInt(entry.perTextInput),
+    tool_fees: Array.from(entry.toolFees, ([tool, fee]) => ({ tool, micro: BigInt(fee) })).sort((a, b) => (a.tool < b.tool ? -1 : 1)),
+  };
+}

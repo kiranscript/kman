@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { listCredentials, type Credential } from "../store/credentials.ts";
 import * as rows from "../store/keys.ts";
 import { lastSightings, type Sighting } from "../store/places.ts";
+import { projectedMonth, projectionFrom, spendSince } from "../store/spend.ts";
 import type { Tx } from "../store/tx.ts";
 import { listUpstreams, type Upstream } from "../store/upstreams.ts";
 import { quote } from "../token/text.ts";
@@ -178,29 +179,54 @@ function keyCredential(tx: Tx, upstream: Upstream, ref: string): Credential {
 }
 
 // Every key but the canaries, oldest first, or the one not revoked with a name, a canary included.
-export const listKeys = (admin: Admin, caller: Caller, { name }: Infer<typeof KeyQuery>): Infer<typeof KeyList> =>
-  admin.read(caller, (tx) => {
+export async function listKeys(admin: Admin, caller: Caller, { name }: Infer<typeof KeyQuery>): Promise<Infer<typeof KeyList>> {
+  const keys = admin.read(caller, (tx) => {
     const named = name === "" ? undefined : found(() => rows.keyByName(tx, name));
     const listed = name === "" ? rows.listKeys(tx).filter(({ kind }) => kind !== "canary") : named ? [named] : [];
     const [names, seen] = [liveNames(tx), lastSightings(tx)];
-    return { keys: listed.map((row) => asRead(admin, row, names, seen)) };
+    return listed.map((row) => asRead(admin, row, names, seen));
   });
+  return { keys: await withSpend(admin, keys) };
+}
 
-export const getKey = (admin: Admin, caller: Caller, { id }: KeyRef): Shown =>
-  admin.read(caller, (tx) => {
+export async function getKey(admin: Admin, caller: Caller, { id }: KeyRef): Promise<Shown> {
+  const read = admin.read(caller, (tx) => {
     const row = stored(`key ${id}`, () => rows.keyById(tx, id));
     return asRead(admin, row, liveNames(tx), lastSightings(tx, id));
   });
+  const [key] = await withSpend(admin, [read]);
+  return key.spend && key.kind !== "canary" ? { ...key, spend: forecast(admin, caller, key, key.spend) } : key;
+}
 
-// A key with what the audit log does not record: what it has spent, where it was last seen, and its revision.
-function asRead({ options: { now, spend } }: Admin, row: rows.VirtualKey, names: Names, seen: Map<string, Sighting>): Shown {
+// A key with what the audit log does not record, but for what it has spent: where it was last seen, and its revision.
+function asRead({ options: { now } }: Admin, row: rows.VirtualKey, names: Names, seen: Map<string, Sighting>): Shown {
   const last = seen.get(row.id);
   return {
     ...shownKey(row, now(), names),
-    spend: spend?.(row.id, row.policyJSON),
     last_seen: last && { at: last.at, country: last.country, asn: last.asn, as_org: last.asOrg, client: last.client },
     revision: revision(row),
   };
+}
+
+// What keys with these policies have spent and may spend, in the order given.
+export type ReadSpend = (keys: { id: string; policy: string }[]) => Promise<Infer<typeof KeySpend>[]>;
+
+// The keys with what they have spent as of now. It is for what the API shows, and not for what it records.
+export async function withSpend({ options: { spend } }: Admin, keys: Shown[]): Promise<Shown[]> {
+  if (!spend || keys.length === 0) return keys;
+  const spent = await spend(keys);
+  return keys.map((key, i) => ({ ...key, spend: spent[i] }));
+}
+
+// Adds what a read of one key says of its spend: where its month is heading, and the percentages that warn.
+function forecast(admin: Admin, caller: Caller, { id, policy }: Shown, { today, month }: Infer<typeof KeySpend>): Infer<typeof KeySpend> {
+  const { soft_budget_percents: own = [] } = JSON.parse(policy) as { soft_budget_percents?: number[] };
+  const projection = projectionFrom(today.period);
+  return admin.read(caller, (tx) => {
+    const byDay = new Map(spendSince(tx, projection.recentDays[0], id).map(({ day, costMicro }) => [day, costMicro]));
+    const { projected } = projectedMonth(projection, month.cost_micro, byDay);
+    return { today, month: { ...month, projected_micro: projected }, warn_percents: own.length > 0 ? own : loadSettings(tx, admin.options.settingDefaults).soft_budget_defaults };
+  });
 }
 
 // Stands for what an update's policy and ttl_seconds replace: the policy, in the version it is stored in, and the expiry.

@@ -9,6 +9,8 @@ import { Gateway, type GatewayOptions } from "../src/gateway/gateway.ts";
 import type { Exchange } from "../src/gateway/exchange.ts";
 import { Registry, type Change, type Key, type Upstream } from "../src/registry/registry.ts";
 import { Limiter } from "../src/limiter/limiter.ts";
+import { Meter } from "../src/meter/meter.ts";
+import { Prices, tableOf } from "../src/pricing/table.ts";
 import { Listener, type ListenerOptions } from "../src/run/listeners.ts";
 import { textLogger } from "../src/token/log.ts";
 import { mint, newKeyId } from "../src/token/token.ts";
@@ -16,6 +18,10 @@ import { Credentials } from "../src/vault/credentials.ts";
 
 export const credential = "sk-real-credential-0123456789";
 export const t0 = Date.UTC(2026, 10, 6, 12);
+
+// An input token costs 1 microdollar and an output token 2, with at most 1000 of them out.
+const priced = { mode: "chat", input: 1_000_000, output: 2_000_000, max_output: 1000 };
+const prices = tableOf({ schema: 1, generated_at: "2026-11-06T00:00:00Z", global: { m: priced, "m-2": priced } });
 
 export function anUpstream(changes: Partial<Upstream> = {}): Upstream {
   return {
@@ -53,6 +59,8 @@ export class Proxy {
   readonly credentials = new Credentials();
   readonly ended: Readonly<Exchange>[] = [];
   readonly lines: string[] = [];
+  readonly prices = new Prices(prices);
+  readonly meter = new Meter({ prices: this.prices, monotonic: () => this.now });
   now = t0;
   lookups = 0;
   port = 0;
@@ -69,7 +77,7 @@ export class Proxy {
     };
     const limiter = new Limiter({ now: () => proxy.now, invalidPerMinute: 10_000 }); // tests make requests with no key as they wait
     proxy.credentials.put("cr_test", new Uint8Array(Buffer.from(credential)));
-    proxy.gateway = new Gateway({ lookup, credentials: proxy.credentials, now: () => proxy.now, log, trust: { ca: [] }, emit: (x) => proxy.ended.push(x), limiter, ...options });
+    proxy.gateway = new Gateway({ lookup, credentials: proxy.credentials, now: () => proxy.now, log, trust: { ca: [] }, emit: (x) => proxy.ended.push(x), limiter, meter: proxy.meter, ...options });
     proxy.#listener = await Listener.open({ name: "proxy", address: "127.0.0.1:0", tls: { cert_file: "", key_file: "" }, handler: proxy.gateway.handler, asksForBodies: true, log, failed: assert.fail, ...listening });
     proxy.port = proxy.#listener.port;
     t.after(async () => {
@@ -166,9 +174,12 @@ export function wantRefusal(answer: Answer, status: number, code: string): void 
 }
 
 // Makes requests until something has happened, which is how a test waits without a clock.
-export async function until(request: () => Promise<unknown>, happened: () => boolean): Promise<void> {
+export async function until(request: () => Promise<unknown>, happened: () => boolean, most = 1000): Promise<void> {
   for (let i = 0; !happened(); i++) {
-    assert.ok(i < 1000, `after ${i} requests it has not happened: ${happened.toString()}`);
+    assert.ok(i < most, `after ${i} requests it has not happened: ${happened.toString()}`);
     await request();
   }
 }
+
+// The same with no request, for what is on its way already.
+export const soon = (happened: () => boolean): Promise<void> => until(() => new Promise((resolve) => setImmediate(resolve)), happened, 200_000);

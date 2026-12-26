@@ -1,6 +1,6 @@
 // IP addresses and networks, read and written as Go's net/netip does. It is here because every module may import this
 // one.
-import net from "node:net";
+import { isIPv4, isIPv6 } from "node:net";
 
 export type Address = {
   bytes: Uint8Array; // 4 or 16
@@ -9,8 +9,8 @@ export type Address = {
 export type Network = { bytes: Uint8Array; bits: number }; // masked
 
 export function parseAddress(text: string): Address | undefined {
-  if (net.isIPv4(text)) return { bytes: Uint8Array.from(text.split("."), Number), zone: "" };
-  if (!net.isIPv6(text)) return undefined;
+  if (isIPv4(text)) return { bytes: Uint8Array.from(text.split("."), Number), zone: "" };
+  if (!isIPv6(text)) return undefined;
   const at = text.indexOf("%");
   const [address, zone] = at < 0 ? [text, ""] : [text.slice(0, at), text.slice(at + 1)];
   // An IPv4 address at the end stands for the last two groups.

@@ -100,16 +100,10 @@ function normalized(replies: [string, Reply][]): unknown[] {
       .replace(/(?<="revision":")[0-9a-f]{16}(?=")/g, name("revision")) // of a new key: what it is made from differs
       .replace(/(?<=depend on it \()[^)]*/, "<keys>")
       .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, (at) => (at.slice(1, 11) >= started ? '"<time>"' : at))
-      .replace(/127\.0\.0\.1:\d+/g, "<address>");
-    return [what, status, headers["content-type"], headers["cache-control"], headers["www-authenticate"], withoutSpend(JSON.parse(text))];
+      .replace(/127\.0\.0\.1:\d+/g, "<address>")
+      .replace(/"age_seconds":\d+/, '"age_seconds":0');
+    return [what, status, headers["content-type"], headers["cache-control"], headers["www-authenticate"], JSON.parse(text)];
   });
-}
-
-// What a key has spent is metered from #311 on.
-function withoutSpend(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(withoutSpend);
-  if (typeof value !== "object" || value === null) return value;
-  return Object.fromEntries(Object.entries(value).filter(([name]) => name !== "spend").map(([name, value]) => [name, withoutSpend(value)]));
 }
 
 // Two keys' incidents, one of them acknowledged, and a canary's. They are new, as the Go kman expires a quiet one.
@@ -131,10 +125,12 @@ const go = process.env["KMAN_GO_BIN"];
 
 test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
   const mine = { preset: "openai", name: "mine" };
+  const price = { model: "gpt-5.4", input_micro: 3_000_000, output_micro: 9_000_000, max_output: 2000 };
   const requests: [method: string, path: string, body?: unknown][] = [
     ["GET", "/whoami"], ["GET", "/presets"], ["GET", "/settings"], ["GET", "/upstreams"], ["GET", "/keys"], ["GET", "/admin-tokens"], ["GET", "/audit?limit=5"],
     ["POST", "/upstreams", mine], ["POST", "/upstreams", mine], ["POST", "/upstreams", { preset: "nope" }], ["POST", "/upstreams", { ...mine, name: "Bad" }], ["POST", "/upstreams", {}],
     ["POST", "/upstreams", { name: "own", host: "10.0.0.1", auth: { style: "bearer" } }], ["POST", "/upstreams", { name: "own", host: "api.example.com", port: 8443, auth: { style: "header", header: "X-Key" } }],
+    ["POST", "/upstreams", { name: "own", host: "api.example.com", path_allowlist: ["GET /v1/things"] }],
     ["GET", "/upstreams/own"], ["GET", "/upstreams/nope"], ["PATCH", "/upstreams/mine", { host: "eu.example.com" }], ["PATCH", "/upstreams/mine", {}], ["GET", "/upstreams/mine/sync"], ["POST", "/upstreams/mine/sync", { revision: 999 }],
     ["POST", "/credentials", { upstream: "mine", name: "main", secret: "sk-one-0123456789" }], ["POST", "/credentials", { upstream: "mine", name: "main", secret: "sk-one-0123456789" }],
     ["POST", "/credentials", { upstream: "mine", name: "spare", secret: "sk-two-0123456789" }], ["POST", "/credentials", { upstream: "mine", name: "x", secret: "" }], ["POST", "/credentials", { upstream: "mine", name: "x", secret: "a\nb" }],
@@ -142,8 +138,14 @@ test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_B
     ["POST", "/keys", { upstream: "mine" }], ["POST", "/keys", { upstream: "mine", credential: "main", name: "app", note: "for <b>", tags: ["prod", "team:a"], ttl_seconds: 86400, policy: { rpm_limit: 5, daily_cap_micro: 1000000 } }],
     ["POST", "/keys", { upstream: "mine", credential: "main", name: "app" }], ["POST", "/keys", { upstream: "nope" }], ["POST", "/keys", { upstream: "own" }], ["POST", "/keys", { upstream: "mine", credential: "main", ttl_seconds: 1 }],
     ["POST", "/keys", { upstream: "mine", credential: "main", ttl_seconds: 99999999999 }], ["POST", "/keys", { upstream: "mine", credential: "main", policy: { rpm_limit: -1 } }], ["POST", "/keys", { upstream: "mine", credential: "main", policy: { allowed_countries: ["DE"] } }],
-    ["GET", "/keys?upstream=mine"], ["GET", "/keys?tag=prod"], ["GET", "/keys?status=nope"], ["GET", "/keys/00000000"], ["DELETE", "/upstreams/mine"], ["DELETE", "/credentials/main"], ["DELETE", "/credentials/other"], ["DELETE", "/upstreams/own"], ["GET", "/upstreams/own"],
+    ["GET", "/keys?upstream=mine"], ["GET", "/keys?tag=prod"], ["GET", "/keys?status=nope"], ["GET", "/keys/00000000"], ["DELETE", "/upstreams/mine"], ["DELETE", "/credentials/main"], ["DELETE", "/credentials/other"], 
+    ["GET", "/prices"], ["GET", "/prices/status"], ["GET", "/prices?preset=openai&model=GPT-5"], ["GET", "/prices?preset=global"], ["PUT", "/price-overrides", price], ["PUT", "/price-overrides", price], ["PUT", "/price-overrides", { ...price, upstream: "nope" }],
+    ["PUT", "/price-overrides", { model: "m" }], ["PUT", "/price-overrides", { ...price, model: "a b" }], ["PUT", "/price-overrides", { ...price, input_micro: -1 }],
+    ["POST", "/price-overrides/import", { overrides: [price, { ...price, upstream: "mine", cached_micro: 0 }] }], ["POST", "/price-overrides/import", { overrides: [price, price] }], ["POST", "/price-overrides/import", {}],
+    ["GET", "/prices?model=5.4"], ["DELETE", "/price-overrides?model=gpt-5.4"], ["DELETE", "/price-overrides?model=gpt-5.4"], ["DELETE", "/price-overrides"], ["DELETE", "/price-overrides?upstream=nope&model=gpt-5.4"], ["DELETE", "/price-overrides?upstream=mine&model=gpt-5.4"],
+    ["PUT", "/price-overrides", { ...price, upstream: "own" }],
     ["PATCH", "/settings", { default_key_ttl_seconds: 3600, soft_budget_defaults: [10, 20] }], ["PATCH", "/settings", { spend_timezone: "Mars/Base" }], ["PATCH", "/settings", {}], ["GET", "/settings"],
+    ["DELETE", "/upstreams/own"], ["GET", "/upstreams/own"],
     ["POST", "/admin-tokens", { name: "second" }], ["POST", "/admin-tokens/second/rotate"], ["POST", "/admin-tokens/second/revoke"], ["POST", "/admin-tokens/second/revoke"], ["POST", "/admin-tokens/tester/revoke"],
     // The fixture's keys: active, disabled and revoked ones, on two credentials.
     ["POST", "/keys/YTdcQ8Sv/disable"], ["POST", "/keys/YTdcQ8Sv/disable", {}], ["POST", "/keys/YTdcQ8Sv/enable"], ["POST", "/keys/YTdcQ8Sv/enable", { incident_id: 1 }], ["POST", "/keys/x9jRJaRV/enable"], ["POST", "/keys/x9jRJaRV/disable"],

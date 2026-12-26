@@ -29,6 +29,7 @@ const pinnedTable = "price-table.json"
 var topics = map[string]func(*testing.T) []section{
 	"tokens.json":       tokens,
 	"policy.json":       policies,
+	"geoip.json":        geoips,
 	"pricing.json":      prices,
 	"pricing-rows.json": priceRows,
 	"usage.json":        usages,

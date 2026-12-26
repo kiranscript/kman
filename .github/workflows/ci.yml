@@ -670,6 +670,11 @@ jobs:
           rm -rf last-release # it would make both builds say that the checkout was modified
       - name: Build the executable, and run the unit tests, the gates and the executable's tests
         run: npm --prefix server test
+      - name: Install the pinned SDKs
+        if: runner.os == 'Linux'
+        run: |
+          e2e/testdata/sdk/install.sh
+          echo "KMAN_E2E_SDK=required" >> "$GITHUB_ENV"
       - name: End-to-end tests that node-groups.json switches on
         run: KMAN_E2E_BIN="server/build/kman$(go env GOEXE)" npm --prefix e2e/ts test -- --node
 

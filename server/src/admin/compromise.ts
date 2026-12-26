@@ -6,7 +6,7 @@ import { Credential, sealSecret, shownCredential } from "./credentials.ts";
 import { confirmIncident, incidentForCredential } from "./incidents.ts";
 import { publishedCredential, publishedUpstream } from "./published.ts";
 import { credentialByRef, type Ref } from "./refs.ts";
-import { rotate, RotatedKey, withSpend } from "./rotation.ts";
+import { rotate, RotatedKey, showingSpend } from "./rotation.ts";
 import { array, encode, int64, object, secret, type Infer } from "./schema.ts";
 import type { Admin, Caller } from "./service.ts";
 
@@ -45,5 +45,5 @@ export async function compromiseCredential(admin: Admin, caller: Caller, { ref }
     return { credential, rotated_keys };
   });
   admin.settling.wake();
-  return { ...done, rotated_keys: done.rotated_keys.map((rotated) => withSpend(admin, rotated)) };
+  return { ...done, rotated_keys: await showingSpend(admin, done.rotated_keys) };
 }
