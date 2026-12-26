@@ -4,6 +4,7 @@ import { once } from "node:events";
 import fs from "node:fs";
 import http2 from "node:http2";
 import { mock as nodeMock, test, type TestContext } from "node:test";
+import tls from "node:tls";
 import { selfSigned } from "../../testing/cert.ts";
 import { tempDir } from "../../testing/files.ts";
 import { aKey, bearer, credential, Mock, Proxy, until, wantRefusal } from "../../testing/gateway.ts";
@@ -16,9 +17,9 @@ function certificate(t: TestContext, name?: string) {
 }
 
 test("an upstream over TLS is reached when its certificate is trusted and names it", { skip }, async (t) => {
-  const tls = certificate(t, "api.internal");
-  const mock = await Mock.open(t, (req, res) => void res.writeHead(302, { Location: `https://${req.headers.host}/v1/other` }).end(), tls);
-  const [trusting, strict] = [await Proxy.open(t, { trust: { ca: tls.cert } }), await Proxy.open(t)];
+  const files = certificate(t, "api.internal");
+  const mock = await Mock.open(t, (req, res) => void res.writeHead(302, { Location: `https://${req.headers.host}/v1/other` }).end(), files);
+  const [trusting, strict] = [await Proxy.open(t, { trust: { ca: files.cert } }), await Proxy.open(t)];
   const { key, secret } = aKey();
   const status = async (proxy: Proxy, host: string, serverName = "") => {
     proxy.publish({ ...mock.upstream, host, serverName }, key);
@@ -56,7 +57,7 @@ async function overHTTP2(t: TestContext, answer?: Parameters<typeof Mock.open>[1
     for await (const chunk of stream.setEncoding("utf8")) body += chunk as string;
     return { headers: (await got)[0], body };
   };
-  return { proxy, mock, open, read, session };
+  return { proxy, mock, secret, open, read, session };
 }
 
 test("HTTP/2 from an app passes through, with its headers put right", { skip }, async (t) => {
@@ -99,14 +100,22 @@ test("in HTTP/2 a refusal, a break and a fault end their stream, and no other", 
   assert.equal(proxy.ended.filter(({ broken }) => broken).length, 2);
 });
 
+function frame(type: number, flags: number, stream: number, payload: Buffer = Buffer.alloc(0)): Buffer {
+  const head = Buffer.alloc(9);
+  head.writeUIntBE(payload.length, 0, 3);
+  head.writeUIntBE((type << 8) | flags, 3, 2);
+  head.writeUInt32BE(stream, 5);
+  return Buffer.concat([head, payload]);
+}
+
 test("in HTTP/2 a body is bounded for each stream", { skip }, async (t) => {
-  const { proxy, mock, open, read } = await overHTTP2(t, undefined, { bounds: { maxBody: 1000 } });
+  t.after(() => nodeMock.timers.reset()); // before the listener closes, which waits by one
+  const { proxy, mock, secret, open, read } = await overHTTP2(t, undefined, { bounds: { maxBody: 1000 } });
   const over = open({ ":method": "POST" });
   over.on("error", () => {}).write("a".repeat(1001));
   assert.equal((await read(over)).headers[":status"], 413);
 
   nodeMock.timers.enable({ apis: ["setTimeout"] });
-  t.after(() => nodeMock.timers.reset());
   const other = () => read(open({ authorization: "none" }));
   const slow = open({ ":method": "POST" });
   slow.write("abc");
@@ -115,11 +124,18 @@ test("in HTTP/2 a body is bounded for each stream", { skip }, async (t) => {
   await assert.rejects(once(slow, "response"), { code: "ERR_HTTP2_STREAM_ERROR" });
   assert.equal((await read(open({}))).body, '{"ok":true}'); // the connection lives on
 
-  // An app that gives up in the middle of a body has not sent a shorter one.
-  const cancelled = open({ ":method": "POST" });
-  cancelled.write("abc");
+  // An app that gives up in the middle of a body has not sent a shorter one. It is written by hand, because Node's client
+  // ends the body before it cancels.
+  const app = tls.connect({ port: proxy.port, host: "127.0.0.1", ALPNProtocols: ["h2"], rejectUnauthorized: false });
+  t.after(() => app.destroy());
+  await once(app, "secureConnect");
+  const [settings, head, data, reset] = [4, 1, 0, 3];
+  const field = (name: string, value: string) => Buffer.concat([Buffer.from([0, name.length]), Buffer.from(name), Buffer.from([value.length]), Buffer.from(value)]);
+  const request = Buffer.concat([field(":method", "POST"), field(":scheme", "https"), field(":path", "/v1/things"), field(":authority", "kman"), field("authorization", `Bearer ${secret}`)]);
+  app.write("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+  app.write(Buffer.concat([frame(settings, 0, 0), frame(head, 4, 1, request), frame(data, 0, 1, Buffer.from("abc"))]));
   await until(other, () => proxy.gateway.buffered === 3);
-  cancelled.close(http2.constants.NGHTTP2_CANCEL);
+  app.write(frame(reset, 0, 1, Buffer.from([0, 0, 0, http2.constants.NGHTTP2_CANCEL])));
   await until(other, () => proxy.gateway.buffered === 0);
   assert.deepEqual(mock.got.map(({ method }) => method), ["GET"]);
 });
@@ -139,7 +155,7 @@ test("in HTTP/2 an app that reads slowly holds back its own stream only", { skip
     before = sent;
     for (let i = 0; i < 20; i++) assert.equal((await read(open({ ":path": "/quick" }))).body, "quick");
   }
-  t.diagnostic(`${sent >> 10} KiB`);assert.ok(sent > 0 && sent < 16 << 20, `the upstream sent ${sent} bytes to an app that read none`);
+  assert.ok(sent > 0 && sent < 16 << 20, `the upstream sent ${sent} bytes to an app that read none`);
   let got = 0;
   for await (const part of slow) got += (part as Buffer).length;
   assert.equal(got, total);

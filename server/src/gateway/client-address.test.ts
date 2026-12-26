@@ -28,7 +28,7 @@ test("the client's address is the connection's unless a trusted proxy vouches fo
     ["a zone is dropped", "10.1.2.3", ["fe80::1%eth0"], proxies, "fe80::1"],
     ["spaces around entries", "10.1.2.3", ["  198.51.100.9  ,  10.9.9.9 "], proxies, "198.51.100.9"],
   ];
-  for (const [what, peer, forwardedFor, trusted, want] of cases) assert.equal(formatAddress(clientAddress(peer, forwardedFor, trusted)!), want, what);
+  for (const [what, peer, forwardedFor, trusted, want] of cases) assert.equal(formatAddress(clientAddress(peer, forwardedFor, trusted)!.bytes), want, what);
 });
 
 test("a connection with no address has no client address", () => {

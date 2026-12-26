@@ -1,5 +1,5 @@
 // Where a request comes from.
-import { contains, parseAddress, plain, type Network } from "../token/address.ts";
+import { contains, parseAddress, plain, type Address, type Network } from "../token/address.ts";
 
 // The address a request is counted as coming from: the connection's, or, when the connection is from a trusted proxy, the
 // client that proxy reports in X-Forwarded-For. It is undefined when there is none, as on a Unix socket.
@@ -8,19 +8,24 @@ import { contains, parseAddress, plain, type Network } from "../token/address.ts
 // left, that no trusted proxy put there. Anything to the left of it is what the client claimed, and is ignored. When every
 // address is a trusted proxy's, the leftmost is the client. An entry that is no address ends the walk at the proxy's own,
 // which is safe: it takes all of that proxy's clients for one.
-export function clientAddress(remote: string | undefined, forwardedFor: string | string[] | undefined, trusted: readonly Network[]): Uint8Array | undefined {
+export function clientAddress(remote: string | undefined, forwardedFor: string | string[] | undefined, trusted: readonly Network[]): Address | undefined {
+  const bytes = client(remote, forwardedFor, trusted);
+  return bytes && { bytes, zone: "" };
+}
+
+function client(remote: string | undefined, forwardedFor: string | string[] | undefined, trusted: readonly Network[]): Uint8Array | undefined {
   const peer = remote === undefined ? undefined : read(remote);
   if (!peer || !isTrusted(trusted, peer)) return peer;
   if (forwardedFor === undefined) return peer;
-  let client = peer;
+  let found = peer;
   const entries = (typeof forwardedFor === "string" ? forwardedFor : forwardedFor.join(",")).split(",");
   for (let i = entries.length - 1; i >= 0; i--) {
     const address = read(entries[i].trim());
     if (!address) return peer;
-    client = address;
+    found = address;
     if (!isTrusted(trusted, address)) break;
   }
-  return client;
+  return found;
 }
 
 const isTrusted = (trusted: readonly Network[], address: Uint8Array) => trusted.some((network) => contains(network, address));

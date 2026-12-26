@@ -11,9 +11,9 @@ const hopByHop = ["connection", "keep-alive", "proxy-authenticate", "proxy-autho
 // What of the app's stops at kman: it is hop by hop, it authenticates the app rather than the credential, or it says where
 // a request came from, which no upstream needs. kman states the host and the length itself.
 const droppedOut = new Set([
-  ...[...hopByHop, "expect", "host", "content-length"],
-  ...["authorization", "api-key", "x-api-key", "x-goog-api-key"],
-  ...["forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-forwarded-port", "x-forwarded-proto", "x-forwarded-server", "x-real-ip"],
+  ...hopByHop, "expect", "host", "content-length",
+  "authorization", "api-key", "x-api-key", "x-goog-api-key",
+  "forwarded", "via", "x-forwarded-for", "x-forwarded-host", "x-forwarded-port", "x-forwarded-proto", "x-forwarded-server", "x-real-ip",
 ]);
 const droppedBack = new Set(hopByHop);
 

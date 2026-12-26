@@ -1,5 +1,6 @@
 // Reads a request's body into memory, because a later stage must read the model from it before anything is forwarded.
 import type http from "node:http";
+import { errorText } from "../token/text.ts";
 import type { Refusal } from "./errors.ts";
 
 // The bounds on it. Without them a key's holder could keep connections and memory for as long as it liked, and the key's
@@ -51,7 +52,7 @@ export function readBody(req: http.IncomingMessage, stated: number, bounds: Boun
         add(chunk);
       } catch (err) {
         stop(); // no memory for it
-        reject(err as Error);
+        reject(new Error(`buffer a request body: ${errorText(err)}`, { cause: err }));
       }
     };
     const add = (chunk: Buffer) => {

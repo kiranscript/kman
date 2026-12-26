@@ -118,7 +118,7 @@ test("an app that reads slowly holds its upstream back, and gets every byte", as
       before = sent;
       for (let i = 0; i < 20; i++) assert.equal((await proxy.send({ path: "/quick", headers: bearer(secret) })).body, "quick");
     }
-    t.diagnostic(`${sent >> 10} KiB`);assert.ok(sent > 0 && sent < 32 << 20, `the upstream sent ${sent} bytes to an app that read none`);
+    assert.ok(sent > 0 && sent < 32 << 20, `the upstream sent ${sent} bytes to an app that read none`);
     let got = 0;
     for await (const part of slow) got += (part as Buffer).length;
     assert.equal(got, total);
@@ -247,7 +247,7 @@ test("a fault of kman's own ends its request, and no other", async (t) => {
       await hold.promise;
       res.end("b");
     },
-    { emit: ({ target }) => void (target.path === "/bad" && assert.fail("out of luck")) },
+    { emit: ({ target }) => assert.notEqual(target.path, "/bad", "out of luck") },
   );
   const [good, bad] = [await proxy.begin({ headers: bearer(secret) }), await proxy.begin({ path: "/bad", headers: bearer(secret) })];
   hold.resolve();
@@ -264,7 +264,7 @@ test("the client's address comes from a proxy that is trusted when the request c
   await proxy.send({ headers });
   trusted.push({ bytes: Uint8Array.of(127, 0, 0, 1), bits: 32 });
   await proxy.send({ headers });
-  assert.deepEqual(proxy.ended.map(({ address }) => address?.join(".")), ["127.0.0.1", "198.51.100.9"]);
+  assert.deepEqual(proxy.ended.map(({ address }) => address?.bytes.join(".")), ["127.0.0.1", "198.51.100.9"]);
 });
 
 test("each key goes to its own upstream, with its own credential", async (t) => {
@@ -272,7 +272,7 @@ test("each key goes to its own upstream, with its own credential", async (t) => 
   const [ka, kb] = [aKey(), aKey({ credentialId: "cr_other" })];
   proxy.publish(a.upstream, ka.key);
   proxy.credentials.put("cr_other", new Uint8Array(Buffer.from("sk-other")));
-  proxy.registry.apply({ ...{ generation: 9, reset: false, upstreams: [{ ...b.upstream, id: "up_other" }], credentials: [{ id: "cr_other", upstreamId: "up_other", name: "o", generation: 9 }], keys: [kb.key] }, deletedUpstreams: [], deletedCredentials: [], deletedKeys: [] });
+  proxy.registry.apply({ generation: 9, reset: false, upstreams: [{ ...b.upstream, id: "up_other" }], credentials: [{ id: "cr_other", upstreamId: "up_other", name: "o", generation: 9 }], keys: [kb.key], deletedUpstreams: [], deletedCredentials: [], deletedKeys: [] });
   await Promise.all([proxy.send({ headers: bearer(ka.secret) }), proxy.send({ headers: bearer(kb.secret) })]);
   assert.deepEqual([a.only.headers["authorization"], b.only.headers["authorization"]], [[`Bearer ${credential}`], ["Bearer sk-other"]]);
 });

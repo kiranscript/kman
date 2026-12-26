@@ -3,6 +3,7 @@ import type net from "node:net";
 import http2, { type Http2ServerResponse } from "node:http2";
 import type { UsageReader } from "../profiles/profile.ts";
 import type { LiveRoute } from "./authenticate.ts";
+import type { Address } from "../token/address.ts";
 import type { Code } from "./errors.ts";
 import type { Headers } from "./headers.ts";
 import type { Target } from "./target.ts";
@@ -14,7 +15,7 @@ export type Exchange = {
   readonly headers: Headers;
   readonly target: Target;
   readonly start: number; // Unix milliseconds
-  readonly address: Uint8Array | undefined; // the client's, by the connection or a trusted proxy
+  readonly address: Address | undefined; // the client's, by the connection or a trusted proxy
   keyId: string; // the key whose secret the request holds, or empty
   route: LiveRoute | undefined;
   body: Buffer | undefined; // once it is read

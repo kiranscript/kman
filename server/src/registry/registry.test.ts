@@ -22,8 +22,22 @@ test("a key is found with its credential and its upstream, and a canary without"
   const registry = new Registry();
   assert.equal(registry.lookup("k"), undefined);
   registry.apply(change(1, all));
-  assert.deepEqual(registry.lookup("k"), { key: all.keys[0], credential: all.credentials[0], upstream: all.upstreams[0] });
-  assert.deepEqual(registry.lookup("canary"), { key: all.keys[1], credential: undefined, upstream: undefined });
+  const { key: found, credential: its, upstream: from } = registry.lookup("k")!;
+  assert.deepEqual([found.id, its, from?.id], ["k", all.credentials[0], "u"]);
+  const canary = registry.lookup("canary")!;
+  assert.deepEqual([canary.key.id, canary.credential, canary.upstream], ["canary", undefined, undefined]);
+});
+
+test("policies and path lists are ready to use, and one that can't be read allows nothing", () => {
+  const registry = new Registry();
+  const keys = [
+    { ...key("k", "c"), policy: '{"rpm_limit":3}', policyVersion: 1 },
+    { ...key("newer", "c"), policy: "{}", policyVersion: 99 },
+  ];
+  registry.apply(change(1, { ...all, upstreams: [{ ...upstream("u"), paths: ["GET /v1/models"] }, { ...upstream("bad"), paths: ["GET"] }], keys }));
+  assert.deepEqual([registry.lookup("k")!.key.compiled.rpm, registry.lookup("k")!.upstream!.rules!.match("GET", "/v1/models")], [3, true]);
+  assert.match(registry.lookup("newer")!.key.compiled.error!.message, /version 99/);
+  assert.equal(registry.snapshot.upstreams.get("bad")!.rules, undefined);
 });
 
 test("a change replaces and deletes rows, and leaves an earlier snapshot as it was", () => {

@@ -6,8 +6,11 @@ import type http from "node:http";
 import type https from "node:https";
 import type http2 from "node:http2";
 import type net from "node:net";
+import type { Limiter } from "../limiter/limiter.ts";
+import { evaluate, evaluateOrigin } from "../policy/evaluate.ts";
+import { modelOf } from "../policy/model.ts";
 import { profileOf } from "../profiles/profile.ts";
-import type { Network } from "../token/address.ts";
+import type { Address, Network } from "../token/address.ts";
 import type { Logger } from "../token/log.ts";
 import { errorText } from "../token/text.ts";
 import type { Credentials } from "../vault/credentials.ts";
@@ -17,7 +20,6 @@ import { clientAddress } from "./client-address.ts";
 import { errorBody, statusOf, type Refusal } from "./errors.ts";
 import { cutOff, http2Response, type Exchange } from "./exchange.ts";
 import { first, outboundHeaders, readHeaders, returnedHeaders } from "./headers.ts";
-import { interimPolicy } from "./interim.ts";
 import { keepOnKman } from "./redirect.ts";
 import { decodedPath, escapePath, targetOf } from "./target.ts";
 import { hostHeader, Upstreams } from "./upstreams.ts";
@@ -26,6 +28,7 @@ export type GatewayOptions = {
   lookup: Lookup; // the registry's; never asked about a key whose checksum is wrong
   credentials: Pick<Credentials, "get">;
   now: () => number; // Unix milliseconds
+  limiter: Limiter;
   log: Logger; // never given a secret, a query string or a body
   trustedProxies?: () => readonly Network[]; // read for each request, so that a change applies at once
   bounds?: Partial<Bounds>;
@@ -41,6 +44,9 @@ const lingerMs = 500;
 // The largest chunk of a response that is copied to go out as one piece with its framing.
 const copiedBytes = 16 << 10;
 
+const tooManyInvalid: Refusal = { code: "rate_limited", retryAfterMs: 60_000, message: "Too many invalid virtual keys have come from this address. Try again in a minute." };
+const nowhere: Address = { bytes: new Uint8Array(0), zone: "" }; // what a connection with no address counts as
+
 export class Gateway {
   readonly #options: GatewayOptions;
   readonly #bounds: Bounds;
@@ -49,12 +55,12 @@ export class Gateway {
   // The body is read only once a request has a good key and may come from where it does, and before policy, which reads
   // the model from it.
   readonly #pipeline: Stage[] = [
-    (x) => this.#authenticate(x), // TODO(#310): behind the throttle on invalid keys, by x.address
-    // TODO(#310): the address locks, before the body is read
+    (x) => this.#authenticate(x),
+    (x) => this.#origin(x),
     (x) => this.#buffer(x),
     (x) => this.#policy(x),
-    // TODO(#310): the key's rate limit
-    // TODO(#311): the reservation against the key's spend
+    (x) => this.#limit(x),
+    (x) => this.#reserve(x),
     (x) => this.#forward(x),
   ];
 
@@ -76,10 +82,10 @@ export class Gateway {
   readonly handler = (req: http.IncomingMessage, res: http.ServerResponse): void => {
     const headers = readHeaders(req.rawHeaders);
     const x: Exchange = {
-      ...{ req, res, headers, target: targetOf(req.url ?? ""), start: this.#options.now() },
+      req, res, headers, target: targetOf(req.url ?? ""), start: this.#options.now(),
       address: clientAddress(req.socket.remoteAddress, headers["x-forwarded-for"], this.#options.trustedProxies?.() ?? []),
-      ...{ keyId: "", route: undefined, body: undefined, held: 0, settled: false, out: undefined, status: 0 },
-      ...{ usage: undefined, responseBytes: 0, refused: undefined, broken: false, over: false },
+      keyId: "", route: undefined, body: undefined, held: 0, settled: false, out: undefined, status: 0,
+      usage: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
     };
     res.on("close", () => this.#gone(x));
     this.#run(x).catch((err: unknown) => this.#fail(x, err));
@@ -94,11 +100,29 @@ export class Gateway {
     }
   }
 
+  // An address that has presented too many invalid keys in the last minute is refused before its key is read, so it can't
+  // guess at the speed of the server, and a good key from it waits too. A key that is revoked, expired or disabled was
+  // presented by someone who holds its secret, and isn't counted.
   #authenticate(x: Exchange): Refusal | undefined {
-    const { keyId, route, refusal } = authenticate(x.headers, this.#options.lookup, x.start);
+    const { limiter, lookup } = this.#options;
+    if (!limiter.mayPresentKeys(x.address ?? nowhere)) return tooManyInvalid;
+    const { keyId, route, refusal } = authenticate(x.headers, lookup, x.start);
     x.keyId = keyId;
     x.route = route;
-    return route ? undefined : refusal;
+    if (route) return undefined;
+    if (refusal.code === "invalid_key") limiter.recordInvalid(x.address ?? nowhere);
+    return refusal;
+  }
+
+  // Holds a request to its key's address locks, before its body is read. A country lock that kman can't check is refused.
+  #origin({ address, route }: Exchange): Refusal | undefined {
+    const { compiled, id } = route!.key;
+    if (!compiled.addressLocked) return undefined;
+    // TODO(#310): the address's country, from the GeoIP database
+    if (compiled.countryLocked) {
+      this.#options.log.error("a key is locked to countries and kman has no GeoIP database, so it refuses the key's requests: configure GeoIP in Dashboard Settings -> GeoIP (or set geoip in kman.yaml)", { key: id });
+    }
+    return evaluateOrigin({ address, country: "" }, compiled) === "allow" ? undefined : { code: "address_not_allowed" };
   }
 
   async #buffer(x: Exchange): Promise<Refusal | undefined> {
@@ -120,13 +144,27 @@ export class Gateway {
     return undefined;
   }
 
-  // TODO(#310): the policy module. Until then a key is served only when it has nothing to enforce.
-  #policy(x: Exchange): Refusal | undefined {
-    const { key, upstream } = x.route!;
-    const why = interimPolicy(key, upstream, x.target.path);
-    if (why === undefined) return undefined;
-    if (why !== "") this.#options.log.error("a key's policy can't be enforced by this build, so it allows nothing", { key: key.id, err: why });
-    return { code: "path_not_allowed" };
+  // Holds a request to the paths its upstream or its key allows, and to the key's models. The path is matched as it was
+  // sent, so what is matched is what is forwarded.
+  #policy({ req, route, target, body }: Exchange): Refusal | undefined {
+    const { key, upstream } = route!;
+    const model = key.compiled.needsModel ? modelOf(body!) : undefined;
+    const code = evaluate({ method: req.method!, path: target.path, model, upstream: upstream.rules }, key.compiled);
+    if (code === "allow") return undefined;
+    if (key.compiled.error) this.#options.log.error("a key's policy cannot be read, so it allows nothing", { key: key.id, err: key.compiled.error });
+    return code === "unmetered_request" ? { code, message: "This virtual key is limited to certain models, and kman cannot read a model from this request." } : { code };
+  }
+
+  #limit({ route }: Exchange): Refusal | undefined {
+    const { id, compiled } = route!.key;
+    const answer = this.#options.limiter.allow(id, compiled.rpm);
+    return answer.allowed ? undefined : { code: "rate_limited", retryAfterMs: answer.retryAfter };
+  }
+
+  // TODO(#311): the reservation against the key's spend. A key with a cap or a model allowlist may send only requests that
+  // are metered (SPEC §8), and none is without a meter.
+  #reserve({ route }: Exchange): Refusal | undefined {
+    return route!.key.compiled.requiresMetering ? { code: "store_unavailable" } : undefined;
   }
 
   // Sends the request to the upstream with the credential in place of the key, and starts to pass the answer back.
@@ -186,7 +224,7 @@ export class Gateway {
           try {
             send();
           } catch (failure) {
-            reject(failure as Error);
+            reject(new Error(errorText(failure), { cause: failure }));
           }
         });
         out.end(body);
@@ -229,7 +267,7 @@ export class Gateway {
       "end",
       this.#contained(x, () => {
         if (!response.complete) return;
-        if (response.rawTrailers.length > 0) res.addTrailers(readHeaders(response.rawTrailers) as NodeJS.Dict<string>);
+        if (response.rawTrailers.length > 0) res.addTrailers(readHeaders(response.rawTrailers));
         this.#finish(x);
         res.end();
       }),
