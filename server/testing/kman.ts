@@ -4,6 +4,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import path from "node:path";
 import type { TestContext } from "node:test";
 
+// What Go's kman says of a file on Windows, which gives Go words of its own, in the words that Node has everywhere.
+export const inOurWords = (text: string) =>
+  text.replaceAll("The system cannot find the file specified.", "no such file or directory").replaceAll("The file exists.", "file exists").replaceAll("GetFileAttributesEx ", "stat ");
+
 export const exe = path.join(import.meta.dirname, "..", "build", process.platform === "win32" ? "kman.exe" : "kman");
 
 export type Result = { code: number | null; stdout: string; stderr: string };

@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { Browser, password } from "../../testing/dashboard.ts";
 import { tempDir, write } from "../../testing/files.ts";
 import { install, serve, type Install } from "../../testing/install.ts";
-import { cleanEnv, exe, run } from "../../testing/kman.ts";
+import { cleanEnv, exe, inOurWords, run } from "../../testing/kman.ts";
 
 const go = process.env["KMAN_GO_BIN"];
 const reset = (home: Install, env: Record<string, string> = {}, file = exe) => run(file, ["reset-password", "--config-dir", home.config], { env: cleanEnv({ ...home.env, ...env }) });
@@ -69,6 +69,8 @@ test("reset-password refuses what the Go build refuses, in the same words", asyn
     const ours = await reset(home);
     assert.deepEqual([ours.code, ours.stdout], [1, ""], name);
     assert.match(ours.stderr, says, name);
-    if (go) assert.deepEqual(ours, await reset(home, {}, go), name);
+    if (!go) continue;
+    const theirs = await reset(home, {}, go);
+    assert.deepEqual(ours, { ...theirs, stderr: inOurWords(theirs.stderr) }, name);
   }
 });

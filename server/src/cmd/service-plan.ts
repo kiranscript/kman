@@ -177,7 +177,7 @@ function serviceManager({ action, name, configDir, allowDebug }: ServiceOptions)
     case "status":
       return plan(sc(["query", name]));
     default:
-      throw new Error(movingSteps({ name, configDir, allowDebug }));
+      throw new Error(movingSteps({ name, configDir, allowDebug }).trimEnd());
   }
 }
 

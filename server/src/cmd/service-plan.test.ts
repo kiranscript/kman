@@ -23,7 +23,7 @@ test("the way from a Windows service to Task Scheduler names what the operator h
   const { options } = recorded.find(({ platform, options }) => platform === "win32" && options.system && options.allowDebug)!;
   const steps = refusal(() => planService("win32", { ...options, configDir: "C:\\kman b" }));
   for (const line of ["kman service uninstall --system --name kman-2.b_c", 'kman service install --config-dir "C:\\kman b" --name kman-2.b_c --allow-debug', "kman service start --name kman-2.b_c"]) {
-    assert.ok(steps?.includes(`       ${line}\n`), steps);
+    assert.ok(steps?.split("\n").includes(`       ${line}`), steps);
   }
 });
 

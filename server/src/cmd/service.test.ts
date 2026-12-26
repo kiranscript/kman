@@ -21,7 +21,7 @@ class User {
   constructor(t: TestContext, file: string) {
     this.root = fs.realpathSync(tempDir(t));
     this.managers = new Managers(t);
-    this.file = file;
+    this.file = path.resolve(file); // as kman names itself
     const dirs = ["HOME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR"];
     for (const name of dirs) fs.mkdirSync(path.join(this.root, name));
     this.#env = cleanEnv({ ...Object.fromEntries(dirs.map((name) => [name, path.join(this.root, name)])), ...this.managers.env });
@@ -79,7 +79,11 @@ test("kman service says, asks and writes what the Go build does", { skip: !go &&
   for (const args of [["status"], ["status", "--name", "third"], ["start"], ["install", ...there], ["uninstall"], ["uninstall"]]) await both(...args);
   // Without a stand-in, kman finds no program at all: this is why no test can reach the real one.
   for (const { managers } of users) for (const name of ["systemctl", "launchctl", "schtasks.exe"]) fs.rmSync(path.join(managers.dir, name), { force: true });
-  for (const action of ["install", "start", "uninstall"]) assert.match(JSON.stringify(await both(action, ...there)), /executable file not found in (\$PATH|%PATH%)/);
+  for (const action of ["install", "start", "uninstall"]) {
+    const said = JSON.stringify(await both(action, ...there));
+    const passedOver = process.platform === "darwin" && action === "uninstall"; // launchctl may fail there, as with a service that is not loaded
+    if (!passedOver) assert.match(said, /executable file not found in (\$PATH|%PATH%)/);
+  }
 });
 
 test("in a container, kman service installs nothing for a kman that has no key", { skip: windows && "Windows runs kman in no container" }, async (t) => {

@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { tempDir } from "../../testing/files.ts";
-import { cleanEnv, exe, run, Serving } from "../../testing/kman.ts";
+import { cleanEnv, exe, inOurWords, run, Serving } from "../../testing/kman.ts";
 import { passphraseSource } from "../vault/passphrase.ts";
 import { initialize } from "./init.ts";
 
@@ -67,7 +67,7 @@ test("a kman killed during its first start says what is in the way, as the Go bu
     for (const file of [exe, ...(go ? [go] : [])]) {
       const { code, stderr } = await run(file, ["--no-open", "--config-dir", config], { env: cleanEnv({ ...env, PATH: "" }) });
       assert.equal(code, 1, name);
-      assert.match(stderr, says, `${name}: ${file}`);
+      assert.match(inOurWords(stderr), says, `${name}: ${file}`);
       assert.deepEqual([fs.readdirSync(config), fs.readFileSync(path.join(config, "master.key"))], [left, key], "it touched what was there");
     }
   }
