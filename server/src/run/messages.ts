@@ -1,11 +1,13 @@
 // Everything the two threads say to each other. They share no memory, so this list is their whole interface.
 import type { Config } from "../cmd/config.ts";
+import type { GeoIPPaths } from "../cmd/geoip.ts";
 import type { Change } from "../registry/registry.ts";
 import type { Network } from "../token/address.ts";
 import type { DashboardPlan } from "./dashboard-plan.ts";
 
 // What the control thread is started with.
-export type Start = { config: Config; dashboard: DashboardPlan };
+// The gateway thread holds the GeoIP databases, as it is the one that looks addresses up; this thread knows which there are.
+export type Start = { config: Config; dashboard: DashboardPlan; geoip: GeoIPPaths };
 
 export type ToGateway =
   // A committed change, with the secret of each credential in it. The bytes are moved, not copied: the gateway thread

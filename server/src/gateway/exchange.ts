@@ -1,6 +1,7 @@
 import type http from "node:http";
 import type net from "node:net";
 import http2, { type Http2ServerResponse } from "node:http2";
+import type { GeoInfo } from "../policy/geoip.ts";
 import type { UsageReader } from "../profiles/profile.ts";
 import type { LiveRoute } from "./authenticate.ts";
 import type { Address } from "../token/address.ts";
@@ -16,6 +17,7 @@ export type Exchange = {
   readonly target: Target;
   readonly start: number; // Unix milliseconds
   readonly address: Address | undefined; // the client's, by the connection or a trusted proxy
+  geo: GeoInfo; // where that is; looked up for a country lock, and before emit for any request that holds a key's secret
   keyId: string; // the key whose secret the request holds, or empty
   route: LiveRoute | undefined;
   body: Buffer | undefined; // once it is read

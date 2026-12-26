@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { bytes, golden, refusal, type Text } from "../../testing/golden.ts";
+import { bytes, databaseOf, golden, refusal, type Text } from "../../testing/golden.ts";
 import { tempDir, write } from "../../testing/files.ts";
 import { parseAddress } from "../token/address.ts";
 import { decodeUTF8 } from "../token/json.ts";
@@ -17,7 +17,6 @@ const both = (database: Uint8Array) => {
   const one = file(database);
   return new GeoIP({ country: one, asn: one });
 };
-const named = (list: keyof typeof recorded, name: string) => bytes(recorded[list].find((c) => c.name === name)!.database);
 
 for (const [list, cases] of Object.entries(recorded)) {
   test(`databases are read or refused as Go recorded: ${list}`, () => {
@@ -37,7 +36,7 @@ for (const [list, cases] of Object.entries(recorded)) {
 }
 
 test("the country and the ASN each come from their own database", () => {
-  const [country, asn] = [file(named("records", "a country")), file(named("records", "an ASN and its organisation"))];
+  const [country, asn] = [file(databaseOf("a country")), file(databaseOf("an ASN and its organisation"))];
   const [one, other, two] = [new GeoIP({ country }), new GeoIP({ asn }), new GeoIP({ country, asn })];
   const from = at("203.0.113.9");
   assert.deepEqual(one.lookup(from), { country: "US", asn: 0, asOrg: "" });
@@ -50,7 +49,7 @@ test("the country and the ASN each come from their own database", () => {
 
 test("files are read once, and one that can't be says which it is and why", (t) => {
   const dir = tempDir(t);
-  const [good, text, empty] = [write(dir, "good.mmdb", named("records", "a country")), write(dir, "text.mmdb", "this is not a database"), write(dir, "empty.mmdb", "")];
+  const [good, text, empty] = [write(dir, "good.mmdb", databaseOf("a country")), write(dir, "text.mmdb", "this is not a database"), write(dir, "empty.mmdb", "")];
   const missing = path.join(dir, "none.mmdb");
   const one = readDatabases(good, good);
   assert.equal(one.country, one.asn);
@@ -80,7 +79,7 @@ test("no file crashes a lookup, or makes it slow", { timeout: 30_000 }, () => {
     }
     for (const address of addresses) geoip.lookup(address);
   };
-  const [whole] = recorded.written.filter(({ name }) => name === "IPv6 with records of 28 bits").map(({ database }) => bytes(database));
+  const whole = Buffer.from(databaseOf("IPv6 with records of 28 bits"));
   for (let end = 0; end < whole.length; end += 7) ask(whole.subarray(0, end));
   let seed = 1;
   const random = (below: number) => ((seed = (seed * 48271) % 0x7fffffff) % below);
@@ -95,7 +94,7 @@ test("no file crashes a lookup, or makes it slow", { timeout: 30_000 }, () => {
 
 test("a record of millions of fields is given up on", { timeout: 10_000 }, () => {
   // The record of every address is a map with as many fields as there can be, each of which leads to another map.
-  const template = named("records", "an empty record");
+  const template = Buffer.from(databaseOf("an empty record"));
   const data = template.lastIndexOf(Buffer.from("\xab\xcd\xefMaxMind.com", "latin1"));
   for (const size of [8, 16_000, 16_000_000]) {
     const head = size > 65821 ? [0xff, (size - 65821) >> 16, ((size - 65821) >> 8) & 255, (size - 65821) & 255] : size > 285 ? [0xfe, (size - 285) >> 8, (size - 285) & 255] : [0xe0 | size];

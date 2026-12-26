@@ -24,7 +24,7 @@ import { notYet } from "./not-yet.ts";
 const bodyTimeoutMs = 30_000; // of the admin side: a request there is a form or a small JSON document
 const niceness = 10; // so that the gateway thread runs first when the processor is busy
 
-const { config, dashboard } = workerData as Start;
+const { config, dashboard, geoip } = workerData as Start;
 const gateway = parentPort!;
 const send = (message: ToGateway, moved: ArrayBuffer[] = []) => gateway.postMessage(message, moved);
 const stderr = fileOutput(2, "/dev/stderr");
@@ -69,7 +69,7 @@ async function start(): Promise<void> {
   closers.unshift(() => store.close());
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
-  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" });
+  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" }, () => geoip.country !== "");
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
   await publish({ ...load(store, vault), settings });
   await told.promise;
