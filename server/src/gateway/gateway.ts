@@ -9,6 +9,7 @@ import type net from "node:net";
 import type { Limiter } from "../limiter/limiter.ts";
 import type { Meter } from "../meter/meter.ts";
 import { evaluate, evaluateOrigin } from "../policy/evaluate.ts";
+import { unknownPlace, type GeoIP } from "../policy/geoip.ts";
 import { modelOf } from "../policy/model.ts";
 import { profileOf } from "../profiles/profile.ts";
 import type { Address, Network } from "../token/address.ts";
@@ -34,6 +35,7 @@ export type GatewayOptions = {
   meter: Meter;
   log: Logger; // never given a secret, a query string or a body
   trustedProxies?: () => readonly Network[]; // read for each request, so that a change applies at once
+  geoip?: () => Pick<GeoIP, "hasCountries" | "lookup"> | undefined; // the databases, if there are any; read like the proxies
   bounds?: Partial<Bounds>;
   trust?: https.AgentOptions; // whom to trust as an upstream, in place of the system's certificates
   emit?: (x: Readonly<Exchange>) => void; // told of every request once it is over, however it ended
@@ -90,7 +92,7 @@ export class Gateway {
     const x: Exchange = {
       req, res, headers, target: targetOf(req.url ?? ""), start: this.#options.now(),
       address: clientAddress(req.socket.remoteAddress, headers["x-forwarded-for"], this.#options.trustedProxies?.() ?? []),
-      keyId: "", route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
+      geo: unknownPlace, keyId: "", route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
       usage: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
     };
     this.#live.add(x);
@@ -121,15 +123,22 @@ export class Gateway {
     return refusal;
   }
 
-  // Holds a request to its key's address locks, before its body is read. A country lock that kman can't check is refused.
-  #origin({ address, route }: Exchange): Refusal | undefined {
-    const { compiled, id } = route!.key;
+  // Holds a request to its key's address locks, before its body is read. A country lock that kman can't check is refused:
+  // with no database, which is logged, since the operator has something to fix, or with none that has the address.
+  #origin(x: Exchange): Refusal | undefined {
+    const { compiled, id } = x.route!.key;
     if (!compiled.addressLocked) return undefined;
-    // TODO(#310): the address's country, from the GeoIP database
     if (compiled.countryLocked) {
-      this.#options.log.error("a key is locked to countries and kman has no GeoIP database, so it refuses the key's requests: configure GeoIP in Dashboard Settings -> GeoIP (or set geoip in kman.yaml)", { key: id });
+      if (this.#options.geoip?.()?.hasCountries) this.#place(x);
+      else this.#options.log.error("a key is locked to countries and kman has no GeoIP database, so it refuses the key's requests: configure GeoIP in Dashboard Settings -> GeoIP (or set geoip in kman.yaml)", { key: id });
     }
-    return evaluateOrigin({ address, country: "" }, compiled) === "allow" ? undefined : { code: "address_not_allowed" };
+    return evaluateOrigin({ address: x.address, country: x.geo.country }, compiled) === "allow" ? undefined : { code: "address_not_allowed" };
+  }
+
+  // Looks up where a request came from, once. One that holds no key's secret is not placed: its event belongs to no key,
+  // and a flood of made-up keys must stay cheap.
+  #place(x: Exchange): void {
+    if (x.geo === unknownPlace && x.keyId !== "") x.geo = this.#options.geoip?.()?.lookup(x.address) ?? unknownPlace;
   }
 
   async #buffer(x: Exchange): Promise<Refusal | undefined> {
@@ -362,7 +371,9 @@ export class Gateway {
     x.over = true;
     this.#live.delete(x);
     this.#release(x);
-    this.#options.emit?.(x); // TODO(#312): the request's event
+    if (!this.#options.emit) return;
+    this.#place(x); // now, and not while the app waits, unless a lock had to know
+    this.#options.emit(x); // TODO(#312): the request's event
   }
 
   // A fault of kman's own ends the request it happened in, and no other.

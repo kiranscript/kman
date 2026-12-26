@@ -9,6 +9,7 @@ import { builtin } from "../pricing/builtin.ts";
 import { Prices } from "../pricing/table.ts";
 import { Registry } from "../registry/registry.ts";
 import type { Network } from "../token/address.ts";
+import type { GeoIP } from "../policy/geoip.ts";
 import type { Logger } from "../token/log.ts";
 import { Credentials } from "../vault/credentials.ts";
 import { Control } from "./control.ts";
@@ -24,6 +25,7 @@ const lastSaveMs = 10_000; // how long the last of the spend may take to reach t
 
 export type GatewayOptions = {
   config: Config;
+  geoip?: GeoIP; // the databases that kman starts with
   log: Logger;
   now: () => number; // Unix milliseconds
   monotonic: () => number; // milliseconds, from a clock that nobody sets
@@ -32,13 +34,13 @@ export type GatewayOptions = {
 };
 
 // Serves until it is asked to stop. It throws when kman could not start, when a listener failed and when a thread did.
-export async function runGateway(worker: Worker, { config, log, now, monotonic, warmUpMs, stop }: GatewayOptions): Promise<void> {
+export async function runGateway(worker: Worker, { config, geoip, log, now, monotonic, warmUpMs, stop }: GatewayOptions): Promise<void> {
   const registry = new Registry();
   const credentials = new Credentials();
   let trustedProxies: readonly Network[] = [];
   const prices = new Prices(builtin());
   const meter = new Meter({ prices, monotonic });
-  const gateway = new Gateway({ lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), meter, log, trustedProxies: () => trustedProxies });
+  const gateway = new Gateway({ lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), meter, log, trustedProxies: () => trustedProxies, geoip: () => geoip });
   const control = new Control(
     worker,
     ({ change, secrets }) => {
@@ -68,7 +70,14 @@ export async function runGateway(worker: Worker, { config, log, now, monotonic, 
   let proxy: Listener | undefined;
   let saver: Saver | undefined;
   try {
-    await during(Promise.all([control.loaded, warm()]));
+    const warmed = warm();
+    await during(control.loaded);
+    const locked = geoip?.hasCountries ? [] : [...registry.snapshot.keys.values()].filter((key) => key.compiled.countryLocked).map((key) => key.id);
+    if (locked.length > 0) {
+      await control.stop(0);
+      throw new Error(noCountries(locked));
+    }
+    await during(warmed);
     const readiness = new Readiness({ masterKey: () => credentials.open, store: () => control.probe(probeTimeoutMs), spendRefused: () => meter.failedClosed() }, monotonic, log);
     try {
       proxy = await Listener.open({
@@ -106,3 +115,9 @@ export async function runGateway(worker: Worker, { config, log, now, monotonic, 
     credentials.close();
   }
 }
+
+// The gateway would refuse these keys' requests, as when geoip was taken out of kman.yaml after the locks were set. To stop
+// says why before anyone sees a key fail.
+const noCountries = (keys: string[]) =>
+  `these keys are locked to countries, and kman.yaml sets no geoip country_db to check them against: ${keys.sort().join(", ")}. ` +
+  "Download GeoIP databases in Settings -> GeoIP (/ui/settings/geoip) (or set geoip.country_db), or remove the country lock";

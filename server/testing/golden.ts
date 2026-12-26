@@ -28,3 +28,9 @@ export function refusal(fn: () => unknown): string | undefined {
   }
   return undefined;
 }
+
+// A GeoIP database that golden/data/geoip.json holds, by its case's name.
+export function databaseOf(name: string): Uint8Array<ArrayBuffer> {
+  const cases = Object.values(golden<Record<string, { name: string; database: Text }[]>>("geoip")).flat();
+  return new Uint8Array(bytes(cases.find((c) => c.name === name)!.database));
+}

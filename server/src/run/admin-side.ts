@@ -23,8 +23,11 @@ import type { Logger } from "../token/log.ts";
 import type { Handler } from "./listeners.ts";
 import { notYet } from "./not-yet.ts";
 
-export const makeAdmin = (config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed">, readSpend: (keyIds: string[]) => Promise<KeysSpent>): Admin =>
-  new Admin({ ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy, prices, spend: spendOf(readSpend) });
+export const makeAdmin = (
+  config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed">,
+  readSpend: (keyIds: string[]) => Promise<KeysSpent>, hasCountries: () => boolean,
+): Admin =>
+  new Admin({ ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy: normalizePolicy(hasCountries), prices, spend: spendOf(readSpend) });
 
 // Serves the admin listener. What is not the API's is left for later tickets, such as /metrics.
 export function adminHandler(admin: Admin, log: Logger): Handler {
@@ -75,12 +78,12 @@ const noCountryDatabase =
   "download GeoIP databases in Settings -> GeoIP (/ui/settings/geoip) (or set geoip.country_db in kman.yaml and restart kman), then set the policy again";
 
 // A country lock that nothing could check is refused where it is set, with what to do, and never stored to fail a request
-// later. Until #310 there is no database, so that is each of them.
-function normalizePolicy(policy: string): Normalized {
+// later.
+const normalizePolicy = (hasCountries: () => boolean) => (policy: string): Normalized => {
   const normalized = normalize(policy);
-  if (parsePolicy(normalized.policy).allowedCountries.length > 0) throw new Error(`the policy: ${noCountryDatabase}`);
+  if (parsePolicy(normalized.policy).allowedCountries.length > 0 && !hasCountries()) throw new Error(`the policy: ${noCountryDatabase}`);
   return normalized;
-}
+};
 
 // What keys have spent, as the meter has it.
 export type KeysSpent = { day: Spent; month: Spent }[];

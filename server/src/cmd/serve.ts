@@ -5,12 +5,14 @@ import { noDashboard, planDashboard, type DashboardPlan } from "../run/dashboard
 import { runGateway } from "../run/gateway-thread.ts";
 import type { Start } from "../run/messages.ts";
 import { warmUpMs } from "../run/warm.ts";
+import type { GeoIP } from "../policy/geoip.ts";
 import { databaseFile } from "../store/store.ts";
 import { textLogger, type Logger } from "../token/log.ts";
 import { errorText } from "../token/text.ts";
 import { harden } from "../vault/harden.ts";
 import { configFile, keyFileVariable, loadConfig } from "./config.ts";
 import { parseCommand } from "./flags.ts";
+import { openGeoIP } from "./geoip.ts";
 import { hasOutsideKey, initialize, keyInDataDir } from "./init.ts";
 import { isInside, resolveConfigDir } from "./paths.ts";
 import type { Sys } from "./sys.ts";
@@ -44,8 +46,8 @@ export async function serve(args: string[], sys: ServeSys): Promise<number> {
   for (const signal of signals) process.on(signal, onSignal);
   try {
     if (!parsed.flags["allow-debug"]) hardened();
-    const start = await prepare(parsed.flags["config-dir"], sys, log);
-    await runGateway(sys.startControl(start), { config: start.config, log, now: sys.now, monotonic: sys.monotonic, warmUpMs: sys.safeMode ? 0 : warmUpMs, stop: stop.signal });
+    const { start, geoip } = await prepare(parsed.flags["config-dir"], sys, log);
+    await runGateway(sys.startControl(start), { config: start.config, geoip, log, now: sys.now, monotonic: sys.monotonic, warmUpMs: sys.safeMode ? 0 : warmUpMs, stop: stop.signal });
   } catch (err) {
     sys.stderr.write(`kman serve: ${errorText(err)}\n`);
     return 1;
@@ -63,7 +65,7 @@ function hardened(): void {
 }
 
 // Reads kman.yaml, which it writes first when this is a new install, and refuses what kman can't run safely.
-async function prepare(asked: string, sys: Sys, log: Logger): Promise<Start> {
+async function prepare(asked: string, sys: Sys, log: Logger): Promise<{ start: Start; geoip: GeoIP | undefined }> {
   process.umask(0o077); // a worker thread can't set it, and what kman makes is private, such as its admin socket
   const configDir = resolveConfigDir(asked, sys.env);
   const file = path.join(configDir, configFile);
@@ -92,5 +94,6 @@ async function prepare(asked: string, sys: Sys, log: Logger): Promise<Start> {
     if (!config.allow_key_in_data_dir) throw new Error(`${config.master_key_file}: ${keyInDataDir}. Move it out, or set allow_key_in_data_dir: true if you accept that`);
     log.warn("the master key file is inside the data directory (allow_key_in_data_dir is set)", { path: config.master_key_file });
   }
-  return { config, dashboard };
+  const { geoip, paths } = openGeoIP(config);
+  return { start: { config, dashboard, geoip: paths }, geoip };
 }
