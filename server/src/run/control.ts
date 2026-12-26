@@ -55,8 +55,8 @@ export class Control {
     });
   }
 
-  listen(): void {
-    this.#send({ type: "listen" });
+  listen(proxyURL: string): void {
+    this.#send({ type: "listen", proxyURL });
   }
 
   // Whether the store takes writes. A thread that is too busy to answer in time fails this one, and is not asked again

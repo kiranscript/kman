@@ -36,13 +36,14 @@ const backlog = 4096;
 export class Listener {
   readonly name: string;
   readonly port: number; // 0 for a Unix socket
+  readonly url: string; // where this host reaches it, empty for a Unix socket
   readonly #server: http.Server | http2.Http2SecureServer;
   readonly #sockets: Set<net.Socket>;
 
-  private constructor(name: string, server: http.Server | http2.Http2SecureServer, sockets: Set<net.Socket>) {
-    const address = server.address();
+  private constructor({ name, address, tls }: ListenerOptions, server: http.Server | http2.Http2SecureServer, sockets: Set<net.Socket>) {
+    const bound = server.address() as net.AddressInfo | string;
     this.name = name;
-    this.port = typeof address === "object" ? (address?.port ?? 0) : 0;
+    [this.port, this.url] = typeof bound === "string" ? [0, ""] : [bound.port, `${hasTLS(tls) ? "https" : "http"}://${joinHostPort(localHost(address, bound.address), bound.port)}`];
     this.#server = server;
     this.#sockets = sockets;
   }
@@ -71,7 +72,7 @@ export class Listener {
     server.on("error", (err) => failed(new Error(`${name} listener: ${errorText(err)}`, { cause: err })));
     if (server instanceof http.Server) server.maxHeadersCount = maxHeaders;
     log.info(`${name} listening`, { addr: shown, tls: hasTLS(tls) });
-    return new Listener(name, server, sockets);
+    return new Listener(options, server, sockets);
   }
 
   // Stops taking connections, lets the requests in flight end, and cuts off what is left after graceMs. Returns
@@ -90,6 +91,15 @@ export class Listener {
     clearTimeout(end);
     return inTime;
   }
+}
+
+// The configured host, whose name a certificate may hold, or this host when it stands for every interface.
+function localHost(configured: string, bound: string): string {
+  const [host] = splitHostPort(configured);
+  const address = parseAddress(host);
+  const everywhere = host === "" || (address && plain(address).every((byte) => byte === 0));
+  if (!everywhere) return host;
+  return bound.includes(":") ? "::1" : "127.0.0.1";
 }
 
 function makeServer({ name, tls, handler, asksForBodies, bodyTimeoutMs = 0, log }: ListenerOptions): http.Server | http2.Http2SecureServer {

@@ -1,14 +1,12 @@
 // Everything the gateway needs to start: the whole registry, and each credential in the clear.
-import type { Change, Key, Upstream } from "../registry/registry.ts";
+import type { Change } from "../registry/registry.ts";
 import { listCredentials } from "../store/credentials.ts";
-import { listKeys, listKeySecrets, type KeySecret, type VirtualKey } from "../store/keys.ts";
+import { listKeys, listKeySecrets } from "../store/keys.ts";
 import { readMeta } from "../store/meta.ts";
 import type { Store } from "../store/store.ts";
-import { listUpstreams, type Upstream as StoredUpstream } from "../store/upstreams.ts";
+import { listUpstreams } from "../store/upstreams.ts";
 import type { Vault } from "../vault/vault.ts";
-
-const hashSize = 32;
-const retiredForMs = 30 * 24 * 60 * 60 * 1000;
+import { publishedCredential, publishedKey, publishedUpstream } from "./published.ts";
 
 export type Secrets = [id: string, secret: Uint8Array<ArrayBuffer>][];
 
@@ -24,7 +22,7 @@ export function load(store: Store, vault: Vault): { change: Change; secrets: Sec
     generation: stored.generation,
     reset: true,
     upstreams: stored.upstreams.map(publishedUpstream),
-    credentials: stored.credentials.map(({ id, upstreamId, name, generation }) => ({ id, upstreamId, name, generation })),
+    credentials: stored.credentials.map(publishedCredential),
     keys: stored.keys.map((key) => publishedKey(key, stored.keySecrets.get(key.id) ?? [])),
     deletedUpstreams: [],
     deletedCredentials: [],
@@ -40,34 +38,4 @@ export function load(store: Store, vault: Vault): { change: Change; secrets: Sec
     }
   }
   return { change, secrets };
-}
-
-function publishedUpstream({ pathAllowlistJSON, authJSON, ...upstream }: StoredUpstream): Upstream {
-  const parse = <T>(what: string, json: string): T => {
-    try {
-      return JSON.parse(json) as T;
-    } catch (err) {
-      throw new Error(`admin: upstream ${upstream.id}: ${what}: ${(err as Error).message}`, { cause: err });
-    }
-  };
-  const auth = parse<{ style?: string; header?: string; basic_username?: string }>("auth", authJSON);
-  return {
-    ...upstream,
-    paths: parse<string[] | null>("path allowlist", pathAllowlistJSON) ?? [],
-    auth: { style: auth.style ?? "", header: auth.header ?? "", basicUsername: auth.basic_username ?? "" },
-  };
-}
-
-// stored are the key's secrets, newest first.
-function publishedKey({ policyJSON, ...key }: VirtualKey, stored: KeySecret[]): Key {
-  const published: Key = { ...key, policy: policyJSON, secrets: [], retired: [] };
-  for (const [i, { hash, state, createdAt, validUntil, forgetAt }] of stored.entries()) {
-    if (hash.length !== hashSize) throw new Error(`key ${key.id}: a secret hash of ${hash.length} bytes`);
-    if (state !== "retired") published.secrets.push({ hash, validUntil });
-    // A previous secret is retired by time alone, when its grace ends, and nothing is published then: it is said now.
-    if (state !== "current" && validUntil !== 0) {
-      published.retired.push({ hash, replacedAt: stored[i - 1]?.createdAt ?? createdAt, from: validUntil, until: forgetAt || validUntil + retiredForMs });
-    }
-  }
-  return published;
 }

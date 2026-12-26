@@ -75,7 +75,7 @@ export async function runGateway(worker: Worker, { config, log, now, monotonic, 
       await control.stop(0);
       throw err;
     }
-    control.listen();
+    control.listen(proxy.url);
     await during(control.listening);
     log.info("kman is running");
 

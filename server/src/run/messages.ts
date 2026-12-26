@@ -21,6 +21,6 @@ export type ToGateway =
 
 export type ToControl =
   | { type: "applied"; id: number }
-  | { type: "listen" } // the proxy is up, so the admin side may open
+  | { type: "listen"; proxyURL: string } // the proxy is up, there for this host, so the admin side may open
   | { type: "probe" } // take the store's write lock and let it go
   | { type: "stop"; graceMs: number }; // finish the requests in flight, close the store, and end

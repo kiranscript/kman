@@ -3,18 +3,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
-import { load, type Secrets } from "../admin/load.ts";
-import { trustedProxies } from "../admin/settings.ts";
+import { load } from "../admin/load.ts";
+import { proxyNetworks } from "../admin/proxies.ts";
+import type { Effects } from "../admin/service.ts";
+import { loadSettings, type Settings } from "../admin/settings.ts";
 import { isLoopbackHost, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
 import { fileOutput } from "../cmd/sys.ts";
-import type { Change } from "../registry/registry.ts";
 import { currentDataKey } from "../store/datakeys.ts";
-import { listSettings } from "../store/settings.ts";
 import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
 import { errorText } from "../token/text.ts";
 import { Vault } from "../vault/vault.ts";
+import { makeAdmin } from "./admin-side.ts";
 import { Listener, openOnLoopbackPair, type ListenerOptions } from "./listeners.ts";
 import type { Start, ToControl, ToGateway } from "./messages.ts";
 import { notYet } from "./not-yet.ts";
@@ -31,6 +32,7 @@ const log = textLogger((line) => stderr.write(line), Date.now);
 const closers: (() => void)[] = []; // of the store and the vault, last first
 const listeners: Listener[] = [];
 const told = Promise.withResolvers<void>(); // to listen
+let proxyURL = "";
 const waiting = new Map<number, () => void>();
 let changes = 0;
 
@@ -41,6 +43,7 @@ gateway.on("message", (message: ToControl) => {
       waiting.delete(message.id);
       return;
     case "listen":
+      proxyURL = message.proxyURL;
       return told.resolve();
     case "probe":
       return probe();
@@ -64,9 +67,9 @@ async function start(): Promise<void> {
   closers.unshift(() => store.close());
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
-  const { change, secrets } = load(store, vault);
-  await publishSettings();
-  await publish(change, secrets);
+  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" });
+  const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
+  await publish({ ...load(store, vault), settings });
   await told.promise;
   await listen();
   send({ type: "listening" });
@@ -74,20 +77,12 @@ async function start(): Promise<void> {
 
 // Puts a committed change into effect. Whoever made the change is answered after this returns, so that the next request
 // already sees it.
-function publish(change: Change, secrets: Secrets): Promise<void> {
-  return applied((id) =>
-    send(
-      { type: "change", id, change, secrets },
-      secrets.map(([, secret]) => secret.buffer),
-    ),
-  );
+async function publish({ change, secrets, settings }: Effects): Promise<void> {
+  const moved = secrets.map(([, secret]) => secret.buffer);
+  await Promise.all([settings && publishSettings(settings), applied((id) => send({ type: "change", id, change, secrets }, moved))]);
 }
 
-// The same for the settings that the gateway thread obeys.
-function publishSettings(): Promise<void> {
-  const settings = store.do(listSettings);
-  return applied((id) => send({ type: "settings", id, trustedProxies: trustedProxies(settings, config.trusted_proxies) }));
-}
+const publishSettings = (settings: Settings) => applied((id) => send({ type: "settings", id, trustedProxies: proxyNetworks(settings.trusted_proxies) }));
 
 function applied(tell: (id: number) => void): Promise<void> {
   const id = ++changes;

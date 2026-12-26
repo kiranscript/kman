@@ -62,6 +62,18 @@ test("a listener says where it is, and serves", async (t) => {
   assert.deepEqual(await get({ port }), { status: 200, body: "hello" });
 });
 
+test("a listener knows the URL that this host reaches it at", async (t) => {
+  const cases: [address: string, tls: typeof noTLS, url: string][] = [
+    ["127.0.0.1:0", noTLS, "http://127.0.0.1"],
+    ["localhost:0", selfSigned(tempDir(t)), "https://localhost"],
+    ["0.0.0.0:0", noTLS, "http://127.0.0.1"],
+  ];
+  for (const [address, tls, url] of cases) {
+    const listener = await open(t, { address, tls });
+    assert.equal(listener.url, `${url}:${listener.port}`);
+  }
+});
+
 test("a socket is private, replaces one left behind, and never another file", { skip: windows && "Unix socket permissions are POSIX" }, async (t) => {
   const umask = process.umask(0o077);
   t.after(() => process.umask(umask));
