@@ -7,10 +7,10 @@ import { load } from "../admin/load.ts";
 import { proxyNetworks } from "../admin/proxies.ts";
 import type { Admin, Effects } from "../admin/service.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
-import { isLoopbackHost, splitHostPort } from "../cmd/hostport.ts";
+import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
 import { fileOutput } from "../cmd/sys.ts";
-import { parseOrigin, type Origin } from "../dashboard/origin.ts";
+import { originURL, parseOrigin, type Origin } from "../dashboard/origin.ts";
 import { currentDataKey } from "../store/datakeys.ts";
 import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
@@ -32,6 +32,7 @@ const log = textLogger((line) => stderr.write(line), Date.now);
 
 const closers: (() => void)[] = []; // of the store and the vault, last first
 const listeners: Listener[] = [];
+const stoppers: (() => void)[] = []; // of what would keep a listener from closing
 const told = Promise.withResolvers<void>(); // to listen
 let proxyURL = "";
 let dashboardProxies: readonly string[] = [];
@@ -111,7 +112,20 @@ async function listen(admin: Admin): Promise<void> {
       log.warn("metrics_listen is not a loopback address, and it serves metrics with no authentication", { addr: config.metrics_listen });
     }
   }
+  tellAddress(dashboard.shared || !origin ? "admin" : "dashboard", origin);
   if (origin) await announce(admin, log, origin);
+}
+
+// Leaves the address in the data directory, where kman open finds this kman. Without it, that asks where kman.yaml says.
+function tellAddress(name: string, origin: Origin | undefined): void {
+  const bound = listeners.find((listener) => listener.name === name)!.bound;
+  if (bound === "") return;
+  const [host, port] = splitHostPort(bound);
+  const file = path.join(config.data_dir, ".kman-serve-addr");
+  try {
+    fs.writeFileSync(file, `${!origin}\t${joinHostPort(host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host, port)}\t${origin ? originURL(origin) : ""}\n`, { mode: 0o600 });
+    closers.unshift(() => fs.rmSync(file, { force: true }));
+  } catch {} // it only saves a search
 }
 
 // Opens the listener that has the dashboard. Its origin follows from the port it got, so a request that comes before
@@ -120,7 +134,9 @@ async function openDashboard(admin: Admin, options: ListenerOptions): Promise<Or
   const ready = Promise.withResolvers<Handler>();
   listeners.push(...(await openOnLoopbackPair({ ...options, handler: async (req, res) => (await ready.promise)(req, res) })));
   const origin = dashboard.origin ?? parseOrigin(`http://kman.localhost:${listeners.at(-1)!.port}`, false);
-  ready.resolve(dashboardHandler(admin, log, origin, options.handler, () => dashboardProxies));
+  const { handler, stopStreams } = dashboardHandler(admin, log, origin, options.handler, () => dashboardProxies);
+  stoppers.push(stopStreams);
+  ready.resolve(handler);
   return origin;
 }
 
@@ -135,6 +151,7 @@ function probe(): void {
 }
 
 async function stop(graceMs: number): Promise<void> {
+  for (const stopper of stoppers) stopper();
   await Promise.all(
     listeners.map(async (listener) => {
       if (!(await listener.close(graceMs))) log.error("shutdown", { listener: listener.name, err: "context deadline exceeded" });

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { test, type TestContext } from "node:test";
+import { mock, test, type TestContext } from "node:test";
 import { bench, type Bench } from "../../testing/admin.ts";
-import { createSetupToken, signIn } from "../admin/browser-auth.ts";
+import { completeSetup, createSetupToken, signIn } from "../admin/browser-auth.ts";
+import type { Options } from "../admin/service.ts";
 import { adminAPI, adminAPIAt } from "../adminapi/handler.ts";
 import { answer } from "../token/http.ts";
 import { textLogger } from "../token/log.ts";
@@ -17,13 +18,13 @@ const [minute, hour] = [60_000, 3_600_000];
 
 type Reply = { status: number; headers: http.IncomingHttpHeaders; json: () => unknown };
 type Call = (method: string, path: string, body?: string, headers?: http.OutgoingHttpHeaders) => Promise<Reply>;
-type Install = Bench & { call: Call; logged: string[] };
+type Install = Bench & { call: Call; logged: string[]; dashboard: Dashboard; port: number };
 
-async function install(t: TestContext, at = origin): Promise<Install> {
-  const b = await bench(t, { passwordCost: { passes: 1, memory: 8 } });
+async function install(t: TestContext, at = origin, change: Partial<Options> = {}): Promise<Install> {
+  const b = await bench(t, { passwordCost: { passes: 1, memory: 8 }, ...change });
   const logged: string[] = [];
   const log = textLogger((line) => logged.push(line), () => 0);
-  const dashboard = new Dashboard({ origin: parseOrigin(at, false), admin: b.admin, log, clientIP: (req) => String(req.headers["x-test-ip"] ?? "192.0.2.7") });
+  const dashboard = new Dashboard({ origin: parseOrigin(at, false), admin: b.admin, log, clientIP: (req) => String(req.headers["x-test-ip"] ?? "192.0.2.7"), file: () => undefined });
   dashboard.mount("/ui/api/v1", adminAPIAt("/ui/api/v1", b.admin, log, dashboard.authorize));
   const api = adminAPI(b.admin, log);
   const handler = dashboard.wrap((req, res) => (req.url!.startsWith("/admin/v1/") ? api(req, res) : answer(req, res, 404, "other", {})));
@@ -39,7 +40,7 @@ async function install(t: TestContext, at = origin): Promise<Install> {
     for await (const chunk of res.setEncoding("utf8")) text += chunk;
     return { status: res.statusCode!, headers: res.headers, json: () => JSON.parse(text) as unknown };
   };
-  return { ...b, call, logged };
+  return { ...b, call, logged, dashboard, port };
 }
 
 const passwordBody = (password: string, more = {}) => JSON.stringify({ password, ...more });
@@ -153,7 +154,7 @@ test("the admin API is served to a session and not to an admin token, and the ot
     assert.deepEqual([reply.status, reply.headers["kman-session"]], [401, "ended"], path);
   }
   assert.deepEqual(problem(await use("DELETE", "/ui/api/auth/status")), [404, "not_found", "no such UI API route: DELETE /ui/api/auth/status"]);
-  assert.equal((await call("GET", "/ui/apis")).status, 404);
+  assert.equal((await call("GET", "/uix")).status, 404);
 });
 
 test("a change that could lock the operator out asks for the password again", async (t) => {
@@ -175,6 +176,187 @@ test("a change that could lock the operator out asks for the password again", as
   assert.equal((await use("POST", "/ui/api/v1/admin-tokens", `{"name":"ci"}`, { Cookie: `kman_session_8081=${other.cookie}` })).status, 403);
   clock.now += 12 * hour;
   assert.equal((await use("GET", "/ui/api/v1/keys")).status, 401);
+});
+
+test("the sessions are listed, and ended one by one or all at once", async (t) => {
+  const { call, use, cookie } = await signedIn(t);
+  const other = cookieOf(await call("POST", "/ui/api/auth/login", passwordBody(password), { "User-Agent": "curl/8.5.0" }));
+  type Sessions = { sessions: { id: string; client: string; current?: boolean }[] };
+  const list = async (headers = {}) => ((await use("GET", "/ui/api/auth/sessions", undefined, headers)).json() as Sessions).sessions;
+  const sessions = await list();
+  assert.deepEqual(new Set(sessions.map(({ client, current }) => `${client} ${current}`)), new Set(["curl/8 undefined", "none true"]));
+  const curl = sessions.find(({ client }) => client === "curl/8")!;
+  const revoked = await use("DELETE", `/ui/api/auth/sessions/${curl.id}`);
+  assert.deepEqual([revoked.status, (revoked.json() as { id: string }).id, revoked.headers["set-cookie"]], [200, curl.id, undefined]);
+  assert.equal((await use("GET", "/ui/api/auth/sessions", undefined, { Cookie: other })).status, 401);
+  assert.deepEqual(problem(await use("DELETE", `/ui/api/auth/sessions/${curl.id}`)), [404, "not_found", `dashboard session ${curl.id} does not exist`]);
+
+  const cleared = ["kman_session_8081=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"];
+  const mine = await use("DELETE", `/ui/api/auth/sessions/${sessions.find(({ current }) => current)!.id}`);
+  assert.deepEqual([mine.headers["set-cookie"], mine.headers["clear-site-data"]], [cleared, '"cache", "storage"']);
+  assert.equal((await use("GET", "/ui/api/auth/sessions")).headers["kman-session"], "ended");
+  const [again] = [cookieOf(await call("POST", "/ui/api/auth/login", passwordBody(password))), await call("POST", "/ui/api/auth/login", passwordBody(password))];
+  const all = await call("POST", "/ui/api/auth/sessions/revoke-all", undefined, { Cookie: again });
+  assert.deepEqual([all.status, all.json(), all.headers["set-cookie"], all.headers["clear-site-data"]], [200, { revoked: 2 }, cleared, '"cache", "storage"']);
+  assert.equal((await call("GET", "/ui/api/auth/sessions", undefined, { Cookie: cookie })).status, 401);
+});
+
+test("the password is changed in a session that has just confirmed it", async (t) => {
+  const { use, call } = await signedIn(t);
+  const change = (current_password: string, new_password: string) => use("POST", "/ui/api/auth/password", JSON.stringify({ current_password, new_password }));
+  assert.deepEqual(problem(await change(password, "a-new-password")).slice(0, 2), [403, "step_up_required"]);
+  await use("POST", "/ui/api/auth/step-up", passwordBody(password));
+  const wrong = await change("not-the-password", "a-new-password");
+  assert.deepEqual([...problem(wrong), wrong.headers["kman-session"]], [401, "unauthorized", "current password is incorrect", undefined]);
+  const changed = await change(password, "a-new-password");
+  assert.deepEqual([changed.status, changed.json(), changed.headers["clear-site-data"]], [200, { ok: true }, undefined]);
+  assert.equal((await call("POST", "/ui/api/auth/login", passwordBody("a-new-password"))).status, 200);
+});
+
+test("a demo's dashboard signs in without a password, and says that it is one", async (t) => {
+  const real = await install(t);
+  assert.deepEqual(problem(await real.call("POST", "/ui/api/auth/demo")), [404, "not_found", "demo mode is not enabled"]);
+  const { call } = await install(t, origin, { demo: true });
+  assert.deepEqual((await call("GET", "/ui/api/auth/status")).json(), { needs_setup: true, authenticated: false, demo: true });
+  const cookie = cookieOf(await call("POST", "/ui/api/auth/demo"));
+  const { authenticated, demo } = (await call("GET", "/ui/api/auth/status", undefined, { Cookie: cookie })).json() as { authenticated: boolean; demo: boolean };
+  assert.deepEqual([authenticated, demo], [true, true]);
+});
+
+type Stream = { status: number; headers: http.IncomingHttpHeaders; text: () => string; until: (what: string) => Promise<void>; ended: Promise<string>; leave: () => void; res: http.IncomingMessage };
+
+// Follows the dashboard's stream. ended says whether it came to its end or was cut off.
+async function follow(port: number, cookie: string): Promise<Stream> {
+  const req = http.get({ host: "127.0.0.1", port, path: "/ui/api/stream", headers: { Host: new URL(origin).host, Cookie: cookie }, agent: false });
+  const [res] = (await once(req, "response")) as [http.IncomingMessage];
+  let text = "";
+  res.setEncoding("utf8").on("data", (chunk: string) => (text += chunk));
+  res.on("error", () => {});
+  const ended = new Promise<string>((resolve) => res.once("close", () => resolve(res.complete ? "ended" : "cut off")));
+  const until = async (what: string) => {
+    while (!text.includes(what)) await Promise.race([once(res, "data"), ended.then(() => assert.ok(text.includes(what), `the stream ended without ${what}: ${text}`))]);
+  };
+  return { status: res.statusCode!, headers: res.headers, text: () => text, until, ended, leave: () => req.destroy(), res };
+}
+
+const [opened, changed, revoked, expired] = [": kman stream\n\n", "event: invalidate\ndata: {}\n\n", ...["revoked", "expired"].map((reason) => `event: session_ended\ndata: {"reason":"${reason}"}\n\n`)];
+
+function timers(t: TestContext): (ms: number) => void {
+  mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  t.after(() => mock.timers.reset());
+  return (ms) => mock.timers.tick(ms);
+}
+
+test("the stream says when something changed, and nothing for a page that only reads", async (t) => {
+  const pass = timers(t);
+  const { port, cookie, use, call } = await signedIn(t);
+  const refused = await call("GET", "/ui/api/stream");
+  assert.deepEqual([refused.status, refused.headers["kman-session"]], [401, "ended"]);
+  assert.equal((await use("GET", "/ui/api/stream", undefined, { "Sec-Fetch-Site": "cross-site" })).status, 403);
+
+  const stream = await follow(port, cookie);
+  await stream.until(opened);
+  assert.deepEqual([stream.status, stream.headers["content-type"], stream.headers["x-accel-buffering"], stream.headers["cache-control"]], [200, "text/event-stream", "no", "no-store"]);
+  await use("GET", "/ui/api/v1/keys");
+  pass(15_000);
+  await stream.until(": keepalive\n\n");
+  assert.equal(stream.text(), `${opened}: keepalive\n\n`);
+  assert.equal((await use("POST", "/ui/api/v1/upstreams", `{"preset":"openai"}`)).status, 201);
+  await stream.until(changed);
+  assert.equal(stream.text(), `${opened}: keepalive\n\n${changed}`);
+  stream.leave();
+});
+
+test("the stream ends with its session, whatever ends that", async (t) => {
+  const { port, cookie, use, call, admin } = await signedIn(t);
+  const login = async (with_ = password) => cookieOf(await call("POST", "/ui/api/auth/login", passwordBody(with_)));
+  const one = await login();
+  const [mine, signedOut, revokedOne, other] = [await follow(port, cookie), await follow(port, one), await follow(port, await login()), await follow(port, await login())];
+  const isOver = async (stream: Stream) => {
+    assert.equal(await stream.ended, "ended");
+    assert.ok(stream.text().endsWith(revoked), stream.text());
+  };
+  await call("POST", "/ui/api/auth/logout", undefined, { Cookie: one });
+  await isOver(signedOut);
+  const { sessions } = (await use("GET", "/ui/api/auth/sessions")).json() as { sessions: { id: string; current?: boolean }[] };
+  await use("DELETE", `/ui/api/auth/sessions/${sessions.find(({ current }) => !current)!.id}`);
+  await isOver(await Promise.race([revokedOne, other].map((stream) => stream.ended.then(() => stream))));
+  await use("POST", "/ui/api/auth/step-up", passwordBody(password));
+  await use("POST", "/ui/api/auth/password", JSON.stringify({ current_password: password, new_password: "a-new-password" }));
+  await Promise.all([isOver(revokedOne), isOver(other)]);
+  assert.ok(!mine.text().includes("session_ended"));
+  const { token } = await createSetupToken(admin, { actor: "system:reset", clientIP: "" }, "reset");
+  await isOver(mine);
+  await completeSetup(admin, token, password, { userAgent: "", clientIP: "" });
+  const [a, b] = [await follow(port, await login()), await follow(port, await login())];
+  await call("POST", "/ui/api/auth/sessions/revoke-all", undefined, { Cookie: await login() });
+  await Promise.all([isOver(a), isOver(b)]);
+});
+
+test("the stream is no use of its session, and ends within 15 seconds of its expiry", async (t) => {
+  const pass = timers(t);
+  const { port, cookie, clock } = await signedIn(t);
+  const stream = await follow(port, cookie);
+  clock.now += 12 * hour - 1;
+  pass(15_000);
+  await stream.until(": keepalive");
+  clock.now += 1;
+  pass(15_000);
+  assert.equal(await stream.ended, "ended");
+  assert.ok(stream.text().endsWith(expired) && !stream.text().includes(revoked), stream.text());
+});
+
+test("a session has four streams and the dashboard 64, and none is left when kman stops", async (t) => {
+  const { port, cookie, admin, call, dashboard } = await signedIn(t);
+  const session = async () => `kman_session_8081=${(await signIn(admin, password, false, { userAgent: "", clientIP: "" })).cookie}`;
+  const tooMany = async (cookie: string) => assert.deepEqual(problem(await call("GET", "/ui/api/stream", undefined, { Cookie: cookie })), [429, "rate_limited", "too many active streams"]);
+  const four = (cookie: string) => Promise.all(Array.from({ length: 4 }, () => follow(port, cookie)));
+  const streams = await four(cookie);
+  await tooMany(cookie);
+  for (let i = 0; i < 15; i++) streams.push(...(await four(await session())));
+  assert.ok(streams.every(({ status }) => status === 200));
+  const next = await session();
+  await tooMany(next);
+  streams[0].leave();
+  await streams[0].ended;
+  let freed: Stream;
+  while ((freed = await follow(port, next)).status !== 200); // once kman has seen it leave
+  dashboard.stopStreams();
+  assert.deepEqual(new Set(await Promise.all([...streams.slice(1), freed].map(({ ended }) => ended))), new Set(["ended"]));
+  assert.ok(!freed.text().includes("session_ended"));
+  await tooMany(next);
+});
+
+test("a browser that stops reading holds one message, and is cut off after 15 seconds", async (t) => {
+  const pass = timers(t);
+  const { dashboard, cookie, store } = await signedIn(t);
+  const held: string[] = [];
+  const handler = dashboard.wrap(() => assert.fail());
+  // As when the connection takes no more: what is written stays, and its callback waits.
+  const server = http.createServer((req, res) => {
+    const write = res.write.bind(res) as (chunk: string, done: () => void) => boolean;
+    res.write = ((chunk: string, done: () => void) => (chunk === opened ? write(chunk, done) : held.push(chunk) < 0)) as typeof res.write;
+    void handler(req, res);
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const stalled = async () => {
+    const stream = await follow((server.address() as AddressInfo).port, cookie);
+    await stream.until(opened);
+    await new Promise(setImmediate); // the first message's callback
+    for (let i = 0; i < 100; i++) store.do((tx) => tx.run("change", "UPDATE operator_auth SET updated_at = updated_at + 1"));
+    assert.deepEqual(held.splice(0), [changed]);
+    return stream;
+  };
+  const stream = await stalled();
+  pass(14_999);
+  assert.equal(stream.text(), opened);
+  pass(1);
+  assert.equal(await stream.ended, "cut off");
+  assert.deepEqual(held, []);
+  const another = await stalled();
+  dashboard.stopStreams();
+  assert.equal(await another.ended, "cut off");
 });
 
 test("a body is one JSON object with the fields the route has", async (t) => {

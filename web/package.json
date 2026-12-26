@@ -9,6 +9,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:e2e:node": "playwright test --config playwright.node.config.ts",
     "gen:api": "openapi-typescript ../docs/admin-api/openapi.json -o src/api/generated.ts",
     "check:api": "node scripts/check-api.mjs"
   },

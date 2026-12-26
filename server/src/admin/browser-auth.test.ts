@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { bench, start, type Bench } from "../../testing/admin.ts";
-import { checkSession, checkSetupToken, completeSetup, createSetupToken, needsSetup, peekSession, signIn, signOut, stepUp, type Client } from "./browser-auth.ts";
+import {
+  changePassword, checkSession, checkSetupToken, completeSetup, createSetupToken, demoSession, listSessions, needsSetup, peekSession, revokeAllSessions,
+  revokeSession, signIn, signOut, stepUp, type Client,
+} from "./browser-auth.ts";
 
 const [second, minute, hour, day] = [1000, 60_000, 3_600_000, 86_400_000];
 const password = "correct-horse-battery";
@@ -146,6 +149,107 @@ test("a session is confirmed with the password for five minutes", async (t) => {
   assert.deepEqual([audit().at(-1)!.action, audit().at(-1)!.clientIP, audit().at(-1)!.afterJSON], ["dashboard.step_up", "192.0.2.9", `{"elevated_until":"2026-11-24T09:35:00Z"}`]);
   await signOut(admin, session);
   await assert.rejects(stepUp(admin, session, password), ended);
+});
+
+test("the operator sees the sessions that are live, newest first, and ends one or all of them", async (t) => {
+  const { admin, cookie, clock, audit } = await setUp(t);
+  const first = checkSession(admin, [cookie], "192.0.2.7");
+  clock.now += minute;
+  const second = await signIn(admin, password, true, { userAgent: "curl/8.5.0", clientIP: "198.51.100.1" });
+  clock.now += minute;
+  const third = await signIn(admin, password, false, browser);
+  const shown = () => listSessions(admin, first).sessions.map(({ id, current, client }) => [id, current, client]);
+  assert.deepEqual(shown(), [[third.session.id, false, "mozilla/5"], [second.session.id, false, "curl/8"], [first.session.id, true, "mozilla/5"]]);
+
+  const ended: string[] = [];
+  for (const [name, { session }] of Object.entries({ first, second, third })) admin.sessionEnds.watch(session.id, () => ended.push(name));
+  assert.equal((await revokeSession(admin, first.caller, second.session.id)).id, second.session.id);
+  assert.deepEqual(ended, ["second"]);
+  assert.deepEqual([audit().at(-1)!.action, audit().at(-1)!.targetId, audit().at(-1)!.clientIP], ["dashboard.session_revoke", second.session.id, "192.0.2.7"]);
+  const gone = { code: "not_found", message: `dashboard session ${second.session.id} does not exist` };
+  await assert.rejects(revokeSession(admin, first.caller, second.session.id), gone);
+
+  assert.equal(await revokeAllSessions(admin, first.caller), 2);
+  assert.deepEqual(ended, ["second", "first", "third"]);
+  assert.deepEqual([audit().at(-1)!.action, audit().at(-1)!.targetId, audit().at(-1)!.afterJSON], ["dashboard.session_revoke_all", "all", `{"revoked":2}`]);
+  assert.deepEqual(shown(), []);
+});
+
+test("a session that is idle or past its end is not listed, and whoever follows it is told at the next look", async (t) => {
+  const { admin, cookie, clock } = await setUp(t);
+  const session = checkSession(admin, [cookie], "");
+  let told = 0;
+  admin.sessionEnds.watch(session.session.id, () => told++);
+  const stop = admin.sessionEnds.watch(session.session.id, () => assert.fail("it had stopped listening"));
+  stop();
+  clock.now += 12 * hour;
+  assert.deepEqual(listSessions(admin, session), { sessions: [] });
+  assert.equal(told, 0);
+  assert.throws(() => peekSession(admin, [cookie], ""), ended);
+  assert.equal(told, 1);
+  admin.sessionEnds.watch(session.session.id, () => told++);
+  await signIn(admin, password, false, browser); // which deletes the one that expired
+  assert.equal(told, 2);
+});
+
+test("a new password needs the current one, and ends every other session and setup link", async (t) => {
+  const { admin, cookie, audit, clock } = await setUp(t);
+  const mine = checkSession(admin, [cookie], "192.0.2.9");
+  const other = await signIn(admin, password, false, browser);
+  const { token } = await createSetupToken(admin, { actor: "system:reset", clientIP: "" }, "reset");
+  assert.throws(() => checkSession(admin, [cookie], ""), ended); // a reset ends sessions, so sign in again
+  assert.throws(() => checkSession(admin, [other.cookie], ""), ended);
+  await assert.rejects(changePassword(admin, mine, password, "a-new-password"), ended);
+  const [here, there] = [await signIn(admin, password, false, browser), await signIn(admin, password, false, browser)];
+  const told: string[] = [];
+  admin.sessionEnds.watch(here.session.id, () => told.push("here"));
+  admin.sessionEnds.watch(there.session.id, () => told.push("there"));
+
+  await assert.rejects(changePassword(admin, here, password, "short"), { code: "invalid", message: "password must be at least 12 characters" });
+  await assert.rejects(changePassword(admin, here, "not-the-password", "a-new-password"), { code: "unauthorized", message: "current password is incorrect" });
+  clock.now += second;
+  await changePassword(admin, here, password, "a-new-password");
+  assert.deepEqual([audit().at(-1)!.action, audit().at(-1)!.targetKind, audit().at(-1)!.afterJSON], ["dashboard.password_change", "operator", `{"revoked_other_sessions":1}`]);
+  assert.deepEqual(told, ["there"]);
+  checkSession(admin, [here.cookie], "");
+  assert.throws(() => checkSession(admin, [there.cookie], ""), ended);
+  assert.throws(() => checkSetupToken(admin, token), noToken);
+  await assert.rejects(signIn(admin, password, false, browser), { message: "invalid password" });
+  await signIn(admin, "a-new-password", false, browser);
+});
+
+test("signing out, a reset and the setup it is for tell whoever follows a session", async (t) => {
+  const { admin, cookie } = await setUp(t);
+  const told: string[] = [];
+  const follow = async (name: string) => {
+    const signedIn = await signIn(admin, password, false, browser);
+    admin.sessionEnds.watch(signedIn.session.id, () => told.push(name));
+    return signedIn;
+  };
+  await signOut(admin, await follow("signed out"));
+  await follow("reset");
+  const { token } = await createSetupToken(admin, { actor: "system:reset", clientIP: "" }, "reset");
+  assert.throws(() => checkSession(admin, [cookie], ""), ended);
+  await follow("signed in before the link was used");
+  await completeSetup(admin, token, "a-new-password", browser);
+  assert.deepEqual(told, ["signed out", "reset", "signed in before the link was used"]);
+});
+
+test("many wrong passwords at once get no more tries than one after the other", async (t) => {
+  const { admin, audit } = await setUp(t);
+  const tried = await Promise.allSettled(Array.from({ length: 20 }, () => signIn(admin, "not-the-password", false, browser)));
+  const refusals = tried.map((result) => (result.status === "rejected" ? (result.reason as { code: string }).code : "signed in"));
+  assert.deepEqual(refusals, [...Array<string>(3).fill("unauthorized"), ...Array<string>(17).fill("rate_limited")]);
+  assert.equal(audit().filter(({ action }) => action === "dashboard.password_login_failed").length, 3);
+});
+
+test("only a demo signs in without a password", async (t) => {
+  const real = await bench(t, cheap);
+  await assert.rejects(demoSession(real.admin, browser), { code: "not_found", message: "demo mode is not enabled" });
+  const { admin, audit } = await bench(t, { ...cheap, demo: true });
+  const { cookie, session } = await demoSession(admin, browser);
+  assert.equal(checkSession(admin, [cookie], "").session.id, session.id);
+  assert.deepEqual([audit().at(-1)!.action, audit().at(-1)!.targetId, session.expires_at], ["dashboard.demo_login", session.id, start + 7 * day]);
 });
 
 test("no secret of signing in is stored or audited", async (t) => {

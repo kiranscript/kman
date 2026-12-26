@@ -1,6 +1,4 @@
 import type http from "node:http";
-import type net from "node:net";
-import http2, { type Http2ServerResponse } from "node:http2";
 import type { GeoInfo } from "../policy/geoip.ts";
 import type { UsageReader } from "../profiles/profile.ts";
 import type { LiveRoute } from "./authenticate.ts";
@@ -32,16 +30,3 @@ export type Exchange = {
   broken: boolean;
   over: boolean;
 };
-
-// The response as node:http2 has it, when that is what it is.
-export function http2Response(res: http.ServerResponse): Http2ServerResponse | undefined {
-  return res.req.httpVersionMajor === 2 ? (res as unknown as Http2ServerResponse) : undefined;
-}
-
-// Ends a response where it stands, in a way that the app can't take for its end: the connection, or in HTTP/2 the stream.
-export function cutOff(res: http.ServerResponse): void {
-  const response = http2Response(res);
-  if (response) response.stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
-  else if (res.socket) res.destroy();
-  else res.once("socket", (socket: net.Socket) => socket.destroy()); // an earlier answer on the connection comes first
-}

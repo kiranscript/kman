@@ -15,8 +15,19 @@ const defaultCost: Cost = { passes: 3, memory: 64 * 1024 };
 
 export type PasswordHash = Cost & { hash: string; threads: number }; // the hash names its own cost
 
-// On a thread of its own, so that the control thread goes on serving.
+// It runs on one of Node's pool of four threads, so that the control thread goes on serving. The gateway thread needs the
+// same pool, to look up an upstream's address: see inTurn.
 const argon2 = promisify(crypto.argon2);
+
+let last: Promise<unknown> = Promise.resolve();
+
+// Runs work when all that came before it is done. Whoever hashes does it here: one at a time, passwords never take all the
+// threads that a proxied request waits for, nor more than the 64 MiB of one.
+export function inTurn<T>(work: () => Promise<T>): Promise<T> {
+  const mine = last.then(work);
+  last = mine.catch(() => {});
+  return mine;
+}
 
 export function checkPassword(password: string): void {
   if (Array.from(password).length < minCharacters) throw invalid(`password must be at least ${minCharacters} characters`);

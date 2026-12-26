@@ -23,6 +23,7 @@ import type { KeySpend } from "./keys.ts";
 import type { Secrets } from "./load.ts";
 import type { Cost } from "./password.ts";
 import type { Infer } from "./schema.ts";
+import { SessionEnds } from "./session-ends.ts";
 import type { Settings } from "./settings.ts";
 
 // Who a command is run for: an admin token's name, "operator" for the dashboard, or "system:<what>" for kman itself. The
@@ -42,6 +43,7 @@ export type Options = {
   proxyURL: () => string; // where apps reach kman from this host; empty while the proxy is not listening
   dashboardServed: boolean;
   random?: Random;
+  demo?: boolean; // this is kman demo, whose dashboard signs in without a password
   passwordCost?: Cost; // of hashing the operator's password, which a test makes cheap
   alerts?: Alerter;
   // The sections of the built-in price table that hold a model: "global", or a preset's name.
@@ -77,6 +79,7 @@ export type Command = {
 export class Admin {
   readonly options: Options;
   readonly backoff = new Backoff(); // after wrong passwords of the operator's
+  readonly sessionEnds = new SessionEnds(); // of the dashboard's sessions
 
   constructor(options: Options) {
     this.options = options;

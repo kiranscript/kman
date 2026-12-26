@@ -57,6 +57,16 @@ const workers = ["control-thread"];
 const assets = {};
 for (const name of workers) assets[`${name}.js`] = await bundle(`src/run/${name}.ts`, `${name}.cjs`);
 
+// The dashboard's pages, as "ui/<path>": npm --prefix web run build makes them. Without them, kman says at /ui what is
+// missing.
+const pages = path.join("..", "internal", "dashboard", "spadist");
+for (const entry of fs.readdirSync(pages, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile() || entry.name.startsWith(".")) continue;
+  const file = path.join(entry.parentPath, entry.name);
+  assets[`ui/${path.relative(pages, file).replaceAll("\\", "/")}`] = file;
+}
+if (!assets["ui/index.html"]) console.warn("The dashboard's pages are not built, so this kman has none: npm --prefix web run build makes them.");
+
 // What turns off core dumps and ptrace in safe mode, where node:ffi can't run. It sits beside the executable. Its C API is
 // Node's stable one, whose headers come with Node.
 if (process.platform !== "win32") {

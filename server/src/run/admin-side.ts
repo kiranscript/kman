@@ -1,4 +1,5 @@
 // What the control thread gives the admin module and its transports: ADR 0006 keeps them from reaching for it themselves.
+import { getAssetKeys, getRawAsset } from "node:sea";
 import { defaultSettings, type Settings } from "../admin/settings.ts";
 import { Admin, type Options } from "../admin/service.ts";
 import { createSetupToken, needsSetup } from "../admin/browser-auth.ts";
@@ -27,7 +28,7 @@ export function adminHandler(admin: Admin, log: Logger): Handler {
 }
 
 // Serves the dashboard at its origin, and leaves what is not its own to other.
-export function dashboardHandler(admin: Admin, log: Logger, origin: Origin, other: Handler, trustedProxies: () => readonly string[]): Handler {
+export function dashboardHandler(admin: Admin, log: Logger, origin: Origin, other: Handler, trustedProxies: () => readonly string[]): { handler: Handler; stopStreams: () => void } {
   const dashboard = new Dashboard({
     origin,
     admin,
@@ -36,11 +37,16 @@ export function dashboardHandler(admin: Admin, log: Logger, origin: Origin, othe
       const address = clientAddress(req.socket.remoteAddress, req.headers["x-forwarded-for"], proxyNetworks(trustedProxies()));
       return address ? formatAddress(address.bytes) : "";
     },
+    file: pageFile,
   });
   const api = "/ui/api/v1";
   dashboard.mount(api, adminAPIAt(api, admin, log, dashboard.authorize));
-  return dashboard.wrap(other);
+  return { handler: dashboard.wrap(other), stopStreams: () => dashboard.stopStreams() };
 }
+
+// A file of the React build, which build.mjs put into the executable.
+const pageFiles = new Set(getAssetKeys().filter((key) => key.startsWith("ui/")));
+const pageFile = (name: string) => (pageFiles.has(`ui/${name}`) ? new Uint8Array(getRawAsset(`ui/${name}`)) : undefined);
 
 // Tells the operator where the dashboard is: the link that sets the password, until there is one.
 export async function announce(admin: Admin, log: Logger, origin: Origin): Promise<void> {
