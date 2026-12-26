@@ -86,7 +86,10 @@ test("over TLS the dashboard is served on HTTP/2, with a cookie that is bound to
   assert.equal((await ask("GET", "/ui/api/auth/sessions", { cookie: cookie.split(";")[0] })).status, 200);
   assert.equal((await ask("GET", "/ui/", { ":authority": "evil.example" })).status, 421);
 
-  if (process.platform === "win32") return void session.destroy(); // before kman is killed, which is all it can do
+  if (process.platform === "win32") {
+    session.destroy(); // before kman is killed, which is all Windows can do
+    return;
+  }
   // An open stream ends at once when kman is asked to stop, which waits for what is not finished.
   const stream = session.request({ ":path": "/ui/api/stream", ":authority": "localhost:8443", cookie: cookie.split(";")[0] });
   await once(stream, "data");
