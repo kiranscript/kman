@@ -288,7 +288,10 @@ describe("what kman tells of the requests that its keys send", { concurrency: tr
     }
     assert.deepEqual(ours.live.map(normalized), theirs.live.map(normalized));
     assert.deepEqual(ours.metrics.map(normalized), theirs.metrics.map(normalized));
-    assert.deepEqual(normalized(ours.feed), normalized(theirs.feed));
+    // The feed also says when something was stored, which is by the clock and so may come between any two requests.
+    const stored = "event: invalidate\ndata: {}\n\n";
+    for (const { feed } of [ours, theirs]) assert.ok(feed.includes(stored), "the feed says nothing was stored");
+    assert.deepEqual(normalized(ours.feed).replaceAll(stored, ""), normalized(theirs.feed).replaceAll(stored, ""));
     const codes = new Set(Array.from(ours.live[0].matchAll(/"refusal_code":"(\w+)"/g), ([, code]) => code));
     assert.deepEqual([...codes].sort(), [
       "address_not_allowed", "invalid_key", "key_disabled", "key_expired", "key_revoked", "model_not_allowed", "path_not_allowed", "rate_limited", "request_too_large", "spend_cap_reached", "unknown_model_price", "unmetered_request", "upstream_unavailable",
