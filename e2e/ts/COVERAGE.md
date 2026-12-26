@@ -104,13 +104,13 @@ Every test of the Go suite (`e2e/*_test.go`) and its counterpart here. The Go te
 | TestBinaryPlainKmanFreshAutoInitAndAlreadyRunning | launcher | plain kman sets itself up, and a second one opens the first's dashboard |
 | TestBinaryServeAutoInitEnvAndV031Upgrade | launcher | kman serve sets itself up with KMAN_MASTER_KEY, and asks for the dashboard's setup; an install from v0.3.1 gets a setup link and keeps its keys |
 | TestBinaryResetPasswordConcurrentAndStopped | launcher | reset-password works while kman runs, ending old sessions, and while it is stopped |
-| TestBinaryServiceLifecycleWithMockSystemctl | launcher | kman service installs, runs and removes a user service |
+| TestBinaryServiceLifecycleWithMockSystemctl | launcher | kman service installs, runs and removes a user service (on macOS too) |
 | **demo_test.go** | | |
 | TestDemoRefusesARealConfig | demo | the demo refuses a real install, and leaves it as it was |
 | TestDemoRunsBesideAnInstallAndNeverTouchesIt | demo | the demo runs beside an install and never touches it |
 | TestDemoIsDeletedWhenTheTerminalCloses | demo | the demo ends and deletes itself on SIGHUP / SIGTERM, as when its terminal closes |
 | **quickstart_test.go** | | |
-| TestTheQuickstartRunsAsWritten | quickstart | the quickstart runs as written |
+| TestTheQuickstartRunsAsWritten | quickstart | the quickstart runs as written; the quickstart's lines install kman and open its dashboard |
 | **docs_test.go** | | |
 | TestTheREADMEQuickstartIsTheQuickstart | docs | the README's quickstart is the quickstart |
 | TestThePolicyDocExamplesAreAccepted | docs | the policy page's examples are accepted |

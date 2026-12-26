@@ -100,32 +100,40 @@ group("launcher", (test) => {
     setupLink((await reset()).stdout);
   });
 
-  // systemctl is a script that only records what it is asked, so no service is installed.
+  // systemctl and launchctl are a script that only records what it is asked, and there is nothing else in PATH, so no
+  // service is installed.
   test("kman service installs, runs and removes a user service", async (t) => {
-    if (process.platform !== "linux") t.skip("systemd is Linux's");
+    if (windows) t.skip("Windows runs no script in schtasks.exe's place; server/src/cmd/service.test.ts has a stand-in");
     const installedHome = await installed(t);
-    const bin = join(installedHome.root, "mockbin");
-    const log = join(installedHome.root, "systemctl.log");
+    const [bin, log] = [join(installedHome.root, "mockbin"), join(installedHome.root, "calls.log")];
     await mkdir(bin, { mode: 0o700 });
-    await writeFile(join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> '${log}'\n`, { mode: 0o755 });
-    const home = installedHome.with({ PATH: `${bin}:${process.env.PATH}` });
-    const unit = join(home.root, "HOME", ".config", "systemd", "user", "kman.service");
+    for (const name of ["systemctl", "launchctl"]) await writeFile(join(bin, name), `#!/bin/sh\necho "$*" >> '${log}'\n`, { mode: 0o755 });
+    const home = installedHome.with({ PATH: bin });
+    const label = `gui/${process.getuid!()}/dev.kman.kman`;
+    const { file, calls } =
+      process.platform === "darwin"
+        ? {
+            file: join(home.root, "HOME", "Library", "LaunchAgents", "dev.kman.kman.plist"),
+            calls: [`bootstrap gui/${process.getuid!()} `, `print ${label}`, `bootout ${label}`, `kickstart -k ${label}`],
+          }
+        : {
+            file: join(home.root, "HOME", ".config", "systemd", "user", "kman.service"),
+            calls: [
+              "--user daemon-reload",
+              "--user enable kman.service",
+              "--user status --no-pager kman.service",
+              "--user stop kman.service",
+              "--user start kman.service",
+              "--user disable --now kman.service",
+            ],
+          };
 
     await home.mustRun("service", "install", "--config-dir", home.configDir);
-    assert.ok(existsSync(unit), `there is no unit at ${unit}`);
+    assert.ok(existsSync(file), `there is no ${file}`);
     for (const action of ["status", "stop", "start", "uninstall"]) await home.mustRun("service", action, "--config-dir", home.configDir);
-    assert.ok(!existsSync(unit), `uninstall left ${unit}`);
+    assert.ok(!existsSync(file), `uninstall left ${file}`);
 
-    const calls = await readFile(log, "utf8");
-    for (const call of [
-      "--user daemon-reload",
-      "--user enable kman.service",
-      "--user status --no-pager kman.service",
-      "--user stop kman.service",
-      "--user start kman.service",
-      "--user disable --now kman.service",
-    ]) {
-      assert.ok(calls.includes(call), `systemctl was not called with ${JSON.stringify(call)}:\n${calls}`);
-    }
+    const asked = await readFile(log, "utf8");
+    for (const call of calls) assert.ok(asked.includes(call), `the service manager was not asked ${JSON.stringify(call)}:\n${asked}`);
   });
 });

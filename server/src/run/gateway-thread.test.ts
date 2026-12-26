@@ -8,7 +8,7 @@ import { Worker } from "node:worker_threads";
 import { fullConfig } from "../cmd/config.ts";
 import { textLogger } from "../token/log.ts";
 import { mint, newKeyId, type Minted } from "../token/token.ts";
-import { runGateway } from "./gateway-thread.ts";
+import { runGateway, type Served } from "./gateway-thread.ts";
 
 const config = fullConfig({ data_dir: "/nowhere", key_source: "env", master_key_file: "", proxy_listen: "127.0.0.1:0", admin_listen: "127.0.0.1:0", allow_plain_http: false });
 
@@ -28,7 +28,9 @@ gateway.on("message", (message) => on[message.type](message));
 const start = () => gateway.postMessage({ type: "change", id: 1, change, secrets }, secrets.map(([, s]) => s.buffer));
 `;
 
-function running(t: TestContext, code: string, monotonic = () => performance.now()) {
+type Changes = { monotonic?: () => number; ready?: (served: Served) => Promise<void> };
+
+function running(t: TestContext, code: string, { monotonic = () => performance.now(), ready }: Changes = {}) {
   const worker = new Worker(code, { eval: true });
   t.after(() => worker.terminate());
   const stop = new AbortController();
@@ -38,7 +40,7 @@ function running(t: TestContext, code: string, monotonic = () => performance.now
     log += line.replace(/^time=\S+ /, "");
     if (line.includes("kman is running")) up.resolve(/addr=(\S+)/.exec(log)![1]);
   }, () => 0);
-  const ended = runGateway(worker, { config, log: logger, now: Date.now, monotonic, warmUpMs: 0, stop: stop.signal });
+  const ended = runGateway(worker, { config, log: logger, now: Date.now, monotonic, warmUpMs: 0, ready, stop: stop.signal });
   ended.catch(() => {});
   const address = Promise.race([up.promise, ended.then(() => "")]);
   address.catch(() => {});
@@ -58,6 +60,23 @@ test("it serves until it is asked to stop, and then both threads end", async (t)
   assert.equal(await exited, 0);
   await refuses(address);
   assert.match(kman.log(), /msg="shutting down"\n$/);
+});
+
+test("whoever started kman is told where it serves, and is done with that before kman ends", async (t) => {
+  const [told, done] = [Promise.withResolvers<Served>(), Promise.withResolvers<void>()];
+  const dashboard = { url: "http://kman.localhost:1", setupURL: "" };
+  const kman = running(t, `${behaved} on.listen = () => gateway.postMessage({ type: "listening", dashboard: ${JSON.stringify(dashboard)} }); start();`, {
+    ready: (served) => {
+      told.resolve(served);
+      return done.promise;
+    },
+  });
+  assert.deepEqual(await told.promise, { proxyURL: `http://${await kman.address}`, dashboard });
+  kman.stop();
+  const address = await kman.address;
+  assert.equal(await Promise.race([kman.ended, get(address, "/kman/readyz")]), 200, "it did not wait");
+  done.resolve();
+  await kman.ended;
 });
 
 const deaths: [how: string, code: string, says: RegExp][] = [
@@ -129,7 +148,7 @@ test("a control thread that does not confirm a save for a minute makes kman refu
   t.after(() => upstream.close().closeAllConnections());
   const minted = mint("virtual key", newKeyId());
   let ahead = 0;
-  const kman = running(t, metered((upstream.address() as AddressInfo).port, minted), () => performance.now() + ahead);
+  const kman = running(t, metered((upstream.address() as AddressInfo).port, minted), { monotonic: () => performance.now() + ahead });
   const address = await kman.address;
   const use = async () => {
     const answer = await fetch(`http://${address}/v1/x`, { method: "POST", headers: { Authorization: `Bearer ${minted.reveal()}` }, body: '{"model":"m"}' });

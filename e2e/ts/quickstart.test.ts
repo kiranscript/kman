@@ -5,14 +5,14 @@ import { delimiter, join } from "node:path";
 import { AdminClient } from "./lib/admin.ts";
 import { DashboardSession } from "./lib/dashboard.ts";
 import { bearer, send } from "./lib/http.ts";
-import { Home, kman, notInContainer } from "./lib/kman.ts";
+import { Home, kman, notInContainer, type Server } from "./lib/kman.ts";
 import { linkTools, needsUnix, runProgram } from "./lib/program.ts";
 import { Proxied, wantError } from "./lib/proxied.ts";
 import { unixRelease } from "./lib/release.ts";
 import { docSteps, repo, runSteps } from "./lib/repo.ts";
 import { freePort, MockUpstream } from "./lib/servers.ts";
 import { Sink } from "./lib/sink.ts";
-import { group } from "./lib/suite.ts";
+import { group, type T } from "./lib/suite.ts";
 
 /**
  * Makes the PATH the quickstart's lines run under: a curl that answers the GitHub
@@ -52,47 +52,61 @@ esac
   return [shims, tools, bin].join(delimiter);
 }
 
+/**
+ * Types the lines between the page's quickstart markers as a new operator does: the install line, then kman. They run as
+ * written, but for --no-open. Then follows the setup link and sets the operator's password.
+ */
+async function follow(t: T): Promise<{ home: Home; server: Server; admin: number; dashboard: DashboardSession }> {
+  needsUnix(t, "curl", "tar", "gzip", "uname", "mktemp");
+  notInContainer(t);
+  const lines = await docSteps("docs/quickstart.md", "quickstart");
+  assert.ok(lines.length > 1, `the quickstart must install and then run kman: ${JSON.stringify(lines)}`);
+  assert.deepEqual(lines.flatMap((line, i) => (line.trim() === "kman" ? [i] : [])), [lines.length - 1], `it must end with kman: ${JSON.stringify(lines)}`);
+
+  const fresh = await Home.create(t);
+  const bin = join(fresh.root, "bin");
+  const admin = await freePort();
+  const home = fresh.with({
+    PATH: await quickstartPath(fresh.root, bin),
+    KMAN_INSTALL_DIR: bin,
+    KMAN_PROXY_LISTEN: `127.0.0.1:${await freePort()}`,
+    KMAN_ADMIN_LISTEN: `127.0.0.1:${admin}`,
+  });
+
+  // The install line.
+  const { stderr } = await runSteps(home, lines.slice(0, -1));
+  const installed = join(bin, "kman");
+  assert.ok(stderr.includes(`installed ${installed}`), `it did not say where it installed kman:\n${stderr}`);
+  assert.ok(stderr.includes("signature was NOT verified"), `with no cosign or gh it must say the signature was not checked:\n${stderr}`);
+  assert.ok(existsSync(installed), "it left no kman");
+  assert.ok((await readFile(installed)).equals(await readFile(kman)), "the installed kman is not the release's");
+
+  // kman, found in PATH as the operator's shell finds it.
+  const link = new RegExp(`http://kman\\.localhost:${admin}/ui/setup/\\S+(?=\\r?\\n)`);
+  const server = await home.start(["--no-open"], { program: "kman", ready: ({ output, proxy }) => proxy !== "" && link.test(output) });
+  // Typed again, it opens the running dashboard.
+  const again = await runProgram(installed, ["--no-open"], { cwd: home.root, env: home.env });
+  assert.equal(again.code, 0, again.stderr);
+  assert.ok(again.stdout.includes(`http://kman.localhost:${admin}/ui/`) && !again.stdout.includes("/ui/setup/"), again.stdout);
+
+  const dashboard = await DashboardSession.follow(`127.0.0.1:${admin}`, server.output.match(link)![0]);
+  const keys = await dashboard.get("/ui/api/v1/keys");
+  assert.equal(keys.status, 200, keys.body);
+  return { home, server, admin, dashboard };
+}
+
 group("quickstart", (test) => {
-  // The lines between the page's quickstart markers are the ones a new operator types:
-  // the install line, then kman. They run as written, but for --no-open, and the page's
-  // later steps go through the API the dashboard uses.
+  test("the quickstart's lines install kman and open its dashboard", async (t) => {
+    const { server } = await follow(t);
+    await server.stop();
+    assert.equal(await server.wait(), 0, `the exit code:\n${server.logs}`);
+  });
+
+  // The page's later steps go through the API the dashboard uses.
   test("the quickstart runs as written", async (t) => {
-    needsUnix(t, "curl", "tar", "gzip", "uname", "mktemp");
-    notInContainer(t);
-    const lines = await docSteps("docs/quickstart.md", "quickstart");
-    assert.ok(lines.length > 1, `the quickstart must install and then run kman: ${JSON.stringify(lines)}`);
-    assert.deepEqual(lines.flatMap((line, i) => (line.trim() === "kman" ? [i] : [])), [lines.length - 1], `it must end with kman: ${JSON.stringify(lines)}`);
+    const { home, server, admin, dashboard } = await follow(t);
 
-    const fresh = await Home.create(t);
-    const bin = join(fresh.root, "bin");
-    const admin = await freePort();
-    const home = fresh.with({
-      PATH: await quickstartPath(fresh.root, bin),
-      KMAN_INSTALL_DIR: bin,
-      KMAN_PROXY_LISTEN: `127.0.0.1:${await freePort()}`,
-      KMAN_ADMIN_LISTEN: `127.0.0.1:${admin}`,
-    });
-
-    // The install line.
-    const { stderr } = await runSteps(home, lines.slice(0, -1));
-    const installed = join(bin, "kman");
-    assert.ok(stderr.includes(`installed ${installed}`), `it did not say where it installed kman:\n${stderr}`);
-    assert.ok(stderr.includes("signature was NOT verified"), `with no cosign or gh it must say the signature was not checked:\n${stderr}`);
-    assert.ok(existsSync(installed), "it left no kman");
-    assert.ok((await readFile(installed)).equals(await readFile(kman)), "the installed kman is not the release's");
-
-    // kman, found in PATH as the operator's shell finds it.
-    const link = new RegExp(`http://kman\\.localhost:${admin}/ui/setup/\\S+(?=\\r?\\n)`);
-    const server = await home.start(["--no-open"], { program: "kman", ready: ({ output, proxy }) => proxy !== "" && link.test(output) });
-    // Typed again, it opens the running dashboard.
-    const again = await runProgram(installed, ["--no-open"], { cwd: home.root, env: home.env });
-    assert.equal(again.code, 0, again.stderr);
-    assert.ok(again.stdout.includes(`http://kman.localhost:${admin}/ui/`) && !again.stdout.includes("/ui/setup/"), again.stdout);
-
-    // The guided onboarding: the operator's password, an upstream, a virtual key, an alert channel.
-    const dashboard = await DashboardSession.follow(`127.0.0.1:${admin}`, server.output.match(link)![0]);
-    const keys = await dashboard.get("/ui/api/v1/keys");
-    assert.equal(keys.status, 200, keys.body);
+    // The guided onboarding: an upstream, a virtual key, an alert channel.
     const api = new AdminClient(`127.0.0.1:${admin}`, await dashboard.mintAdminToken("owner"));
     await api.addUpstream({ preset: "openai", credential: { name: "openai", secret: "sk-quickstart-not-a-real-credential" } });
     const { key, secret } = await api.createKey({ name: "my-app", upstream: "openai" });

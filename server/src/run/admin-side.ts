@@ -24,6 +24,7 @@ import { liveUpstream, Registry, type Change } from "../registry/registry.ts";
 import { formatAddress } from "../token/address.ts";
 import type { Logger } from "../token/log.ts";
 import type { Handler } from "./listeners.ts";
+import type { ServedDashboard } from "./messages.ts";
 import { isRead, metricsToAdmins, pathOf } from "./metrics.ts";
 import { notYet } from "./not-yet.ts";
 
@@ -76,11 +77,16 @@ const pageFiles = new Set(getAssetKeys().filter((key) => key.startsWith("ui/")))
 const pageFile = (name: string) => (pageFiles.has(`ui/${name}`) ? new Uint8Array(getRawAsset(`ui/${name}`)) : undefined);
 
 // Tells the operator where the dashboard is: the link that sets the password, until there is one.
-export async function announce(admin: Admin, log: Logger, origin: Origin): Promise<void> {
-  const url = `${originURL(origin)}/ui`;
-  if (!needsSetup(admin)) return log.info("dashboard ready", { url: `${url}/` });
+export async function announce(admin: Admin, log: Logger, origin: Origin): Promise<ServedDashboard> {
+  const url = originURL(origin);
+  if (!needsSetup(admin)) {
+    log.info("dashboard ready", { url: `${url}/ui/` });
+    return { url, setupURL: "" };
+  }
   const { token } = await createSetupToken(admin, { actor: "system:setup", clientIP: "" }, "setup");
-  log.info("dashboard setup required", { url: `${url}/setup/${token}` });
+  const setupURL = `${url}/ui/setup/${token}`;
+  log.info("dashboard setup required", { url: setupURL });
+  return { url, setupURL };
 }
 
 // The settings that kman.yaml also has hold until an operator changes them.

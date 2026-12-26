@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { summaries } from "../../../server/src/cmd/help.ts";
 
 export type Command = {
   name: string;
@@ -10,17 +11,6 @@ export type Command = {
   help: string;
   subcommands: { name: string; help: string }[]; // empty for a command that has none
 };
-
-// The commands, in the page's order. Their help comes from kman itself; #318 takes the names and summaries from there too.
-export const summaries: [name: string, summary: string][] = [
-  ["serve", "run the proxy and the dashboard"],
-  ["service", "install, uninstall, start, stop or inspect kman as an OS background service"],
-  ["healthcheck", "ask a running kman whether it can serve requests; exits 0 when ready, for a container HEALTHCHECK or a monitor"],
-  ["reset-password", "mint a one-time browser link to reset the operator password"],
-  ["demo", "try kman on a throwaway install with a mock upstream and fake data, which a week of traffic has already filled with leaks to answer"],
-  ["keygen", "print a new master key and store nothing"],
-  ["version", "print the version, the commit and the build date; --check asks GitHub for a newer release"],
-];
 
 // The commands as the kman executable at bin prints them.
 export function commandsOf(bin: string): Command[] {

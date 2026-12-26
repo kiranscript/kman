@@ -4,7 +4,7 @@ import { Worker } from "node:worker_threads";
 import type { Prices } from "../pricing/table.ts";
 import type { Meter } from "../meter/meter.ts";
 import type { SpendRow } from "../store/spend.ts";
-import type { Start, ToControl, ToGateway } from "./messages.ts";
+import type { ServedDashboard, Start, ToControl, ToGateway } from "./messages.ts";
 import type { Batch } from "./outbox.ts";
 
 export const startControlThread = (start: Start): Worker => new Worker(getAsset("control-thread.js", "utf8"), { eval: true, name: "control", workerData: start });
@@ -17,7 +17,7 @@ export type Spending = { meter: Meter; prices: Prices; now: () => number };
 
 export class Control {
   readonly loaded: Promise<void>; // the first change is applied
-  readonly listening: Promise<void>;
+  readonly listening: Promise<ServedDashboard | undefined>;
   readonly listenerFailed: Promise<Error>;
   // Rejects when the thread could not start, or ended without being told to. Everything that waits for the thread must
   // race this: kman does not run with one thread.
@@ -33,7 +33,7 @@ export class Control {
 
   // apply and set put a change into effect for the next request.
   constructor(worker: Worker, apply: (change: Change) => void, set: (settings: Settings) => void, { meter, prices, now }: Spending) {
-    const [loaded, listening, listenerFailed, died] = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<Error>(), Promise.withResolvers<never>()];
+    const [loaded, listening, listenerFailed, died] = [Promise.withResolvers<void>(), Promise.withResolvers<ServedDashboard | undefined>(), Promise.withResolvers<Error>(), Promise.withResolvers<never>()];
     this.#worker = worker;
     [this.loaded, this.listening, this.listenerFailed, this.died] = [loaded.promise, listening.promise, listenerFailed.promise, died.promise];
     // Once, and not by a race for each: a promise that lasts as long as kman holds on to every race it is in.
@@ -71,7 +71,7 @@ export class Control {
           return this.#send({ type: "spend", id: message.id, spend: message.keyIds.map((id) => meter.spend(id, at)) });
         }
         case "listening":
-          return listening.resolve();
+          return listening.resolve(message.dashboard);
         case "failed":
           return died.reject(new Error(message.error));
         case "listener failed":

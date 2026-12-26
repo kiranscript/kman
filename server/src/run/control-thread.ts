@@ -11,6 +11,7 @@ import type { Retention } from "../admin/retention.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
+import { addressFile } from "../cmd/paths.ts";
 import { fileOutput } from "../cmd/sys.ts";
 import { originURL, parseOrigin, type Origin } from "../dashboard/origin.ts";
 import { builtin } from "../pricing/builtin.ts";
@@ -24,7 +25,7 @@ import { Vault } from "../vault/vault.ts";
 import { adminHandler, announce, dashboardHandler, makeAdmin, type KeysSpent } from "./admin-side.ts";
 import { EventPipeline } from "./events.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
-import type { Start, ToControl, ToGateway } from "./messages.ts";
+import type { ServedDashboard, Start, ToControl, ToGateway } from "./messages.ts";
 import { metricsToAll } from "./metrics.ts";
 import { notYet } from "./not-yet.ts";
 
@@ -102,10 +103,10 @@ async function start(): Promise<void> {
   admin.settling.start();
   closers.unshift(() => admin.settling.stop());
   await told.promise;
-  await listen(admin);
+  const served = await listen(admin);
   closers.unshift(() => retention.stop());
   retention.start(log);
-  send({ type: "listening" });
+  send({ type: "listening", dashboard: served });
 }
 
 // Gives the meter the zone that its days are in, which holds until kman stops, and what this month has cost so far.
@@ -179,7 +180,7 @@ const metrics = () =>
     // TODO(#317): kman_update_available
   ]);
 
-async function listen(admin: Admin): Promise<void> {
+async function listen(admin: Admin): Promise<ServedDashboard | undefined> {
   stoppers.push(() => admin.stopEventStreams());
   const common = { bodyTimeoutMs, log, failed: (err: Error) => send({ type: "listener failed", error: err.message }) };
   const adminOptions: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: adminHandler(admin, log, metrics) };
@@ -196,15 +197,15 @@ async function listen(admin: Admin): Promise<void> {
     }
   }
   tellAddress(dashboard.shared || !origin ? "admin" : "dashboard", origin);
-  if (origin) await announce(admin, log, origin);
+  return origin && announce(admin, log, origin);
 }
 
-// Leaves the address in the data directory, where kman open finds this kman. Without it, that asks where kman.yaml says.
+// Leaves the address in the data directory, where plain kman finds this kman. Without it, that asks where kman.yaml says.
 function tellAddress(name: string, origin: Origin | undefined): void {
   const bound = listeners.find((listener) => listener.name === name)!.bound;
   if (bound === "") return;
   const [host, port] = splitHostPort(bound);
-  const file = path.join(config.data_dir, ".kman-serve-addr");
+  const file = path.join(config.data_dir, addressFile);
   try {
     fs.writeFileSync(file, `${!origin}\t${joinHostPort(host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host, port)}\t${origin ? originURL(origin) : ""}\n`, { mode: 0o600 });
     closers.unshift(() => fs.rmSync(file, { force: true }));

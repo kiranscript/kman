@@ -7,6 +7,7 @@ import { isUnspecified, parseAddress, plain } from "../token/address.ts";
 import { errorText } from "../token/text.ts";
 import { configFile, hasTLS, loadConfig } from "./config.ts";
 import { parseCommand } from "./flags.ts";
+import { sentenceOf } from "./help.ts";
 import { joinHostPort, splitHostPort } from "./hostport.ts";
 import { resolveConfigDir } from "./paths.ts";
 import type { Env, Sys } from "./sys.ts";
@@ -14,7 +15,7 @@ import type { Answer } from "./update.ts";
 
 const command = {
   usage: "healthcheck [--config-dir dir] [--url url] [--live]",
-  summary: "Ask a running kman whether it can serve requests; exits 0 when ready, for a container HEALTHCHECK or a monitor.",
+  summary: sentenceOf("healthcheck"),
   flags: [
     { name: "config-dir", takes: "string", usage: "the config directory whose kman.yaml names the proxy listener (default ~/.config/kman, or %APPDATA%\\kman on Windows)" },
     { name: "live", usage: `ask only whether the process answers (${livePath}), not whether it can serve (${readyPath})` },

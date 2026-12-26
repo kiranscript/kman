@@ -4,8 +4,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { summaries } from "../../../server/src/cmd/help.ts";
 import { adminAPIReference, type OpenAPI } from "./admin-api.ts";
-import { cliReference, commandsOf, summaries } from "./cli.ts";
+import { cliReference, commandsOf } from "./cli.ts";
 import { isCurrent, page } from "./main.ts";
 
 const docs = path.join(import.meta.dirname, "../../../docs");
@@ -64,9 +65,9 @@ usage: kman service start
   );
 });
 
-// KMAN_BIN is a kman built with go build. CI sets it.
+// KMAN_BIN is a kman of either build. CI sets it, and asks the Node build for the page in the server job.
 const kman = process.env.KMAN_BIN;
-const skip = !kman && !process.env.CI && "set KMAN_BIN to a kman built with go build";
+const skip = !kman && !process.env.CI && "set KMAN_BIN to a kman executable";
 
 test("the CLI page is current, and has every command kman lists", { skip }, () => {
   assert.ok(kman, "CI must set KMAN_BIN");

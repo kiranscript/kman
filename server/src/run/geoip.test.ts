@@ -5,7 +5,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { databaseOf } from "../../testing/golden.ts";
 import { adoptOpenAI, install, serve, type Install } from "../../testing/install.ts";
-import { exe, run, cleanEnv } from "../../testing/kman.ts";
+import { exe, run, cleanEnv, inOurWords } from "../../testing/kman.ts";
 import { adminToken, request } from "../../testing/dashboard.ts";
 
 const go = process.env["KMAN_GO_BIN"];
@@ -63,8 +63,7 @@ for (const [what, setup, says] of refused) {
     assert.match(stderr, says);
     assert.doesNotMatch(stderr, /listening/);
     if (go) {
-      // Windows' own words for a missing file are Go's, and kman's are the same everywhere.
-      const last = (text: string) => text.trimEnd().split("\n").at(-1)!.replace("The system cannot find the file specified.", "no such file or directory");
+      const last = (text: string) => inOurWords(text).trimEnd().split("\n").at(-1);
       assert.equal(last(stderr), last((await start(home, go)).stderr), "as Go says it");
     }
   });

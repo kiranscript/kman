@@ -4,8 +4,8 @@
 import { quote } from "../token/text.ts";
 import type { Output } from "./sys.ts";
 
-// A switch, unless it takes text.
-export type Flag = { name: string; usage: string; takes?: "string" };
+// A switch, unless it takes text. Its value is empty, or otherwise, until it is given.
+export type Flag = { name: string; usage: string; takes?: "string"; otherwise?: string };
 
 type Values<Flags extends readonly Flag[]> = { [F in Flags[number] as F["name"]]: F extends { takes: "string" } ? string : boolean };
 
@@ -20,7 +20,7 @@ const truths = new Map([
 ]);
 
 export function parseFlags<const Flags extends readonly Flag[]>(known: Flags, args: string[]): Parsed<Flags> {
-  const flags: Record<string, string | boolean> = Object.fromEntries(known.map((f) => [f.name, f.takes ? "" : false]));
+  const flags: Record<string, string | boolean> = Object.fromEntries(known.map((f) => [f.name, f.takes ? (f.otherwise ?? "") : false]));
   const bad = (message: string) => ({ ok: false, code: 1, message: `${message}\n` }) as const;
   let i = 0;
   for (; i < args.length; i++) {
@@ -51,19 +51,25 @@ export function parseFlags<const Flags extends readonly Flag[]>(known: Flags, ar
 
 // The list of flags a command's usage ends with.
 export function describeFlags(flags: readonly Flag[]): string {
-  return flags.map((f) => `  -${f.name}${f.takes ? ` ${f.takes}` : ""}\n    \t${f.usage}\n`).join("");
+  return flags.map((f) => `  -${f.name}${f.takes ? ` ${f.takes}` : ""}\n    \t${f.usage}${f.otherwise ? ` (default ${quote(f.otherwise)})` : ""}\n`).join("");
 }
 
-export type Command<Flags extends readonly Flag[]> = { usage: string; summary: string; flags: Flags }; // the flags in order of name
+export type Command<Flags extends readonly Flag[]> = {
+  usage: string;
+  summary: string; // empty for a command whose help has no such line
+  flags: Flags; // in order of name
+  helpOnArguments?: boolean; // an argument it doesn't take is answered with the whole help, not only the usage
+};
 
 // Reads the flags of a command that takes no arguments, and prints what a wrong or a --help needs.
 export function parseCommand<const Flags extends readonly Flag[]>(
-  { usage, summary, flags: known }: Command<Flags>,
+  { usage, summary, flags: known, helpOnArguments = false }: Command<Flags>,
   args: string[],
   stderr: Output,
 ): Extract<Parsed<Flags>, { ok: true }> | { ok: false; code: 0 | 1 } {
   const parsed = parseFlags(known, args);
   if (parsed.ok && parsed.rest.length === 0) return parsed;
-  stderr.write(parsed.ok ? `usage: kman ${usage}\n` : `${parsed.message}usage: kman ${usage}\n${summary}\n${describeFlags(known)}`);
+  const help = `usage: kman ${usage}\n${summary && `${summary}\n`}${describeFlags(known)}`;
+  stderr.write(parsed.ok ? (helpOnArguments ? help : `usage: kman ${usage}\n`) : parsed.message + help);
   return { ok: false, code: parsed.ok ? 1 : parsed.code };
 }

@@ -1,8 +1,8 @@
 // A key file that a passphrase seals: the master key under AES-256-GCM, with a key made from the passphrase by Argon2id.
-import { argon2Sync } from "node:crypto";
+import { argon2Sync, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { quote } from "../token/text.ts";
-import { open } from "./aead.ts";
+import { open, seal } from "./aead.ts";
 import { keySize, type KeySource } from "./keysource.ts";
 
 type SealedKey = {
@@ -12,13 +12,36 @@ type SealedKey = {
   time: number;
   memory_kib: number;
   threads: number;
-  salt: Buffer;
-  nonce: Buffer;
-  ciphertext: Buffer;
+  salt: Uint8Array;
+  nonce: Uint8Array;
+  ciphertext: Uint8Array;
 };
+
+const format = "kman-sealed-master-key";
 
 // The most a key file may ask for, so that a damaged one can't take all the memory there is.
 const maxMemoryKiB = 4 * 1024 * 1024;
+
+// Seals a master key under a passphrase, and returns the content of its key file.
+export function sealMasterKey(mk: Uint8Array, passphrase: Uint8Array): Uint8Array {
+  const made = { format, version: 1, kdf: "argon2id", time: 3, memory_kib: 64 * 1024, threads: 4, salt: randomBytes(16) };
+  const key = sealingKey(made, passphrase);
+  try {
+    const { nonce, ciphertext } = seal(key, mk, bound(made));
+    const text = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+    return Buffer.from(`${JSON.stringify({ ...made, salt: text(made.salt), nonce: text(nonce), ciphertext: text(ciphertext) }, null, 2)}\n`);
+  } finally {
+    key.fill(0);
+  }
+}
+
+type Parameters = Omit<SealedKey, "nonce" | "ciphertext">;
+
+const sealingKey = ({ time, memory_kib: memory, threads, salt }: Parameters, passphrase: Uint8Array): Uint8Array =>
+  argon2Sync("argon2id", { message: passphrase, nonce: salt, parallelism: threads, tagLength: keySize, memory, passes: time });
+
+// The parameters are bound in, so that changing them in the file fails instead of making another key.
+const bound = ({ format, version, kdf, time, memory_kib, threads }: Parameters) => `${format} v${version} ${kdf} t=${time} m=${memory_kib} p=${threads}`;
 
 // prompt asks for the passphrase, on every start. It is wiped after use.
 export const passphraseSource = (file: string, prompt: () => Promise<Uint8Array>): KeySource => ({
@@ -32,12 +55,10 @@ export const passphraseSource = (file: string, prompt: () => Promise<Uint8Array>
       throw new Error(`read the passphrase: ${(err as Error).message}`, { cause: err });
     }
     if (passphrase.length === 0) throw new Error("the passphrase is empty");
-    const { format, version, kdf, time, memory_kib: memory, threads, salt, nonce, ciphertext } = sealed;
-    const key = argon2Sync("argon2id", { message: passphrase, nonce: salt, parallelism: threads, tagLength: keySize, memory, passes: time });
+    const key = sealingKey(sealed, passphrase);
     passphrase.fill(0);
     try {
-      // The parameters are bound in, so that changing them in the file fails instead of making another key.
-      const mk = open(key, nonce, ciphertext, `${format} v${version} ${kdf} t=${time} m=${memory} p=${threads}`);
+      const mk = open(key, sealed.nonce, sealed.ciphertext, bound(sealed));
       if (!mk) throw new Error(`${file}: vault: the passphrase does not unseal the master key`);
       return mk;
     } finally {
@@ -76,8 +97,8 @@ function read(file: string): SealedKey {
   } catch (err) {
     throw new Error(`${file}: it is not a passphrase-sealed key file`, { cause: err });
   }
-  const { format, version, kdf, time, memory_kib: memory, threads, salt } = sealed;
-  if (format !== "kman-sealed-master-key") throw new Error(`${file}: it is not a passphrase-sealed key file (format ${quote(format)})`);
+  const { version, kdf, time, memory_kib: memory, threads, salt } = sealed;
+  if (sealed.format !== format) throw new Error(`${file}: it is not a passphrase-sealed key file (format ${quote(sealed.format)})`);
   if (version !== 1 || kdf !== "argon2id") throw new Error(`${file}: it is version ${version} with KDF ${quote(kdf)}; this kman reads version 1 with argon2id`);
   if (time < 1 || time > 100 || threads < 1 || memory < 8 * threads || memory > maxMemoryKiB || salt.length < 16) {
     throw new Error(`${file}: its Argon2id parameters are out of range`);
