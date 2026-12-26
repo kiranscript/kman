@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import path from "node:path";
+import { test } from "node:test";
+import { fixture, fixtureKey, tempDir, write } from "../../testing/files.ts";
+import { currentDataKey } from "../store/datakeys.ts";
+import { databaseFile, Store } from "../store/store.ts";
+import { fileSource } from "../vault/keysource.ts";
+import { Vault } from "../vault/vault.ts";
+import { load } from "./load.ts";
+
+const now = Date.UTC(2026, 11, 1);
+const day = 24 * 60 * 60 * 1000;
+
+// Loads the v0.4.0 fixture after sql has changed it.
+async function loaded(t: Parameters<typeof tempDir>[0], sql = ""): Promise<ReturnType<typeof load>> {
+  const dir = tempDir(t);
+  write(dir, databaseFile, fixture("v0.4.0.db"));
+  const db = new DatabaseSync(path.join(dir, databaseFile));
+  db.exec(sql);
+  db.close();
+  const store = Store.open(dir, now);
+  try {
+    return load(store, await Vault.unlock(fileSource(fixtureKey), store.do(currentDataKey)));
+  } finally {
+    store.close();
+  }
+}
+
+test("everything the gateway needs is loaded: the registry, and each credential in the clear", async (t) => {
+  const { change, secrets } = await loaded(t);
+  assert.equal(change.reset, true);
+  assert.ok(change.generation > 0);
+  assert.deepEqual([change.upstreams.length, change.credentials.length, change.keys.length], [3, 3, 6]); // a fourth of each is deleted
+  assert.deepEqual(new Set(secrets.map(([id]) => id)), new Set(change.credentials.map((c) => c.id)));
+  for (const [id, secret] of secrets) {
+    assert.match(Buffer.from(secret).toString(), /fixture/, id);
+    assert.equal(secret.byteLength, secret.buffer.byteLength, "a secret shares its memory, so it can't be moved to the other thread");
+  }
+  const openai = change.upstreams.find((u) => u.profile === "openai")!;
+  assert.deepEqual([openai.port, openai.tls, typeof openai.injectUsage, Array.isArray(openai.paths), typeof openai.auth.style], [443, true, "boolean", true, "string"]);
+  for (const key of change.keys) for (const { hash } of key.secrets) assert.equal(hash.length, 32);
+});
+
+test("a rotated secret still authenticates in its grace, and is known as retired from then on", async (t) => {
+  const { change } = await loaded(
+    t,
+    `DELETE FROM key_secrets WHERE key_id = (SELECT min(key_id) FROM virtual_keys);
+     INSERT INTO key_secrets (key_id, secret_hash, state, created_at, valid_until, forget_at) SELECT min(key_id), zeroblob(32), 'retired', 100, 200, 5000 FROM virtual_keys;
+     INSERT INTO key_secrets (key_id, secret_hash, state, created_at, valid_until, forget_at) SELECT min(key_id), randomblob(32), 'previous', 200, 900, NULL FROM virtual_keys;
+     INSERT INTO key_secrets (key_id, secret_hash, state, created_at, valid_until, forget_at) SELECT min(key_id), randomblob(32), 'current', 300, NULL, NULL FROM virtual_keys;`,
+  );
+  const key = change.keys.toSorted((a, b) => (a.id < b.id ? -1 : 1))[0];
+  assert.deepEqual(
+    key.secrets.map((s) => s.validUntil),
+    [0, 900],
+  );
+  assert.deepEqual(
+    key.retired.map(({ replacedAt, from, until }) => ({ replacedAt, from, until })),
+    [
+      { replacedAt: 300, from: 900, until: 900 + 30 * day },
+      { replacedAt: 200, from: 200, until: 5000 },
+    ],
+  );
+});
+
+test("a credential that does not decrypt stops the load, and says which", async (t) => {
+  await assert.rejects(
+    loaded(t, "UPDATE credentials SET ciphertext = randomblob(length(ciphertext)) WHERE id = (SELECT min(id) FROM credentials)"),
+    /^Error: load secret (cr_\w+): credential \1: vault: ciphertext does not decrypt$/,
+  );
+});

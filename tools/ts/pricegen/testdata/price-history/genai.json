@@ -1,0 +1,17 @@
+[
+ {"id": "deepseek", "models": [{"id": "deepseek-v4-pro", "prices": [
+  {"prices": {"input_mtok": 0.66, "output_mtok": 1.98}},
+  {"constraint": {"start_time": "01:00:00Z", "end_time": "04:00:00Z"}, "prices": {"input_mtok": 1.4, "output_mtok": 3.96}}]}]},
+ {"id": "openai", "models": [{"id": "gpt-h", "prices": [
+  {"prices": {"input_mtok": 9, "output_mtok": 9}},
+  {"constraint": {"start_date": "2026-01-01"}, "prices": {"input_mtok": 1, "output_mtok": 2}},
+  {"constraint": {"start_date": "2026-11-06", "start_time": "01:00:00Z"}, "prices": {"input_mtok": 3}},
+  {"constraint": {"start_date": "2026-11-07"}, "prices": {"input_mtok": 50, "output_mtok": 50}}],
+  "price_variants": [
+   {"when": {"service_tier": "default"}, "prices": {"input_mtok": 60}},
+   {"when": {"service_tier": "flex"}, "prices": {"input_mtok": 0.5}, "constraint": {"start_date": "2026-02-01"}},
+   {"when": {"service_tier": "flex"}, "prices": {"input_mtok": 0.4}},
+   {"when": {"service_tier": "fast"}, "prices": {"input_mtok": 70}, "constraint": {"start_date": "2099-01-01"}},
+   {"when": {"processing": "batch"}, "prices": {"input_mtok": 0.25}},
+   {"when": {"processing": "eu"}, "prices": {"input_mtok": 80}}]}]}
+]

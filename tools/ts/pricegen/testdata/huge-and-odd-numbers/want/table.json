@@ -1,0 +1,18 @@
+{
+"schema": 1,
+"generated_at": "2026-11-06T00:00:00Z",
+"sources": [{"name":"litellm","url":"https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json","sha256":"f3c84290de9a6901175e112594b28c6caca3da78451fac9fbc1da535cd035072"},{"name":"genai-prices","url":"https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/new_data/v2/data.json","sha256":"0148587ab7a35158894a91e71296371c37b8caad66337a976870b95c9172bfe6"},{"name":"models.dev","url":"https://models.dev/api.json","sha256":"ccfde9ca9869939a35e13b5d58f69c183bf11304337f5de5109ce9525ca7c4ef"}],
+"global": {
+"a\u003cb\u003e\u0026\u2028é😀 \"quoted\"|piped": {"mode":"chat","context":5,"max_output":5,"input":1000000,"output":1000000},
+"dear": {"mode":"chat","max_output":5,"input":9007199254740993024,"output":1234567890123456768},
+"free": {"mode":"chat","max_output":5,"cached":0},
+"half-a-microdollar": {"mode":"chat","max_output":5,"input":1,"output":3,"cached":1},
+"no-such-price": {"mode":"chat","max_output":5,"input":1000000,"output":1000000},
+"past-2-53": {"mode":"chat","context":9007199254740994,"max_output":9223372036854775807,"input":1000001,"output":1000000,"long":[{"above":0,"input":1500000,"output":1000000},{"above":9007199254740993,"input":9007199254740994,"output":1000000}]},
+"past-64-bits": {"mode":"chat","max_output":5,"input":1000000,"output":1000000},
+"￿": {"mode":"chat","max_output":5,"input":1000000,"output":1000000},
+"😀": {"mode":"chat","max_output":5,"input":1000000,"output":1000000}
+},
+"presets": {
+}
+}

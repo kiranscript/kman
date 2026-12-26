@@ -1,0 +1,11 @@
+{
+ "past-2-53": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_input_tokens": 9007199254740993, "max_output_tokens": 9223372036854775807},
+ "past-64-bits": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_input_tokens": 9223372036854775808, "max_output_tokens": 5},
+ "dear": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 9007199.254740993, "output_cost_per_token": 1234567.8901234567, "max_output_tokens": 5},
+ "half-a-microdollar": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 5e-13, "output_cost_per_token": 2.5e-12, "cache_read_input_token_cost": 4.9999999999999994e-13, "max_output_tokens": 5},
+ "free": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 0, "output_cost_per_token": 0.0, "cache_read_input_token_cost": 0, "max_output_tokens": 5},
+ "no-such-price": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "cache_read_input_token_cost": 1e999, "max_output_tokens": 5},
+ "a<b>&\u2028é😀 \"quoted\"|piped": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_input_tokens": 5, "max_output_tokens": 5},
+ "\uffff": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_output_tokens": 5},
+ "\ud83d\ude00": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_output_tokens": 5}
+}

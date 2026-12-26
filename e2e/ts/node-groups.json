@@ -1,0 +1,44 @@
+{
+  "admin": "all",
+  "ci": "all",
+  "docs": "all",
+  "events": "all",
+  "gateway": "all",
+  "geoip": [
+    "a key locked to networks fails from anywhere else",
+    "a key locked to countries is held to them by the databases of kman.yaml",
+    "kman will not start with a country-locked key once kman.yaml names no database",
+    "kman will not start with a GeoIP database that is not there",
+    "kman will not start with a GeoIP database it can't read",
+    "with no database, a country lock is refused where it is set, with what to do"
+  ],
+  "harness": [
+    "the admin client signs in with a token, and is refused without a good one",
+    "the admin client works over a Unix socket"
+  ],
+  "health": "all",
+  "init": "all",
+  "install": "all",
+  "key": "all",
+  "keygen": "all",
+  "launcher": "all",
+  "lifecycle": "all",
+  "metrics": "all",
+  "policy": "all",
+  "policypreview": "all",
+  "price": "all",
+  "quickstart": [
+    "the quickstart's lines install kman and open its dashboard"
+  ],
+  "refuse": "all",
+  "rekey": [
+    "kman will not start while another process holds the database"
+  ],
+  "rotation": "all",
+  "sdk": "all",
+  "serve": "all",
+  "spend": "all",
+  "uiapi": "all",
+  "upstream": "all",
+  "version": "all"
+}
