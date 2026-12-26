@@ -3,7 +3,7 @@
 import type { Logger } from "../token/log.ts";
 import { decodedPath, targetOf } from "../gateway/target.ts";
 import { errorText } from "../token/text.ts";
-import { answer } from "./answer.ts";
+import { answer } from "../token/http.ts";
 import type { Handler } from "./listeners.ts";
 
 export const livePath = "/kman/healthz";

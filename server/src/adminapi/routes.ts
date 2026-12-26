@@ -1,0 +1,17 @@
+// The whole admin API. Each area has a file of its own, and a line here, by name.
+import { auditRoutes } from "./audit.ts";
+import { credentialRoutes } from "./credentials.ts";
+import { keyRoutes } from "./keys.ts";
+import type { Route } from "./route.ts";
+import { settingsRoutes } from "./settings.ts";
+import { tokenRoutes } from "./tokens.ts";
+import { upstreamRoutes } from "./upstreams.ts";
+
+export const routes: readonly Route[] = [
+  ...auditRoutes,
+  ...credentialRoutes,
+  ...keyRoutes,
+  ...settingsRoutes,
+  ...tokenRoutes,
+  ...upstreamRoutes,
+];

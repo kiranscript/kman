@@ -1,4 +1,4 @@
-import { answer } from "./answer.ts";
+import { answer } from "../token/http.ts";
 import type { Handler } from "./listeners.ts";
 
 // Answers every request that nothing serves yet.

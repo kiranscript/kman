@@ -5,7 +5,7 @@ import path from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
 import { load } from "../admin/load.ts";
 import { proxyNetworks } from "../admin/proxies.ts";
-import type { Effects } from "../admin/service.ts";
+import type { Admin, Effects } from "../admin/service.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
 import { isLoopbackHost, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
@@ -15,7 +15,7 @@ import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
 import { errorText } from "../token/text.ts";
 import { Vault } from "../vault/vault.ts";
-import { makeAdmin } from "./admin-side.ts";
+import { adminHandler, makeAdmin } from "./admin-side.ts";
 import { Listener, openOnLoopbackPair, type ListenerOptions } from "./listeners.ts";
 import type { Start, ToControl, ToGateway } from "./messages.ts";
 import { notYet } from "./not-yet.ts";
@@ -71,7 +71,7 @@ async function start(): Promise<void> {
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
   await publish({ ...load(store, vault), settings });
   await told.promise;
-  await listen();
+  await listen(admin);
   send({ type: "listening" });
 }
 
@@ -91,9 +91,9 @@ function applied(tell: (id: number) => void): Promise<void> {
   return done;
 }
 
-async function listen(): Promise<void> {
+async function listen(control: Admin): Promise<void> {
   const common = { bodyTimeoutMs, log, failed: (err: Error) => send({ type: "listener failed", error: err.message }) };
-  const admin: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: notYet("the admin listener") };
+  const admin: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: adminHandler(control, log) };
   if (dashboard.shared) listeners.push(...(await openOnLoopbackPair(admin)));
   else {
     listeners.push(await Listener.open(admin));
