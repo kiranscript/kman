@@ -40,6 +40,7 @@
   ],
   "serve": "all",
   "uiapi": [
+    "an open dashboard stream does not hold kman from stopping",
     "with the admin API on a Unix socket, the dashboard has a listener of its own",
     "the admin API is served when the dashboard is turned off",
     "the admin API is served when the dashboard has a plain HTTP address that is not loopback",
