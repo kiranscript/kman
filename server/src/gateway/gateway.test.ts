@@ -67,9 +67,9 @@ test("an upstream that breaks off cuts the app's connection, and no other", asyn
   const others = Promise.withResolvers<void>();
   const { proxy, secret, key } = await behind(t, async (req, res) => {
     const length = req.url === "/sized" ? { "Content-Length": 100 } : {};
-    res.writeHead(200, length).write("partial");
+    res.writeHead(200, length);
+    res.write("partial", () => req.url !== "/fine" && res.destroy());
     if (req.url === "/fine") return void (await others.promise, res.end(" and the rest"));
-    setImmediate(() => res.destroy());
   });
   const fine = await proxy.begin({ path: "/fine", headers: bearer(secret) });
   for (const path of ["/chunked", "/sized"]) await assert.rejects(proxy.send({ path, headers: bearer(secret) }), { code: "ECONNRESET" });
@@ -129,10 +129,11 @@ test("requests sent on one connection without waiting are answered in order", as
   const first = Promise.withResolvers<void>();
   const { proxy, secret } = await behind(t, async (req, res) => {
     if (req.url === "/1") await first.promise;
-    if (req.url === "/2") setImmediate(first.resolve);
-    res.write(`<${req.url}>`);
-    if (req.url === "/3") return void setImmediate(() => res.destroy());
-    res.end("done");
+    res.write(`<${req.url}>`, () => {
+      if (req.url === "/2") first.resolve(); // so that it was answered before the first
+      if (req.url === "/3") res.destroy();
+    });
+    if (req.url !== "/3") res.end("done");
   });
   const get = (path: string) => `GET ${path} HTTP/1.1\r\nHost: kman\r\nAuthorization: Bearer ${secret}\r\n\r\n`;
   const socket = await proxy.dial(t, get("/1") + get("/2") + get("/3"));

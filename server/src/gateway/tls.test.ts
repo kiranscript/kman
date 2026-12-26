@@ -80,8 +80,8 @@ test("HTTP/2 from an app passes through, with its headers put right", { skip }, 
 test("in HTTP/2 a refusal, a break and a fault end their stream, and no other", { skip }, async (t) => {
   const hold = Promise.withResolvers<void>();
   const { proxy, open, read } = await overHTTP2(t, async (req, res) => {
-    res.write("begun");
-    if (req.url === "/breaks") return void setImmediate(() => res.destroy());
+    res.write("begun", () => req.url === "/breaks" && res.destroy());
+    if (req.url === "/breaks") return;
     await hold.promise;
     res.end(" and done");
   });
