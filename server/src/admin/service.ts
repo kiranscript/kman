@@ -52,6 +52,7 @@ export type Options = {
   alerts?: Alerter;
   prices?: () => PriceTable; // the built-in one, which never changes
   spend?: ReadSpend; // without it a key shows no spend
+  geoip?: () => { country: boolean; asn: boolean }; // which GeoIP databases are loaded
 };
 
 // Alerts about what the audit log records.

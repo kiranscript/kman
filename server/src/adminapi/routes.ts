@@ -7,6 +7,7 @@ import type { Route } from "./route.ts";
 import { settingsRoutes } from "./settings.ts";
 import { tokenRoutes } from "./tokens.ts";
 import { upstreamRoutes } from "./upstreams.ts";
+import { usageRoutes } from "./usage.ts";
 
 export const routes: readonly Route[] = [
   ...auditRoutes,
@@ -16,4 +17,5 @@ export const routes: readonly Route[] = [
   ...settingsRoutes,
   ...tokenRoutes,
   ...upstreamRoutes,
+  ...usageRoutes,
 ];

@@ -1,5 +1,6 @@
 import * as admin from "../admin/keys.ts";
 import * as lifecycle from "../admin/lifecycle.ts";
+import * as places from "../admin/places.ts";
 import * as rotation from "../admin/rotation.ts";
 import { object, string } from "../admin/schema.ts";
 import { route } from "./route.ts";
@@ -73,6 +74,36 @@ export const keyRoutes = [
     body: lifecycle.ContainKeyRequest,
     response: admin.Key,
     run: (service, caller, { params, body }) => lifecycle.revokeKey(service, caller, params, body),
+  }),
+  route({
+    method: "GET",
+    path: "/keys/{id}/places",
+    id: "listKeyPlaces",
+    summary:
+      "List where a virtual key has been used from: each country, AS and network, and each client (the User-Agent reduced to a product and major version) that used it, with when it was first and last seen and how many requests were forwarded and refused",
+    params: keyParams,
+    query: places.PlaceQuery,
+    response: places.KeyPlaces,
+    run: (service, caller, { params, query }) => places.listKeyPlaces(service, caller, params, query),
+  }),
+  route({
+    method: "GET",
+    path: "/keys/{id}/clients",
+    id: "getKeyClients",
+    summary: "List the client addresses a virtual key was used from, grouped, from the events kept; refused unless the expose_client_addresses setting is on",
+    params: keyParams,
+    response: places.KeyClients,
+    run: (service, caller, { params }) => places.listKeyClients(service, caller, params),
+  }),
+  route({
+    method: "GET",
+    path: "/keys/{id}/callers",
+    id: "listKeyCallers",
+    summary:
+      "List who called a virtual key in the last 7 days, from the events kept: each client, country and AS, with how many requests were forwarded and refused and which known sources name it. A client address is left out unless the expose_client_addresses setting is on",
+    params: keyParams,
+    response: places.KeyCallers,
+    run: (service, caller, { params }) => places.listKeyCallers(service, caller, params),
   }),
   route({
     method: "GET",
