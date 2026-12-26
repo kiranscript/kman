@@ -19,12 +19,14 @@ import type { Random } from "../token/token.ts";
 import type { Vault } from "../vault/vault.ts";
 import { Backoff } from "./backoff.ts";
 import { AdminError } from "./errors.ts";
-import type { KeySpend } from "./keys.ts";
+import type { ReadSpend } from "./keys.ts";
 import type { Secrets } from "./load.ts";
 import type { Cost } from "./password.ts";
-import type { Infer } from "./schema.ts";
+import type { PublishedOverride } from "./priceoverrides.ts";
+import type { PriceTable } from "./prices.ts";
 import { SessionEnds } from "./session-ends.ts";
 import type { Settings } from "./settings.ts";
+import { Settling } from "./settling.ts";
 
 // Who a command is run for: an admin token's name, "operator" for the dashboard, or "system:<what>" for kman itself. The
 // address is empty when there is none, as over a Unix socket.
@@ -37,6 +39,8 @@ export type Options = {
   // Puts a committed change into effect, and returns once the next request sees it. Changes come in the order they
   // committed in.
   publish: (effects: Effects) => Promise<void>;
+  // Throws when the gateway thread could not put this change into effect, before it commits.
+  check?: (change: Change) => void;
   presets: readonly Preset[];
   settingDefaults: Settings; // until an operator changes one
   normalizePolicy: (policy: string) => { version: number; policy: string }; // throws what is wrong with it
@@ -46,10 +50,8 @@ export type Options = {
   demo?: boolean; // this is kman demo, whose dashboard signs in without a password
   passwordCost?: Cost; // of hashing the operator's password, which a test makes cheap
   alerts?: Alerter;
-  // The sections of the built-in price table that hold a model: "global", or a preset's name.
-  priceSections?: (model: string) => readonly string[];
-  // What a key with this policy has spent and may spend.
-  spend?: (keyId: string, policy: string) => Infer<typeof KeySpend>;
+  prices?: () => PriceTable; // the built-in one, which never changes
+  spend?: ReadSpend; // without it a key shows no spend
 };
 
 // Alerts about what the audit log records.
@@ -63,6 +65,7 @@ export type Effects = {
   change: Change;
   secrets: Secrets; // of the credentials in the change that are new or have a new one
   settings?: Settings; // all of them, when one has changed
+  overrides?: PublishedOverride[]; // the same for the price overrides
 };
 
 // An audit entry. before and after are JSON, and never hold a secret.
@@ -80,6 +83,7 @@ export class Admin {
   readonly options: Options;
   readonly backoff = new Backoff(); // after wrong passwords of the operator's
   readonly sessionEnds = new SessionEnds(); // of the dashboard's sessions
+  readonly settling = new Settling(this); // of rotated-out secrets, once it is started
 
   constructor(options: Options) {
     this.options = options;
@@ -89,7 +93,7 @@ export class Admin {
   // change unrecorded; a command that turns out to change nothing records nothing.
   async command<T>(caller: Caller, fn: (command: Command) => T & (T extends Promise<unknown> ? never : unknown)): Promise<T> {
     checkCaller(caller);
-    const { store, now, alerts, publish } = this.options;
+    const { store, now, alerts, publish, check } = this.options;
     const [at, audits] = [now(), [] as Audit[]];
     const effects: Effects = { change: { generation: 0, reset: false, upstreams: [], credentials: [], keys: [], deletedUpstreams: [], deletedCredentials: [], deletedKeys: [] }, secrets: [] };
     let result: T;
@@ -107,6 +111,7 @@ export class Admin {
           alerts?.alertAudit(tx, appended);
         }
         effects.change.generation = tx.generation();
+        check?.(effects.change);
         return out;
       });
     } catch (err) {

@@ -4,6 +4,9 @@ import type { Worker } from "node:worker_threads";
 import type { Config } from "../cmd/config.ts";
 import { Gateway } from "../gateway/gateway.ts";
 import { Limiter } from "../limiter/limiter.ts";
+import { Meter } from "../meter/meter.ts";
+import { builtin } from "../pricing/builtin.ts";
+import { Prices } from "../pricing/table.ts";
 import { Registry } from "../registry/registry.ts";
 import type { Network } from "../token/address.ts";
 import type { GeoIP } from "../policy/geoip.ts";
@@ -13,11 +16,13 @@ import { Control } from "./control.ts";
 import { Readiness, withHealth } from "./health.ts";
 import { Listener } from "./listeners.ts";
 import type { ServedDashboard } from "./messages.ts";
+import { Saver } from "./spend.ts";
 import { warmUp } from "./warm.ts";
 
 // How long requests in flight may take to end once kman is asked to stop.
 const shutdownGraceMs = 10_000;
 const probeTimeoutMs = 2000;
+const lastSaveMs = 10_000; // how long the last of the spend may take to reach the store
 
 // What a kman that serves tells whoever started it.
 export type Served = { proxyURL: string; dashboard?: ServedDashboard };
@@ -38,7 +43,9 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
   const registry = new Registry();
   const credentials = new Credentials();
   let trustedProxies: readonly Network[] = [];
-  const gateway = new Gateway({ lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), log, trustedProxies: () => trustedProxies, geoip: () => geoip });
+  const prices = new Prices(builtin());
+  const meter = new Meter({ prices, monotonic });
+  const gateway = new Gateway({ lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), meter, log, trustedProxies: () => trustedProxies, geoip: () => geoip });
   const control = new Control(
     worker,
     ({ change, secrets }) => {
@@ -47,6 +54,7 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
       for (const id of credentials.ids()) if (!registry.snapshot.credentials.has(id)) credentials.delete(id);
     },
     (settings) => (trustedProxies = settings.trustedProxies),
+    { meter, prices, now },
   );
   const listenerFailed = Promise.withResolvers<Error>();
   void control.listenerFailed.then(listenerFailed.resolve);
@@ -65,6 +73,7 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
     }
   };
   let proxy: Listener | undefined;
+  let saver: Saver | undefined;
   try {
     const warmed = warm();
     await during(control.loaded);
@@ -74,7 +83,7 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
       throw new Error(noCountries(locked));
     }
     await during(warmed);
-    const readiness = new Readiness({ masterKey: () => credentials.open, store: () => control.probe(probeTimeoutMs), spendRefused: () => false }, monotonic, log);
+    const readiness = new Readiness({ masterKey: () => credentials.open, store: () => control.probe(probeTimeoutMs), spendRefused: () => meter.failedClosed() }, monotonic, log);
     try {
       proxy = await Listener.open({
         name: "proxy",
@@ -89,6 +98,7 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
       await control.stop(0);
       throw err;
     }
+    saver = new Saver({ meter, save: (rows) => control.save(rows), log });
     control.listen(proxy.url);
     const dashboard = await during(control.listening);
     log.info("kman is running");
@@ -100,10 +110,13 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
     await told;
     const deadline = monotonic() + shutdownGraceMs;
     if (!(await Promise.race([proxy.close(shutdownGraceMs), control.died]))) log.error("shutdown", { listener: "proxy", err: "context deadline exceeded" });
+    gateway.close(); // charges what was cut off
+    await saver.finish(lastSaveMs);
     await control.stop(Math.max(0, deadline - monotonic()));
     if (failure) throw failure;
   } finally {
     warming.abort();
+    saver?.stop();
     await proxy?.close(0);
     gateway.close();
     credentials.close();

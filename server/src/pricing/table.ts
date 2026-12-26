@@ -76,7 +76,7 @@ type Entries = ReadonlyMap<string, Entry>;
 const day = 24 * 60 * 60 * 1000;
 
 // How old the table gets before the status summary and the dashboard ask for an upgrade.
-const staleAfter = 60 * day;
+export const staleAfter = 60 * day;
 
 const none: Entries = new Map();
 

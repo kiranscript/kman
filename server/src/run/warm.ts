@@ -2,8 +2,8 @@
 // much of that away the first time streams end: with 256 of them open, every one waits 100 ms or more. This moves that to
 // before anyone is waiting.
 //
-// It has a gateway, a registry and a key of its own, which are gone when it ends. So no real key works on its port, its key
-// works nowhere else, and what it does reaches no log, event or spend.
+// It has a gateway, a registry, a meter and a key of its own, which are gone when it ends. So no real key works on its
+// port, its key works nowhere else, and what it does reaches no log, event or spend.
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import http from "node:http";
@@ -11,6 +11,9 @@ import https from "node:https";
 import type net from "node:net";
 import { Gateway } from "../gateway/gateway.ts";
 import { Limiter } from "../limiter/limiter.ts";
+import { Meter } from "../meter/meter.ts";
+import { builtin } from "../pricing/builtin.ts";
+import { Prices } from "../pricing/table.ts";
 import { Registry } from "../registry/registry.ts";
 import { noLog } from "../token/log.ts";
 import { mint, newKeyId } from "../token/token.ts";
@@ -45,6 +48,7 @@ export async function warmUp({ now, ms, stop, listening }: WarmUpOptions): Promi
     credentials: credentials(),
     now,
     limiter: new Limiter({ now }),
+    meter: new Meter({ prices: new Prices(builtin()), monotonic: now }),
     log: noLog,
     trust: { ...cipher, pskCallback: () => ({ psk, identity: "kman" }), checkServerIdentity: () => undefined },
   });
@@ -128,8 +132,7 @@ function publish(registry: Registry, port: number): string {
       },
     ],
     credentials: [{ id: "warm", upstreamId: "warm", name: "warm", generation: 1 }],
-    // TODO(#311): a cap, so that the meter is warm too
-    keys: [{ id: minted.id, name: "warm", credentialId: "warm", status: "active", secrets: [{ hash: minted.hash, validUntil: 0 }], retired: [], expiresAt: 0, policy: '{"rpm_limit":1000000}', policyVersion: 1, generation: 1 }],
+    keys: [{ id: minted.id, name: "warm", credentialId: "warm", status: "active", secrets: [{ hash: minted.hash, validUntil: 0 }], retired: [], expiresAt: 0, policy: '{"rpm_limit":1000000,"daily_cap_micro":1000000000000}', policyVersion: 1, generation: 1 }],
     deletedUpstreams: [],
     deletedCredentials: [],
     deletedKeys: [],

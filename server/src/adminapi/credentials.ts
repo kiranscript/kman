@@ -1,4 +1,5 @@
 import * as admin from "../admin/credentials.ts";
+import * as compromise from "../admin/compromise.ts";
 import { object, string } from "../admin/schema.ts";
 import { route } from "./route.ts";
 
@@ -33,5 +34,15 @@ export const credentialRoutes = [
     params: credentialParams,
     response: admin.Credential,
     run: (service, caller, { params }) => admin.removeCredential(service, caller, params),
+  }),
+  route({
+    method: "POST",
+    path: "/credentials/{ref}/compromise",
+    id: "compromiseCredential",
+    summary: "Replace a leaked credential's secret and rotate every virtual key on it, with no grace, in one step; the new key secrets are returned only this once",
+    params: credentialParams,
+    body: compromise.CompromiseCredentialRequest,
+    response: compromise.CompromisedCredential,
+    run: (service, caller, { params, body }) => compromise.compromiseCredential(service, caller, params, body),
   }),
 ];

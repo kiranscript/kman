@@ -3,7 +3,8 @@
   "ci": "all",
   "docs": [
     "the README's quickstart is the quickstart",
-    "the SDK page is current"
+    "the SDK page is current",
+    "the policy page's examples are accepted"
   ],
   "gateway": "all",
   "geoip": [
@@ -33,16 +34,25 @@
     "kman serve sets itself up with KMAN_MASTER_KEY, and asks for the dashboard's setup",
     "an install from v0.3.1 gets a setup link and keeps its keys"
   ],
-  "lifecycle": [
-    "an expired key stops the next request",
-    "no key may be created or extended past the maximum lifetime"
-  ],
+  "lifecycle": "all",
   "policy": "all",
+  "price": [
+    "a price override survives a restart and is audited"
+  ],
   "refuse": "all",
   "rekey": [
     "kman will not start while another process holds the database"
   ],
+  "rotation": "all",
+  "sdk": [
+    "the documented snippet runs: openai-python",
+    "the documented snippet runs: openai-node",
+    "the documented snippet runs: anthropic-python",
+    "the documented snippet runs: anthropic-node",
+    "the documented snippet runs: curl"
+  ],
   "serve": "all",
+  "spend": "all",
   "uiapi": [
     "an open dashboard stream does not hold kman from stopping",
     "with the admin API on a Unix socket, the dashboard has a listener of its own",

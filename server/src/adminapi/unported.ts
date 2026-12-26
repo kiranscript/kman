@@ -2,21 +2,6 @@
 // here and adds its route: a test fails for an operation that is in both places, or in neither. When this is empty, the
 // file goes, and the whole document is compared.
 export const unported: readonly string[] = [
-  // #309: containing and rotating keys
-  "disableKey", // POST /keys/{id}/disable
-  "enableKey", // POST /keys/{id}/enable
-  "revokeKey", // POST /keys/{id}/revoke
-  "rotateKey", // POST /keys/{id}/rotate
-  "listKeyRotations", // GET /keys/{id}/rotations
-  "compromiseCredential", // POST /credentials/{ref}/compromise
-
-  // #311: prices
-  "listPrices", // GET /prices
-  "getPriceDataStatus", // GET /prices/status
-  "setPriceOverride", // PUT /price-overrides
-  "removePriceOverride", // DELETE /price-overrides
-  "importPriceOverrides", // POST /price-overrides/import
-
   // #312: what keys did
   "listEvents", // GET /events
   "streamEvents", // GET /events/stream

@@ -37,6 +37,21 @@ export async function adminToken(kman: Serving, address: string): Promise<string
   return (JSON.parse((await post("/v1/admin-tokens", { name: "tester" })).body) as { secret: string }).secret;
 }
 
+export type Api = (method: string, path: string, body?: unknown) => Promise<Reply>;
+
+// Calls the admin API of a kman that runs as the token "tester".
+export async function administered(kman: Serving): Promise<Api> {
+  const address = await kman.address("admin");
+  const headers = { Authorization: `Bearer ${await adminToken(kman, address)}` };
+  return (method, path, body) => request(address, `/admin/v1${path}`, { method, headers, body });
+}
+
+// What an answer holds, which must be a success.
+export const json = <T>({ status, body }: Reply): T => {
+  assert.ok(status < 300, `${status} ${body}`);
+  return JSON.parse(body) as T;
+};
+
 // A browser at the dashboard: it is on a page of the origin's, and keeps the cookie it is given.
 export class Browser {
   cookie = "";

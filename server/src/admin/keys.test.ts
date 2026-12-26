@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { bench, owner, start, type Bench } from "../../testing/admin.ts";
+import { addSpend } from "../store/spend.ts";
 import { parse } from "../token/token.ts";
 import { addCredential } from "./credentials.ts";
-import { createKey, CreateKeyRequest, getKey, Key, KeyUpdate, listKeys, updateKey } from "./keys.ts";
+import { createKey, CreateKeyRequest, getKey, Key, KeyUpdate, listKeys, updateKey, type ReadSpend } from "./keys.ts";
 import { load } from "./load.ts";
 import { encode, Secret, type Infer } from "./schema.ts";
 import type { Options } from "./service.ts";
@@ -21,7 +22,7 @@ async function withUpstream(t: TestContext, options?: Partial<Options>): Promise
 }
 const create = ({ admin }: Bench, change: Partial<Infer<typeof CreateKeyRequest>> = {}) => createKey(admin, owner, { ...CreateKeyRequest.codec.zero(), upstream: "openai", ...change });
 const update = ({ admin }: Bench, id: string, change: Partial<Infer<typeof KeyUpdate>>) => updateKey(admin, owner, { id }, { ...KeyUpdate.codec.zero(), ...change });
-const all = ({ admin }: Bench, name = "") => listKeys(admin, owner, { name }).keys;
+const all = async ({ admin }: Bench, name = "") => (await listKeys(admin, owner, { name })).keys;
 
 test("a new key works for the default TTL with an empty policy, and its secret is shown once", async (t) => {
   const b = await withUpstream(t);
@@ -38,7 +39,7 @@ test("a new key works for the default TTL with an empty policy, and its secret i
   assert.deepEqual([published.id, published.secrets.map(({ hash }) => Buffer.from(hash))], [key.id, [Buffer.from(token.hash)]]);
   assert.ok(!("note" in published));
   assert.deepEqual(load(b.store, b.vault).change.keys, [published]);
-  const read = JSON.stringify([all(b), getKey(b.admin, owner, { id: key.id }), b.audit()]);
+  const read = JSON.stringify([await all(b), await getKey(b.admin, owner, { id: key.id }), b.audit()]);
   assert.ok(!read.includes(created.secret));
   assert.deepEqual([b.audit().at(-1)!.action, b.audit().at(-1)!.targetId, b.audit().at(-1)!.afterJSON], ["key.create", key.id, encode(Key, key)]);
 });
@@ -86,7 +87,7 @@ test("a bad key is refused and changes nothing", async (t) => {
     [{ policy: `{"nope":1}` }, "invalid", /^the policy: unknown field "nope"$/],
   ];
   for (const [change, code, message] of cases) await assert.rejects(create(b, change), { code, message });
-  assert.deepEqual([all(b), b.published.length], [[], 1]);
+  assert.deepEqual([await all(b), b.published.length], [[], 1]);
 });
 
 test("a policy is stored as policy writes it", async (t) => {
@@ -102,22 +103,21 @@ test("keys are listed oldest first, or by name, and canaries only by name", asyn
   }
   b.store.do((tx) => tx.run("make a canary", "UPDATE virtual_keys SET kind = 'canary', credential_id = NULL, expires_at = NULL WHERE name = 'trap'"));
   const names = (keys: Infer<typeof Key>[]) => keys.map(({ name }) => name);
-  assert.deepEqual([names(all(b)), names(all(b, "a")), names(all(b, "nope"))], [["b", "a"], ["a"], []]);
-  const [canary] = all(b, "trap");
+  assert.deepEqual([names(await all(b)), names(await all(b, "a")), names(await all(b, "nope"))], [["b", "a"], ["a"], []]);
+  const [canary] = await all(b, "trap");
   assert.deepEqual([canary.kind, canary.expired, canary.upstream], ["canary", false, ""]);
   assert.match(encode(Key, canary), /"expires_at":"0001-01-01T00:00:00Z"/);
   await assert.rejects(update(b, canary.id, { note: "x" }), {
     code: "conflict",
     message: `key ${canary.id} is a canary: manage it in the dashboard Canary Keys page or via /admin/v1/canaries, and retire it via POST /admin/v1/keys/${canary.id}/revoke`,
   });
-  assert.throws(() => getKey(b.admin, owner, { id: "00000000" }), { code: "not_found", message: "key 00000000 does not exist" });
+  await assert.rejects(getKey(b.admin, owner, { id: "00000000" }), { code: "not_found", message: "key 00000000 does not exist" });
 });
 
-test("a key that is read shows its expiry, last use, spend and revision, and the audit log does not", async (t) => {
-  const period = { period: "2026-11-24", cost_micro: 3n, estimated_micro: 0n, reserved_micro: 0n, requests: 1, unmetered_requests: 0, cap_micro: 0n, projected_micro: 0n };
-  const b = await withUpstream(t, { spend: () => ({ today: period, month: { ...period, period: "2026-11" }, warn_percents: [] }) });
+test("a key that is read shows its expiry, last use and revision, and the audit log does not", async (t) => {
+  const b = await withUpstream(t);
   const { id } = (await create(b, { ttl_seconds: 60 })).key;
-  assert.equal(getKey(b.admin, owner, { id }).last_seen, undefined);
+  assert.equal((await getKey(b.admin, owner, { id })).last_seen, undefined);
   b.store.do((tx) => {
     const put = (kind: string, value: string, label: string | null, at: number) =>
       tx.run("put place", "INSERT INTO baseline_places (key_id, kind, value, label, first_seen, last_seen) VALUES (?, ?, ?, ?, ?, ?)", id, kind, value, label, at, at);
@@ -128,11 +128,47 @@ test("a key that is read shows its expiry, last use, spend and revision, and the
     put("client", "\u0001probe", null, start + 9);
   });
   b.clock.now += 60_000;
-  const [key] = all(b);
-  assert.deepEqual([key.expired, key.last_seen, key.spend?.today.cost_micro], [true, { at: start + 1, country: "DE", asn: "64500", as_org: "Example", client: "" }, 3n]);
-  assert.deepEqual(getKey(b.admin, owner, { id }), key);
+  const [key] = await all(b);
+  assert.deepEqual([key.expired, key.last_seen, key.spend], [true, { at: start + 1, country: "DE", asn: "64500", as_org: "Example", client: "" }, undefined]);
+  assert.deepEqual(await getKey(b.admin, owner, { id }), key);
   assert.equal(key.revision, crypto.hash("sha256", `1 ${start + 60_000}000000 {}`, "hex").slice(0, 16));
-  assert.ok(!/revision|spend|last_seen/.test(b.audit().at(-1)!.afterJSON));
+  assert.ok(!/revision|last_seen/.test(b.audit().at(-1)!.afterJSON));
+});
+
+// Stands for the meter: on 4 November, a key has spent $5 this month and is held to what its policy says.
+const spent: ReadSpend = async (keys) =>
+  keys.map(({ policy }) => {
+    const none = { cost_micro: 0n, estimated_micro: 0n, reserved_micro: 0n, requests: 0, unmetered_requests: 0, cap_micro: 0n, projected_micro: 0n };
+    const cap = policy.includes("5000000") ? 5_000_000n : 0n;
+    return { today: { ...none, period: "2026-11-04", cost_micro: 1_500_000n, requests: 3, cap_micro: cap }, month: { ...none, period: "2026-11", cost_micro: 5_000_000n }, warn_percents: [] };
+  });
+
+test("keys that are read show what they have spent, beside their caps, and nothing records it", async (t) => {
+  const b = await withUpstream(t, { spend: spent });
+  const capped = (await create(b, { policy: '{"daily_cap_micro":5000000}' })).key;
+  b.clock.now += 1000;
+  const free = (await create(b)).key;
+  assert.equal(capped.spend, undefined);
+  const of = ({ spend }: Infer<typeof Key>) => [spend!.today.cost_micro, spend!.today.cap_micro, spend!.month.cost_micro, spend!.month.projected_micro, spend!.warn_percents];
+  assert.deepEqual((await all(b)).map(of), [[1_500_000n, 5_000_000n, 5_000_000n, 0n, []], [1_500_000n, 0n, 5_000_000n, 0n, []]]);
+  await update(b, free.id, { note: "x" });
+  assert.ok(!/spend/.test(JSON.stringify(b.audit())));
+});
+
+test("a key read alone says where its month is heading, and what warns", async (t) => {
+  const b = await withUpstream(t, { spend: spent });
+  const [busy, idle] = [(await create(b)).key, (await create(b, { policy: '{"soft_budget_percents":[25,90]}' })).key];
+  // $1 on each of the 7 days before today count, and an older day and today do not.
+  const days = ["2026-10-28", "2026-10-29", "2026-10-30", "2026-10-31", "2026-11-01", "2026-11-02", "2026-11-03"];
+  const rows = [...days.map((day) => ({ day, costMicro: 1_000_000n })), { day: "2026-10-27", costMicro: 100_000_000n }, { day: "2026-11-04", costMicro: 100_000_000n }];
+  b.store.do((tx) => addSpend(tx, rows.map((row) => ({ ...row, keyId: busy.id, estimatedMicro: 0n, requests: 1, unmetered: 0 }))));
+  const read = async (id: string) => (await getKey(b.admin, owner, { id })).spend!;
+  const [first, second] = [await read(busy.id), await read(idle.id)];
+  assert.deepEqual([first.month.projected_micro, first.today.projected_micro, first.warn_percents], [31_000_000n, 0n, [50, 80, 100]]); // 26 days are left
+  assert.deepEqual([second.month.projected_micro, second.warn_percents], [5_000_000n, [25, 90]]);
+  b.store.do((tx) => tx.run("make a canary", "UPDATE virtual_keys SET kind = 'canary', credential_id = NULL, expires_at = NULL WHERE key_id = ?", idle.id));
+  const canary = await read(idle.id);
+  assert.deepEqual([canary.today.cost_micro, canary.month.projected_micro, canary.warn_percents], [1_500_000n, 0n, []]);
 });
 
 test("an update changes what it is given, and records nothing when that is nothing", async (t) => {
@@ -156,7 +192,7 @@ test("an update changes what it is given, and records nothing when that is nothi
 test("an update at an old revision is refused, which a change of policy or expiry makes and nothing else", async (t) => {
   const b = await withUpstream(t);
   const { id } = (await create(b)).key;
-  const { revision } = getKey(b.admin, owner, { id });
+  const { revision } = await getKey(b.admin, owner, { id });
   assert.equal((await update(b, id, { note: "x", tags: ["a"], name: "app" })).revision, revision);
   const next = await update(b, id, { policy: `{"rpm_limit":5}`, if_revision: revision });
   assert.notEqual(next.revision, revision);
@@ -166,7 +202,7 @@ test("an update at an old revision is refused, which a change of policy or expir
       `nothing was changed: the policy or expiry of key ${id} changed since the revision given. ` +
       `Read the key again in the dashboard or via GET /admin/v1/keys/${id}, and make the update from what it holds now`,
   });
-  assert.equal(getKey(b.admin, owner, { id }).note, "x");
+  assert.equal((await getKey(b.admin, owner, { id })).note, "x");
   assert.notEqual((await update(b, id, { ttl_seconds: 60 })).revision, next.revision);
 });
 
