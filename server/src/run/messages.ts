@@ -7,6 +7,7 @@ import type { Change } from "../registry/registry.ts";
 import type { SpendRow } from "../store/spend.ts";
 import type { Network } from "../token/address.ts";
 import type { DashboardPlan } from "./dashboard-plan.ts";
+import type { Batch } from "./outbox.ts";
 
 // What the control thread is started with.
 // The gateway thread holds the GeoIP databases, as it is the one that looks addresses up; this thread knows which there are.
@@ -24,6 +25,7 @@ export type ToGateway =
   // Every price override, when kman starts and when one is changed. It answers "applied", as above.
   | { type: "prices"; id: number; overrides: Override[] }
   | { type: "spend saved"; id: number; error: string } // the answer to "save spend"; with an error, none of it is
+  | { type: "events taken" } // the answer to "events", after which the next may come
   | { type: "read spend"; id: number; keyIds: string[] } // asks what these keys have spent as of now
   | { type: "listening" } // the admin side is up
   | { type: "failed"; error: string } // it could not start: it has closed everything, and ends
@@ -35,5 +37,6 @@ export type ToControl =
   | { type: "listen"; proxyURL: string } // the proxy is up, there for this host, so the admin side may open
   | { type: "probe" } // take the store's write lock and let it go
   | { type: "save spend"; id: number; rows: SpendRow[] } // add these increments to what is stored, all or none
+  | ({ type: "events" } & Batch) // what requests have ended since. One at a time is on its way
   | { type: "spend"; id: number; spend: { day: Spent; month: Spent }[] } // the answer to "read spend", in its order
   | { type: "stop"; graceMs: number }; // finish the requests in flight, close the store, and end

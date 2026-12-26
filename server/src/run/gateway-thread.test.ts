@@ -21,6 +21,7 @@ const on = {
   applied({ id }) { if (id !== 1 || secrets[0][1].length !== 0) throw new Error("the secret is still in the control thread"); },
   listen() { gateway.postMessage({ type: "listening" }); },
   probe() { gateway.postMessage({ type: "probed", error: "" }); },
+  events() { gateway.postMessage({ type: "events taken" }); },
   stop() { gateway.close(); },
 };
 gateway.on("message", (message) => on[message.type](message));

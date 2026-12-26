@@ -5,6 +5,7 @@ import type { Prices } from "../pricing/table.ts";
 import type { Meter } from "../meter/meter.ts";
 import type { SpendRow } from "../store/spend.ts";
 import type { Start, ToControl, ToGateway } from "./messages.ts";
+import type { Batch } from "./outbox.ts";
 
 export const startControlThread = (start: Start): Worker => new Worker(getAsset("control-thread.js", "utf8"), { eval: true, name: "control", workerData: start });
 
@@ -27,6 +28,7 @@ export class Control {
   #probe: PromiseWithResolvers<void> | undefined;
   readonly #saves = new Map<number, PromiseWithResolvers<void>>();
   #lastSave = 0;
+  #events: PromiseWithResolvers<void> | undefined; // the batch on its way
   #dead: Error | undefined;
 
   // apply and set put a change into effect for the next request.
@@ -39,6 +41,7 @@ export class Control {
       this.#dead = err;
       this.#probe?.reject(err);
       for (const save of this.#saves.values()) save.reject(err);
+      this.#events?.reject(err);
     });
     worker.on("message", (message: ToGateway) => {
       switch (message.type) {
@@ -56,6 +59,8 @@ export class Control {
           return this.#send({ type: "applied", id: message.id });
         case "spend saved":
           return this.#saved(message.id, message.error);
+        case "events taken":
+          return this.#events?.resolve();
         case "read spend": {
           const at = now();
           return this.#send({ type: "spend", id: message.id, spend: message.keyIds.map((id) => meter.spend(id, at)) });
@@ -109,6 +114,14 @@ export class Control {
     this.#saves.set(id, saved);
     this.#send({ type: "save spend", id, rows });
     await saved.promise;
+  }
+
+  // Hands a batch of events over, and resolves once it is taken.
+  async take(batch: Batch): Promise<void> {
+    if (this.#dead) throw this.#dead;
+    this.#events = Promise.withResolvers();
+    this.#send({ type: "events", ...batch });
+    await this.#events.promise;
   }
 
   #saved(id: number, error: string): void {

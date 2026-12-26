@@ -2,6 +2,7 @@
 // so nothing the control thread does can hold a request up.
 import type { Worker } from "node:worker_threads";
 import type { Config } from "../cmd/config.ts";
+import { eventOf } from "../gateway/event.ts";
 import { Gateway } from "../gateway/gateway.ts";
 import { Limiter } from "../limiter/limiter.ts";
 import { Meter } from "../meter/meter.ts";
@@ -15,13 +16,14 @@ import { Credentials } from "../vault/credentials.ts";
 import { Control } from "./control.ts";
 import { Readiness, withHealth } from "./health.ts";
 import { Listener } from "./listeners.ts";
+import { Outbox } from "./outbox.ts";
 import { Saver } from "./spend.ts";
 import { warmUp } from "./warm.ts";
 
 // How long requests in flight may take to end once kman is asked to stop.
 const shutdownGraceMs = 10_000;
 const probeTimeoutMs = 2000;
-const lastSaveMs = 10_000; // how long the last of the spend may take to reach the store
+const lastSaveMs = 10_000; // how long the last of the spend may take to reach the store, and then the last of the events
 
 export type GatewayOptions = {
   config: Config;
@@ -40,7 +42,11 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
   let trustedProxies: readonly Network[] = [];
   const prices = new Prices(builtin());
   const meter = new Meter({ prices, monotonic });
-  const gateway = new Gateway({ lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), meter, log, trustedProxies: () => trustedProxies, geoip: () => geoip });
+  const outbox = new Outbox({ send: (batch) => control.take(batch), log });
+  const gateway = new Gateway({
+    lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), meter, log, trustedProxies: () => trustedProxies, geoip: () => geoip,
+    emit: (x) => outbox.emit(eventOf(x, now())),
+  });
   const control = new Control(
     worker,
     ({ change, secrets }) => {
@@ -105,11 +111,13 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
     if (!(await Promise.race([proxy.close(shutdownGraceMs), control.died]))) log.error("shutdown", { listener: "proxy", err: "context deadline exceeded" });
     gateway.close(); // charges what was cut off
     await saver.finish(lastSaveMs);
+    await outbox.finish(lastSaveMs);
     await control.stop(Math.max(0, deadline - monotonic()));
     if (failure) throw failure;
   } finally {
     warming.abort();
     saver?.stop();
+    outbox.stop();
     await proxy?.close(0);
     gateway.close();
     credentials.close();

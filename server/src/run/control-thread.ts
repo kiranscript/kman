@@ -21,6 +21,7 @@ import { textLogger } from "../token/log.ts";
 import { errorText, quote } from "../token/text.ts";
 import { Vault } from "../vault/vault.ts";
 import { adminHandler, announce, dashboardHandler, makeAdmin, type KeysSpent } from "./admin-side.ts";
+import { EventPipeline } from "./events.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
 import type { Start, ToControl, ToGateway } from "./messages.ts";
 import { notYet } from "./not-yet.ts";
@@ -58,6 +59,9 @@ gateway.on("message", (message: ToControl) => {
       return probe();
     case "save spend":
       return save(message.id, message.rows);
+    case "events":
+      events.take(message);
+      return send({ type: "events taken" });
     case "spend":
       reading.get(message.id)?.(message.spend);
       reading.delete(message.id);
@@ -68,6 +72,7 @@ gateway.on("message", (message: ToControl) => {
 });
 
 let store: Store;
+let events: EventPipeline;
 
 start().catch(async (err: unknown) => {
   await Promise.all(listeners.map((listener) => listener.close(0)));
@@ -80,6 +85,8 @@ async function start(): Promise<void> {
   if (process.platform === "linux") os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness); // only this thread, there
   store = Store.open(config.data_dir, Date.now(), log);
   closers.unshift(() => store.close());
+  events = new EventPipeline(store, log);
+  closers.unshift(() => events.close());
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
   const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" }, readSpend, () => geoip.country !== "");
