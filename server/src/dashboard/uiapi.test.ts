@@ -3,10 +3,13 @@ import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { mock, test, type TestContext } from "node:test";
-import { bench, type Bench } from "../../testing/admin.ts";
+import { bench, start, type Bench } from "../../testing/admin.ts";
+import { anEvent } from "../../testing/events.ts";
+import { follow as followStream, type Followed } from "../../testing/streams.ts";
 import { completeSetup, createSetupToken, signIn } from "../admin/browser-auth.ts";
 import type { Options } from "../admin/service.ts";
 import { adminAPI, adminAPIAt } from "../adminapi/handler.ts";
+import { Bus } from "../events/bus.ts";
 import { answer } from "../token/http.ts";
 import { textLogger } from "../token/log.ts";
 import { parseOrigin } from "./origin.ts";
@@ -51,8 +54,8 @@ const problem = (reply: Reply) => {
   return [reply.status, code, message];
 };
 
-async function signedIn(t: TestContext, at = origin): Promise<Install & { cookie: string; use: Call }> {
-  const i = await install(t, at);
+async function signedIn(t: TestContext, at = origin, change: Partial<Options> = {}): Promise<Install & { cookie: string; use: Call }> {
+  const i = await install(t, at, change);
   const same = { Origin: at, "Sec-Fetch-Site": "same-origin" };
   const reply = await i.call("POST", await setupPath(i), passwordBody(password), same);
   assert.equal(reply.status, 200);
@@ -223,21 +226,8 @@ test("a demo's dashboard signs in without a password, and says that it is one", 
   assert.deepEqual([authenticated, demo], [true, true]);
 });
 
-type Stream = { status: number; headers: http.IncomingHttpHeaders; text: () => string; until: (what: string) => Promise<void>; ended: Promise<string>; leave: () => void; res: http.IncomingMessage };
-
-// Follows the dashboard's stream. ended says whether it came to its end or was cut off.
-async function follow(port: number, cookie: string): Promise<Stream> {
-  const req = http.get({ host: "127.0.0.1", port, path: "/ui/api/stream", headers: { Host: new URL(origin).host, Cookie: cookie }, agent: false });
-  const [res] = (await once(req, "response")) as [http.IncomingMessage];
-  let text = "";
-  res.setEncoding("utf8").on("data", (chunk: string) => (text += chunk));
-  res.on("error", () => {});
-  const ended = new Promise<string>((resolve) => res.once("close", () => resolve(res.complete ? "ended" : "cut off")));
-  const until = async (what: string) => {
-    while (!text.includes(what)) await Promise.race([once(res, "data"), ended.then(() => assert.ok(text.includes(what), `the stream ended without ${what}: ${text}`))]);
-  };
-  return { status: res.statusCode!, headers: res.headers, text: () => text, until, ended, leave: () => req.destroy(), res };
-}
+// Follows the dashboard's stream.
+const follow = (port: number, cookie: string, query = "") => followStream({ port, path: `/ui/api/stream${query}`, headers: { Host: new URL(origin).host, Cookie: cookie } });
 
 const [opened, changed, revoked, expired] = [": kman stream\n\n", "event: invalidate\ndata: {}\n\n", ...["revoked", "expired"].map((reason) => `event: session_ended\ndata: {"reason":"${reason}"}\n\n`)];
 
@@ -272,7 +262,7 @@ test("the stream ends with its session, whatever ends that", async (t) => {
   const login = async (with_ = password) => cookieOf(await call("POST", "/ui/api/auth/login", passwordBody(with_)));
   const one = await login();
   const [mine, signedOut, revokedOne, other] = [await follow(port, cookie), await follow(port, one), await follow(port, await login()), await follow(port, await login())];
-  const isOver = async (stream: Stream) => {
+  const isOver = async (stream: Followed) => {
     assert.equal(await stream.ended, "ended");
     assert.ok(stream.text().endsWith(revoked), stream.text());
   };
@@ -319,7 +309,7 @@ test("a session has four streams and the dashboard 64, and none is left when kma
   await tooMany(next);
   streams[0].leave();
   await streams[0].ended;
-  let freed: Stream;
+  let freed: Followed;
   while ((freed = await follow(port, next)).status !== 200); // once kman has seen it leave
   dashboard.stopStreams();
   assert.deepEqual(new Set(await Promise.all([...streams.slice(1), freed].map(({ ended }) => ended))), new Set(["ended"]));
@@ -357,6 +347,41 @@ test("a browser that stops reading holds one message, and is cut off after 15 se
   const another = await stalled();
   dashboard.stopStreams();
   assert.equal(await another.ended, "cut off");
+});
+
+test("a page that asks for them gets the requests as they happen, along with what changed", async (t) => {
+  const bus = new Bus(textLogger(() => {}, () => 0));
+  const { port, cookie, use } = await signedIn(t, origin, { events: bus });
+  const [plain, feed, refusals] = [await follow(port, cookie), await follow(port, cookie, "?feed=1"), await follow(port, cookie, "?kind=refused&key=")];
+  for (const [query, status, message] of [["?feed=1&kind=blocked", 400, `kind "blocked" is not one of forwarded or refused`], ["?key_id=nope", 404, "key nope does not exist"]] as const) {
+    assert.deepEqual(problem(await use("GET", `/ui/api/stream${query}`)), [status, status === 400 ? "invalid" : "not_found", message]);
+  }
+  bus.emit([anEvent({ time: start, clientIP: "192.0.2.1", operation: "GET /v1/models" }), anEvent({ time: start, kind: "blocked", status: 401, blockedCode: "invalid_key" })]);
+  const forwarded = `event: request\ndata: {"time":"2026-11-24T09:30:00Z","kind":"forwarded","unidentified_key":true,"client_address_withheld":true,"operation":"GET /v1/models","status":200}\n\n`;
+  const refused = `event: request\ndata: {"time":"2026-11-24T09:30:00Z","kind":"refused","unidentified_key":true,"status":401,"refusal_code":"invalid_key"}\n\n`;
+  await Promise.all([feed.until(refused), refusals.until(refused)]);
+  assert.equal((await use("POST", "/ui/api/v1/upstreams", `{"preset":"openai"}`)).status, 201);
+  await Promise.all([plain, feed, refusals].map((stream) => stream.until(changed)));
+  assert.deepEqual([plain, feed, refusals].map(({ text }) => text()), [`${opened}${changed}`, `${opened}${forwarded}${refused}${changed}`, `${opened}${refused}${changed}`]);
+  for (const stream of [plain, feed, refusals]) stream.leave();
+});
+
+test("a page that reads slowly is told how many requests it missed, and still what changed", async (t) => {
+  const bus = new Bus(textLogger(() => {}, () => 0));
+  const { port, cookie, use } = await signedIn(t, origin, { events: bus });
+  const stream = await follow(port, cookie, "?feed=1");
+  await stream.until(opened);
+  stream.res.pause();
+  const event = anEvent({ time: start, model: "m".repeat(4000) });
+  while (!bus.dropped.get("event-stream")) {
+    bus.emit(Array.from({ length: 64 }, () => event));
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  assert.equal((await use("POST", "/ui/api/v1/upstreams", `{"preset":"openai"}`)).status, 201);
+  stream.res.resume();
+  await Promise.all([stream.until(changed), stream.until("event: dropped\n")]);
+  assert.match(stream.text(), /event: dropped\ndata: \{"missed":\d+\}\n\n/);
+  stream.leave();
 });
 
 test("a body is one JSON object with the fields the route has", async (t) => {

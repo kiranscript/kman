@@ -183,7 +183,7 @@ export class Dashboard {
         return this.#answer(req, res, Done, { ok: true });
       }
       case "GET /ui/api/stream":
-        return this.#streams.serve(res, admin, log, this.#browser(req));
+        return this.#streams.serve(res, admin, log, this.#browser(req), new URLSearchParams((req.url ?? "").replace(/^[^?]*/, "")));
     }
     this.#session(req);
     throw new AdminError("not_found", `no such UI API route: ${req.method} ${path}`);

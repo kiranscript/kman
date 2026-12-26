@@ -10,6 +10,7 @@
 //     });
 //
 // The audit entries commit with the change or not at all, and the command returns once the gateway thread has applied it.
+import type { Bus } from "../events/bus.ts";
 import type { Change } from "../registry/registry.ts";
 import type { Preset } from "../registry/spec.ts";
 import { appendAudit, type AuditEntry } from "../store/audit.ts";
@@ -19,6 +20,7 @@ import type { Random } from "../token/token.ts";
 import type { Vault } from "../vault/vault.ts";
 import { Backoff } from "./backoff.ts";
 import { AdminError } from "./errors.ts";
+import { EventStreams } from "./events.ts";
 import type { ReadSpend } from "./keys.ts";
 import type { Secrets } from "./load.ts";
 import type { Cost } from "./password.ts";
@@ -52,6 +54,7 @@ export type Options = {
   alerts?: Alerter;
   prices?: () => PriceTable; // the built-in one, which never changes
   spend?: ReadSpend; // without it a key shows no spend
+  events?: Bus; // of the requests this process serves
   geoip?: () => { country: boolean; asn: boolean }; // which GeoIP databases are loaded
 };
 
@@ -85,6 +88,8 @@ export class Admin {
   readonly backoff = new Backoff(); // after wrong passwords of the operator's
   readonly sessionEnds = new SessionEnds(); // of the dashboard's sessions
   readonly settling = new Settling(this); // of rotated-out secrets, once it is started
+  readonly eventStreams = new EventStreams(16); // of the admin API
+  readonly watchedStreams = new EventStreams(64); // of the dashboard, apart, so that open pages leave the API its own (ADR 0016)
 
   constructor(options: Options) {
     this.options = options;
@@ -123,6 +128,11 @@ export class Admin {
     await publish(effects);
     alerts?.wake();
     return result;
+  }
+
+  // Ends the live streams and takes no more. Call it before the listeners close.
+  stopEventStreams(): void {
+    for (const streams of [this.eventStreams, this.watchedStreams]) streams.stop();
   }
 
   // Runs fn in a transaction that is only to read.

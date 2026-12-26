@@ -3,8 +3,6 @@
 // file goes, and the whole document is compared.
 export const unported: readonly string[] = [
   // #312: what keys did
-  "listEvents", // GET /events
-  "streamEvents", // GET /events/stream
   "previewKeyPolicy", // POST /keys/{id}/policy-preview
 
   // #313: alert channels

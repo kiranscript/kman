@@ -11,12 +11,29 @@ import { bench, owner, type Bench } from "./admin.ts";
 
 export type Reply = { status: number; headers: http.IncomingHttpHeaders; text: string; json: () => unknown };
 
-export async function served(t: TestContext, handler: Handler): Promise<(method: string, path: string, body?: string, headers?: http.OutgoingHttpHeaders) => Promise<Reply>> {
-  const server = http.createServer((req, res) => void handler(req, res)).listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(() => server.close());
-  const { port } = server.address() as AddressInfo;
-  return async (method, path, body, headers = {}) => {
+type Call = (method: string, path: string, body?: string, headers?: http.OutgoingHttpHeaders) => Promise<Reply>;
+
+export const served = async (t: TestContext, handler: Handler): Promise<Call> => caller(await listening(t, handler));
+
+async function listening(t: TestContext, handler: Handler): Promise<number> {
+  const answers: Promise<unknown>[] = [];
+  const server = http.createServer((req, res) => {
+    answers.push(once(res, "close"));
+    void handler(req, res);
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  // It waits for each answer to be over, so that what one leaves running, such as a timer, is not left to the next test.
+  t.after(async () => {
+    server.close();
+    server.closeAllConnections();
+    await Promise.all(answers);
+  });
+  return (server.address() as AddressInfo).port;
+}
+
+const caller =
+  (port: number): Call =>
+  async (method, path, body, headers = {}) => {
     const req = http.request({ host: "127.0.0.1", port, method, path, headers, agent: false });
     req.end(body);
     const [res] = (await once(req, "response")) as [http.IncomingMessage];
@@ -24,16 +41,16 @@ export async function served(t: TestContext, handler: Handler): Promise<(method:
     for await (const chunk of res.setEncoding("utf8")) text += chunk;
     return { status: res.statusCode!, headers: res.headers, text, json: () => JSON.parse(text) as unknown };
   };
-}
 
-export type Served = Bench & { call: Awaited<ReturnType<typeof served>>; secret: string; bearer: http.OutgoingHttpHeaders; logged: string[]; log: Logger };
+export type Served = Bench & { call: Call; port: number; secret: string; bearer: http.OutgoingHttpHeaders; logged: string[]; log: Logger };
 
 export async function api(t: TestContext, options?: Partial<Options>): Promise<Served> {
   const b = await bench(t, options);
   const { secret } = await createAdminToken(b.admin, owner, { name: "owner" });
   const logged: string[] = [];
   const log = textLogger((line) => logged.push(line), () => 0);
-  return { ...b, secret, bearer: { Authorization: `Bearer ${secret}` }, logged, log, call: await served(t, adminAPI(b.admin, log)) };
+  const port = await listening(t, adminAPI(b.admin, log));
+  return { ...b, secret, bearer: { Authorization: `Bearer ${secret}` }, logged, log, port, call: caller(port) };
 }
 
 // The same with a key, which starts working at the bench's first moment, and what names it.
