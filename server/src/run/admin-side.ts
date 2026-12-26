@@ -13,13 +13,17 @@ import { clientAddress } from "../gateway/client-address.ts";
 import { normalize, parsePolicy, type Normalized } from "../policy/policy.ts";
 import { builtin } from "../pricing/builtin.ts";
 import { presets } from "../profiles/presets.ts";
+import { Registry, type Change } from "../registry/registry.ts";
 import { formatAddress } from "../token/address.ts";
 import type { Logger } from "../token/log.ts";
 import type { Handler } from "./listeners.ts";
 import { notYet } from "./not-yet.ts";
 
 export const makeAdmin = (config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed">): Admin =>
-  new Admin({ ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy, priceSections });
+  new Admin({ ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy, priceSections, check });
+
+// Does what the gateway thread will do with the change, in the same way, so that one which it can't take is never stored.
+const check = (change: Change): void => new Registry().apply(structuredClone(change));
 
 // Serves the admin listener. What is not the API's is left for later tickets, such as /metrics.
 export function adminHandler(admin: Admin, log: Logger): Handler {

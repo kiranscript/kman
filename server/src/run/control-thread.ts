@@ -73,6 +73,8 @@ async function start(): Promise<void> {
   const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" });
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
   await publish({ ...load(store, vault), settings });
+  admin.settling.start();
+  closers.unshift(() => admin.settling.stop());
   await told.promise;
   await listen(admin);
   send({ type: "listening" });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mock, test, type TestContext } from "node:test";
 import { bench, owner, start, type Bench } from "../../testing/admin.ts";
 import { putIncident } from "../../testing/incidents.ts";
+import { Registry, type Change } from "../registry/registry.ts";
 import { listKeySecrets } from "../store/keys.ts";
 import { parse } from "../token/token.ts";
 import { createKey, CreateKeyRequest, getKey, Key } from "./keys.ts";
@@ -121,6 +122,26 @@ test("a rotation that the store refuses halfway leaves the key exactly as it was
   await assert.rejects(rotate(b, b.key.id, hour), { code: "conflict" });
   assert.deepEqual([states(b, { old: b.secret }), b.published.length, b.audit(), load(b.store, b.vault).change], before);
   assert.deepEqual(before[0], { old: "current" });
+});
+
+test("a rotation that the gateway could not put into effect leaves the key exactly as it was, there as in the store", async (t) => {
+  const gateway = new Registry();
+  let broken = false;
+  const check = (change: Change) => {
+    new Registry().apply(change);
+    if (broken) throw new Error("the gateway can't take this");
+  };
+  const b = await withKey(t, { check, publish: async ({ change }) => gateway.apply(change) });
+  await rotate(b, b.key.id, hour);
+  const now = () => [gateway.snapshot, listKeyRotations(b.admin, owner, { id: b.key.id }), b.audit(), load(b.store, b.vault).change];
+  const before = now();
+  broken = true;
+  await assert.rejects(rotate(b, b.key.id), { message: "the gateway can't take this" });
+  assert.deepEqual(now(), before);
+  assert.equal(gateway.snapshot, before[0]);
+  broken = false;
+  await rotate(b, b.key.id);
+  assert.notDeepEqual(gateway.snapshot, before[0]);
 });
 
 test("a grace ends on time with no one asking, and 30 days later its secret is forgotten", async (t) => {

@@ -8,7 +8,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { administered, adminToken, json, request, type Reply } from "../../testing/dashboard.ts";
-import { install, serve } from "../../testing/install.ts";
+import { install, serve, type Install } from "../../testing/install.ts";
 import { exe } from "../../testing/kman.ts";
 
 async function upstream(t: TestContext) {
@@ -112,6 +112,20 @@ function withoutSpend(value: unknown): unknown {
   return Object.fromEntries(Object.entries(value).filter(([name]) => name !== "spend").map(([name, value]) => [name, withoutSpend(value)]));
 }
 
+// Two keys' incidents, one of them acknowledged, and a canary's.
+function withIncidents({ data }: Install): void {
+  const db = new DatabaseSync(path.join(data, "kman.db"));
+  db.exec(`
+    INSERT INTO virtual_keys (key_id, name, kind, status, policy_version, created_at, generation) VALUES ('canary01', 'trap', 'canary', 'active', 1, 1767225600000, 1);
+    INSERT INTO canaries (key_id, planted, armed_at) VALUES ('canary01', 'the old wiki', 1767225600000);
+    INSERT INTO incidents (id, key_id, state, severity, rules_json, detection_count, opened_at, last_fired_at, acknowledged_at, acknowledged_by, generation) VALUES
+      (1, 'lrkG3iXP', 'open', 'high', '["new_country","new_client"]', 3, 1767225600000, 1767225700000, NULL, NULL, 1),
+      (2, 'YTdcQ8Sv', 'acknowledged', 'low', '[]', 1, 1767225600000, 1767225600000, 1767225800000, 'owner', 1),
+      (3, 'canary01', 'open', 'critical', '["canary"]', 1, 1767225600000, 1767225600000, NULL, NULL, 1);
+  `);
+  db.close();
+}
+
 const go = process.env["KMAN_GO_BIN"];
 
 test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
@@ -130,11 +144,23 @@ test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_B
     ["GET", "/keys?upstream=mine"], ["GET", "/keys?tag=prod"], ["GET", "/keys?status=nope"], ["GET", "/keys/00000000"], ["DELETE", "/upstreams/mine"], ["DELETE", "/credentials/main"], ["DELETE", "/credentials/other"], ["DELETE", "/upstreams/own"], ["GET", "/upstreams/own"],
     ["PATCH", "/settings", { default_key_ttl_seconds: 3600, soft_budget_defaults: [10, 20] }], ["PATCH", "/settings", { spend_timezone: "Mars/Base" }], ["PATCH", "/settings", {}], ["GET", "/settings"],
     ["POST", "/admin-tokens", { name: "second" }], ["POST", "/admin-tokens/second/rotate"], ["POST", "/admin-tokens/second/revoke"], ["POST", "/admin-tokens/second/revoke"], ["POST", "/admin-tokens/tester/revoke"],
+    // The fixture's keys: active, disabled and revoked ones, on two credentials.
+    ["POST", "/keys/YTdcQ8Sv/disable"], ["POST", "/keys/YTdcQ8Sv/disable", {}], ["POST", "/keys/YTdcQ8Sv/enable"], ["POST", "/keys/YTdcQ8Sv/enable", { incident_id: 1 }], ["POST", "/keys/x9jRJaRV/enable"], ["POST", "/keys/x9jRJaRV/disable"],
+    ["POST", "/keys/ORV1euPf/disable"], ["POST", "/keys/ORV1euPf/enable"], ["POST", "/keys/ORV1euPf/revoke"], ["POST", "/keys/ORV1euPf/rotate"], ["POST", "/keys/nokey123/disable"], ["POST", "/keys/nokey123/enable"], ["POST", "/keys/nokey123/revoke"], ["POST", "/keys/nokey123/rotate"],
+    ["POST", "/keys/40JcURsP/rotate"], ["POST", "/keys/40JcURsP/rotate", { grace_seconds: 3600 }], ["POST", "/keys/40JcURsP/rotate", { grace_seconds: 2592000 }], ["POST", "/keys/40JcURsP/rotate", { grace_seconds: 2592001 }], ["POST", "/keys/40JcURsP/rotate", { grace_seconds: -1 }],
+    ["POST", "/keys/40JcURsP/rotate", { grace_seconds: "1h" }], ["POST", "/keys/40JcURsP/rotate", { grace: 1 }], ["POST", "/keys/x9jRJaRV/rotate", {}], ["GET", "/keys/40JcURsP/rotations"], ["GET", "/keys/YTdcQ8Sv/rotations"], ["GET", "/keys/nokey123/rotations"], ["GET", "/keys/40JcURsP/rotate"],
+    ["POST", "/keys/canary01/disable"], ["POST", "/keys/canary01/enable"], ["POST", "/keys/canary01/rotate"], ["POST", "/keys/canary01/revoke", { incident_id: 3 }], ["POST", "/keys/canary01/enable"],
+    ["POST", "/keys/YTdcQ8Sv/disable", { incident_id: 1 }], ["POST", "/keys/YTdcQ8Sv/disable", { incident_id: 99 }], ["POST", "/keys/lrkG3iXP/disable", { incident_id: 1 }], ["POST", "/keys/nokey123/rotate", { incident_id: 99 }], ["POST", "/keys/lrkG3iXP/rotate", { incident_id: 1, grace_seconds: 60 }],
+    ["POST", "/keys/lrkG3iXP/revoke", { incident_id: 1 }], ["POST", "/keys/lrkG3iXP/revoke"], ["GET", "/keys/lrkG3iXP/rotations"], ["GET", "/keys"], ["GET", "/keys/ORV1euPf"],
+    ["POST", "/credentials/openai/compromise", {}], ["POST", "/credentials/openai/compromise", { secret: "a\nb" }], ["POST", "/credentials/nope/compromise", { secret: "sk-four-0123456789" }], ["POST", "/credentials/primary/compromise", { secret: "sk-four-0123456789", incident_id: 2 }],
+    ["POST", "/credentials/openai/compromise", { secret: "sk-four-0123456789", incident_id: 2 }], ["POST", "/credentials/other/compromise", { secret: "sk-five-0123456789" }], ["GET", "/credentials/openai"], ["PATCH", "/keys/lrkG3iXP", { note: "x" }], ["PATCH", "/keys/YTdcQ8Sv", { ttl_seconds: 99999999 }],
     ["GET", "/audit?limit=1000"], ["GET", "/audit?action=settings.set"], ["GET", "/audit/names"], ["GET", "/nope"], ["PUT", "/keys"],
   ];
   const [ours, theirs] = await Promise.all(
     [exe, go].map(async (file) => {
-      const api = await administered(serve(t, install(t, "v0.4.0.db"), [], file));
+      const home = install(t, "v0.4.0.db");
+      withIncidents(home);
+      const api = await administered(serve(t, home, [], file));
       const replies: [string, Reply][] = [];
       for (const [method, path, body] of requests) replies.push([`${method} ${path} ${JSON.stringify(body) ?? ""}`, await api(method, path, body)]);
       return normalized(replies);
