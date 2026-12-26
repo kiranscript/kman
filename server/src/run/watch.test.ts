@@ -265,9 +265,21 @@ describe("what kman tells of the requests that its keys send", { concurrency: tr
     for (const text of [told.live, told.feed, told.withheld, files.join("\n")]) assert.match(text, /python-requests\/2(?![.\d])/);
   });
 
-  test("the Go kman tells the same of the same requests", { timeout: 60_000, skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
-    const ready = await prepared(t);
-    const [ours, theirs] = await Promise.all([watched(t, ready, ready.home, exe), watched(t, ready, ready.twin, go!)]);
+  test("the Go kman tells the same of the same requests", { timeout: 55_000, skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
+    const both = async () => {
+      const ready = await prepared(t);
+      return Promise.all([watched(t, ready, ready.home, exe), watched(t, ready, ready.twin, go!)]);
+    };
+    // Places and callers are listed by when they were last seen. A machine whose clock is set meanwhile, as WSL's is every
+    // few minutes, may give the two another order, so that run doesn't count.
+    const clock = () => Date.now() - performance.now();
+    let before = clock();
+    let [ours, theirs] = await both();
+    for (let again = 0; Math.abs(clock() - before) > 2 && again < 3; again++) {
+      t.diagnostic("the clock was set, so once more");
+      before = clock();
+      [ours, theirs] = await both();
+    }
     for (const when of ["withheld", "shown"] as const) {
       for (const [i, [question, reply]] of ours[when].entries()) {
         const seen = ({ status, headers, body }: Reply) => [status, headers["content-type"], headers["cache-control"], parsed(normalized(body))];
