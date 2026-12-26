@@ -197,13 +197,17 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
   assert.deepEqual(statuses("places from 203.0.113.9", "places from 203.0.113.200", "places from 192.0.2.1", "places from 2001:db8:1:2::1"), ["200", "403", "200", "403"]);
   assert.deepEqual(statuses("rules with wildcards: GET /v1/models/x", "rules with wildcards: GET /v1/models/x/y", "one more than its rate"), ["200", "403", "429"]);
   assert.deepEqual(statuses("guess 30", "guess 31", "a good key from where the guesses came", "a good key from the next network"), ["401", "429", "429", "200"]);
-  assert.deepEqual([await node.stop(), await reference.stop()], [0, 0]);
-  const [ours, theirs] = [home, twin].map(({ data }) => {
+  const spent = () => [home, twin].map(({ data }) => {
     const db = new DatabaseSync(`${data}/kman.db`, { readOnly: true });
     const rows = db.prepare("SELECT * FROM spend_daily WHERE key_id IN (SELECT key_id FROM virtual_keys WHERE name LIKE 'adopted %') ORDER BY key_id, day").all();
     db.close();
     return rows;
   });
+  // Windows can only kill them, so there they have to save by themselves first, which each does every 5 seconds.
+  const within = AbortSignal.timeout(20_000);
+  while (process.platform === "win32" && !within.aborted && !(spent()[1].length >= 4 && isDeepStrictEqual(...(spent() as [unknown, unknown])))) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual([await node.stop(), await reference.stop()], [0, 0]);
+  const [ours, theirs] = spent();
   assert.deepEqual(ours, theirs);
   assert.ok(ours.length >= 4, JSON.stringify(ours));
 });
