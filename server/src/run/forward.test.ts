@@ -58,7 +58,7 @@ for (const [mode, args] of [["the usual mode", []], ["safe mode", ["--node-optio
       res.end("data: [DONE]\n\n");
     });
     const home = install(t, "v0.4.0.db");
-    const [secret, capped] = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, "{}", '{"daily_cap_micro":1000000}');
+    const [secret, capped] = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, "{}", '{"daily_cap_micro":1000}');
     const proxy = await hostile(t);
     Object.assign(home.env, proxy.env);
     const kman = serve(t, home, args);
@@ -74,7 +74,7 @@ for (const [mode, args] of [["the usual mode", []], ["safe mode", ["--node-optio
     const authorization = got[0].headers.find((line) => line.startsWith("authorization:"))!;
     assert.match(authorization, /^authorization: Bearer .*fixture/);
     const refused = await post(address, capped, '{"model":"gpt-4o"}');
-    assert.deepEqual([refused.status, refused.headers.get("x-kman-error"), got.length], [503, "store_unavailable", 1]);
+    assert.deepEqual([refused.status, refused.headers.get("x-kman-error"), got.length], [403, "spend_cap_reached", 1]);
     assert.equal(proxy.asked(), 0);
     assert.equal(await kman.stop(), 0);
     for (const leak of [secret.slice(-20), capped.slice(-20), authorization.slice(-10), "gpt-4o"]) assert.ok(!kman.log.includes(leak), kman.log);
@@ -110,12 +110,13 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
     if (path === "/v1/models") return void res.writeHead(200, ["Set-Cookie", "a=1", "Set-Cookie", "b=2", "Connection", "X-Hop", "X-Hop", "1", "Proxy-Authenticate", "Basic", "X-Latin", "caf\xe9"]).end("models");
     res.writeHead(200, { "Content-Type": "text/event-stream", ...(length && { "X-Saw": "1" }) });
     res.write('data: {"choices":[]}\n\n');
+    res.write('data: {"model":"gpt-4o-2024-08-06","choices":[],"usage":{"prompt_tokens":1200,"completion_tokens":340,"prompt_tokens_details":{"cached_tokens":1000}}}\n\n');
     res.end("data: [DONE]\n\n");
   });
-  const policies = ["{}", '{"allowed_paths":["GET /v1/models"]}', '{"allowed_models":["gpt-4o"]}', '{"allowed_cidrs":["192.0.2.0/24"]}', '{"rpm_limit":1}'];
+  const policies = ["{}", '{"allowed_paths":["GET /v1/models"]}', '{"allowed_models":["gpt-4o"]}', '{"allowed_cidrs":["192.0.2.0/24"]}', '{"rpm_limit":1}', '{"daily_cap_micro":200000}'];
   const home = install(t, "v0.4.0.db");
   const secrets = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, ...policies);
-  const [open, paths, models, networks, rated] = secrets.map((secret) => `Authorization: Bearer ${secret}\r\n`);
+  const [open, paths, models, networks, rated, capped] = secrets.map((secret) => `Authorization: Bearer ${secret}\r\n`);
   const db = new DatabaseSync(`${home.data}/kman.db`);
   db.exec(`INSERT INTO settings (key, value_json, updated_at, generation) VALUES ('trusted_proxies', '["127.0.0.1"]', 1767225600000, 1)`); // in place of kman.yaml's
   db.close();
@@ -145,6 +146,11 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
     ["no model for a key that has a list", "POST /v1/chat/completions", `${models}${sized("{}")}`],
     ["another network", "GET /v1/models", `${networks}X-Forwarded-For: 192.0.2.1, 198.51.100.1\r\n\r\n`],
     ["the key's network", "GET /v1/models", `${networks}X-Forwarded-For: 198.51.100.1, 192.0.2.1\r\n\r\n`],
+    ["a model with no price on a key that needs one", "POST /v1/chat/completions", `${capped}${sized('{"model":"gpt-9"}')}`],
+    ["a model on a key with a cap", "POST /v1/chat/completions", `${capped}${sized(chat)}`],
+    ["a service tier", "POST /v1/chat/completions", `${capped}${sized('{"model":"gpt-5","service_tier":"priority","max_completion_tokens":100}')}`],
+    ["a cap that is too small", "POST /v1/responses", `${capped}${sized('{"model":"gpt-5-pro"}')}`],
+    ["a request that names no model on a key with a cap", "POST /v1/files", `${capped}${sized("{}")}`],
     ["the first of a minute", "GET /v1/models", `${rated}\r\n`],
     ["the second", "GET /v1/models", `${rated}\r\n`],
     ["no key", "POST /v1/chat/completions", sized("{}")],
@@ -165,6 +171,15 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
     differences.push(...(isDeepStrictEqual(seen[0], seen[1]) ? [] : [{ what, ours: seen[0], theirs: seen[1] }]));
   }
   assert.deepEqual(differences, []);
+  assert.deepEqual([await node.stop(), await reference.stop()], [0, 0]);
+  const [ours, theirs] = [home, twin].map(({ data }) => {
+    const db = new DatabaseSync(`${data}/kman.db`, { readOnly: true });
+    const rows = db.prepare("SELECT * FROM spend_daily WHERE key_id IN (SELECT key_id FROM virtual_keys WHERE name LIKE 'adopted %') ORDER BY key_id, day").all();
+    db.close();
+    return rows;
+  });
+  assert.deepEqual(ours, theirs);
+  assert.ok(ours.length >= 4, JSON.stringify(ours));
 });
 
 // Sends a request as it is written, and returns the answer in a form that tells only what matters.
