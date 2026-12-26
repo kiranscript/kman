@@ -8,7 +8,8 @@ import net from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { selfSigned } from "../../testing/cert.ts";
-import { tempDir } from "../../testing/files.ts";
+import { tempDir, write } from "../../testing/files.ts";
+import { databaseOf } from "../../testing/golden.ts";
 import { adoptOpenAI, install, serve, type Install } from "../../testing/install.ts";
 import type { Answering } from "../../testing/gateway.ts";
 import { exe } from "../../testing/kman.ts";
@@ -112,16 +113,21 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
     res.write('data: {"choices":[]}\n\n');
     res.end("data: [DONE]\n\n");
   });
-  const policies = ["{}", '{"allowed_paths":["GET /v1/models"]}', '{"allowed_models":["gpt-4o"]}', '{"allowed_cidrs":["192.0.2.0/24"]}', '{"rpm_limit":1}'];
+  const policies = ["{}", '{"allowed_paths":["GET /v1/models"]}', '{"allowed_models":["gpt-4o"]}', '{"allowed_cidrs":["192.0.2.0/24"]}', '{"rpm_limit":1}',
+    '{"allowed_countries":["US","JP"]}', '{"allowed_countries":["FR","US"],"allowed_cidrs":["192.0.2.0/25","203.0.113.0/24"]}', '{"allowed_paths":["GET /v1/models/*","* /v1/files/**"],"rpm_limit":4}', '{"allowed_models":["gpt-4o","o1-*"]}'];
   const home = install(t, "v0.4.0.db");
   const secrets = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, ...policies);
-  const [open, paths, models, networks, rated] = secrets.map((secret) => `Authorization: Bearer ${secret}\r\n`);
+  const [open, paths, models, networks, rated, countries, places, wild, prefixes] = secrets.map((secret) => `Authorization: Bearer ${secret}\r\n`);
   const db = new DatabaseSync(`${home.data}/kman.db`);
   db.exec(`INSERT INTO settings (key, value_json, updated_at, generation) VALUES ('trusted_proxies', '["127.0.0.1"]', 1767225600000, 1)`); // in place of kman.yaml's
   db.close();
   const twin: Install = install(t, "v0.4.0.db");
   fs.writeFileSync(`${twin.data}/kman.db`, fs.readFileSync(`${home.data}/kman.db`));
   for (const each of [home, twin]) fs.appendFileSync(`${each.config}/kman.yaml`, "trusted_proxies: [203.0.113.0/24]\n");
+  for (const each of [home, twin]) {
+    const [country, asn] = ["country.mmdb", "asn.mmdb"].map((name) => write(each.dir, name, databaseOf("IPv6 with records of 28 bits")));
+    fs.appendFileSync(`${each.config}/kman.yaml`, `geoip:\n  country_db: ${country}\n  asn_db: ${asn}\n`);
+  }
 
   const sized = (body: string) => `Content-Length: ${Buffer.byteLength(body, "latin1")}\r\n\r\n${body}`;
   const chat = '{"model":"gpt-4o","stream":true}';
@@ -145,26 +151,46 @@ test("the Go kman gives the same answers and sends the same requests", { skip: !
     ["no model for a key that has a list", "POST /v1/chat/completions", `${models}${sized("{}")}`],
     ["another network", "GET /v1/models", `${networks}X-Forwarded-For: 192.0.2.1, 198.51.100.1\r\n\r\n`],
     ["the key's network", "GET /v1/models", `${networks}X-Forwarded-For: 198.51.100.1, 192.0.2.1\r\n\r\n`],
+    ...["203.0.113.9", "203.0.113.200", "192.0.2.1", "100.64.0.1", "8.8.8.8", "::ffff:203.0.113.9", "2001:db8::1", "2001:db8:1:2::1", "2001:db9::1", "fe80::1%eth0", "[2001:db8::1]:443", "203.0.113.9:443", "nonsense", ""].flatMap((address) =>
+      Object.entries({ countries, places }).map(([name, key]): [string, string, string] => [`${name} from ${address}`, "GET /v1/models", `${key}X-Forwarded-For: ${address}\r\n\r\n`]),
+    ),
+    ["a country's body that is never read", "POST /v1/chat/completions", `${countries}X-Forwarded-For: 8.8.8.8\r\nContent-Length: 99\r\n\r\n{`],
+    ["a lock with nothing forwarded", "GET /v1/models", `${countries}\r\n`],
+    // Not one with a bad escape, such as %zz: Go's HTTP server refuses it with a 400 of its own, and kman here with path_not_allowed.
+    ...["GET /v1/models/x", "GET /v1/models/x/y", "POST /v1/models/x", "DELETE /v1/files/a/b", "GET /v1/files", "GET /v1/files/a%2Fb", "GET //v1/files/a", "GET /v1/models/%78", "GET /v1/files/%2e%2e/x"].map((line): [string, string, string] => [`rules with wildcards: ${line}`, line, `${wild}\r\n`]),
+    ["one more than its rate", "GET /v1/models/x", `${wild}\r\n`],
+    ...['{"model":"gpt-4"}', '{"model":"O1-mini"}', '{"model":"o1-mini","model":"x"}', '{"model":["o1-mini"]}', '{"model":1}', "[]", "{", '{"model":"x\\u0000"}'].map((body): [string, string, string] => [`models: ${body}`, "POST /v1/chat/completions", `${prefixes}${sized(body)}`]),
     ["the first of a minute", "GET /v1/models", `${rated}\r\n`],
     ["the second", "GET /v1/models", `${rated}\r\n`],
     ["no key", "POST /v1/chat/completions", sized("{}")],
     ["a key that isn't kman's", "GET /v1/models", "Authorization: Bearer sk-proj-1\r\n\r\n"],
     ["an unknown key", "GET /v1/models", `Authorization: Bearer ${mint("virtual key", newKeyId()).reveal()}\r\n\r\n`],
     ["a body with no end", "POST /v1/chat/completions", `Content-Length: 99\r\n\r\n{`],
+    ...Array.from({ length: 31 }, (_, i): [string, string, string] => [`guess ${i + 1}`, "GET /v1/models", `Authorization: Bearer kmn_guess\r\nX-Forwarded-For: 2001:db8:7:7::${i}\r\n\r\n`]),
+    ["a good key from where the guesses came", "GET /v1/models", `${open}X-Forwarded-For: 2001:db8:7:7:ffff::1\r\n\r\n`],
+    ["a good key from the next network", "GET /v1/models", `${open}X-Forwarded-For: 2001:db8:7:8::1\r\n\r\n`],
     ["a body too large to begin with", "POST /v1/chat/completions", `${open}Content-Length: ${(32 << 20) + 1}\r\n\r\n{`],
   ];
   const [node, reference] = [serve(t, home, [], exe), serve(t, twin, [], go)];
   const addresses = await Promise.all([node.address("proxy"), reference.address("proxy")]);
   const differences: unknown[] = [];
+  const answered = new Map<string, string>();
   for (const [what, line, rest] of requests) {
     const seen: unknown[] = [];
     for (const address of addresses) {
       const answer = await raw(address, `${line} HTTP/1.1\r\nHost: kman\r\nConnection: close\r\n${rest}`);
       seen.push({ answer, sent: got.splice(0) });
     }
+    answered.set(what, (seen[0] as { answer: { status: string } }).answer.status.slice(9, 12));
     differences.push(...(isDeepStrictEqual(seen[0], seen[1]) ? [] : [{ what, ours: seen[0], theirs: seen[1] }]));
   }
   assert.deepEqual(differences, []);
+  // Both could be wrong alike, so what matters most is said here too.
+  const statuses = (...whats: string[]) => whats.map((what) => answered.get(what));
+  assert.deepEqual(statuses("countries from 203.0.113.9", "countries from 203.0.113.200", "countries from 8.8.8.8", "countries from 2001:db8::1", "countries from nonsense", "a lock with nothing forwarded"), ["200", "403", "403", "200", "403", "403"]);
+  assert.deepEqual(statuses("places from 203.0.113.9", "places from 203.0.113.200", "places from 192.0.2.1", "places from 2001:db8:1:2::1"), ["200", "403", "200", "403"]);
+  assert.deepEqual(statuses("rules with wildcards: GET /v1/models/x", "rules with wildcards: GET /v1/models/x/y", "one more than its rate"), ["200", "403", "429"]);
+  assert.deepEqual(statuses("guess 30", "guess 31", "a good key from where the guesses came", "a good key from the next network"), ["401", "429", "429", "200"]);
 });
 
 // Sends a request as it is written, and returns the answer in a form that tells only what matters.
