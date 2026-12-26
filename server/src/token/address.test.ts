@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatAddress, formatNetwork, isLoopback, isUnspecified, parseAddress, parseNetwork } from "./address.ts";
+import { contains, formatAddress, formatNetwork, isLoopback, isUnspecified, parseAddress, parseNetwork, plain } from "./address.ts";
 
 test("an address is read and written as Go's netip does", () => {
   const cases: Record<string, string | undefined> = {
@@ -47,4 +47,21 @@ test("a network is masked, and a wrong one refused", () => {
     const parsed = parseNetwork(text);
     assert.equal(parsed && formatNetwork(parsed), want, text);
   }
+});
+
+test("a network holds the addresses that share its first bits", () => {
+  const cases: [network: string, address: string, inside: boolean][] = [
+    ["10.0.0.0/8", "10.255.1.2", true],
+    ["10.0.0.0/8", "11.0.0.0", false],
+    ["192.0.2.8/29", "192.0.2.15", true],
+    ["192.0.2.8/29", "192.0.2.16", false],
+    ["192.0.2.7/32", "192.0.2.7", true],
+    ["192.0.2.7/32", "192.0.2.6", false],
+    ["0.0.0.0/0", "203.0.113.5", true],
+    ["0.0.0.0/0", "::1", false],
+    ["::/0", "203.0.113.5", false],
+    ["2001:db8:8000::/33", "2001:db8:8000::1", true],
+    ["2001:db8:8000::/33", "2001:db8:7fff::1", false],
+  ];
+  for (const [network, address, inside] of cases) assert.equal(contains(parseNetwork(network)!, plain(parseAddress(address)!)), inside, `${network} ${address}`);
 });

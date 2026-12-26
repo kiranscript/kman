@@ -5,8 +5,10 @@ import fs from "node:fs";
 import http from "node:http";
 import http2 from "node:http2";
 import type net from "node:net";
+import type { Duplex } from "node:stream";
 import { hasTLS, unixPrefix, type ListenerTLS } from "../cmd/config.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
+import { cutOff } from "../gateway/exchange.ts";
 import type { Logger } from "../token/log.ts";
 import { formatAddress, parseAddress, plain } from "../token/address.ts";
 import { errorCode, errorText } from "../token/text.ts";
@@ -18,6 +20,7 @@ export type ListenerOptions = {
   address: string; // host:port, or unix:<path>
   tls: ListenerTLS;
   handler: Handler;
+  asksForBodies?: boolean; // the handler itself tells an app that waits for it (Expect: 100-continue) to send its body
   bodyTimeoutMs?: number; // how long a whole request may take to arrive; without it only its head has a limit
   log: Logger;
   failed: (err: Error) => void; // called when it stops listening by itself
@@ -26,6 +29,7 @@ export type ListenerOptions = {
 const headTimeoutMs = 10_000;
 const idleTimeoutMs = 2 * 60_000;
 const maxHeadBytes = (64 << 10) + 4096; // what Go reads before it refuses a head over 64 KiB
+const maxHeaders = maxHeadBytes / 4; // as many as fit: Node would leave out those past a number of its own
 const maxStreams = 250; // on one HTTP/2 connection
 const backlog = 4096;
 
@@ -65,6 +69,7 @@ export class Listener {
       throw new Error(`${name} listener on ${address}: ${errorText(err)}`, { cause: err });
     }
     server.on("error", (err) => failed(new Error(`${name} listener: ${errorText(err)}`, { cause: err })));
+    if (server instanceof http.Server) server.maxHeadersCount = maxHeaders;
     log.info(`${name} listening`, { addr: shown, tls: hasTLS(tls) });
     return new Listener(name, server, sockets);
   }
@@ -87,7 +92,7 @@ export class Listener {
   }
 }
 
-function makeServer({ name, tls, handler, bodyTimeoutMs = 0, log }: ListenerOptions): http.Server | http2.Http2SecureServer {
+function makeServer({ name, tls, handler, asksForBodies, bodyTimeoutMs = 0, log }: ListenerOptions): http.Server | http2.Http2SecureServer {
   const options = {
     headersTimeout: headTimeoutMs,
     requestTimeout: bodyTimeoutMs,
@@ -103,18 +108,33 @@ function makeServer({ name, tls, handler, bodyTimeoutMs = 0, log }: ListenerOpti
       await handler(req, res);
     } catch (err) {
       log.error("a request failed", { listener: name, err: err as Error });
-      if (res.headersSent) res.destroy();
+      if (res.headersSent) cutOff(res);
       else res.writeHead(500).end();
     }
   };
-  if (!hasTLS(tls)) return http.createServer(options, (req, res) => void contained(req, res));
+  // node:http2 keeps to node:http's interface.
+  const answer = (req: unknown, res: unknown) => void contained(req as http.IncomingMessage, res as http.ServerResponse);
+  const server = hasTLS(tls) ? secureServer(name, tls, options, log) : http.createServer(options);
+  server.on("request", answer);
+  if (asksForBodies) server.on("checkContinue", answer);
+  // A CONNECT is a request like any other, for the handler to refuse. In HTTP/1.1, Node hands over the bare connection.
+  server.on("connect", (req: http.IncomingMessage, to: Duplex | http.ServerResponse) => {
+    if (req.httpVersionMajor === 2) return answer(req, to);
+    const [socket, res] = [to as net.Socket, new http.ServerResponse(req)];
+    res.shouldKeepAlive = false;
+    res.assignSocket(socket);
+    res.on("finish", () => socket.end());
+    answer(req, res);
+  });
+  return server;
+}
+
+function secureServer(name: string, tls: ListenerTLS, options: http.ServerOptions, log: Logger): http2.Http2SecureServer {
   let server: http2.Http2SecureServer;
   try {
     const [cert, key] = [fs.readFileSync(tls.cert_file), fs.readFileSync(tls.key_file)];
-    const http2Options = { allowHTTP1: true, minVersion: "TLSv1.2", handshakeTimeout: headTimeoutMs, settings: { maxConcurrentStreams: maxStreams, maxHeaderListSize: maxHeadBytes } } as const;
-    server = http2.createSecureServer({ ...options, ...http2Options, cert, key }, (req, res) => {
-      void contained(req as unknown as http.IncomingMessage, res as unknown as http.ServerResponse); // node:http2 keeps to node:http's interface
-    });
+    const settings = { maxConcurrentStreams: maxStreams, maxHeaderListSize: maxHeadBytes };
+    server = http2.createSecureServer({ ...options, allowHTTP1: true, minVersion: "TLSv1.2", handshakeTimeout: headTimeoutMs, maxHeaderListPairs: maxHeaders, settings, cert, key });
   } catch (err) {
     throw new Error(`tls.${name}: ${errorText(err)}`, { cause: err });
   }

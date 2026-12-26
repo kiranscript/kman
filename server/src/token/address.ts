@@ -55,6 +55,15 @@ export function network(bytes: Uint8Array, bits: number): Network {
   return { bytes: bytes.map((b, i) => b & (0xff00 >> Math.min(8, Math.max(0, bits - 8 * i)))), bits };
 }
 
+// Whether an address, plain as it is here, is in a network. An IPv4 address is in no IPv6 network.
+export function contains({ bytes, bits }: Network, address: Uint8Array): boolean {
+  if (address.length !== bytes.length) return false;
+  for (let i = 0, left = bits; left > 0; i++, left -= 8) {
+    if ((address[i] ^ bytes[i]) & (left < 8 ? 0xff00 >> left : 0xff)) return false;
+  }
+  return true;
+}
+
 export function parseNetwork(text: string): Network | undefined {
   const slash = text.lastIndexOf("/");
   const address = slash < 0 ? undefined : parseAddress(text.slice(0, slash));
