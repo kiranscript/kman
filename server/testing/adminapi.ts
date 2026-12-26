@@ -5,7 +5,8 @@ import type { AddressInfo } from "node:net";
 import type { TestContext } from "node:test";
 import type { Options } from "../src/admin/service.ts";
 import { createAdminToken } from "../src/admin/tokens.ts";
-import { adminAPI, type Handler } from "../src/adminapi/handler.ts";
+import { adminAPI } from "../src/adminapi/handler.ts";
+import type { Handler } from "../src/run/listeners.ts";
 import { textLogger, type Logger } from "../src/token/log.ts";
 import { bench, owner, type Bench } from "./admin.ts";
 

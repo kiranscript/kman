@@ -13,30 +13,45 @@ import type { Config } from "../cmd/config.ts";
 import { originURL, type Origin } from "../dashboard/origin.ts";
 import { Dashboard } from "../dashboard/uiapi.ts";
 import { clientAddress } from "../gateway/client-address.ts";
-import type { Spent } from "../meter/meter.ts";
+import { wouldRefuse } from "../gateway/judge.ts";
+import { Meter, type Spent } from "../meter/meter.ts";
+import { compile } from "../policy/evaluate.ts";
 import { normalize, parsePolicy, type Normalized } from "../policy/policy.ts";
 import { builtin } from "../pricing/builtin.ts";
-import { staleAfter, type Listed } from "../pricing/table.ts";
+import { staleAfter, type Listed, type Prices } from "../pricing/table.ts";
 import { presets } from "../profiles/presets.ts";
-import { Registry, type Change } from "../registry/registry.ts";
+import { liveUpstream, Registry, type Change } from "../registry/registry.ts";
 import { formatAddress } from "../token/address.ts";
 import type { Logger } from "../token/log.ts";
 import type { Handler } from "./listeners.ts";
+import { isRead, metricsToAdmins, pathOf } from "./metrics.ts";
 import { notYet } from "./not-yet.ts";
 
 export const makeAdmin = (
-  config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed">,
-  readSpend: (keyIds: string[]) => Promise<KeysSpent>, hasCountries: () => boolean,
+  config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed" | "events" | "geoip">,
+  readSpend: (keyIds: string[]) => Promise<KeysSpent>, hasCountries: () => boolean, inForce: Prices,
 ): Admin =>
-  new Admin({ ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy: normalizePolicy(hasCountries), prices, spend: spendOf(readSpend), check });
+  new Admin({
+    ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy: normalizePolicy(hasCountries), prices, spend: spendOf(readSpend), check,
+    tryPolicy: tryPolicy(inForce, rest.now),
+  });
+
+// Judges what a key sent as the gateway thread would under another policy, on a meter of its own.
+const tryPolicy =
+  (prices: Prices, now: () => number): NonNullable<Options["tryPolicy"]> =>
+  (upstream, version, policy) => {
+    const ruled = { key: { id: "", compiled: compile(version, policy) }, upstream: liveUpstream(upstream) };
+    const meter = new Meter({ prices, monotonic: () => 0 });
+    return (method, path, model) => wouldRefuse(ruled, meter, now(), method, path, model);
+  };
 
 // Does what the gateway thread will do with the change, in the same way, so that one which it can't take is never stored.
 const check = (change: Change): void => new Registry().apply(structuredClone(change));
 
-// Serves the admin listener. What is not the API's is left for later tickets, such as /metrics.
-export function adminHandler(admin: Admin, log: Logger): Handler {
-  const [api, other] = [adminAPI(admin, log), notYet("the admin listener")];
-  return (req, res) => (req.url?.startsWith(`${prefix}/`) ? api : other)(req, res);
+// Serves the admin listener: the API and the metrics.
+export function adminHandler(admin: Admin, log: Logger, metrics: () => string): Handler {
+  const [api, counted, other] = [adminAPI(admin, log), metricsToAdmins(admin, log, metrics), notYet("the admin listener")];
+  return (req, res) => (req.url?.startsWith(`${prefix}/`) ? api : pathOf(req) === "/metrics" && isRead(req) ? counted : other)(req, res);
 }
 
 // Serves the dashboard at its origin, and leaves what is not its own to other.

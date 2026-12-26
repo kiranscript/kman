@@ -91,7 +91,7 @@ export class Registry {
 
 const liveKey = (key: Key): LiveKey => ({ ...key, compiled: compile(key.policyVersion, key.policy) });
 
-function liveUpstream(upstream: Upstream): LiveUpstream {
+export function liveUpstream(upstream: Upstream): LiveUpstream {
   let rules: Paths | undefined;
   try {
     rules = new Paths(upstream.paths);

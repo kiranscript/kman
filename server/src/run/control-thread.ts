@@ -13,7 +13,7 @@ import { keySource } from "../cmd/keysource.ts";
 import { fileOutput } from "../cmd/sys.ts";
 import { originURL, parseOrigin, type Origin } from "../dashboard/origin.ts";
 import { builtin } from "../pricing/builtin.ts";
-import type { Override } from "../pricing/table.ts";
+import { Prices, type Override } from "../pricing/table.ts";
 import { currentDataKey } from "../store/datakeys.ts";
 import { addSpend, spendLabels, spendSince, type SpendRow } from "../store/spend.ts";
 import { Store } from "../store/store.ts";
@@ -24,6 +24,7 @@ import { adminHandler, announce, dashboardHandler, makeAdmin, type KeysSpent } f
 import { EventPipeline } from "./events.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
 import type { Start, ToControl, ToGateway } from "./messages.ts";
+import { metricsToAll } from "./metrics.ts";
 import { notYet } from "./not-yet.ts";
 
 const bodyTimeoutMs = 30_000; // of the admin side: a request there is a form or a small JSON document
@@ -39,6 +40,7 @@ const closers: (() => void)[] = []; // of the store and the vault, last first
 const listeners: Listener[] = [];
 const stoppers: (() => void)[] = []; // of what would keep a listener from closing
 const told = Promise.withResolvers<void>(); // to listen
+const prices = new Prices(builtin()); // as the gateway thread has them
 let proxyURL = "";
 let dashboardProxies: readonly string[] = [];
 const waiting = new Map<number, () => void>();
@@ -89,11 +91,10 @@ async function start(): Promise<void> {
   closers.unshift(() => events.close());
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
-  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "" }, readSpend, () => geoip.country !== "");
+  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "", events: events.bus, geoip: () => ({ country: geoip.country !== "", asn: geoip.asn !== "" }) }, readSpend, () => geoip.country !== "", prices);
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
   startMeter(settings.spend_timezone);
   const overrides = store.do(publishedOverrides);
-  checkOverrides(overrides);
   await publish({ ...load(store, vault), settings, overrides });
   admin.settling.start();
   closers.unshift(() => admin.settling.stop());
@@ -113,10 +114,10 @@ function startMeter(timeZone: string): void {
   send({ type: "meter", timeZone, rows: store.do((tx) => spendSince(tx, `${labels(Date.now()).month}-01`)) });
 }
 
-// Finds overrides that can't be enforced here, where it stops the start. A command refuses to store one.
-function checkOverrides(overrides: Override[]): void {
+// Overrides that can't be enforced stop the start here. A command refuses to store one.
+function setOverrides(overrides: Override[]): void {
   try {
-    if (overrides.length > 0) builtin().withOverrides(overrides);
+    prices.setOverrides(overrides);
   } catch (err) {
     throw new Error(`load price overrides: ${errorText(err)}`, { cause: err });
   }
@@ -145,9 +146,10 @@ function readSpend(keyIds: string[]): Promise<KeysSpent> {
 // Puts a committed change into effect. Whoever made the change is answered after this returns, so that the next request
 // already sees it.
 async function publish({ change, secrets, settings, overrides }: Effects): Promise<void> {
+  if (overrides) setOverrides(overrides);
   const moved = secrets.map(([, secret]) => secret.buffer);
-  const prices = overrides && applied((id) => send({ type: "prices", id, overrides }));
-  await Promise.all([prices, settings && publishSettings(settings), applied((id) => send({ type: "change", id, change, secrets }, moved))]);
+  const priced = overrides && applied((id) => send({ type: "prices", id, overrides }));
+  await Promise.all([priced, settings && publishSettings(settings), applied((id) => send({ type: "change", id, change, secrets }, moved))]);
 }
 
 function publishSettings(settings: Settings): Promise<void> {
@@ -162,9 +164,19 @@ function applied(tell: (id: number) => void): Promise<void> {
   return done;
 }
 
+const metrics = () =>
+  events.metrics([
+    {
+      name: "kman_price_data_age_seconds", help: "Seconds since the embedded price table was generated.", type: "gauge",
+      samples: () => [{ value: (Date.now() - builtin().generatedAt.getTime()) / 1000 }],
+    },
+    // TODO(#317): kman_update_available
+  ]);
+
 async function listen(admin: Admin): Promise<void> {
+  stoppers.push(() => admin.stopEventStreams());
   const common = { bodyTimeoutMs, log, failed: (err: Error) => send({ type: "listener failed", error: err.message }) };
-  const adminOptions: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: adminHandler(admin, log) };
+  const adminOptions: ListenerOptions = { ...common, name: "admin", address: config.admin_listen, tls: config.tls.admin, handler: adminHandler(admin, log, metrics) };
   if (!dashboard.shared) listeners.push(await Listener.open(adminOptions));
   let origin: Origin | undefined;
   if (dashboard.address !== "") {
@@ -172,7 +184,7 @@ async function listen(admin: Admin): Promise<void> {
     origin = await openDashboard(admin, dashboard.shared ? adminOptions : alone);
   }
   if (config.metrics_listen !== "") {
-    listeners.push(await Listener.open({ ...common, name: "metrics", address: config.metrics_listen, tls: { cert_file: "", key_file: "" }, handler: notYet("the metrics listener") }));
+    listeners.push(await Listener.open({ ...common, name: "metrics", address: config.metrics_listen, tls: { cert_file: "", key_file: "" }, handler: metricsToAll(metrics) }));
     if (!isLoopbackHost(splitHostPort(config.metrics_listen)[0])) {
       log.warn("metrics_listen is not a loopback address, and it serves metrics with no authentication", { addr: config.metrics_listen });
     }
