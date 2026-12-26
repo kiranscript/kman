@@ -7,23 +7,9 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import { adminToken, request, type Reply } from "../../testing/dashboard.ts";
+import { administered, adminToken, json, request, type Reply } from "../../testing/dashboard.ts";
 import { install, serve } from "../../testing/install.ts";
-import { exe, type Serving } from "../../testing/kman.ts";
-
-type Api = (method: string, path: string, body?: unknown) => Promise<Reply>;
-
-// Runs kman, and calls its admin API as the token "tester".
-async function administered(kman: Serving): Promise<Api> {
-  const address = await kman.address("admin");
-  const headers = { Authorization: `Bearer ${await adminToken(kman, address)}` };
-  return (method, path, body) => request(address, `/admin/v1${path}`, { method, headers, body });
-}
-
-const json = <T>({ status, body }: Reply): T => {
-  assert.ok(status < 300, `${status} ${body}`);
-  return JSON.parse(body) as T;
-};
+import { exe } from "../../testing/kman.ts";
 
 async function upstream(t: TestContext) {
   const seen: (string | undefined)[] = [];
