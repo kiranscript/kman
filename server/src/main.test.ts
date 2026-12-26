@@ -192,3 +192,9 @@ test("the environment loads nothing into kman, and sets none of Node's options",
   const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
   assert.deepEqual(files.map((entry) => entry.name).sort(), ["evil.cjs", "openssl.cnf"]);
 });
+
+test("on Windows kman won't run with a variable that makes Node log requests or write files", { skip: process.platform !== "win32" && "Windows only" }, async () => {
+  const { code, stdout, stderr } = await run(exe, ["keygen"], { env: cleanEnv({ Node_Debug: "http" }) });
+  assert.deepEqual([code, stdout], [1, ""]);
+  assert.match(stderr, /^kman: refusing to run with Node_Debug set: /m);
+});

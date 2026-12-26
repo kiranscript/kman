@@ -1,0 +1,187 @@
+// The built executable forwarding requests, with a database that a Go kman made.
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import fs from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import net from "node:net";
+import { test, type TestContext } from "node:test";
+import { selfSigned } from "../../testing/cert.ts";
+import { tempDir } from "../../testing/files.ts";
+import { adoptOpenAI, install, serve, type Install } from "../../testing/install.ts";
+import { exe } from "../../testing/kman.ts";
+import { isDeepStrictEqual } from "node:util";
+import { mint, newKeyId } from "../token/token.ts";
+
+type Seen = { method: string; url: string; headers: string[]; body: string };
+
+// An upstream that remembers what it gets.
+async function upstream(t: TestContext, answer: http.RequestListener, tls?: https.ServerOptions) {
+  const got: Seen[] = [];
+  const handler: http.RequestListener = (req, res) => {
+    let body = "";
+    req.setEncoding("latin1").on("data", (chunk: string) => (body += chunk));
+    req.on("end", () => {
+      const headers = Array.from({ length: req.rawHeaders.length / 2 }, (_, i) => `${req.rawHeaders[2 * i].toLowerCase()}: ${req.rawHeaders[2 * i + 1]}`);
+      got.push({ method: req.method!, url: req.url!, headers: headers.filter((line) => !line.startsWith("connection:")).sort(), body });
+      answer(req, res);
+    });
+  };
+  const server = tls ? https.createServer(tls, handler) : http.createServer(handler);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close().closeAllConnections());
+  return { got, port: (server.address() as net.AddressInfo).port };
+}
+
+const post = async (address: string, secret: string, body: string, path = "/v1/chat/completions") =>
+  fetch(`http://${address}${path}`, { method: "POST", headers: { Authorization: `Bearer ${secret}`, "Content-Type": "application/json" }, body });
+
+// Variables that turn a program's requests over to a proxy, and its trust to someone else.
+async function hostile(t: TestContext) {
+  let asked = 0;
+  const proxy = net.createServer((socket) => void (asked++, socket.destroy())).listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  t.after(() => proxy.close());
+  const url = `http://127.0.0.1:${(proxy.address() as net.AddressInfo).port}`;
+  return { asked: () => asked, env: { HTTP_PROXY: url, HTTPS_PROXY: url, ALL_PROXY: url, http_proxy: url, https_proxy: url, NO_PROXY: "", NODE_USE_ENV_PROXY: "1", NODE_TLS_REJECT_UNAUTHORIZED: "0" } };
+}
+
+for (const [mode, args] of [["the usual mode", []], ["safe mode", ["--node-options=--jitless"]]] as const) {
+  test(`in ${mode} an existing key's request is forwarded, and its answer streams back`, async (t) => {
+    const more = Promise.withResolvers<void>();
+    const { got, port } = await upstream(t, async (_req, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" }).write("data: 1\n\n");
+      await more.promise;
+      res.end("data: [DONE]\n\n");
+    });
+    const home = install(t, "v0.4.0.db");
+    const [secret, capped] = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, "{}", '{"daily_cap_micro":1000000}');
+    const proxy = await hostile(t);
+    Object.assign(home.env, proxy.env);
+    const kman = serve(t, home, args);
+    const address = await kman.address("proxy");
+    const answer = await post(address, secret, '{"model":"gpt-4o","stream":true}');
+    assert.deepEqual([answer.status, answer.headers.get("content-type")], [200, "text/event-stream"]);
+    const reader = answer.body!.pipeThrough(new TextDecoderStream()).getReader();
+    assert.equal((await reader.read()).value, "data: 1\n\n"); // while the upstream still answers
+    more.resolve();
+    assert.equal((await reader.read()).value, "data: [DONE]\n\n");
+    assert.equal(got.length, 1);
+    assert.equal(got[0].body, '{"model":"gpt-4o","stream":true,"stream_options":{"include_usage":true}}');
+    const authorization = got[0].headers.find((line) => line.startsWith("authorization:"))!;
+    assert.match(authorization, /^authorization: Bearer .*fixture/);
+    const refused = await post(address, capped, '{"model":"gpt-4o"}');
+    assert.deepEqual([refused.status, refused.headers.get("x-kman-error"), got.length], [503, "store_unavailable", 1]);
+    assert.equal(proxy.asked(), 0);
+    assert.equal(await kman.stop(), 0);
+    for (const leak of [secret.slice(-20), capped.slice(-20), authorization.slice(-10), "gpt-4o"]) assert.ok(!kman.log.includes(leak), kman.log);
+  });
+}
+
+test("an upstream's certificate must be one that the system trusts", { skip: process.platform !== "linux" && "the system's list is a variable's to say only on Linux" }, async (t) => {
+  const { cert_file, key_file } = selfSigned(tempDir(t));
+  const { got, port } = await upstream(t, (_req, res) => void res.end("ok"), { cert: fs.readFileSync(cert_file), key: fs.readFileSync(key_file) });
+  const status = async (env: Record<string, string>) => {
+    const home = install(t, "v0.4.0.db");
+    const [secret] = adoptOpenAI(home, { host: "localhost", port, tls: true }, "{}");
+    Object.assign(home.env, env);
+    const kman = serve(t, home);
+    return [(await post(await kman.address("proxy"), secret, "{}")).status, /msg="the upstream is unavailable".* err="?(.*?)"?\n/.exec(kman.log)?.[1]];
+  };
+  const [trusted, unknown, forced] = await Promise.all([status({ SSL_CERT_FILE: cert_file }), status({}), status({ NODE_EXTRA_CA_CERTS: cert_file, NODE_TLS_REJECT_UNAUTHORIZED: "0" })]);
+  assert.deepEqual(trusted, [200, undefined]);
+  assert.deepEqual([unknown[0], forced[0], got.length], [502, 502, 1]);
+  assert.match(String(unknown[1]), /certificate/);
+});
+
+const go = process.env["KMAN_GO_BIN"];
+
+test("the Go kman gives the same answers and sends the same requests", { skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
+  const { got, port } = await upstream(t, (req, res) => {
+    const path = req.url!.split("?", 1)[0];
+    const { length } = req.headersDistinct["x-length"] ?? [];
+    if (path === "/v1/completions") return void res.socket!.destroy();
+    if (path === "/v1/embeddings") return void res.writeHead(302, { Location: "https://elsewhere.example/" }).end("moved");
+    if (path === "/v1/moderations") return void res.writeHead(307, { Location: `http://127.0.0.1:${port}/v1/models?x=1` }).end();
+    if (path === "/v1/responses") return void res.writeHead(429, { "Content-Type": "application/json", "Retry-After": "7", "X-Request-Id": "r1" }).end('{"error":{"code":"theirs"}}');
+    if (path === "/v1/models") return void res.writeHead(200, ["Set-Cookie", "a=1", "Set-Cookie", "b=2", "Connection", "X-Hop", "X-Hop", "1", "Proxy-Authenticate", "Basic", "X-Latin", "caf\xe9"]).end("models");
+    res.writeHead(200, { "Content-Type": "text/event-stream", ...(length && { "X-Saw": "1" }) });
+    res.write('data: {"choices":[]}\n\n');
+    res.end("data: [DONE]\n\n");
+  });
+  const policies = ["{}", '{"allowed_paths":["GET /v1/models"]}', '{"allowed_models":["gpt-4o"]}', '{"allowed_cidrs":["192.0.2.0/24"]}', '{"rpm_limit":1}'];
+  const home = install(t, "v0.4.0.db");
+  const secrets = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, ...policies);
+  const [open, paths, models, networks, rated] = secrets.map((secret) => `Authorization: Bearer ${secret}\r\n`);
+  const twin: Install = install(t, "v0.4.0.db");
+  fs.writeFileSync(`${twin.data}/kman.db`, fs.readFileSync(`${home.data}/kman.db`));
+  for (const each of [home, twin]) fs.appendFileSync(`${each.config}/kman.yaml`, "trusted_proxies: [127.0.0.1]\n");
+
+  const sized = (body: string) => `Content-Length: ${Buffer.byteLength(body, "latin1")}\r\n\r\n${body}`;
+  const chat = '{"model":"gpt-4o","stream":true}';
+  const requests: [what: string, line: string, rest: string][] = [
+    ["a stream", "POST /v1/chat/completions?beta=1&x=%20a", `${open}Content-Type: application/json\r\nUser-Agent: app/1\r\nAccept-Encoding: gzip\r\nX-Multi: a\r\nX-Multi: b\r\n${sized(chat)}`],
+    ["a chunked body", "POST /v1/chat/completions", `${open}Transfer-Encoding: chunked\r\n\r\n4\r\n{"a"\r\n3\r\n:1}\r\n0\r\n\r\n`],
+    ["headers that stop at kman", "POST /v1/chat/completions", `${open}X-Api-Key: other\r\nForwarded: for=1.1.1.1\r\nVia: 1.1 x\r\nX-Forwarded-Proto: https\r\nX-Real-Ip: 1.1.1.1\r\nTE: trailers\r\nKeep-Alive: 5\r\nX-Latin: caf\xe9\r\n${sized("{}")}`],
+    ["an answer's headers", "GET /v1/models?limit=2", `${open}\r\n`],
+    ["an escaped path", "GET /v1/%6dodels", `${open}\r\n`],
+    ["an absolute target", "GET http://elsewhere.example/v1/models", `${open}\r\n`],
+    ["HEAD", "HEAD /v1/models", `${open}\r\n`],
+    ["the upstream's own error", "POST /v1/responses", `${open}${sized("{}")}`],
+    ["an upstream that hangs up", "POST /v1/completions", `${open}${sized("{}")}`],
+    ["a redirect elsewhere", "POST /v1/embeddings", `${open}${sized("{}")}`],
+    ["a redirect within the upstream", "POST /v1/moderations", `${open}${sized("{}")}`],
+    ["a path the upstream leaves out", "POST /v1/batches", `${open}${sized("{}")}`],
+    ["a path with dots", "GET /v1/models/../files", `${open}\r\n`],
+    ["TRACE", "TRACE /v1/models", `${open}\r\n`],
+    ["a path the key leaves out", "POST /v1/chat/completions", `${paths}${sized("{}")}`],
+    ["a model the key leaves out", "POST /v1/chat/completions", `${models}${sized('{"model":"o1"}')}`],
+    ["no model for a key that has a list", "POST /v1/chat/completions", `${models}${sized("{}")}`],
+    ["another network", "GET /v1/models", `${networks}X-Forwarded-For: 192.0.2.1, 198.51.100.1\r\n\r\n`],
+    ["the key's network", "GET /v1/models", `${networks}X-Forwarded-For: 198.51.100.1, 192.0.2.1\r\n\r\n`],
+    ["the first of a minute", "GET /v1/models", `${rated}\r\n`],
+    ["the second", "GET /v1/models", `${rated}\r\n`],
+    ["no key", "POST /v1/chat/completions", sized("{}")],
+    ["a key that isn't kman's", "GET /v1/models", "Authorization: Bearer sk-proj-1\r\n\r\n"],
+    ["an unknown key", "GET /v1/models", `Authorization: Bearer ${mint("virtual key", newKeyId()).reveal()}\r\n\r\n`],
+    ["a body with no end", "POST /v1/chat/completions", `Content-Length: 99\r\n\r\n{`],
+    ["a body too large to begin with", "POST /v1/chat/completions", `${open}Content-Length: ${(32 << 20) + 1}\r\n\r\n{`],
+  ];
+  const [node, reference] = [serve(t, home, [], exe), serve(t, twin, [], go)];
+  const addresses = await Promise.all([node.address("proxy"), reference.address("proxy")]);
+  const differences: unknown[] = [];
+  for (const [what, line, rest] of requests) {
+    const seen: unknown[] = [];
+    for (const address of addresses) {
+      const answer = await raw(address, `${line} HTTP/1.1\r\nHost: kman\r\nConnection: close\r\n${rest}`);
+      seen.push({ answer, sent: got.splice(0) });
+    }
+    differences.push(...(isDeepStrictEqual(seen[0], seen[1]) ? [] : [{ what, ours: seen[0], theirs: seen[1] }]));
+  }
+  assert.deepEqual(differences, []);
+});
+
+// Sends a request as it is written, and returns the answer in a form that tells only what matters.
+async function raw(address: string, text: string) {
+  const [host, port] = address.split(":");
+  const socket = net.connect(Number(port), host).setEncoding("latin1");
+  let got = "";
+  socket.on("data", (chunk: string) => (got += chunk)).on("error", () => {});
+  socket.write(text, "latin1");
+  await once(socket, "close");
+  const [head, ...rest] = got.split("\r\n\r\n");
+  const [status, ...lines] = head.split("\r\n");
+  const headers = lines.map((line) => line.replace(/^[^:]+/, (name) => name.toLowerCase())).filter((line) => !line.startsWith("date:"));
+  let body = rest.join("\r\n\r\n");
+  if (headers.includes("transfer-encoding: chunked")) {
+    let whole = "";
+    for (let size; (size = parseInt(body, 16)) > 0; ) {
+      const at = body.indexOf("\r\n") + 2;
+      whole += body.slice(at, at + size);
+      body = body.slice(at + size + 2);
+    }
+    body = `${whole}|${body}`;
+  }
+  return { status, headers: headers.sort(), body };
+}

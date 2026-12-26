@@ -244,6 +244,7 @@ export class Gateway {
       this.#release(x);
       left = -1;
     }
+    named(res, x.status);
     res.writeHead(x.status, returnedHeaders(response.rawHeaders, response.headers.connection));
     const http1 = !http2Response(res);
     if (http1) res.write(nothing); // sends the head now, and its bytes as they came, which flushHeaders does not
@@ -289,6 +290,7 @@ export class Gateway {
     const headers: http.OutgoingHttpHeaders = { "Content-Type": "application/json", "X-Kman-Error": code, "Content-Length": body.length };
     if (retryAfterMs !== undefined) headers["Retry-After"] = Math.ceil(retryAfterMs / 1000);
     const shown = req.method === "HEAD" ? nothing : body;
+    named(res, statusOf(code));
     const unread = x.body === undefined && hasBody(x);
     if (!unread || http2Response(res)) {
       res.writeHead(statusOf(code), headers).end(shown); // in HTTP/2 this ends the stream, whatever the app still sends
@@ -349,6 +351,11 @@ export class Gateway {
       }
     };
   }
+}
+
+// Node and Go have different words for one status that kman gives. HTTP/2 has no words.
+function named(res: http.ServerResponse, status: number): void {
+  if (status === 413 && !http2Response(res)) res.statusMessage = "Request Entity Too Large";
 }
 
 function hasBody({ req }: Exchange): boolean {

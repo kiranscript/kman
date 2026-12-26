@@ -5,10 +5,11 @@ import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { inspect } from "node:util";
-import { fixture, fixtureKey, fixtures, tempDir, write } from "../../testing/files.ts";
+import { fixtureKey, fixtures, tempDir, write } from "../../testing/files.ts";
+import { install, serve } from "../../testing/install.ts";
 import { cleanEnv, exe, run, Serving } from "../../testing/kman.ts";
 import { errorCode } from "../token/text.ts";
 
@@ -17,21 +18,6 @@ const modes = [
   ["the usual mode", []],
   ["safe mode", ["--node-options=--jitless"]],
 ] as const;
-
-type Install = { dir: string; data: string; config: string; env: Record<string, string> };
-
-// An install a release left behind, with its database, or a new one without.
-function install(t: TestContext, database?: string, settings = `key_source: file\nmaster_key_file: ${fixtureKey}\n`): Install {
-  const dir = tempDir(t);
-  const [config, data] = [path.join(dir, "config"), path.join(dir, "data")];
-  fs.mkdirSync(config, { mode: 0o700 });
-  fs.mkdirSync(data, { mode: 0o700 });
-  if (database) write(data, "kman.db", fixture(database));
-  write(config, "kman.yaml", `data_dir: ${data}\n${settings}proxy_listen: 127.0.0.1:0\nadmin_listen: 127.0.0.1:0\n`);
-  return { dir, data, config, env: { HOME: dir } };
-}
-
-const serve = (t: TestContext, { config, env }: Install, mode: readonly string[] = [], file = exe) => new Serving(t, [...mode, "serve", "--config-dir", config], env, file);
 
 // All that is in an install's database, apart from what differs from one run to the next.
 function dump(data: string): unknown {
@@ -317,7 +303,9 @@ test("healthcheck asks the kman that kman.yaml names", async (t) => {
   assert.deepEqual(await check(), { code: 0, stdout: "ready\n", stderr: "" });
   assert.deepEqual(await check("--live"), { code: 0, stdout: "ok\n", stderr: "" });
   const url = `http://127.0.0.1:${port}/nope`;
-  assert.deepEqual(await check("--url", url), { code: 1, stdout: "", stderr: `kman healthcheck: ${url}: 404 Not Found {"error":{"code":"not_found","message":"the proxy listener serves nothing here yet"}}\n` });
+  const other = await check("--url", url);
+  assert.deepEqual([other.code, other.stdout], [1, ""]);
+  assert.ok(other.stderr.startsWith(`kman healthcheck: ${url}: 401 Unauthorized {"error":{"message":"No key was sent.`), other.stderr);
   await kman.stop();
   const gone = await check();
   assert.deepEqual([gone.code, gone.stderr], [1, `kman healthcheck: Get "http://127.0.0.1:${port}/kman/readyz": dial tcp 127.0.0.1:${port}: connect: connection refused\n`]);
