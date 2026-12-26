@@ -17,9 +17,11 @@ import type { Store } from "../store/store.ts";
 import type { Tx } from "../store/tx.ts";
 import type { Random } from "../token/token.ts";
 import type { Vault } from "../vault/vault.ts";
+import { Backoff } from "./backoff.ts";
 import { AdminError } from "./errors.ts";
 import type { KeySpend } from "./keys.ts";
 import type { Secrets } from "./load.ts";
+import type { Cost } from "./password.ts";
 import type { Infer } from "./schema.ts";
 import type { Settings } from "./settings.ts";
 
@@ -40,6 +42,7 @@ export type Options = {
   proxyURL: () => string; // where apps reach kman from this host; empty while the proxy is not listening
   dashboardServed: boolean;
   random?: Random;
+  passwordCost?: Cost; // of hashing the operator's password, which a test makes cheap
   alerts?: Alerter;
   // The sections of the built-in price table that hold a model: "global", or a preset's name.
   priceSections?: (model: string) => readonly string[];
@@ -73,6 +76,7 @@ export type Command = {
 
 export class Admin {
   readonly options: Options;
+  readonly backoff = new Backoff(); // after wrong passwords of the operator's
 
   constructor(options: Options) {
     this.options = options;
