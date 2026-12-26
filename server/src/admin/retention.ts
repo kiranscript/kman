@@ -78,8 +78,8 @@ export class Retention {
     if (mayGoOn()) this.#timer = setTimeout(() => void this.#prune(), wait);
   }
 
-  // Returns what it deleted, or undefined when that is nothing. The events go in steps, and what is waiting runs between
-  // them. An end halfway leaves events that the next prune deletes.
+  // Returns what it deleted, or undefined when that is nothing. The events go in steps, of which open pages hear only the first,
+  // and what is waiting runs between them. An end halfway leaves events that the next prune deletes.
   async #pruneOnce(mayGoOn: () => boolean): Promise<Pruned | undefined> {
     const { store, now, alerts } = this.#admin.options;
     const at = now();
@@ -97,7 +97,7 @@ export class Retention {
     if (!pruned) return undefined;
     alerts?.wake();
     const next = () => new Promise(setImmediate).then(mayGoOn);
-    for (let left = pruned.events - eventsAtOnce; left > 0 && (await next()); left -= eventsAtOnce) store.do((tx) => pruneEvents(tx, before.events, eventsAtOnce));
+    for (let left = pruned.events - eventsAtOnce; left > 0 && (await next()); left -= eventsAtOnce) store.do((tx) => tx.quietly(() => pruneEvents(tx, before.events, eventsAtOnce)));
     try {
       while ((await next()) && store.reclaim(pagesAtOnce));
     } catch {} // it costs only the disk space, which the next one gets back
