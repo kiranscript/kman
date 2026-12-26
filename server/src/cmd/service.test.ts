@@ -122,3 +122,8 @@ test("on macOS a service names the link that kman was started by, which an upgra
   assert.deepEqual([started("kman"), started(link), started(path.relative(process.cwd(), link))], [link, link, link]);
   assert.deepEqual([started("-kman"), started("/no/such"), started("kman", "linux")], [execPath, execPath, execPath]);
 });
+
+test("a service of the packaged kman names its launcher, which the Go package has too", () => {
+  const started = (execPath: string) => executable({}, { execPath, argv0: "kman", platform: "linux" });
+  assert.deepEqual([started("/usr/lib/kman/kman"), started("/opt/kman")], ["/usr/bin/kman", "/opt/kman"]);
+});

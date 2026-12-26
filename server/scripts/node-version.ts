@@ -3,6 +3,7 @@
 // major is a decision, and is made by hand.
 import fs from "node:fs";
 import path from "node:path";
+import { runtimeFile, runtimeOf } from "./node-runtime.ts";
 
 type Release = { version: string; date: string; security: boolean };
 
@@ -35,6 +36,7 @@ if (import.meta.main) {
       if (text.split(pin).length !== 2) throw new Error(`${file} does not name ${pin} once`);
       fs.writeFileSync(file, text.replace(pin, `"node": "${to}"`));
     }
+    fs.writeFileSync(runtimeFile, `${JSON.stringify(await runtimeOf(to), null, 2)}\n`);
     const since = releases.slice(0, releases.findIndex((r) => r.version === `v${from}`));
     const fixes = since.filter((r) => r.security && r.version.startsWith(`v${to.split(".")[0]}.`)).map((r) => r.version);
     console.log(`Node ${from} to ${to}, which kman carries inside its executable.\n`);
