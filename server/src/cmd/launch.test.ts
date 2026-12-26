@@ -83,7 +83,7 @@ test("plain kman opens the browser of whoever sits at the terminal", { skip: noT
     assert.equal(fs.statSync(page).mode & 0o777, 0o600);
     // One that fails is no reason to stop: the address is printed.
     opener(3);
-    const failed = await onTerminal(file, [], env, "/ui/setup/");
+    const failed = await onTerminal(file, [], env, "\nhttp://"); // on a line of its own: the log has the address too, and sooner
     assert.match(failed.seen, /^http:\/\/kman\.localhost:\d+\/ui\/setup\/\S+$/m);
     assert.doesNotMatch(failed.seen, /Opened/);
     assert.equal(fs.readdirSync(path.join(config, "dashboard-login")).length, 1, "the page nobody saw is still there");

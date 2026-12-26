@@ -36,8 +36,8 @@ class User {
       return [path.relative(this.root, file), windows ? 0 : fs.statSync(file).mode & 0o777, text];
     });
     const all = { code, stdout, stderr, calls: this.managers.calls(), files: files.sort(([a], [b]) => (a < b ? -1 : 1)) };
-    // Two users differ in their folders and in their kman.
-    const plain = (text: string) => [this.root, this.file].reduce((s, own, i) => s.replaceAll(own, i === 0 ? "~" : "KMAN").replaceAll(JSON.stringify(own).slice(1, -1), i === 0 ? "~" : "KMAN"), text);
+    // Two users differ in their folders and in their kman, and a task's file has a name of its own each time.
+    const plain = (text: string) => [this.root, this.file].reduce((s, own, i) => s.replaceAll(own, i === 0 ? "~" : "KMAN").replaceAll(JSON.stringify(own).slice(1, -1), i === 0 ? "~" : "KMAN"), text).replace(/~\\(TEMP|TMP)\\kman-task-\w+\.xml/g, "TASK");
     return JSON.parse(JSON.stringify(all), (_, value: unknown) => (typeof value === "string" ? plain(value) : value)) as Record<string, unknown>;
   }
 }
