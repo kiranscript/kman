@@ -64,7 +64,10 @@ function countUsage(usage: Map<string, Usage>, e: Event): void {
   const id = `${e.keyId} ${hour}`;
   let row = usage.get(id);
   if (!row) usage.set(id, (row = { keyId: e.keyId, hour, requests: 0, blocked: 0, errors4xx: 0, errors5xx: 0, tokensIn: 0n, tokensOut: 0n, costMicro: 0n, unmetered: 0 }));
-  if (e.kind === "blocked") return void row.blocked++;
+  if (e.kind === "blocked") {
+    row.blocked++;
+    return;
+  }
   row.requests++;
   if (e.status >= 500) row.errors5xx++;
   else if (e.status >= 400) row.errors4xx++;
@@ -215,7 +218,7 @@ export function callersFromEvents(tx: Tx, keyId: string, since: number, byAddres
   );
 }
 
-const counted = (rows: (CallerRow & { total: number })[]) => ({ rows: rows.map(({ total: _, ...row }) => row), total: rows[0]?.total ?? 0 });
+const counted = (rows: (CallerRow & { total: number })[]) => ({ rows: rows.map(({ client, country, asn, ip, requests, blocked, first, last }) => ({ client, country, asn, ip, requests, blocked, first, last })), total: rows[0]?.total ?? 0 });
 
 // What a number of a key's requests had in common.
 export type RequestShape = { operation: string; model: string; requests: number };

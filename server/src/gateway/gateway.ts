@@ -92,7 +92,7 @@ export class Gateway {
     const x: Exchange = {
       req, res, headers, target: targetOf(req.url ?? ""), start: this.#options.now(),
       address: clientAddress(req.socket.remoteAddress, headers["x-forwarded-for"], this.#options.trustedProxies?.() ?? []),
-      geo: unknownPlace, keyId: "", unproven: false, rotatedAt: 0, priority: false, canary: false, route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
+      geo: unknownPlace, keyId: "", unproven: undefined, use: undefined, route: undefined, body: undefined, held: 0, model: "", reservation: undefined, charge: undefined, out: undefined, status: 0,
       usage: undefined, reported: undefined, responseBytes: 0, refused: undefined, broken: false, over: false,
     };
     this.#live.add(x);
@@ -115,8 +115,11 @@ export class Gateway {
   #authenticate(x: Exchange): Refusal | undefined {
     const { limiter, lookup } = this.#options;
     if (!limiter.mayPresentKeys(x.address ?? nowhere)) return tooManyInvalid;
-    const { keyId, unproven, rotatedAt, priority, canary, route, refusal } = authenticate(x.headers, lookup, x.start);
-    [x.keyId, x.unproven, x.rotatedAt, x.priority, x.canary, x.route] = [keyId, unproven, rotatedAt, priority, canary, route];
+    const { keyId, unproven, use, route, refusal } = authenticate(x.headers, lookup, x.start);
+    x.keyId = keyId;
+    x.unproven = unproven;
+    x.use = use;
+    x.route = route;
     if (route) return undefined;
     if (refusal.code === "invalid_key") limiter.recordInvalid(x.address ?? nowhere);
     return refusal;
@@ -137,7 +140,7 @@ export class Gateway {
   // Looks up where a request came from, once. One that names no key is not placed: its event belongs to none, and a flood
   // of made-up keys must stay cheap.
   #place(x: Exchange): void {
-    if (x.geo === unknownPlace && x.keyId !== "") x.geo = this.#options.geoip?.()?.lookup(x.address) ?? unknownPlace;
+    if (x.geo === unknownPlace && (x.keyId !== "" || x.unproven)) x.geo = this.#options.geoip?.()?.lookup(x.address) ?? unknownPlace;
   }
 
   async #buffer(x: Exchange): Promise<Refusal | undefined> {

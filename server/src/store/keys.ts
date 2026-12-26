@@ -74,7 +74,33 @@ export function listKeySecrets(tx: Tx, keyId = ""): KeySecret[] {
   return tx.all(
     "list key secrets",
     `SELECT key_id AS keyId, secret_hash AS hash, state, created_at AS createdAt, COALESCE(valid_until, 0) AS validUntil, COALESCE(forget_at, 0) AS forgetAt
-      FROM key_secrets WHERE ?1 = '' OR key_id = ?1 ORDER BY key_id, created_at DESC`,
+      FROM key_secrets WHERE ?1 = '' OR key_id = ?1 ORDER BY key_id, created_at DESC, rowid DESC`,
     keyId,
   );
+}
+
+// Gives a key a new secret. The current one stays for the grace, as the previous one, or is retired at once with none. An
+// earlier previous one is retired now, because a key has at most two that work. Hashes are kept until forgetMs after their
+// secret stopped working.
+export function rotateKeySecret(tx: Tx, id: string, hash: Uint8Array, at: number, graceMs: number, forgetMs: number): VirtualKey {
+  const key = tx.one<VirtualKey>(`rotate key ${id}`, `UPDATE virtual_keys SET generation = ? WHERE key_id = ? RETURNING ${columns}`, tx.generation(), id);
+  const retire = (state: KeySecret["state"]) =>
+    tx.run(
+      `retire secrets of key ${id}`,
+      `UPDATE key_secrets SET state = 'retired', valid_until = MIN(COALESCE(valid_until, ?1), ?1), forget_at = MIN(COALESCE(valid_until, ?1), ?1) + ?2 WHERE key_id = ?3 AND state = ?4`,
+      at, forgetMs, id, state,
+    );
+  retire("previous");
+  if (graceMs > 0) tx.run(`demote the secret of key ${id}`, `UPDATE key_secrets SET state = 'previous', valid_until = ? WHERE key_id = ? AND state = 'current'`, at + graceMs, id);
+  else retire("current");
+  tx.run(`add the new secret of key ${id}`, `INSERT INTO key_secrets (key_id, secret_hash, state, created_at) VALUES (?, ?, 'current', ?)`, id, hash, at);
+  return key;
+}
+
+// Retires the previous secrets whose grace has ended, and deletes the retired ones whose time is up. Returns when the next
+// grace ends, or 0 when none runs. It takes no generation: the gateway stops a secret at the end of its grace by itself.
+export function settleKeySecrets(tx: Tx, now: number, forgetMs: number): number {
+  tx.run("retire secrets", `UPDATE key_secrets SET state = 'retired', forget_at = valid_until + ? WHERE state = 'previous' AND valid_until <= ?`, forgetMs, now);
+  tx.run("forget secrets", `DELETE FROM key_secrets WHERE state = 'retired' AND forget_at <= ?`, now);
+  return tx.one<{ next: number }>("next grace", `SELECT COALESCE(MIN(valid_until), 0) AS next FROM key_secrets WHERE state = 'previous'`).next;
 }

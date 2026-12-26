@@ -13,15 +13,15 @@ const maxPathBytes = 256; // of an operation
 
 // The event of a request that is over. now is the time it ended.
 export function eventOf(x: Readonly<Exchange>, now: number): Event {
-  const { refused, charge, reported, geo } = x;
+  const { refused, charge, reported, geo, unproven, use } = x;
   // A request that reached for its upstream and found none was still forwarded, and kman answered it.
   const blocked = refused !== undefined && refused !== "upstream_unavailable";
   return {
     time: x.start,
     kind: blocked ? "blocked" : "request",
-    keyId: x.keyId,
-    unproven: x.unproven,
-    rotatedAt: x.rotatedAt,
+    keyId: unproven?.keyId ?? x.keyId,
+    unproven: unproven !== undefined,
+    rotatedAt: unproven?.replacedAt ?? 0,
     clientIP: x.address ? formatAddress(x.address.bytes) : "",
     country: geo.country,
     asn: geo.asn,
@@ -43,8 +43,8 @@ export function eventOf(x: Readonly<Exchange>, now: number): Event {
     tokensAudioOut: reported?.audioOutputTokens ?? 0,
     costMicro: blocked || !charge || charge.unknown ? undefined : charge.micro,
     estimated: !blocked && charge !== undefined && !charge.unknown && charge.estimated,
-    priority: x.priority,
-    canary: x.canary,
+    priority: use !== undefined,
+    canary: use === "canary",
   };
 }
 

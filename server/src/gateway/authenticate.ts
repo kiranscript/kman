@@ -10,39 +10,44 @@ export type Lookup = (keyId: string) => Route | undefined;
 export type LiveRoute = Required<Route>;
 
 export type Found = {
-  keyId: string; // the key to record the request as, or empty: the one whose secret it holds, or whose id it names
-  unproven: boolean; // it only names the key, which anyone who knows the id can do
-  rotatedAt: number; // when the secret it holds was replaced, if it is one that the key has retired, and else 0
-  priority: boolean; // the use of a disabled key or a canary, which is told at once
-  canary: boolean;
+  keyId: string; // the key whose secret the request holds, or empty: what a refused request may be known by
   route?: LiveRoute; // set when it may go on
+  use?: Alarm; // set for a use that is told at once
+  unproven?: Unproven; // set for a secret that is not the key's, or no longer
   refusal: Refusal;
 };
 
+// The key whose id came with a wrong secret. An id is no secret, so the request need not have anything to do with the key,
+// but for when the secret is one that a rotation replaced. replacedAt says when that was, and is 0 for any other.
+export type Unproven = { keyId: string; replacedAt: number };
+
+// The secret of a disabled key, or of a canary, which nobody should have.
+export type Alarm = "disabled" | "canary";
+
 const invalid: Refusal = { code: "invalid_key" };
-const nobody: Found = { keyId: "", unproven: false, rotatedAt: 0, priority: false, canary: false, refusal: invalid };
+const nobody: Found = { keyId: "", refusal: invalid };
 
 // A token's checksum is checked before anything looks it up, and a key's state is told only to who holds its secret.
 // Whether a key id exists, and whether a secret was rotated out, is told to nobody: only the event knows.
 export function authenticate(headers: Headers, lookup: Lookup, now: number): Found {
   const presented = presentedKey(headers);
   const token = parse(presented);
-  if (token.kind !== "virtual key") return { ...nobody, refusal: { code: "invalid_key", message: noKmanKey(headers, presented) } };
+  if (token.kind !== "virtual key") return { keyId: "", refusal: { code: "invalid_key", message: noKmanKey(headers, presented) } };
   const { key, credential, upstream } = lookup(token.id) ?? {};
   if (!key) return nobody;
   if (!secretWorks(key, token.hash, now)) {
     // A canary's events say that it was used, which takes its secret.
-    return key.credentialId === "" ? nobody : { ...nobody, keyId: key.id, unproven: true, rotatedAt: rotatedOut(key, token.hash, now) };
+    return key.credentialId === "" ? nobody : { ...nobody, unproven: { keyId: key.id, replacedAt: replacedAt(key, token.hash, now) } };
   }
-  const refused = (code: Refusal["code"], more?: Partial<Found>): Found => ({ ...nobody, keyId: key.id, refusal: { code }, ...more });
+  const refused = (code: Refusal["code"], use?: Alarm): Found => ({ keyId: key.id, use, refusal: { code } });
   if (key.status === "revoked") return refused("key_revoked");
-  if (key.status === "disabled") return refused("key_disabled", { priority: true });
+  if (key.status === "disabled") return refused("key_disabled", "disabled");
   if (key.status !== "active") return refused("invalid_key"); // fail closed on a status this kman doesn't know
   if (key.expiresAt !== 0 && now >= key.expiresAt) return refused("key_expired");
   // A canary has no credential on purpose, and looks like any other bad key.
-  if (key.credentialId === "") return refused("invalid_key", { priority: true, canary: true });
+  if (key.credentialId === "") return refused("invalid_key", "canary");
   if (!credential || !upstream) return refused("invalid_key");
-  return { ...nobody, keyId: key.id, route: { key, credential, upstream } };
+  return { keyId: key.id, route: { key, credential, upstream }, refusal: invalid };
 }
 
 // Looks at every secret, in constant time, so that timing tells nothing about which one matched.
@@ -52,8 +57,8 @@ function secretWorks({ secrets }: Key, hash: Uint8Array, now: number): boolean {
   return works;
 }
 
-// When the secret of this hash was replaced, if the key has retired it and kman still knows it. It looks at every one too.
-function rotatedOut({ retired }: Key, hash: Uint8Array, now: number): number {
+// When a rotation replaced the secret, if it is one that the key has retired, or 0. It looks at every one, as above.
+function replacedAt({ retired }: Key, hash: Uint8Array, now: number): number {
   let at = 0;
   for (const secret of retired) if (sameHash(secret.hash, hash) && now >= secret.from && now < secret.until) at = secret.replacedAt;
   return at;

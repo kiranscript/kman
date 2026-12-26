@@ -29,8 +29,8 @@ const refused: [what: string, setup: Setup, says: RegExp][] = [
     adoptOpenAI(home, nowhere, '{"allowed_countries":["US"]}', "{}", '{"allowed_countries":["DE"],"allowed_cidrs":["10.0.0.0/8"]}');
     configure(`asn_db: ${file("asn.mmdb", good)}`);
   }, /against: (\w{8}), (?!\1)\w{8}\. Download/],
-  ["a database that is not there", (home, _file, configure) => configure(`country_db: ${home.dir}/none.mmdb`), /^kman serve: geoip: (.*none\.mmdb) is not a GeoIP database kman can read: open \1: no such file or directory: download the GeoIP databases in Settings -> GeoIP \(\/ui\/settings\/geoip\), or supply your own \.mmdb files$/m],
-  ["an ASN database that is not there", (home, file, configure) => configure(`country_db: ${file("country.mmdb", good)}\n  asn_db: ${home.dir}/none.mmdb`), /^kman serve: geoip: .*none\.mmdb is not a GeoIP database/m],
+  ["a database that is not there", (home, _file, configure) => configure(`country_db: ${path.join(home.dir, "none.mmdb")}`), /^kman serve: geoip: (.*none\.mmdb) is not a GeoIP database kman can read: open \1: no such file or directory: download the GeoIP databases in Settings -> GeoIP \(\/ui\/settings\/geoip\), or supply your own \.mmdb files$/m],
+  ["an ASN database that is not there", (home, file, configure) => configure(`country_db: ${file("country.mmdb", good)}\n  asn_db: ${path.join(home.dir, "none.mmdb")}`), /^kman serve: geoip: .*none\.mmdb is not a GeoIP database/m],
   ["a file that is no database", (_home, file, configure) => configure(`country_db: ${file("text.mmdb", "a text file")}`), /^kman serve: geoip: .*text\.mmdb is not a GeoIP database kman can read: error opening database: invalid MaxMind DB file$/m],
   ["an empty file", (_home, file, configure) => configure(`country_db: ${file("empty.mmdb", "an empty file")}`), /: file is empty$/m],
   ["a database of a later format", (_home, file, configure) => configure(`country_db: ${file("later.mmdb", "format 3")}`), /: unsupported binary format major version: 3$/m],
@@ -63,7 +63,8 @@ for (const [what, setup, says] of refused) {
     assert.match(stderr, says);
     assert.doesNotMatch(stderr, /listening/);
     if (go) {
-      const last = (text: string) => text.trimEnd().split("\n").at(-1);
+      // Windows' own words for a missing file are Go's, and kman's are the same everywhere.
+      const last = (text: string) => text.trimEnd().split("\n").at(-1)!.replace("The system cannot find the file specified.", "no such file or directory");
       assert.equal(last(stderr), last((await start(home, go)).stderr), "as Go says it");
     }
   });

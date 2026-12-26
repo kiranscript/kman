@@ -50,6 +50,12 @@ function inStore<T>({ data }: Install, use: (db: DatabaseSync) => T): T {
 const stored = (home: Install, id: string): Spend =>
   inStore(home, (db) => ({ ...db.prepare("SELECT total(cost_micro) AS cost_micro, total(estimated_micro) AS estimated_micro, total(requests) AS requests FROM spend_daily WHERE key_id = ?").get(id) })) as Spend;
 
+// Waits until kman has saved this many of a key's requests, which it does every 5 seconds. Only Windows needs it, before
+// kman stops: elsewhere a kman that is asked to stop saves the rest itself, and there it can only be killed.
+async function saved(home: Install, id: string, requests: number): Promise<void> {
+  while (process.platform === "win32" && stored(home, id).requests < requests) await new Promise((resolve) => setTimeout(resolve, 50));
+}
+
 const agent = new http.Agent({ keepAlive: true, maxSockets: 128 });
 
 // Sends a request, and returns its status, or the code kman refuses it with, once the answer has ended. It is "cut" when the
@@ -74,13 +80,16 @@ const shown = async (kman: Serving, token: string, id: string) => {
 
 test("under many requests at once, a key's spend and reservations never pass its cap", { timeout: 60_000 }, async (t) => {
   const cap = 300_000;
-  let [arrived, inFlight, done, most, worst] = [0, 0, 0, 0, 0];
+  const crowd = 100; // what the first requests wait for, so that this many are in flight at once on any machine
+  let [arrived, inFlight, done, worst] = [0, 0, 0, 0];
+  let crowded = Promise.withResolvers<void>();
   // The upstream knows what kman must hold: a reservation for each request it has not ended, and what the others cost.
-  const answer: Answering = (req, res) => {
+  const answer: Answering = async (req, res) => {
     const n = ++arrived;
     inFlight++;
-    most = Math.max(most, inFlight);
     worst = Math.max(worst, done + inFlight * reservation);
+    if (inFlight === crowd) crowded.resolve();
+    await crowded.promise;
     setTimeout(() => {
       inFlight--;
       if (n % 10 === 0) {
@@ -97,7 +106,8 @@ test("under many requests at once, a key's spend and reservations never pass its
   const kman = serve(t, home);
   const [address, token] = [await kman.address("proxy"), await adminToken(kman, await kman.address("admin"))];
   for (const [i, secret] of secrets.entries()) {
-    [arrived, done, most, worst] = [0, 0, 0, 0];
+    [arrived, done, worst] = [0, 0, 0];
+    crowded = Promise.withResolvers();
     const ends = new Map<number | string, number>();
     let over = false;
     const app = async () => {
@@ -117,9 +127,10 @@ test("under many requests at once, a key's spend and reservations never pass its
     over = true;
     await watching;
     const { cost_micro, reserved_micro = 0, requests } = await shown(kman, token, ids[i]);
-    t.diagnostic(`${arrived} requests reached the upstream, at most ${most} at once; ${JSON.stringify([...ends])}; ${cost_micro} of ${cap} spent`);
-    assert.ok(worst <= cap && most > 50 && cost_micro > cap - reservation, `${worst} spent and held at worst, ${most} at once`);
+    t.diagnostic(`${arrived} requests reached the upstream, ${JSON.stringify([...ends])}; ${cost_micro} of ${cap} spent`);
+    assert.ok(worst <= cap && cost_micro > cap - reservation, `${worst} spent and held at worst`);
     assert.deepEqual([cost_micro, reserved_micro, requests], [done, 0, arrived]);
+    await saved(home, ids[i], arrived);
   }
   assert.equal(await kman.stop(), 0);
   for (const id of ids) assert.ok(stored(home, id).cost_micro > cap - reservation);
@@ -143,6 +154,7 @@ describe("however kman ends", { concurrency: true }, () => {
     const again = await second.address("proxy");
     for (let i = kept.requests; i <= 10; i++) assert.equal(await use(again, secret), 200);
     assert.equal(await use(again, secret), "spend_cap_reached");
+    await saved(home, id, 11);
     assert.equal(await second.stop(), 0);
     assert.deepEqual(stored(home, id), { cost_micro: 11 * cost, estimated_micro: 0, requests: 11 });
   });
@@ -222,6 +234,7 @@ test("spend goes on from what a Go kman recorded, and back", { skip: !go && "set
       assert.equal(await use(address, secret), 200);
       assert.equal(await use(address, secret), "spend_cap_reached");
     }
+    await saved(home, id, i === 2 ? 10 : 3 * (i + 1));
     assert.equal(await kman.stop(), 0);
   }
   assert.deepEqual(stored(home, id), { cost_micro: 10 * cost, estimated_micro: 0, requests: 10 });

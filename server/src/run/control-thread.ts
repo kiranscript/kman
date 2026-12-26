@@ -95,6 +95,8 @@ async function start(): Promise<void> {
   const overrides = store.do(publishedOverrides);
   checkOverrides(overrides);
   await publish({ ...load(store, vault), settings, overrides });
+  admin.settling.start();
+  closers.unshift(() => admin.settling.stop());
   await told.promise;
   await listen(admin);
   send({ type: "listening" });

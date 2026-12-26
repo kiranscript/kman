@@ -67,7 +67,7 @@ test("a key's state refuses it, and is told only to who holds its secret", async
     const stranger = await proxy.send({ headers: bearer(mint("virtual key", key.id).reveal()) });
     wantRefusal(stranger, 401, "invalid_key");
     assert.equal(message(stranger), "This is not a valid kman virtual key.");
-    assert.deepEqual(proxy.ended.splice(0).map(({ keyId, unproven, refused }) => [keyId, unproven, refused]), [[key.id, false, code], [key.credentialId && key.id, key.credentialId !== "", "invalid_key"]]);
+    assert.deepEqual(proxy.ended.splice(0).map(({ keyId, refused }) => [keyId, refused]), [[key.id, code], ["", "invalid_key"]]);
   }
   assert.equal(mock.got.length, 0);
 });
@@ -92,6 +92,34 @@ test("a secret works until its validity ends", async (t) => {
   proxy.now = t0 + 60_000;
   wantRefusal(await proxy.send({ headers: bearer(old.reveal()) }), 401, "invalid_key");
   assert.equal((await proxy.send({ headers: bearer(secret) })).status, 200);
+});
+
+// What it says of a wrong secret is for the event alone: the answer is the one for a key that does not exist.
+test("a refused secret is known by the key it names, and by when a rotation replaced it", async (t) => {
+  const { proxy, mock } = await behind(t);
+  const { key } = aKey();
+  const [old, forgotten, inGrace, wrong] = Array.from({ length: 4 }, () => mint("virtual key", key.id));
+  const [hour, day] = [3_600_000, 86_400_000];
+  const retired = [
+    { hash: old.hash, replacedAt: t0 - hour, from: t0 - hour, until: t0 + 1 },
+    { hash: forgotten.hash, replacedAt: t0 - 40 * day, from: t0 - 30 * day, until: t0 },
+    { hash: inGrace.hash, replacedAt: t0 - hour, from: t0 + 1, until: t0 + 30 * day },
+  ];
+  const canary = aKey({ credentialId: "", retired }).key;
+  proxy.publish(mock.upstream, { ...key, retired }, canary);
+  const answerTo = async (secret: string) => {
+    const { status, raw, body } = await proxy.send({ headers: bearer(secret) });
+    const { keyId, unproven } = proxy.ended.pop()!;
+    assert.equal(keyId, "");
+    return { answer: [status, raw.filter((_, i, all) => all[i - (i % 2)] !== "Date"), body], unproven };
+  };
+  const stranger = await answerTo(mint("virtual key", newKeyId()).reveal());
+  assert.equal(stranger.unproven, undefined);
+  for (const [secret, replacedAt] of [[old, t0 - hour], [forgotten, 0], [inGrace, 0], [wrong, 0]] as const) {
+    assert.deepEqual(await answerTo(secret.reveal()), { answer: stranger.answer, unproven: { keyId: key.id, replacedAt } });
+  }
+  assert.deepEqual(await answerTo(mint("virtual key", canary.id).reveal()), stranger); // whose use takes its secret
+  assert.equal(mock.got.length, 0);
 });
 
 test("a key is accepted where apps send it, and goes no further", async (t) => {

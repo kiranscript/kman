@@ -2,7 +2,7 @@ import type http from "node:http";
 import type { Charge, Reservation } from "../meter/meter.ts";
 import type { GeoInfo } from "../policy/geoip.ts";
 import type { Usage, UsageReader } from "../profiles/profile.ts";
-import type { LiveRoute } from "./authenticate.ts";
+import type { Alarm, LiveRoute, Unproven } from "./authenticate.ts";
 import type { Address } from "../token/address.ts";
 import type { Code } from "./errors.ts";
 import type { Headers } from "./headers.ts";
@@ -17,11 +17,9 @@ export type Exchange = {
   readonly start: number; // Unix milliseconds
   readonly address: Address | undefined; // the client's, by the connection or a trusted proxy
   geo: GeoInfo; // where that is; looked up for a country lock, and before emit for any request that names a key
-  keyId: string; // the key the request is recorded as, or empty
-  unproven: boolean; // it named that key without a working secret
-  rotatedAt: number; // when the retired secret it holds was replaced, or 0
-  priority: boolean; // its event doesn't wait behind others
-  canary: boolean; // it holds a canary's secret
+  keyId: string; // the key whose secret the request holds, or empty
+  unproven: Unproven | undefined; // the key that a wrong secret came with the id of
+  use: Alarm | undefined; // why its event can't wait
   route: LiveRoute | undefined;
   body: Buffer | undefined; // once it is read
   held: number; // bytes of the body counted against the bound across requests, until the request ends

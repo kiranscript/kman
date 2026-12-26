@@ -50,10 +50,16 @@ export class Outbox {
 
   emit(event: Event): void {
     if (event.priority) {
-      if (this.#priority === mostPriority) return void this.#droppedPriority++;
+      if (this.#priority === mostPriority) {
+        this.#droppedPriority++;
+        return;
+      }
       this.#priority++;
     } else {
-      if (this.#ordinary === mostOrdinary) return void this.#dropped++;
+      if (this.#ordinary === mostOrdinary) {
+        this.#dropped++;
+        return;
+      }
       this.#ordinary++;
     }
     if (event.priority && this.#backlog.length > 0) this.#urgent.push(event);
