@@ -9,14 +9,13 @@ import { selfSigned } from "../../testing/cert.ts";
 import { tempDir } from "../../testing/files.ts";
 import { aKey, bearer, credential, Mock, Proxy, until, wantRefusal } from "../../testing/gateway.ts";
 
-const skip = process.platform === "win32" && "needs openssl";
 
 function certificate(t: TestContext, name?: string) {
   const files = selfSigned(tempDir(t), name);
   return { files, cert: fs.readFileSync(files.cert_file, "utf8"), key: fs.readFileSync(files.key_file) };
 }
 
-test("an upstream over TLS is reached when its certificate is trusted and names it", { skip }, async (t) => {
+test("an upstream over TLS is reached when its certificate is trusted and names it", async (t) => {
   const files = certificate(t, "api.internal");
   const mock = await Mock.open(t, (req, res) => void res.writeHead(302, { Location: `https://${req.headers.host}/v1/other` }).end(), files);
   const [trusting, strict] = [await Proxy.open(t, { trust: { ca: files.cert } }), await Proxy.open(t)];
@@ -60,7 +59,7 @@ async function overHTTP2(t: TestContext, answer?: Parameters<typeof Mock.open>[1
   return { proxy, mock, secret, open, read, session };
 }
 
-test("HTTP/2 from an app passes through, with its headers put right", { skip }, async (t) => {
+test("HTTP/2 from an app passes through, with its headers put right", async (t) => {
   const { mock, open, read } = await overHTTP2(t, (_req, res) => {
     res.writeHead(200, ["Set-Cookie", "a=1", "Set-Cookie", "b=2", "Keep-Alive", "timeout=5", "Trailer", "X-Checksum"]);
     res.write("one ");
@@ -77,7 +76,7 @@ test("HTTP/2 from an app passes through, with its headers put right", { skip }, 
   assert.deepEqual([mock.only.method, mock.only.url, mock.only.body, { ...rest }], ["POST", "/v1/things", "body", { authorization: [`Bearer ${credential}`], "content-length": ["4"], cookie: ["a=1; b=2"], "x-kept": ["1"] }]);
 });
 
-test("in HTTP/2 a refusal, a break and a fault end their stream, and no other", { skip }, async (t) => {
+test("in HTTP/2 a refusal, a break and a fault end their stream, and no other", async (t) => {
   const hold = Promise.withResolvers<void>();
   const { proxy, open, read } = await overHTTP2(t, async (req, res) => {
     res.write("begun", () => req.url === "/breaks" && res.destroy());
@@ -108,7 +107,7 @@ function frame(type: number, flags: number, stream: number, payload: Buffer = Bu
   return Buffer.concat([head, payload]);
 }
 
-test("in HTTP/2 a body is bounded for each stream", { skip }, async (t) => {
+test("in HTTP/2 a body is bounded for each stream", async (t) => {
   t.after(() => nodeMock.timers.reset()); // before the listener closes, which waits by one
   const { proxy, mock, secret, open, read } = await overHTTP2(t, undefined, { bounds: { maxBody: 1000 } });
   const over = open({ ":method": "POST" });
@@ -140,7 +139,7 @@ test("in HTTP/2 a body is bounded for each stream", { skip }, async (t) => {
   assert.deepEqual(mock.got.map(({ method }) => method), ["GET"]);
 });
 
-test("in HTTP/2 an app that reads slowly holds back its own stream only", { skip }, async (t) => {
+test("in HTTP/2 an app that reads slowly holds back its own stream only", async (t) => {
   const total = 32 << 20;
   const chunk = Buffer.alloc(64 << 10, "x");
   let sent = 0;

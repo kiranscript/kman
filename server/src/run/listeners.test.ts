@@ -99,7 +99,7 @@ test("a port given for the dashboard that is taken on ::1 is refused, and nothin
   (await Listener.open(options({ address: `127.0.0.1:${port}` }))).close(0).catch(assert.fail);
 });
 
-test("TLS serves HTTP/1.1 and HTTP/2 from 1.2 on", { skip: windows && "needs openssl" }, async (t) => {
+test("TLS serves HTTP/1.1 and HTTP/2 from 1.2 on", async (t) => {
   const tls = selfSigned(tempDir(t));
   const { port, lines } = await open(t, { tls, handler: (req, res) => void res.end(`${req.httpVersion} ${req.url}`) });
   assert.match(lines[0], /tls=true$/);
