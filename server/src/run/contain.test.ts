@@ -157,6 +157,7 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     second.changed();
     const third = load(t, proxy, () => secrets[2]);
     await Promise.all([second.more(200), third.more(200)]);
+    const fourthEnds = performance.now() + 2000; // or later
     const until = (await replace(3))!; // the fourth, for three seconds more
     const fourth = load(t, proxy, () => secrets[3]);
     while (Date.now() <= until + 50) await fourth.more(20);
@@ -170,7 +171,7 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     assert.deepEqual([kinds(second.outcomes, 0).includes("ok"), kinds(second.outcomes, 1)], [true, refused]);
     assert.deepEqual(kinds(third.outcomes, 0), refused);
     // The current secret always works, but for a request that the end of its secret overtook.
-    for (const [asOf, end] of [[0, firstEnds], [1, secondEnds], [4, Infinity]]) assert.deepEqual(answeredBy(end, current, asOf), ["ok"]);
+    for (const [asOf, end] of [[0, firstEnds], [1, secondEnds], [3, fourthEnds], [4, Infinity]]) assert.deepEqual(answeredBy(end, current, asOf), ["ok"]);
     const [inGrace, past] = [fourth.outcomes.filter(({ ended }) => ended < until), fourth.outcomes.filter(({ began }) => began >= until)];
     assert.ok(inGrace.length > 0 && past.length > 0);
     assert.deepEqual([[...new Set(inGrace.map(({ got }) => got))], [...new Set(past.map(({ got }) => got))]], [["ok"], refused]);
