@@ -183,6 +183,7 @@ function told({ status, headers, body }: Reply): unknown[] {
     text
       .replace(/(?<=kman_session_9=)[\w-]+/, "<token>")
       .replace(/(?<="id":")\w+/g, "<id>")
+      .replace(/\bkmn_\w{40,}/g, "<secret>")
       .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, "<time>")
       .replace(/(?<=Expires=)[^;]+/, "<time>")
       .replace(/(?<=Max-Age=)259\d+/, "<30 days>");

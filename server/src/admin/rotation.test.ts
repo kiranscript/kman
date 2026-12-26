@@ -117,7 +117,7 @@ test("a rotation for an incident resolves it as confirmed", async (t) => {
 
 // The same randomness again gives the secret that the key has, which the store refuses after it has moved the old ones.
 test("a rotation is answered with what the key has spent, which the audit log does not record", async (t) => {
-  const spent = { period: "2026-11-24", cost_micro: 5n, estimated_micro: 0n, reserved_micro: 0n, requests: 1n, unmetered_requests: 0n, cap_micro: 0n, projected_micro: 0n };
+  const spent = { period: "2026-11-24", cost_micro: 5n, estimated_micro: 0n, reserved_micro: 0n, requests: 1, unmetered_requests: 0, cap_micro: 0n, projected_micro: 0n };
   const spend = { today: spent, month: spent, warn_percents: [] };
   const b = await withKey(t, { spend: async (keys) => keys.map(() => spend) });
   assert.deepEqual((await rotate(b, b.key.id)).key.spend, spend);
