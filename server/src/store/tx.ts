@@ -23,8 +23,9 @@ export class Tx {
     this.#db.exec(sql);
   }
 
-  run(what: string, sql: string, ...values: Value[]): void {
-    this.#typed(what, () => this.#prepare(sql).run(...values.map(bind)));
+  // Returns how many rows it changed.
+  run(what: string, sql: string, ...values: Value[]): number {
+    return Number(this.#typed(what, () => this.#prepare(sql).run(...values.map(bind))).changes);
   }
 
   all<Row>(what: string, sql: string, ...values: Value[]): Row[] {

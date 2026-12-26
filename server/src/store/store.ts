@@ -93,6 +93,17 @@ export class Store {
     this.#db.prepare("VACUUM INTO ?").run(file);
   }
 
+  // Gives pages that a prune freed back to the file system, at most this many, so that it doesn't hold the database for
+  // long. Without it a pruned database keeps its size. Returns whether there is more to give back.
+  reclaim(pages: number): boolean {
+    const free = () => this.#db.prepare("PRAGMA freelist_count").get()!["freelist_count"] as number;
+    const before = free();
+    if (before === 0) return false;
+    this.#db.exec(`PRAGMA incremental_vacuum(${pages})`);
+    const after = free();
+    return after > 0 && after < before; // a database that is not in incremental mode gives nothing back
+  }
+
   // Folds the write-ahead log into the database.
   close(): void {
     if (this.#db.isOpen) this.#db.close();
