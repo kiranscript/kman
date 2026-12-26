@@ -4,8 +4,9 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { builtin } from "../pricing/builtin.ts";
 import { checkPathRule } from "../policy/paths.ts";
-import { presets, type Preset } from "./presets.ts";
-import { profileOf, type Auth, type Headers } from "./profile.ts";
+import type { Auth, Preset } from "../registry/spec.ts";
+import { presets } from "./presets.ts";
+import { profileOf, type Headers } from "./profile.ts";
 
 const header = (template: string): Auth => ({ style: "header", header: template, basicUsername: "" });
 const basic = (basicUsername: string): Auth => ({ style: "basic", header: "", basicUsername });

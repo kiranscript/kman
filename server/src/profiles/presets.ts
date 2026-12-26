@@ -3,25 +3,7 @@
 //
 // The LLM allowlists leave out batch, files, fine-tune, and multipart audio and image routes (SPEC §7). An LLM preset's
 // name is also its section in the price table, so renaming one loses its prices.
-import type { Auth } from "./profile.ts";
-
-// Everything about an upstream that a preset supplies: where it is and how it authenticates.
-export type Spec = {
-  profile: string;
-  host: string;
-  port: number;
-  tls: boolean;
-  serverName: string; // the TLS server name, when it is not host
-  paths: string[];
-  injectUsage: boolean;
-  auth: Auth;
-  sdkEnv: string; // the variable an SDK reads its key from
-  sdkBasePath: string; // appended to kman's URL to make an SDK's base URL
-};
-
-// A template for a well-known upstream. An upstream copies its spec once, when it is added, and changes only when the
-// operator syncs it.
-export type Preset = { name: string; title: string; version: number; spec: Spec };
+import type { Auth, Preset, Spec } from "../registry/spec.ts";
 
 const header = (template: string): Auth => ({ style: "header", header: template, basicUsername: "" });
 const bearer = header("Authorization: Bearer {key}");

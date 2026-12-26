@@ -1,5 +1,6 @@
 // The upstream profiles, OpenAI, Anthropic and generic: how a credential is presented, and how requests and responses
 // are read for what they cost.
+import type { Auth } from "../registry/spec.ts";
 import { ask, askForUsage, asksNothing, type Asked } from "./request.ts";
 import { UsageReader } from "./usage.ts";
 
@@ -8,13 +9,6 @@ export type { ToolCalls, Usage, UsageReader } from "./usage.ts";
 
 // A message's headers as Node has them: by name in lower case.
 export type Headers = Record<string, string | string[] | number | undefined>;
-
-// How a credential is presented to an upstream.
-export type Auth = {
-  style: string; // "header" or "basic"
-  header: string; // the header style's template, such as "Authorization: Bearer {key}"
-  basicUsername: string; // the basic style's username; without one, the secret is the whole user:password
-};
 
 // What the gateway needs from one kind of upstream.
 export type Profile = {

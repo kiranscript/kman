@@ -1,24 +1,15 @@
 import { compile, type Compiled } from "../policy/evaluate.ts";
 import { Paths } from "../policy/paths.ts";
+import type { Spec } from "./spec.ts";
 
 // What the request path reads: the upstreams, credentials and keys as of one committed change. The control thread sends
 // each change, and the gateway thread puts a new snapshot in place of the old one, which readers see whole or not at all.
 
-export type Upstream = {
+export type Upstream = Spec & {
   id: string;
   name: string;
   preset: string; // empty for a custom upstream
   presetVersion: number;
-  profile: string;
-  host: string;
-  port: number;
-  tls: boolean;
-  serverName: string; // the TLS server name, when it is not host
-  paths: string[];
-  injectUsage: boolean;
-  auth: { style: string; header: string; basicUsername: string }; // how a credential is presented
-  sdkEnv: string;
-  sdkBasePath: string;
   priceMultiplierPPM: number;
   generation: number;
 };
