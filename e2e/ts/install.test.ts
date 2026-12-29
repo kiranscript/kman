@@ -1,7 +1,7 @@
 // install.sh, run against a fake release in a home and a PATH of its own.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { linkTools, needsUnix, runProgram, type Ran } from "./lib/program.ts";
 import { identityPrefix, issuer, serveRelease, unixRelease, wantAll, type Release, type Verifiers } from "./lib/release.ts";
@@ -45,6 +45,12 @@ class Installer {
     const { stdout } = await runProgram(join(this.bin, "kman"), ["version"], { env: {} });
     assert.match(stdout, /^kman /, "the installed kman does not run");
     return ran;
+  }
+
+  /** Makes ldd, the program that lists the libraries a program needs, say this. */
+  async ldd(says: string, version = "ldd (GNU libc) 2.39"): Promise<void> {
+    await rm(join(this.#path, "ldd"), { force: true });
+    await writeFile(join(this.#path, "ldd"), `#!/bin/sh\nif [ "$1" = --version ]; then echo '${version}' >&2; else echo '${says}'; fi\nexit 1\n`, { mode: 0o755 });
   }
 
   /** Tries to install a release, which must fail and install nothing. */
@@ -129,5 +135,21 @@ group("install", (test) => {
   test("a tag that is not a version is refused", async (t) => {
     const installer = await Installer.create(t, { cosign: 0 });
     await installer.refuse(t, await unixRelease("v0.1.0"), { KMAN_VERSION: "main" });
+  });
+
+  test("a system library that kman needs and is missing is named, and nothing is installed", async (t) => {
+    if (process.platform !== "linux") t.skip("only Linux builds need libraries of the system's");
+    const installer = await Installer.create(t, { cosign: 0 });
+    await installer.ldd("\tlibatomic.so.1 => not found\n\tlibc.so.6 => /lib/libc.so.6 (0x0000)");
+    const { stderr } = await installer.refuse(t, await unixRelease("v0.1.0"));
+    wantAll(stderr, ["\n  libatomic.so.1 => not found\n", "apt-get install libstdc++6 libgcc-s1 libatomic1", "dnf install ", "nothing was installed"]);
+    assert.ok(!stderr.includes("libc.so.6 =>"), `it names one that is there:\n${stderr}`);
+  });
+
+  test("on a musl system it points to the container image", async (t) => {
+    if (process.platform !== "linux") t.skip("only Linux builds need libraries of the system's");
+    const installer = await Installer.create(t, { cosign: 0 });
+    await installer.ldd("Error loading shared library ld-linux-x86-64.so.2: No such file or directory (needed by kman)", "musl libc (x86_64)");
+    wantAll((await installer.refuse(t, await unixRelease("v0.1.0"))).stderr, ["ld-linux-x86-64.so.2", "musl systems such as Alpine", "ghcr.io/kiranscript/kman"]);
   });
 });

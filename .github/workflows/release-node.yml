@@ -1,0 +1,449 @@
+# The dry run of a release from the Node server (ADR 0024). It makes every file
+# that release.yml publishes today, under the same names, from the Node build:
+# each executable on its own system, twice, then everything else with
+# .goreleaser.node.yaml. It signs them with an authority made up for the run,
+# so that the installers and the documented checks run as they are.
+#
+# It can't publish. The workflow's token only reads, there is no id-token to
+# sign with, no secret is named, nothing logs in to a registry, and GoReleaser
+# runs as a snapshot. tools/ts/releasecheck/node-release.test.ts holds it to
+# that. release.yml goes on releasing the Go build until the cutover (#325),
+# which moves these steps there (docs/releasing.md).
+name: Release dry run (Node)
+
+on:
+  pull_request:
+    paths:
+      - .goreleaser.node.yaml
+      - .github/actions/build-node/**
+      - .github/workflows/release-node.yml
+      - packaging/**
+      - server/build.mjs
+      - server/node-runtime.json
+      - server/package.json
+      - server/package-lock.json
+      - server/scripts/**
+      - server/testing/unit/**
+      - tools/ts/release/**
+      - web/package.json
+      - web/package-lock.json
+      - web/vite.config.ts
+      - scripts/**
+      - install.sh
+      - install.ps1
+      - examples/compose/**
+      - docs/operator-guide/docker.md
+      - docs/operator-guide/systemd.md
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-node-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # No release will have this version. It is above every one there is, because
+  # the packages are installed as an upgrade.
+  KMAN_VERSION: v99.0.0-dryrun.1
+
+jobs:
+  # The dashboard is the same for every target, so it is built once.
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          package-manager-cache: false
+      - run: npm --prefix server ci --ignore-scripts
+      - name: A release without the dashboard fails
+        run: |
+          if KMAN_COMMIT=none KMAN_DATE=2026-01-01T00:00:00Z npm --prefix server run build 2> "$RUNNER_TEMP/refused.txt"; then
+            echo "it was built without the dashboard" >&2
+            exit 1
+          fi
+          grep -F "The dashboard's pages are not built" "$RUNNER_TEMP/refused.txt"
+      - name: Build dashboard assets
+        run: |
+          npm --prefix web ci
+          npm --prefix web run build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dashboard
+          path: |
+            internal/dashboard/spadist
+            web/.vite/packages.json
+          include-hidden-files: true # web/.vite
+          if-no-files-found: error
+          retention-days: 1
+
+  # The hashes that server/node-runtime.json gives for Node, against the
+  # release that Node's maintainers signed.
+  node-pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          package-manager-cache: false
+      - run: node server/scripts/node-runtime.ts
+
+  # Each target's executable, made and started on its own system. The second
+  # copy is made on another machine and in another folder, to compare with.
+  build:
+    needs: dashboard
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025, windows-11-arm]
+        copy: [first, second]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dashboard
+      - name: Another folder for the second copy
+        id: folder
+        env:
+          COPY: ${{ matrix.copy }}
+        run: |
+          folder=.
+          if [ "$COPY" = second ]; then
+            folder="${RUNNER_TEMP//\\//}/another-folder"
+            cp -R . "$folder"
+          fi
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/build-node
+        with:
+          version: ${{ env.KMAN_VERSION }}
+          folder: ${{ steps.folder.outputs.folder }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kman-${{ matrix.copy }}-${{ matrix.os }}
+          path: server/release
+          if-no-files-found: error
+          retention-days: 1
+
+  # Everything else, on one machine: the archives, the packages, the image, the
+  # SBOMs, the checksums and the signatures, and the manifests.
+  package:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: kman-first-*
+          merge-multiple: true
+          path: server/release
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.56.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.19.0
+          args: release --config .goreleaser.node.yaml --snapshot --clean --skip=sign
+      - name: Every file that a release has today, under the same name
+        run: |
+          ls -l dist
+          v=${KMAN_VERSION#v}
+          package=${v/-/\~}
+          for target in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip windows_arm64.zip; do
+            printf '%s\n' "kman_${v}_$target" "kman_${v}_$target.spdx.json"
+          done > "$RUNNER_TEMP/want.txt"
+          printf '%s\n' "kman_$v.tar.gz" "kman_$v.tar.gz.spdx.json" "kman_${package}_amd64.deb" "kman_${package}_arm64.deb" \
+            "kman-$package-1.x86_64.rpm" "kman-$package-1.aarch64.rpm" >> "$RUNNER_TEMP/want.txt"
+          diff <(sort "$RUNNER_TEMP/want.txt") <(awk '{ print $2 }' dist/checksums.txt | sort)
+      # Older than any system that the documentation names, and what the
+      # packages declare.
+      - name: The Linux files need no newer system libraries than declared
+        run: |
+          newest() { readelf -W --version-info "$1" | sed -n "s/.*Name: $2_\([0-9.]*\).*/\1/p" | sort -Vu | tail -n 1; }
+          for file in server/release/linux/*/kman server/release/linux/*/kman-harden.node; do
+            glibc=$(newest "$file" GLIBC)
+            cxx=$(newest "$file" GLIBCXX)
+            echo "$file: GLIBC_${glibc:-none} GLIBCXX_${cxx:-none}"
+            test "$(printf '%s\n' 2.28 "$glibc" | sort -V | tail -n 1)" = 2.28
+            test "$(printf '%s\n' 3.4.21 "$cxx" | sort -V | tail -n 1)" = 3.4.21
+          done
+          for file in server/release/linux/*/kman; do
+            readelf -d "$file" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort > "$RUNNER_TEMP/needed.txt"
+            # ld-linux and the rest of glibc come with libc6.
+            diff <(printf '%s\n' libatomic.so.1 libgcc_s.so.1 libstdc++.so.6) <(grep -Ev '^(ld-linux.*|lib(c|m|dl|pthread|rt))\.so' "$RUNNER_TEMP/needed.txt")
+          done
+      - name: The SBOM of an archive lists Node and the bundled packages
+        run: |
+          node_version=$(jq -r .engines.node server/package.json)
+          for sbom in dist/kman_*_*_*.spdx.json; do
+            jq -e --arg v "$node_version" 'any(.packages[]; .name == "node" and .versionInfo == $v)' "$sbom" > /dev/null
+            for name in yaml react; do jq -e --arg n "$name" 'any(.packages[]; .name == $n and .versionInfo != "")' "$sbom" > /dev/null; done
+            syft convert "$sbom" -o syft-table | grep -E "^node +$node_version "
+          done
+      - name: The image runs kman as UID 65532, and has the libraries
+        run: |
+          image=ghcr.io/kiranscript/kman:${KMAN_VERSION#v}
+          for arch in amd64 arm64; do test "$(docker inspect --format '{{.Config.User}}' "$image-$arch")" = 65532:65532; done
+          docker run --rm "$image-amd64" version | grep -Fx "kman $KMAN_VERSION"
+          docker tag "$image-amd64" ghcr.io/kiranscript/kman:latest
+      - name: Sizes, within the limits
+        run: sh scripts/release-sizes.sh dist "ghcr.io/kiranscript/kman:${KMAN_VERSION#v}"-{amd64,arm64} | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The same steps as in release-snapshot.yml.
+      - name: The documented Compose steps run kman
+        run: |
+          work="$RUNNER_TEMP/compose"
+          mkdir -p "$work"
+          cp examples/compose/compose.yaml "$work/"
+          sh scripts/doc-steps.sh docs/operator-guide/docker.md compose > "$RUNNER_TEMP/compose.sh"
+          cd "$work"
+          running() {
+            for _ in $(seq 1 30); do
+              if [[ $(docker compose logs kman) == *'kman is running'* ]]; then return 0; fi
+              sleep 1
+            done
+            docker compose logs kman
+            return 1
+          }
+          sh -eux "$RUNNER_TEMP/compose.sh"
+          running
+          test "$(docker compose port kman 8081)" = 127.0.0.1:8081
+          test "$(docker compose port kman 8080)" = 127.0.0.1:8080
+          curl -sS -o /dev/null -w 'admin: HTTP %{http_code}\n' http://127.0.0.1:8081/
+          curl -sS -o /dev/null -w 'proxy: HTTP %{http_code}\n' http://127.0.0.1:8080/
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$(docker compose ps -q kman)")" = true
+          docker compose exec -T kman /usr/bin/kman healthcheck
+          if docker compose logs kman | grep kma_; then
+            echo "the admin token is in docker compose logs" >&2
+            exit 1
+          fi
+          docker compose down
+          docker compose up -d
+          running
+          docker compose down
+      - name: No package scripts, and the .rpm installs on Fedora with its libraries
+        env:
+          IMAGE: fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e
+        run: |
+          for deb in dist/*.deb; do
+            if dpkg-deb --ctrl-tarfile "$deb" | tar -t | grep -Evx '\./|\./control|\./md5sums'; then
+              echo "$deb carries maintainer scripts" >&2
+              exit 1
+            fi
+          done
+          docker run --rm -v "$PWD/dist:/dist:ro" -e KMAN_VERSION "$IMAGE" sh -euxc '
+            rpm=$(ls /dist/kman-*.x86_64.rpm)
+            test -z "$(rpm -qp --scripts "$rpm")"
+            dnf install -y -q "$rpm"
+            rpm -V kman
+            rpm -ql kman
+            kman version | grep -Fx "kman $KMAN_VERSION"'
+      - name: The Homebrew, Scoop and winget manifests render from the checksums
+        run: |
+          sh scripts/homebrew-formula.sh "$KMAN_VERSION" dist/checksums.txt > dist/kman.rb
+          ruby -c dist/kman.rb
+          sh scripts/scoop-manifest.sh "$KMAN_VERSION" dist/checksums.txt > dist/kman.json
+          jq empty dist/kman.json
+          sh scripts/winget-manifest.sh "$KMAN_VERSION" dist/checksums.txt dist/winget
+      - name: Sign with an authority made up for this run
+        run: node tools/ts/release/rehearse.ts dist "$KMAN_VERSION" dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/kman*.*
+            dist/checksums.txt*
+            dist/trusted_root.json
+            dist/winget
+            !dist/kman_*_v*/**
+          if-no-files-found: error
+          retention-days: 3
+
+  # The second copies, packaged again, give the same archives and packages.
+  rebuild:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: kman-second-*
+          merge-multiple: true
+          path: server/release
+      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.19.0
+          args: release --config .goreleaser.node.yaml --snapshot --clean --skip=sign,sbom,docker
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: first
+      - name: Compare checksums with the first
+        run: sh scripts/compare-checksums.sh dist/checksums.txt first/checksums.txt
+
+  # The installers as they are, failing closed, first with gh and then with
+  # cosign, from a server that stands in for GitHub's releases.
+  install:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      KMAN_RELEASES_URL: http://127.0.0.1:18990
+      KMAN_REQUIRE_SIGNATURE: "1"
+      KMAN_NO_MODIFY_PATH: "1"
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: site/download/v99.0.0-dryrun.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.4
+      - name: The installer verifies with gh, then with cosign
+        run: |
+          python=$(command -v python3 || command -v python)
+          "$python" -m http.server 18990 --bind 127.0.0.1 --directory site > "$RUNNER_TEMP/server.log" 2>&1 &
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 -o /dev/null "$KMAN_RELEASES_URL/download/$KMAN_VERSION/checksums.txt"
+          roots="site/download/$KMAN_VERSION/trusted_root.json"
+          for tool in gh cosign; do
+            node tools/ts/release/verifiers.ts "$roots" "$RUNNER_TEMP/verify-$tool" "$tool"
+          done
+          real_cosign=$(dirname "$(command -v cosign)")
+          for tool in gh cosign; do
+            # The installer takes cosign first, so gh's turn is without it.
+            if [ "$tool" = gh ]; then mv "$real_cosign" "$real_cosign.away"; else mv "$real_cosign.away" "$real_cosign"; fi
+            dir="$RUNNER_TEMP/installed-$tool"
+            if [ "$RUNNER_OS" = Windows ]; then
+              PATH="$(cygpath -u "$RUNNER_TEMP")/verify-$tool:$PATH" KMAN_INSTALL_DIR="$(cygpath -w "$dir")" \
+                powershell.exe -NoProfile -ExecutionPolicy Bypass -File install.ps1 2>&1 | tee "$RUNNER_TEMP/$tool.log"
+              dir=$(cygpath -u "$dir")
+            else
+              PATH="$RUNNER_TEMP/verify-$tool:$PATH" KMAN_INSTALL_DIR="$dir" sh install.sh 2>&1 | tee "$RUNNER_TEMP/$tool.log"
+            fi
+            grep -q "signature OK ($tool" "$RUNNER_TEMP/$tool.log"
+            "$dir/kman" version | tr -d '\r' | grep -Fx "kman $KMAN_VERSION"
+          done
+      # Debian without the libraries: named, nothing installed, and the command
+      # the installer gives puts it right.
+      - name: install.sh names a library that is missing
+        if: runner.os == 'Linux'
+        env:
+          IMAGE: debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+        run: |
+          docker run --rm --network host -v "$PWD/install.sh:/install.sh:ro" -e KMAN_RELEASES_URL -e KMAN_VERSION "$IMAGE" sh -euxc '
+            apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates >/dev/null
+            if sh /install.sh 2>/tmp/log; then echo "it did not stop" >&2; exit 1; fi
+            cat /tmp/log
+            grep "libatomic.so.1 => not found" /tmp/log
+            test ! -e /usr/local/bin/kman
+            $(sed -n "s/.*Debian, Ubuntu: *//p" /tmp/log) -y -qq >/dev/null
+            sh /install.sh
+            kman version | grep -Fx "kman $KMAN_VERSION"'
+
+  # The .deb on a machine with a real systemd: the documented steps, and the
+  # upgrade of the last Go release, also where the operator has a copy of its
+  # unit (server/testing/unit/package.check.ts).
+  upgrade:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: amd64, sha256: 0e59976db33501244dbc52aacb804bbed08fa25365e09fed67eaa77521d8b901 }
+          - { os: ubuntu-24.04-arm, arch: arm64, sha256: 690bf152c50d088b56dedee06622687672a4ec65bdce7664378876c0d83bf4b6 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Upgrade the last Go release
+        env:
+          ARCH: ${{ matrix.arch }}
+          SHA256: ${{ matrix.sha256 }}
+          KMAN_THROWAWAY_MACHINE: "yes"
+        run: |
+          old="$RUNNER_TEMP/kman_0.4.0_$ARCH.deb"
+          curl -fsSL -o "$old" "https://github.com/kiranscript/kman/releases/download/v0.4.0/kman_0.4.0_$ARCH.deb"
+          echo "$SHA256  $old" | sha256sum --check
+          new=$(ls dist/kman_*_"$ARCH".deb)
+          sudo env "PATH=$PATH" KMAN_THROWAWAY_MACHINE=yes KMAN_OLD_DEB="$old" KMAN_DEB="$new" \
+            node --test --test-timeout=180000 server/testing/unit/package.check.ts
+      - name: Logs of the service
+        if: failure()
+        run: sudo journalctl --no-pager -n 200 -u kman

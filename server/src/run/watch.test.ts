@@ -229,9 +229,9 @@ const go = process.env["KMAN_GO_BIN"];
 
 // What differs from one run to the next: times, how long a request took, and the prices' age.
 function normalized(text: string): string {
-  const started = new Date(Date.now() - 600_000).toISOString();
+  const started = Date.now() - 600_000;
   return text
-    .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, (at) => (at.slice(1) >= started ? '"<time>"' : at))
+    .replace(/"(\d{4}-\d\d-\d\dT[\d:.]+(?:Z|[+-]\d\d:\d\d))"/g, (all, at: string) => (Date.parse(at) >= started ? '"<time>"' : all)) // Go's events have the machine's time zone
     .replace(/"since":"[^"]*"/g, '"since":"<time>"')
     .replace(/"latency_ms":\d+/g, '"latency_ms":0')
     .replace(/^.*kman_(price_data_age_seconds|update_available).*\n/gm, "");
@@ -288,7 +288,10 @@ describe("what kman tells of the requests that its keys send", { concurrency: tr
     }
     assert.deepEqual(ours.live.map(normalized), theirs.live.map(normalized));
     assert.deepEqual(ours.metrics.map(normalized), theirs.metrics.map(normalized));
-    assert.deepEqual(normalized(ours.feed), normalized(theirs.feed));
+    // The feed also says when something was stored, which is by the clock and so may come between any two requests.
+    const stored = "event: invalidate\ndata: {}\n\n";
+    for (const { feed } of [ours, theirs]) assert.ok(feed.includes(stored), "the feed says nothing was stored");
+    assert.deepEqual(normalized(ours.feed).replaceAll(stored, ""), normalized(theirs.feed).replaceAll(stored, ""));
     const codes = new Set(Array.from(ours.live[0].matchAll(/"refusal_code":"(\w+)"/g), ([, code]) => code));
     assert.deepEqual([...codes].sort(), [
       "address_not_allowed", "invalid_key", "key_disabled", "key_expired", "key_revoked", "model_not_allowed", "path_not_allowed", "rate_limited", "request_too_large", "spend_cap_reached", "unknown_model_price", "unmetered_request", "upstream_unavailable",

@@ -40,9 +40,35 @@ function stripRadixInlineStylePlugin(): Plugin {
   };
 }
 
+// The npm packages whose code went into the bundle, with their licences, for the release's SBOM and notices.
+function bundledPackagesPlugin(): Plugin {
+  return {
+    name: "kman-bundled-packages",
+    generateBundle(_, bundle) {
+      const folders = new Set<string>();
+      for (const chunk of Object.values(bundle)) {
+        if (chunk.type !== "chunk") continue;
+        for (const [id, { renderedLength }] of Object.entries(chunk.modules)) {
+          const folder = /^\0?(.*[\\/]node_modules[\\/](?:@[^\\/]+[\\/])?[^\\/]+)[\\/]/.exec(id)?.[1];
+          if (folder && renderedLength > 0) folders.add(folder);
+        }
+      }
+      const packages = [...folders].map((folder) => {
+        const { name, version, license } = JSON.parse(fs.readFileSync(path.join(folder, "package.json"), "utf8"));
+        const text = fs.readdirSync(folder).filter((file) => /^(licen[cs]e|notice)/i.test(file)).sort();
+        return { name, version, license, notice: text.map((file) => fs.readFileSync(path.join(folder, file), "utf8")).join("\n") };
+      });
+      packages.sort((a, b) => (a.name + a.version < b.name + b.version ? -1 : 1));
+      const file = path.resolve(__dirname, ".vite/packages.json");
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, `${JSON.stringify(packages, null, 2)}\n`);
+    },
+  };
+}
+
 export default defineConfig({
   base: "/ui/",
-  plugins: [react(), tailwindcss(), cleanSpadistKeepPlugin(), stripRadixInlineStylePlugin()],
+  plugins: [react(), tailwindcss(), cleanSpadistKeepPlugin(), bundledPackagesPlugin(), stripRadixInlineStylePlugin()],
   resolve: {
     alias: {
       "react-style-singleton": path.resolve(__dirname, "src/shims/react-style-singleton.ts"),
