@@ -16,7 +16,7 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: docker
-    directory: /
+    directories: ["/", "/packaging/node"]
     schedule:
       interval: weekly
     cooldown:

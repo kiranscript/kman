@@ -32,7 +32,8 @@ function install(from: string, to: string, mode: number): void {
 before(() => {
   assert.ok(process.env["KMAN_THROWAWAY_MACHINE"] === "yes" && process.getuid!() === 0, "this installs a system service: run it as root on a throwaway machine, with KMAN_THROWAWAY_MACHINE=yes");
   for (const there of ["/usr/bin/kman", "/etc/kman", "/var/lib/kman", "/var/lib/private/kman"]) assert.ok(!fs.existsSync(there), `${there} is there already: this machine has a kman`);
-  install(path.join(repo, "server/build/kman"), "/usr/bin/kman", 0o755);
+  install(path.join(repo, "server/build/kman-launcher"), "/usr/bin/kman", 0o755);
+  install(path.join(repo, "server/build/kman"), `${lib}/kman`, 0o755);
   install(path.join(repo, "server/build/kman-harden.node"), `${lib}/kman-harden.node`, 0o644);
   install(path.join(repo, "packaging/node/kman.service"), "/usr/lib/systemd/system/kman.service", 0o644);
   install(path.join(repo, "packaging/node", dropIn), path.join(lib, dropIn), 0o644);
@@ -80,8 +81,9 @@ async function ready(): Promise<string> {
   throw new Error(`the service is not ready:\n${log("kman")}`);
 }
 
+const safeCommand = "/usr/bin/kman --node-options=--jitless serve --config-dir /var/lib/kman";
 for (const [mode, steps, command] of [
-  ["safe", "systemd", "/usr/bin/kman --node-options=--jitless serve --config-dir /var/lib/kman"],
+  ["safe", "systemd", safeCommand],
   ["fast", "fast-mode", "/usr/bin/kman serve --config-dir /var/lib/kman"],
 ] as const) {
   test(`the service set up as documented serves in ${mode} mode, confined and hardened`, async () => {
@@ -168,4 +170,40 @@ test("a kman that is not hardened can be looked into, so the check can fail", as
   sh("systemctl", "start", "kman");
   assert.equal(peek(await ready()), true);
   sh("systemctl", "stop", "kman");
+});
+
+// The unit of the Go packages has the memory restriction and does not ask for safe mode. An operator may have a copy of it
+// in /etc, which wins over the package's, and systemd holds on to it after an upgrade until a daemon-reload.
+const goUnit = fs.readFileSync(path.join(repo, "packaging/kman.service"), "utf8");
+const inCharge = "/etc/systemd/system/kman.service";
+
+test("an operator's copy of the Go kman's unit starts kman, in safe mode", async () => {
+  assert.match(goUnit, /^MemoryDenyWriteExecute=yes$/m);
+  assert.doesNotMatch(goUnit, /jitless/);
+  fs.rmSync("/etc/systemd/system/kman.service.d", { recursive: true, force: true });
+  fs.writeFileSync(inCharge, goUnit);
+  sh("systemctl", "daemon-reload");
+  sh("systemctl", "start", "kman");
+  assert.equal(show("kman", "FragmentPath"), inCharge);
+  assert.equal(fs.readFileSync(`/proc/${await ready()}/cmdline`, "utf8").replaceAll("\0", " ").trim(), safeCommand);
+  // The file is another one now, and systemd was not told.
+  fs.writeFileSync(inCharge, goUnit.replace("[Service]", "[Service]\nEnvironment=NOT_READ_YET=1"));
+  sh("systemctl", "restart", "kman");
+  const pid = await ready();
+  assert.equal(show("kman", "NeedDaemonReload"), "yes");
+  assert.doesNotMatch(fs.readFileSync(`/proc/${pid}/environ`, "utf8"), /NOT_READ_YET/);
+  sh("systemctl", "stop", "kman");
+  assert.deepEqual([show("kman", "Result"), show("kman", "NRestarts")], ["success", "0"], log("kman"));
+});
+
+test("the same copy can't start Node without the launcher, so the check can fail", async () => {
+  fs.writeFileSync(inCharge, goUnit.replace("ExecStart=/usr/bin/kman", `ExecStart=${lib}/kman`).replace(/^Restart=.*$/m, "Restart=no"));
+  sh("systemctl", "daemon-reload");
+  spawnSync("systemctl", ["start", "kman"]);
+  for (let i = 0; i < 100 && show("kman", "ActiveState") !== "failed"; i++) await sleep(100);
+  const result = show("kman", "Result");
+  fs.rmSync(inCharge);
+  sh("systemctl", "daemon-reload");
+  sh("systemctl", "reset-failed", "kman");
+  assert.ok(["signal", "core-dump"].includes(result), result);
 });

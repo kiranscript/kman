@@ -146,9 +146,13 @@ export const runProgram: RunProgram = (name, args) =>
     child.on("close", (code, signal) => resolve({ output: Buffer.concat(output), ...(code !== 0 && { error: code === null ? `signal: ${signal}` : `exit status ${code}` }) }));
   });
 
-// The path kman was started by. macOS gives it with symlinks followed, and Homebrew's link stays when an upgrade removes
+// The .deb and the .rpm put a launcher where the Go kman was, and the executable it starts here (packaging/node).
+const packaged = { execPath: "/usr/lib/kman/kman", launcher: "/usr/bin/kman" };
+
+// The path kman was started by. A package's is its launcher, which an earlier version has too. macOS gives it with symlinks followed, and Homebrew's link stays when an upgrade removes
 // what it led to, so a service must name the link.
 export function executable(env: Env, { execPath, argv0, platform }: Pick<NodeJS.Process, "execPath" | "argv0" | "platform"> = process): string {
+  if (platform === "linux" && execPath === packaged.execPath) return packaged.launcher;
   if (platform !== "darwin") return execPath;
   const tried = argv0.includes("/") ? [path.resolve(argv0)] : (env["PATH"] ?? "").split(":").map((dir) => path.resolve(dir, argv0));
   const same = (file: string) => {

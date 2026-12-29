@@ -167,6 +167,7 @@ Every test of the Go suite (`e2e/*_test.go`) and its counterpart here. The Go te
 ## Deliberate differences
 
 - The client that sends the requests is the suite's own, not Go's. Where a Go test expects kman to record `go-http-client/1`, this suite expects `kman-e2e/1`.
+- `install` has two tests with no Go counterpart: a system library that is missing is named, and musl is told to use the container. The Go kman needs neither.
 - `install_ps1` takes the program to install as it is given one, and builds nothing. It always runs on Windows. Under WSL, where the Go tests cross-compile a `kman.exe`, it runs when `KMAN_E2E_WINDOWS_BIN` names one, and elsewhere only its check of the script's text runs. Its stand-ins for `cosign` and `gh` are batch files.
 - The SDK page's table of presets is checked against the presets the kman under test serves, not against Go's list.
 - The launcher and demo tests set up and sign in as the dashboard's own page does, with an `Origin`; the Go ones sent none.

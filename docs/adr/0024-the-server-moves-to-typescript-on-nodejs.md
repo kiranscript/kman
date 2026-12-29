@@ -41,6 +41,7 @@ A dashboard query or a backup therefore can't hold up a proxied request. The thr
 V8 compiles code while it runs, which needs memory that is both writable and executable. The packaged systemd unit forbids that (`MemoryDenyWriteExecute=yes`), and a normal Node build crashes under it. **Safe mode** switches the compiler off (`--node-options=--jitless`). It costs CPU, and latency under heavy load.
 
 - The packaged Linux service runs in safe mode and keeps every restriction it has today. Fast mode is a documented opt-in there that gives up that one restriction.
+- An operator's own copy of the Go unit forbids that memory and doesn't ask for safe mode. So `/usr/bin/kman` in the packages is a small launcher that asks for it when it finds the memory forbidden. No unit has to be edited, and no restriction is lifted.
 - Everywhere else kman runs in fast mode, because nothing there forbids it. Both modes are the same executable.
 - Safe mode can be asked for only on the command line. `NODE_OPTIONS` loads nothing into kman, and `SIGUSR1` opens no debugger.
 
@@ -64,7 +65,7 @@ V8 compiles code while it runs, which needs memory that is both writable and exe
 
 ## Consequences
 
-- An install is about 151 MB on disk and 48 MB to download, against 28 MB and 15 MB.
+- An install is 92 to 152 MB on disk and 37 to 47 MB to download, against 28 MB and 15 MB. The limits are 160 MB and 60 MB ([sizes](../releasing.md#sizes-of-the-node-build)).
 - Linux builds need the system's C and C++ libraries, and musl systems such as Alpine are supported only through the container image.
 - kman ships its own Node. The version is pinned in `server/package.json`, a daily job proposes updates, and a Node security release that affects kman means a kman release.
 - Dependencies are few, pinned exactly, and run no install scripts.
