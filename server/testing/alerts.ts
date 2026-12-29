@@ -46,7 +46,7 @@ export type Install = {
 };
 
 export function install(t: TestContext, now = noon, options: Partial<AlertsOptions> = {}): Install {
-  mock.timers.enable({ apis: ["setTimeout", "setInterval", "setImmediate", "Date"], now });
+  mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now });
   t.after(() => mock.timers.reset());
   const logged: string[] = [];
   const log = textLogger((line) => logged.push(line), Date.now);
@@ -76,8 +76,10 @@ export function install(t: TestContext, now = noon, options: Partial<AlertsOptio
       for (let left = ms; ; left -= step) {
         for (let before = -1; before !== all.length; ) {
           before = all.length;
-          mock.timers.tick(0);
-          for (let n = 0; n < 5; n++) await turn();
+          for (let round = 0; round < 2; round++) {
+            mock.timers.tick(0);
+            for (let n = 0; n < 5; n++) await turn();
+          }
         }
         if (left <= 0) return;
         mock.timers.tick(Math.min(step, left));

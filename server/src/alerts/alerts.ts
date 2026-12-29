@@ -133,8 +133,9 @@ export class Alerts {
   // stored. A key in use is a stream of events, so it alerts once in ten minutes, and the next alert says how many uses
   // there were since.
   readonly urgent = (events: readonly Event[]): void => {
-    // TODO(#314): an event with canary set, whose use, detection, incident and alert commit together. It has rules of its own
-    // for what is held back.
+    // TODO(#314): canary and incident alerts plug in here.
+    // - Canary uses arrive with event.canary === true (their use, detection, incident and alert commit together, with their own hold-back rules).
+    // - Incident alerts call alerts.notify(tx, alert) in their detection tx and alerts.wake() after commit, using Alert.incidentId and Alert.rules.
     const uses = Map.groupBy(events.filter(({ priority, canary, blockedCode, keyId }) => priority && !canary && blockedCode === "key_disabled" && keyId !== ""), ({ keyId }) => keyId);
     for (const [key, [first, ...more]] of uses) {
       this.#once(this.#usedKeys, key, more.length, "alerts: could not queue an alert for a priority event", { key }, (tx, _now, held) => disabledKeyAlert(first, keyName(tx, key), held));
@@ -240,7 +241,13 @@ export class Alerts {
   async #send(channel: AlertChannel, alert: Alert, deliveryId: string, stop: AbortController, withinMs: number): Promise<Outcome> {
     const config = this.#configs.get(channel.id);
     if (!config) return { ok: false, reason: "the channel's address is not loaded" };
-    const parsed = JSON.parse(decodeUTF8(Buffer.from(config))) as ChannelConfig;
+    let parsed: ChannelConfig;
+    try {
+      parsed = JSON.parse(decodeUTF8(Buffer.from(config))) as ChannelConfig;
+    } catch {
+      return { ok: false, reason: "the channel's address is not loaded" };
+    }
+    if (!parsed || typeof parsed.url !== "string" || parsed.url === "") return { ok: false, reason: "the channel's address is not loaded" };
     const message = render(channel.kind, alert, parsed, deliveryId, this.#link(alert), this.#options.now());
     if (!message) return { ok: false, permanent: true, reason: `unknown channel kind ${quote(channel.kind)}` };
     const late = new AbortController();
@@ -256,7 +263,7 @@ export class Alerts {
 
   // The page of an alert's incident, only when the operator has said where the dashboard is.
   #link({ incidentId = 0 }: Alert): string {
-    const origin = incidentId === 0 ? "" : this.#options.dashboardURL();
+    const origin = incidentId === 0 ? "" : this.#options.dashboardURL().replace(/\/+$/, "");
     return origin === "" ? "" : `${origin}/ui/incidents/${incidentId}`;
   }
 }

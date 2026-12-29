@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { day, install, noon, type Install } from "../../testing/alerts.ts";
-import { disableKey, keyById, revokeKey, updateKey } from "../store/keys.ts";
+import { keyById, updateKey } from "../store/keys.ts";
 import { dollars } from "./budgets.ts";
 
 const capped = `{"daily_cap_micro":10000000}`; // $10
@@ -93,7 +93,10 @@ test("only an active standard key warns, and one with a policy that can't be rea
   i.key("can00001", "canary", capped, { kind: "canary", expiresAt });
   i.key("bad00001", "unreadable", `{"nope":1}`);
   i.key("good0001", "fine", capped);
-  i.store.do((tx) => [disableKey(tx, "dis00001", noon), revokeKey(tx, "rev00001", noon)]);
+  i.store.do((tx) => [
+    updateKey(tx, { ...keyById(tx, "dis00001"), status: "disabled", disabledAt: noon }),
+    updateKey(tx, { ...keyById(tx, "rev00001"), status: "revoked", revokedAt: noon }),
+  ]);
   for (const id of ["dis00001", "rev00001", "can00001", "bad00001", "good0001"]) i.spent(id, "2026-11-04", 9_000_000);
   await i.pass(minute);
   assert.equal(i.got("hooks").length, 1);

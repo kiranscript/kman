@@ -57,7 +57,7 @@ export class KeyWarnings {
   // One alert for the highest threshold newly reached, with a record of all that are, so that none of them follows.
   #crossed(period: string, spent: bigint, limit: bigint, what: string, percents: readonly number[]): void {
     if (limit <= 0n || spent <= 0n) return;
-    const marks = this.#marked(percents.filter((percent) => spent * 100n >= limit * BigInt(percent)).map((percent) => [period, percent]));
+    const marks = this.#marked(percents.filter((percent) => percent > 0 && spent * 100n >= limit * BigInt(percent)).map((percent) => [period, percent]));
     if (marks.length === 0) return;
     const newest = Math.max(...marks.map(([, percent]) => percent));
     this.#warn(marks, {
@@ -109,14 +109,16 @@ export class KeyWarnings {
 
   // Records these warnings as sent, and returns those that were not before.
   #marked(marks: Mark[]): Mark[] {
-    return marks.filter(([period, threshold]) => markWarned(this.#tx, this.#key.id, period, threshold, this.#now));
+    return this.#tx.quietly(() => marks.filter(([period, threshold]) => markWarned(this.#tx, this.#key.id, period, threshold, this.#now)));
   }
 
   // A warning that no channel got is still owed: one that is added later hears of it.
   #warn(marks: Mark[], alert: Omit<Alert, "time" | "commands"> & { commands?: string[] }): void {
     const { id, name } = this.#key;
     if (this.#enqueue(this.#tx, { commands: [keyPage(id)], ...alert, warning: true, keyId: id, keyName: name, time: this.#now }) > 0) return;
-    for (const [period, threshold] of marks) unmarkWarned(this.#tx, id, period, threshold);
+    this.#tx.quietly(() => {
+      for (const [period, threshold] of marks) unmarkWarned(this.#tx, id, period, threshold);
+    });
   }
 }
 

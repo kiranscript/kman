@@ -33,8 +33,9 @@ export function sender(ca?: string[]): Send {
     try {
       return await new Promise<Answer>((resolve, reject) => {
         const req = to.scheme === "https" ? https.request({ ...options, agent: secured() }) : http.request({ ...options, agent: plain });
-        const answered = ({ statusCode = 0, headers }: http.IncomingMessage) => {
+        const answered = ({ statusCode = 0, headers }: http.IncomingMessage, socket?: { destroy(): void }) => {
           resolve({ status: statusCode, retryAfter: headers["retry-after"] });
+          socket?.destroy();
           req.destroy();
         };
         req.on("response", answered).on("upgrade", answered).on("error", reject);

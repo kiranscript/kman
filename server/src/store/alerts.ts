@@ -1,5 +1,6 @@
 // Where alerts go, and the alerts that wait to be sent there.
-import type { Tx } from "./tx.ts";
+import { StoreError } from "./errors.ts";
+import type { Tx, Value } from "./tx.ts";
 
 export const severities = ["low", "medium", "high", "critical"] as const; // lowest first
 export type Severity = (typeof severities)[number];
@@ -78,12 +79,15 @@ export type OutboxAlert = {
 
 const waiting = "channel_id = ? AND delivered_at IS NULL AND failed_at IS NULL";
 
-export function enqueueAlert(tx: Tx, a: Omit<OutboxAlert, "id" | "attempts">): void {
-  tx.run(
+export function enqueueAlert(tx: Tx, a: Omit<OutboxAlert, "id" | "attempts"> & { nextAttemptAt?: number }): OutboxAlert {
+  const { urgent, ...row } = tx.one<Omit<OutboxAlert, "priority"> & { urgent: number }>(
     "enqueue alert",
-    `INSERT INTO alert_outbox (channel_id, kind, incident_id, priority, payload_json, created_at, next_attempt_at) VALUES (?1, ?2, NULLIF(?3, 0), ?4, ?5, ?6, ?6)`,
-    a.channelId, a.kind, a.incidentId, a.priority, a.payload, a.createdAt,
+    `INSERT INTO alert_outbox (channel_id, kind, incident_id, priority, payload_json, created_at, next_attempt_at)
+      VALUES (?1, ?2, NULLIF(?3, 0), ?4, ?5, ?6, ?7)
+      RETURNING id, channel_id AS channelId, kind, COALESCE(incident_id, 0) AS incidentId, priority AS urgent, payload_json AS payload, created_at AS createdAt, attempts`,
+    a.channelId, a.kind, a.incidentId, a.priority, a.payload, a.createdAt, a.nextAttemptAt ?? a.createdAt,
   );
+  return { ...row, priority: urgent === 1 };
 }
 
 // The alerts of a channel to send now, at most this many: those with priority first, and then the oldest.
@@ -102,16 +106,20 @@ export const nextDue = (tx: Tx, channelId: string): number | undefined =>
   tx.one<{ next: number | null }>("next due alert", `SELECT min(next_attempt_at) AS next FROM alert_outbox WHERE ${waiting}`, channelId).next ?? undefined;
 
 export function alertDelivered(tx: Tx, id: number, at: number): void {
-  tx.run("update alert", `UPDATE alert_outbox SET delivered_at = ?, attempts = attempts + 1, last_error = NULL WHERE id = ?`, at, id);
+  markAlert(tx, `UPDATE alert_outbox SET delivered_at = ?, attempts = attempts + 1, last_error = NULL WHERE id = ?`, at, id);
 }
 
 // Records an attempt that failed, for another at next.
 export function alertRetry(tx: Tx, id: number, next: number, reason: string): void {
-  tx.run("update alert", `UPDATE alert_outbox SET attempts = attempts + 1, next_attempt_at = ?, last_error = ? WHERE id = ?`, next, reason, id);
+  markAlert(tx, `UPDATE alert_outbox SET attempts = attempts + 1, next_attempt_at = ?, last_error = ? WHERE id = ?`, next, reason, id);
 }
 
 export function alertFailed(tx: Tx, id: number, at: number, reason: string): void {
-  tx.run("update alert", `UPDATE alert_outbox SET attempts = attempts + 1, failed_at = ?, last_error = ? WHERE id = ?`, at, reason, id);
+  markAlert(tx, `UPDATE alert_outbox SET attempts = attempts + 1, failed_at = ?, last_error = ? WHERE id = ?`, at, reason, id);
+}
+
+function markAlert(tx: Tx, sql: string, ...values: Value[]): void {
+  if (tx.run("update alert", sql, ...values) === 0) throw new StoreError("not_found", "alert");
 }
 
 export type OutboxCount = {

@@ -138,7 +138,10 @@ export class Admin {
     }
     if (audits.length === 0) return result;
     const { newChannel, removedChannel } = effects;
-    if (newChannel) alerts?.open(newChannel.id, newChannel.config);
+    if (newChannel) {
+      if (alerts) alerts.open(newChannel.id, newChannel.config);
+      else newChannel.config.fill(0);
+    }
     if (removedChannel) alerts?.close(removedChannel);
     await publish(effects);
     alerts?.wake();

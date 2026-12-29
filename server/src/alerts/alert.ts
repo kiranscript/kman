@@ -40,7 +40,7 @@ export function readAlert(payload: string): Alert {
   const time = parseTime(String(a["time"]));
   if (!severities.includes(a["severity"] as Severity) || time === undefined) throw new Error("not an alert");
   return {
-    kind: a["kind"] as string, severity: a["severity"] as Severity, warning: a["warning"] === true, priority: a["priority"] === true, title: a["title"] as string, keyId: a["key_id"] as string | undefined, keyName: a["key_name"] as string | undefined,
+    kind: typeof a["kind"] === "string" ? a["kind"] : "", severity: a["severity"] as Severity, warning: a["warning"] === true, priority: a["priority"] === true, title: typeof a["title"] === "string" ? a["title"] : "", keyId: a["key_id"] as string | undefined, keyName: a["key_name"] as string | undefined,
     incidentId: a["incident_id"] as number | undefined, rules: a["rules"] as string[] | undefined, evidence: (a["evidence"] ?? []) as Fact[], commands: (a["commands"] ?? []) as string[], time,
   };
 }
