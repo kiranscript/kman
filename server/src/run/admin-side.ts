@@ -41,6 +41,7 @@ export const makeAdmin = (
     | "dashboardURL"
     | "dashboardServed"
     | "events"
+    | "alerts"
     | "geoip"
     | "geoipStatus"
     | "updateGeoIP"

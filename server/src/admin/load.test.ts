@@ -70,3 +70,45 @@ test("a credential that does not decrypt stops the load, and says which", async 
     /^Error: load secret (cr_\w+): credential \1: vault: ciphertext does not decrypt$/,
   );
 });
+
+test("live alert channels are opened at load, deleted ones are skipped, and a corrupt channel stops the load and wipes secrets", async (t) => {
+  const dir = tempDir(t);
+  write(dir, databaseFile, fixture("v0.4.0.db"));
+  const store = Store.open(dir, now);
+  t.after(() => store.close());
+  const vault = await Vault.unlock(fileSource(fixtureKey), store.do(currentDataKey));
+  const live = vault.seal("ch_live00000001", Buffer.from(`{"url":"https://hooks.slack.test/live"}`));
+  const gone = vault.seal("ch_gone00000001", Buffer.from(`{"url":"https://hooks.slack.test/gone"}`));
+  store.do((tx) => {
+    tx.run(
+      "insert live channel",
+      `INSERT INTO alert_channels (id, name, kind, config_ciphertext, nonce, dek_id, display_host, min_severity, lifecycle_alerts, created_at, updated_at, generation)
+        VALUES ('ch_live00000001', 'live', 'slack', ?, ?, ?, 'hooks.slack.test', 'medium', 1, ?, ?, 1)`,
+      live.ciphertext, live.nonce, live.dataKeyId, now, now,
+    );
+    tx.run(
+      "insert deleted channel",
+      `INSERT INTO alert_channels (id, name, kind, config_ciphertext, nonce, dek_id, display_host, min_severity, lifecycle_alerts, created_at, updated_at, deleted_at, generation)
+        VALUES ('ch_gone00000001', 'gone', 'slack', ?, ?, ?, 'hooks.slack.test', 'medium', 1, ?, ?, ?, 1)`,
+      gone.ciphertext, gone.nonce, gone.dataKeyId, now, now, now,
+    );
+  });
+  const first = load(store, vault);
+  assert.deepEqual(first.channels.map(([id]) => id), ["ch_live00000001"]);
+  assert.equal(Buffer.from(first.channels[0][1]).toString(), `{"url":"https://hooks.slack.test/live"}`);
+
+  const opened: Uint8Array[] = [];
+  const origOpen = vault.open.bind(vault);
+  t.mock.method(vault, "open", (id: string, sealed: Parameters<typeof vault.open>[1]) => {
+    const plain = origOpen(id, sealed);
+    opened.push(plain);
+    return plain;
+  });
+  store.do((tx) => tx.run("corrupt channel", `UPDATE alert_channels SET config_ciphertext = randomblob(length(config_ciphertext)) WHERE id = 'ch_live00000001'`));
+  await assert.rejects(
+    async () => load(store, vault),
+    /^Error: load secret ch_live00000001: credential ch_live00000001: vault: ciphertext does not decrypt$/,
+  );
+  assert.ok(opened.length >= 3);
+  for (const plain of opened) assert.ok(plain.every((byte) => byte === 0));
+});

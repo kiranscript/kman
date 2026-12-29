@@ -95,7 +95,8 @@ function normalized(replies: [string, Reply][]): unknown[] {
   return replies.map(([what, { status, headers, body }]) => {
     const text = body
       .replace(/\b(?:kma|kmn)_\w{40,}/g, name("secret"))
-      .replace(/\b(?:up|cr|ds|st)_[0-9A-Za-z]{12}\b/g, name("id"))
+      .replace(/\bkmwhsec_[0-9a-f]{64}\b/g, name("secret"))
+      .replace(/\b(?:up|cr|ch|ds|st)_[0-9A-Za-z]{12}\b/g, name("id"))
       .replace(/(?<="(?:key_|target_)?id":")[0-9A-Za-z]{8}(?=")/g, name("key"))
       .replace(/(?<="revision":")[0-9a-f]{16}(?=")/g, name("revision")) // of a new key: what it is made from differs
       .replace(/(?<=depend on it \()[^)]*/, "<keys>")
@@ -124,10 +125,12 @@ function withIncidents({ data }: Install): void {
 const go = process.env["KMAN_GO_BIN"];
 
 test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
+  const { port: sinkPort } = await upstream(t);
+  const hook = `http://127.0.0.1:${sinkPort}/hook/TOKEN`;
   const mine = { preset: "openai", name: "mine" };
   const price = { model: "gpt-5.4", input_micro: 3_000_000, output_micro: 9_000_000, max_output: 2000 };
   const requests: [method: string, path: string, body?: unknown][] = [
-    ["GET", "/whoami"], ["GET", "/presets"], ["GET", "/settings"], ["GET", "/upstreams"], ["GET", "/keys"], ["GET", "/admin-tokens"], ["GET", "/audit?limit=5"],
+    ["GET", "/whoami"], ["GET", "/presets"], ["GET", "/settings"], ["GET", "/upstreams"], ["GET", "/keys"], ["GET", "/admin-tokens"], ["GET", "/channels"], ["GET", "/audit?limit=5"],
     ["POST", "/upstreams", mine], ["POST", "/upstreams", mine], ["POST", "/upstreams", { preset: "nope" }], ["POST", "/upstreams", { ...mine, name: "Bad" }], ["POST", "/upstreams", {}],
     ["POST", "/upstreams", { name: "own", host: "10.0.0.1", auth: { style: "bearer" } }], ["POST", "/upstreams", { name: "own", host: "api.example.com", port: 8443, auth: { style: "header", header: "X-Key" } }],
     ["POST", "/upstreams", { name: "own", host: "api.example.com", path_allowlist: ["GET /v1/things"] }],
@@ -157,6 +160,13 @@ test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_B
     ["POST", "/keys/lrkG3iXP/revoke", { incident_id: 1 }], ["POST", "/keys/lrkG3iXP/revoke"], ["GET", "/keys/lrkG3iXP/rotations"], ["GET", "/keys"], ["GET", "/keys/ORV1euPf"],
     ["POST", "/credentials/openai/compromise", {}], ["POST", "/credentials/openai/compromise", { secret: "a\nb" }], ["POST", "/credentials/nope/compromise", { secret: "sk-four-0123456789" }], ["POST", "/credentials/primary/compromise", { secret: "sk-four-0123456789", incident_id: 2 }],
     ["POST", "/credentials/openai/compromise", { secret: "sk-four-0123456789", incident_id: 2 }], ["POST", "/credentials/other/compromise", { secret: "sk-five-0123456789" }], ["GET", "/credentials/openai"], ["PATCH", "/keys/lrkG3iXP", { note: "x" }], ["PATCH", "/keys/YTdcQ8Sv", { ttl_seconds: 99999999 }],
+    ["POST", "/channels", { name: "Bad Name", kind: "slack", url: hook }], ["POST", "/channels", { name: "x", kind: "discord", url: hook }], ["POST", "/channels", { name: "x", kind: "slack" }],
+    ["POST", "/channels", { name: "x", kind: "webhook", url: "http://hooks.example.test/in" }], ["POST", "/channels", { name: "x", kind: "webhook", url: "https://user:pw@hooks.example.test/in" }],
+    ["POST", "/channels", { name: "x", kind: "slack", url: hook, min_severity: "urgent" }],
+    ["POST", "/channels", { name: "ops", kind: "slack", url: hook }], ["POST", "/channels", { name: "ops", kind: "slack", url: hook }],
+    ["POST", "/channels", { name: "pager", kind: "webhook", url: hook, min_severity: "high", lifecycle_alerts: false }],
+    ["POST", "/channels/ops/test"], ["POST", "/channels/missing/test"],
+    ["DELETE", "/channels/ops"], ["DELETE", "/channels/ops"], ["DELETE", "/channels/pager"], ["GET", "/channels"],
     ["GET", "/audit?limit=1000"], ["GET", "/audit?action=settings.set"], ["GET", "/audit/names"], ["GET", "/nope"], ["PUT", "/keys"],
     ["GET", "/update"], ["POST", "/prune", { before: "2020-01-01T00:00:00Z" }], ["POST", "/prune", { before: "2020-01-01T00:00:00Z", audit_log: true }], ["POST", "/prune", { before: "2999-01-01T00:00:00Z" }],
   ];

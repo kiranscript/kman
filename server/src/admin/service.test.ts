@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bench, owner, start } from "../../testing/admin.ts";
+import { bench, noAlerts, owner, start } from "../../testing/admin.ts";
 import { putSetting } from "../store/settings.ts";
 import { addCredential, updateCredential } from "./credentials.ts";
 import { createKey } from "./keys.ts";
@@ -20,6 +20,7 @@ test("a command commits its change with an audit entry that names who made it, a
       order.push("applied");
     },
     alerts: {
+      ...noAlerts,
       alertAudit: (tx, entry) => {
         assert.equal(tx.one<{ n: number }>("count", "SELECT count(*) AS n FROM audit_log WHERE id = ?", entry.id).n, 1);
         order.push(`alert ${entry.action} ${entry.actor}`);
@@ -41,10 +42,10 @@ test("a command that fails, or whose entry or alert can't be written, leaves not
   let broken = true;
   const b = await bench(t, {
     alerts: {
+      ...noAlerts,
       alertAudit: () => {
         if (broken) throw new Error("the outbox is broken");
       },
-      wake: () => {},
     },
   });
   await assert.rejects(createAdminToken(b.admin, owner, { name: "ci" }), /the outbox is broken/);

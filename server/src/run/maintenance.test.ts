@@ -264,6 +264,7 @@ test("online rekey runs under proxy traffic, leaves zero old ciphertext anywhere
   const firstOp = await openOperator(first, firstAddr);
   json(await firstOp.api("POST", "/upstreams", { name: "rk", preset: "openai", host: "127.0.0.1", port: upPort, tls: false }));
   json(await firstOp.api("POST", "/credentials", { name: "main", upstream: "rk", secret: realSecret }));
+  json(await firstOp.api("POST", "/channels", { name: "rk-hook", kind: "webhook", url: `http://127.0.0.1:${upPort}/hook` }));
   const key = json<{ secret: string }>(await firstOp.api("POST", "/keys", { upstream: "rk", name: "traffic" }));
   await first.stop();
 
@@ -271,6 +272,7 @@ test("online rekey runs under proxy traffic, leaves zero old ciphertext anywhere
   const db = new DatabaseSync(path.join(home.data, "kman.db"), { readOnly: true });
   const oldWrapped = Buffer.from((db.prepare("SELECT wrapped FROM data_keys WHERE retired_at IS NULL").get() as { wrapped: Uint8Array }).wrapped);
   const oldCipher = Buffer.from((db.prepare("SELECT ciphertext FROM credentials WHERE name = 'main' AND deleted_at IS NULL").get() as { ciphertext: Uint8Array }).ciphertext);
+  const oldChanCipher = Buffer.from((db.prepare("SELECT config_ciphertext FROM alert_channels WHERE name = 'rk-hook' AND deleted_at IS NULL").get() as { config_ciphertext: Uint8Array }).config_ciphertext);
   db.close();
 
   const kman = serve(t, home);
@@ -293,13 +295,14 @@ test("online rekey runs under proxy traffic, leaves zero old ciphertext anywhere
   running = false;
   await traffic;
   assert.equal(rekeyReply.status, 200, rekeyReply.body);
+  assert.ok((JSON.parse(rekeyReply.body) as { secrets: number }).secrets >= 2, rekeyReply.body);
   assert.ok(served >= 1);
 
   const newKeyBytes = fs.readFileSync(keyFile);
   assert.notDeepEqual(newKeyBytes, oldKeyBytes);
   assertPrivateMode(keyFile);
 
-  // Zero old wrapped DEK or credential ciphertext in ANY file under data_dir while running AND after stop.
+  // Zero old wrapped DEK or credential/channel ciphertext in ANY file under data_dir while running AND after stop.
   const scanDataDir = () => {
     for (const name of fs.readdirSync(home.data)) {
       const full = path.join(home.data, name);
@@ -307,6 +310,7 @@ test("online rekey runs under proxy traffic, leaves zero old ciphertext anywhere
       const bytes = fs.readFileSync(full);
       assert.ok(!bytes.includes(oldWrapped), `${name} still contains old wrapped DEK`);
       assert.ok(!bytes.includes(oldCipher), `${name} still contains old credential ciphertext`);
+      assert.ok(!bytes.includes(oldChanCipher), `${name} still contains old channel ciphertext`);
     }
   };
   scanDataDir();

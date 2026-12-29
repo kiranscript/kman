@@ -2,12 +2,6 @@
 // here and adds its route: a test fails for an operation that is in both places, or in neither. When this is empty, the
 // file goes, and the whole document is compared.
 export const unported: readonly string[] = [
-  // #313: alert channels
-  "listChannels", // GET /channels
-  "addChannel", // POST /channels
-  "testChannel", // POST /channels/{ref}/test
-  "removeChannel", // DELETE /channels/{ref}
-
   // #314: canaries and incidents
   "listCanaries", // GET /canaries
   "createCanary", // POST /canaries
