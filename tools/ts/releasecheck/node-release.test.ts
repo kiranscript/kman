@@ -64,8 +64,9 @@ test("the image of the Node build is today's on a base with the libraries", () =
   const file = "packaging/node/Dockerfile";
   assert.deepEqual(lines(file, "RUN"), [], "the image only copies");
   const bases = lines(file, "FROM");
-  assert.deepEqual(bases.map((line) => /^FROM gcr\.io\/distroless\/([\w-]+):nonroot@sha256:[0-9a-f]{64}( AS node)?$/.exec(line)?.[1]), ["nodejs26-debian13", "cc-debian13"]);
-  assert.ok(lines(file, "COPY").some((line) => line.startsWith("COPY --from=node ") && line.includes("libatomic.so.1")));
+  assert.deepEqual(bases.map((line) => /^FROM gcr\.io\/distroless\/([\w-]+):nonroot@sha256:[0-9a-f]{64}( AS node)?$/.exec(line)?.[1]), ["nodejs26-debian13", "base-nossl-debian13"]);
+  const copied = lines(file, "COPY").filter((line) => line.startsWith("COPY --from=node ")).join("\n");
+  for (const lib of ["libstdc++.so.6", "libgcc_s.so.1", "libatomic.so.1"]) assert.ok(copied.includes(lib), lib);
   const same = "ARG|USER|HEALTHCHECK|ENTRYPOINT|ENV|VOLUME|EXPOSE|CMD|WORKDIR";
   assert.deepEqual(lines(file, same), lines("Dockerfile", same));
   assert.ok(lines("Dockerfile", "COPY").every((line) => lines(file, "COPY").includes(line)));
