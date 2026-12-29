@@ -8,7 +8,7 @@ import type net from "node:net";
 import type { Duplex } from "node:stream";
 import { hasTLS, unixPrefix, type ListenerTLS } from "../cmd/config.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
-import { cutOff } from "../token/http.ts";
+import { cutOff, setBodyTimeoutLifter } from "../token/http.ts";
 import type { Logger } from "../token/log.ts";
 import { formatAddress, parseAddress, plain } from "../token/address.ts";
 import { errorCode, errorText } from "../token/text.ts";
@@ -105,7 +105,7 @@ function localHost(configured: string, bound: string): string {
 function makeServer({ name, tls, handler, asksForBodies, bodyTimeoutMs = 0, log }: ListenerOptions): http.Server | http2.Http2SecureServer {
   const options = {
     headersTimeout: headTimeoutMs,
-    requestTimeout: bodyTimeoutMs,
+    requestTimeout: 0,
     connectionsCheckingInterval: 1000,
     keepAliveTimeout: idleTimeoutMs,
     maxHeaderSize: maxHeadBytes,
@@ -114,12 +114,36 @@ function makeServer({ name, tls, handler, asksForBodies, bodyTimeoutMs = 0, log 
   const contained: Handler = async (req, res) => {
     req.on("error", () => {});
     res.on("error", () => {});
+    let clearBodyTimer: (() => void) | undefined;
+    if (bodyTimeoutMs > 0 && !req.complete) {
+      const timer = setTimeout(() => {
+        clearBodyTimer = undefined;
+        if (res.headersSent) cutOff(res);
+        else if (req.httpVersionMajor === 2) {
+          res.writeHead(408);
+          res.end();
+          cutOff(res);
+        } else {
+          res.shouldKeepAlive = false;
+          res.writeHead(408, { Connection: "close", "Content-Length": 0 });
+          res.end(() => req.socket?.destroySoon());
+        }
+      }, bodyTimeoutMs);
+      timer.unref();
+      clearBodyTimer = () => clearTimeout(timer);
+      setBodyTimeoutLifter(req, clearBodyTimer);
+      req.once("end", clearBodyTimer);
+      req.once("close", clearBodyTimer);
+      res.once("close", clearBodyTimer);
+    }
     try {
       await handler(req, res);
     } catch (err) {
       log.error("a request failed", { listener: name, err: err as Error });
       if (res.headersSent) cutOff(res);
       else res.writeHead(500).end();
+    } finally {
+      clearBodyTimer?.();
     }
   };
   // node:http2 keeps to node:http's interface.

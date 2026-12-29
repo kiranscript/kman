@@ -65,6 +65,11 @@ export class Vault {
     return plain;
   }
 
+  // Returns a separate Vault holding a copy of this data key, which may be closed independently.
+  clone(): Vault {
+    return new Vault(this.#dataKeyId, Uint8Array.from(this.#open()));
+  }
+
   // Goes on with the data key of other, and closes that. What the one before sealed opens no more.
   become(other: Vault): void {
     const key = Uint8Array.from(other.#open());

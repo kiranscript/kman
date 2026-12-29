@@ -43,3 +43,16 @@ export function cutOff(res: http.ServerResponse): void {
   else if (res.socket) res.destroy();
   else res.once("socket", (socket: net.Socket) => socket.destroy()); // an earlier answer on the connection comes first
 }
+
+const bodyTimeoutLifters = new WeakMap<IncomingMessage, () => void>();
+
+// Registers the callback that cancels the listener's body timeout for req (as Go's ResponseController.SetReadDeadline(zero)).
+export function setBodyTimeoutLifter(req: IncomingMessage, lift: () => void): void {
+  bodyTimeoutLifters.set(req, lift);
+}
+
+// Lifts the listener's body timeout for req, for long uploads or streams whose own size/lifecycle bounds them.
+export function liftBodyTimeout(req: IncomingMessage): void {
+  bodyTimeoutLifters.get(req)?.();
+  bodyTimeoutLifters.delete(req);
+}

@@ -20,8 +20,13 @@ const busyTimeoutMs = 5000;
 export class Store {
   readonly file: string;
   #db: DatabaseSync;
+  #epoch = 0;
   readonly #statements = new Map<string, StatementSync>();
   readonly #watchers = new Set<() => void>();
+
+  get epoch(): number {
+    return this.#epoch;
+  }
 
   private constructor(file: string) {
     this.file = file;
@@ -132,6 +137,7 @@ export class Store {
       for (const name of fs.readdirSync(stage)) if (name.startsWith(`${databaseFile}.pre-`)) fs.renameSync(path.join(stage, name), path.join(dir, name));
       dropOldCopies(dir);
     } catch {}
+    this.#epoch++;
     this.#tell();
   }
 
@@ -183,6 +189,7 @@ export class Store {
 
   // Folds the write-ahead log into the database.
   close(): void {
+    this.#epoch++;
     if (this.#db.isOpen) this.#db.close();
   }
 }
