@@ -6,8 +6,9 @@ import { spendLabels } from "../store/spend.ts";
 import type { Tx } from "../store/tx.ts";
 import { dailyUsage, hourlyUsage } from "../store/usage.ts";
 import { errorText, quote } from "../token/text.ts";
+import { timeText } from "../token/time.ts";
 import { invalid, stored } from "./errors.ts";
-import { amount, array, int, int64, object, string, timeText, type Infer } from "./schema.ts";
+import { amount, array, int, int64, object, string, type Infer } from "./schema.ts";
 import type { Admin, Caller } from "./service.ts";
 import { loadSettings } from "./settings.ts";
 

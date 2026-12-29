@@ -62,10 +62,14 @@ export type Options = {
   geoip?: () => { country: boolean; asn: boolean }; // which GeoIP databases are loaded
 };
 
-// Alerts about what the audit log records.
+// The alerts, as admin uses them.
 export type Alerter = {
   alertAudit(tx: Tx, entry: AuditEntry): void; // queues in the entry's own transaction what the entry calls for
   wake(): void; // after the commit, when there may be something to send
+  open(channelId: string, config: Uint8Array): void; // takes a new channel's config, in the clear, to send with and then to wipe
+  close(channelId: string): void; // wipes it
+  test(channelId: string): Promise<string>; // sends one test alert now, and returns why it did not arrive, or ""
+  removing(channelId: string, actor: string, clientIP: string, withinMs: number): Promise<string>; // the same, to say who is removing the channel
 };
 
 // What a command changes outside the store, once it has committed.
@@ -74,6 +78,8 @@ export type Effects = {
   secrets: Secrets; // of the credentials in the change that are new or have a new one
   settings?: Settings; // all of them, when one has changed
   overrides?: PublishedOverride[]; // the same for the price overrides
+  newChannel?: { id: string; config: Uint8Array }; // an alert channel's config, in the clear
+  removedChannel?: string; // the id of an alert channel
 };
 
 // An audit entry. before and after are JSON, and never hold a secret.
@@ -127,9 +133,13 @@ export class Admin {
       });
     } catch (err) {
       for (const [, secret] of effects.secrets) secret.fill(0);
+      effects.newChannel?.config.fill(0);
       throw err;
     }
     if (audits.length === 0) return result;
+    const { newChannel, removedChannel } = effects;
+    if (newChannel) alerts?.open(newChannel.id, newChannel.config);
+    if (removedChannel) alerts?.close(removedChannel);
     await publish(effects);
     alerts?.wake();
     return result;

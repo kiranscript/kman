@@ -9,15 +9,18 @@ import type { Admin, Effects } from "../admin/service.ts";
 import { publishedOverrides } from "../admin/priceoverrides.ts";
 import type { Retention } from "../admin/retention.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
+import { Alerts } from "../alerts/alerts.ts";
+import { sender } from "../alerts/send.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
 import { addressFile } from "../cmd/paths.ts";
 import { fileOutput } from "../cmd/sys.ts";
 import { originURL, parseOrigin, type Origin } from "../dashboard/origin.ts";
+import { parsePolicy } from "../policy/policy.ts";
 import { builtin } from "../pricing/builtin.ts";
 import { Prices, type Override } from "../pricing/table.ts";
 import { currentDataKey } from "../store/datakeys.ts";
-import { addSpend, spendLabels, spendSince, type SpendRow } from "../store/spend.ts";
+import { addSpend, spendLabels, spendSince, type Labels, type SpendRow } from "../store/spend.ts";
 import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
 import { errorText, quote } from "../token/text.ts";
@@ -44,6 +47,8 @@ const stoppers: (() => void)[] = []; // of what would keep a listener from closi
 const told = Promise.withResolvers<void>(); // to listen
 const prices = new Prices(builtin()); // as the gateway thread has them
 let proxyURL = "";
+let dashboardURL = ""; // while the dashboard is served, and only when the operator said where it is
+let softBudgets: readonly number[] = [];
 let dashboardProxies: readonly string[] = [];
 const waiting = new Map<number, () => void>();
 let changes = 0;
@@ -90,34 +95,40 @@ async function start(): Promise<void> {
   if (process.platform === "linux") os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness); // only this thread, there
   store = Store.open(config.data_dir, Date.now(), log);
   closers.unshift(() => store.close());
-  events = new EventPipeline(store, log);
+  const alerts = new Alerts({ store, now: Date.now, log, send: sender(), dashboardURL: () => dashboardURL, limits: parsePolicy, softBudgets: () => softBudgets });
+  closers.unshift(() => alerts.stop());
+  events = new EventPipeline(store, log, alerts);
   closers.unshift(() => events.close());
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
   closers.unshift(() => vault.close());
-  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "", events: events.bus, geoip: () => ({ country: geoip.country !== "", asn: geoip.asn !== "" }) }, readSpend, () => geoip.country !== "", prices);
+  const admin = makeAdmin(config, { store, vault, now: Date.now, publish, proxyURL: () => proxyURL, dashboardServed: dashboard.address !== "", events: events.bus, alerts, geoip: () => ({ country: geoip.country !== "", asn: geoip.asn !== "" }) }, readSpend, () => geoip.country !== "", prices);
   retention = admin.retention;
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
-  startMeter(settings.spend_timezone);
+  const labels = startMeter(settings.spend_timezone);
   const overrides = store.do(publishedOverrides);
-  await publish({ ...load(store, vault), settings, overrides });
+  const { channels, ...registry } = load(store, vault);
+  for (const [id, channelConfig] of channels) alerts.open(id, channelConfig);
+  await publish({ ...registry, settings, overrides });
   admin.settling.start();
   closers.unshift(() => admin.settling.stop());
   await told.promise;
   const served = await listen(admin);
   closers.unshift(() => retention.stop());
   retention.start(log);
+  alerts.start(labels);
   send({ type: "listening", dashboard: served });
 }
 
 // Gives the meter the zone that its days are in, which holds until kman stops, and what this month has cost so far.
-function startMeter(timeZone: string): void {
-  let labels: ReturnType<typeof spendLabels>;
+function startMeter(timeZone: string): (at: number) => Labels {
+  let labels: (at: number) => Labels;
   try {
     labels = spendLabels(timeZone);
   } catch (err) {
     throw new Error(`the spend_timezone setting, ${quote(timeZone)}: ${errorText(err)}`, { cause: err });
   }
   send({ type: "meter", timeZone, rows: store.do((tx) => spendSince(tx, `${labels(Date.now()).month}-01`)) });
+  return labels;
 }
 
 // Overrides that can't be enforced stop the start here. A command refuses to store one.
@@ -160,6 +171,7 @@ async function publish({ change, secrets, settings, overrides }: Effects): Promi
 
 function publishSettings(settings: Settings): Promise<void> {
   dashboardProxies = settings.dashboard_trusted_proxies;
+  softBudgets = settings.soft_budget_defaults;
   retention.follow(settings);
   return applied((id) => send({ type: "settings", id, trustedProxies: proxyNetworks(settings.trusted_proxies) }));
 }
@@ -221,6 +233,7 @@ async function openDashboard(admin: Admin, options: ListenerOptions): Promise<Or
   const { handler, stopStreams } = dashboardHandler(admin, log, origin, options.handler, () => dashboardProxies);
   stoppers.push(stopStreams);
   ready.resolve(handler);
+  if (dashboard.origin) dashboardURL = originURL(dashboard.origin);
   return origin;
 }
 
@@ -235,6 +248,7 @@ function probe(): void {
 }
 
 async function stop(graceMs: number): Promise<void> {
+  dashboardURL = "";
   for (const stopper of stoppers) stopper();
   await Promise.all(
     listeners.map(async (listener) => {

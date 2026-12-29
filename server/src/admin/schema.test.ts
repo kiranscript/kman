@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { inspect } from "node:util";
 import { readJSON } from "../token/json.ts";
-import { amount, array, boolean, describe, encode, int, int64, json, object, parseTime, read, secret, Secret, string, time, timeText, type Infer, type JSONSchema } from "./schema.ts";
+import { amount, array, boolean, describe, encode, int, int64, json, object, read, secret, Secret, string, time, type Infer, type JSONSchema } from "./schema.ts";
 
 const Owner = object("Owner", { name: string, since: time });
 const Thing = object("Thing", {
@@ -55,19 +55,6 @@ test("a value is written in the order of its fields, without what may be left ou
   assert.equal(encode(Thing, decode("{}")), `{"id":0,"live":false,"tags":[]}`);
   const text = `{"id":1,"label":"\\u003ca\\u0026b\\u003e\\u2028","size":0,"spent":9223372036854775807,"live":true,"tags":["x"],"owner":{"name":"","since":"0001-01-01T00:00:00Z"},"extra":{"b":[1.50,null,true],"a":"\\u003c"},"seen":"2026-11-24T09:30:00.12Z"}`;
   assert.equal(encode(Thing, decode(text)), text);
-});
-
-test("times are read in RFC 3339 form only", () => {
-  const at = Date.UTC(2026, 10, 24, 9, 30);
-  assert.equal(parseTime("2026-11-24T09:30:00Z"), at);
-  assert.equal(parseTime("2026-11-24T10:30:00.1239999+01:00"), at + 123);
-  assert.equal(parseTime("2028-02-29T00:00:00Z"), Date.UTC(2028, 1, 29));
-  for (const text of ["2026-11-24", "2026-11-24T09:30Z", "2026-11-24 09:30:00Z", "2026-02-29T00:00:00Z", "2026-13-01T00:00:00Z", "2026-11-24T24:00:00Z", "2026-11-24T09:30:00", "0"]) {
-    assert.equal(parseTime(text), undefined, text);
-  }
-  assert.equal(timeText(at), "2026-11-24T09:30:00Z");
-  assert.equal(timeText(at + 100), "2026-11-24T09:30:00.1Z");
-  assert.equal(timeText(Date.UTC(2026, 10, 24, 10)), "2026-11-24T10:00:00Z");
 });
 
 test("a secret prints as a placeholder however it is printed", () => {
