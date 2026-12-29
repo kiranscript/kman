@@ -165,11 +165,16 @@ test("the system-call filter kills a kman that copies a file, so a kept service 
 test("a kman that is not hardened can be looked into, so the check can fail", async () => {
   const folder = "/run/systemd/system/kman.service.d";
   fs.mkdirSync(folder, { recursive: true });
-  fs.writeFileSync(`${folder}/zz-debug.conf`, "[Service]\nExecStart=\nExecStart=/usr/bin/kman serve --config-dir %S/kman --allow-debug\n");
-  sh("systemctl", "daemon-reload");
-  sh("systemctl", "start", "kman");
-  assert.equal(peek(await ready()), true);
-  sh("systemctl", "stop", "kman");
+  try {
+    fs.writeFileSync(`${folder}/zz-debug.conf`, "[Service]\nExecStart=\nExecStart=/usr/bin/kman serve --config-dir %S/kman --allow-debug\n");
+    sh("systemctl", "daemon-reload");
+    sh("systemctl", "start", "kman");
+    assert.equal(peek(await ready()), true);
+  } finally {
+    spawnSync("systemctl", ["stop", "kman"]);
+    fs.rmSync(folder, { recursive: true, force: true });
+    sh("systemctl", "daemon-reload");
+  }
 });
 
 // The unit of the Go packages has the memory restriction and does not ask for safe mode. An operator may have a copy of it
