@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -81,6 +82,47 @@ async function ready(): Promise<string> {
   throw new Error(`the service is not ready:\n${log("kman")}`);
 }
 
+const unitPassword = "unit-check-operator-pw";
+
+function uiRequest(method: string, reqPath: string, body?: Buffer | string, headers: http.OutgoingHttpHeaders = {}): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+  return new Promise((resolve, reject) => {
+    const req = http.request(
+      { host: "127.0.0.1", port: 8081, method, path: reqPath, headers: { Host: "kman.localhost:8081", Origin: "http://kman.localhost:8081", ...headers }, agent: false },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk: Buffer) => chunks.push(chunk));
+        res.on("end", () => resolve({ status: res.statusCode!, headers: res.headers, body: Buffer.concat(chunks) }));
+        res.on("error", reject);
+      },
+    );
+    req.on("error", reject);
+    req.end(body);
+  });
+}
+
+async function signInUnit(setup: boolean, sinceLog = 0): Promise<string> {
+  if (setup) {
+    let token = "";
+    for (let i = 0; i < 50 && token === ""; i++) {
+      const m = /msg="dashboard setup required" url=\S+\/ui\/setup\/(\S+)/.exec(log("kman").slice(sinceLog));
+      if (m) token = m[1];
+      else await sleep(100);
+    }
+    assert.ok(token !== "", `no setup URL logged:\n${log("kman").slice(sinceLog)}`);
+    const res = await uiRequest("POST", `/ui/api/auth/setup/${token}`, JSON.stringify({ password: unitPassword }), { "Content-Type": "application/json" });
+    assert.equal(res.status, 200, res.body.toString("utf8"));
+    return res.headers["set-cookie"]![0].split(";")[0];
+  }
+  const res = await uiRequest("POST", "/ui/api/auth/login", JSON.stringify({ password: unitPassword }), { "Content-Type": "application/json" });
+  assert.equal(res.status, 200, res.body.toString("utf8"));
+  return res.headers["set-cookie"]![0].split(";")[0];
+}
+
+async function stepUpUnit(cookie: string): Promise<void> {
+  const res = await uiRequest("POST", "/ui/api/auth/step-up", JSON.stringify({ password: unitPassword }), { Cookie: cookie, "Content-Type": "application/json" });
+  assert.equal(res.status, 200, res.body.toString("utf8"));
+}
+
 const safeCommand = "/usr/bin/kman --node-options=--jitless serve --config-dir /var/lib/kman";
 for (const [mode, steps, command] of [
   ["safe", "systemd", safeCommand],
@@ -97,11 +139,68 @@ for (const [mode, steps, command] of [
     assert.match(fs.readFileSync(`/proc/${pid}/limits`, "utf8"), /^Max core file size +0 +0 /m);
     assert.equal(peek(pid), false, "a process of the same user can look into it");
     assert.equal(sh("/usr/bin/kman", "healthcheck", "--url", "http://127.0.0.1:8080/kman/readyz"), "ready\n");
+    const cookie = await signInUnit(mode === "safe");
+    await stepUpUnit(cookie);
+    const backup = await uiRequest("POST", "/ui/api/v1/backup", "", { Cookie: cookie });
+    assert.equal(backup.status, 200, backup.body.toString("utf8"));
+    const pruned = await uiRequest("POST", "/ui/api/v1/prune", JSON.stringify({ before: "2020-01-01T00:00:00Z" }), { Cookie: cookie, "Content-Type": "application/json" });
+    assert.equal(pruned.status, 200, pruned.body.toString("utf8"));
+    const restored = await uiRequest("POST", "/ui/api/system/restore", backup.body, { Cookie: cookie, "Content-Type": "application/octet-stream", "Content-Length": backup.body.length });
+    assert.equal(restored.status, 200, restored.body.toString("utf8"));
     // A system call the filter refuses would have killed it, and systemd would have started it again.
     sh("systemctl", "stop", "kman");
     assert.deepEqual([show("kman", "Result"), show("kman", "NRestarts")], ["success", "0"], log("kman"));
   });
 }
+
+test("in safe mode, backup, restore and online file rekey run without tripping the sandbox", async () => {
+  const folder = "/run/systemd/system/kman.service.d";
+  fs.mkdirSync(folder, { recursive: true });
+  try {
+    fs.writeFileSync(
+      `${folder}/zz-rekey.conf`,
+      "[Service]\nMemoryDenyWriteExecute=yes\nLoadCredentialEncrypted=\nEnvironment=KMAN_DATA_DIR=%S/kman/rekey/data\nExecStart=\nExecStart=/usr/bin/kman --node-options=--jitless --no-open --config-dir %S/kman/rekey/config\n",
+    );
+    const beforeLog = log("kman").length;
+    sh("systemctl", "daemon-reload");
+    sh("systemctl", "start", "kman");
+    await ready();
+    const cookie = await signInUnit(true, beforeLog);
+    await stepUpUnit(cookie);
+    const up = await uiRequest(
+      "POST",
+      "/ui/api/v1/upstreams",
+      JSON.stringify({ name: "unit-rekey", preset: "openai", host: "127.0.0.1", port: 18080, tls: false, credential: { name: "main", secret: "sk-unit-rekey-0123456789" } }),
+      { Cookie: cookie, "Content-Type": "application/json" },
+    );
+    assert.equal(up.status, 201, up.body.toString("utf8"));
+    const b1 = await uiRequest("POST", "/ui/api/v1/backup", "", { Cookie: cookie });
+    assert.equal(b1.status, 200, b1.body.toString("utf8"));
+    const rekeyed = await uiRequest("POST", "/ui/api/system/rekey", "{}", { Cookie: cookie, "Content-Type": "application/json" });
+    assert.equal(rekeyed.status, 200, rekeyed.body.toString("utf8"));
+    const parsed = JSON.parse(rekeyed.body.toString("utf8")) as { ok: boolean; secrets: number };
+    assert.deepEqual([parsed.ok, parsed.secrets], [true, 1]);
+
+    sh("systemctl", "restart", "kman");
+    await ready();
+    const afterCookie = await signInUnit(false);
+    await stepUpUnit(afterCookie);
+    const listed = await uiRequest("GET", "/ui/api/v1/upstreams", undefined, { Cookie: afterCookie });
+    assert.equal(listed.status, 200, listed.body.toString("utf8"));
+    assert.match(listed.body.toString("utf8"), /unit-rekey/);
+    const b2 = await uiRequest("POST", "/ui/api/v1/backup", "", { Cookie: afterCookie });
+    assert.equal(b2.status, 200, b2.body.toString("utf8"));
+    const restored = await uiRequest("POST", "/ui/api/system/restore", b2.body, { Cookie: afterCookie, "Content-Type": "application/octet-stream", "Content-Length": b2.body.length });
+    assert.equal(restored.status, 200, restored.body.toString("utf8"));
+    sh("systemctl", "stop", "kman");
+    assert.deepEqual([show("kman", "Result"), show("kman", "NRestarts")], ["success", "0"], log("kman"));
+  } finally {
+    spawnSync("systemctl", ["stop", "kman"]);
+    fs.rmSync(folder, { recursive: true, force: true });
+    fs.rmSync("/var/lib/private/kman/rekey", { recursive: true, force: true });
+    sh("systemctl", "daemon-reload");
+  }
+});
 
 type Dropped = { noexec: boolean; write?: string; program?: string; throughLoader?: string; script?: string; library?: string };
 type Found = { dropped: Record<string, Dropped>; inMemory: { errno?: number; program?: string; library?: string }; outside: Record<string, string>; writableCode: number };

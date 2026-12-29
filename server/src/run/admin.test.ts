@@ -158,6 +158,7 @@ test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_B
     ["POST", "/credentials/openai/compromise", {}], ["POST", "/credentials/openai/compromise", { secret: "a\nb" }], ["POST", "/credentials/nope/compromise", { secret: "sk-four-0123456789" }], ["POST", "/credentials/primary/compromise", { secret: "sk-four-0123456789", incident_id: 2 }],
     ["POST", "/credentials/openai/compromise", { secret: "sk-four-0123456789", incident_id: 2 }], ["POST", "/credentials/other/compromise", { secret: "sk-five-0123456789" }], ["GET", "/credentials/openai"], ["PATCH", "/keys/lrkG3iXP", { note: "x" }], ["PATCH", "/keys/YTdcQ8Sv", { ttl_seconds: 99999999 }],
     ["GET", "/audit?limit=1000"], ["GET", "/audit?action=settings.set"], ["GET", "/audit/names"], ["GET", "/nope"], ["PUT", "/keys"],
+    ["GET", "/update"], ["POST", "/prune", { before: "2020-01-01T00:00:00Z" }], ["POST", "/prune", { before: "2020-01-01T00:00:00Z", audit_log: true }], ["POST", "/prune", { before: "2999-01-01T00:00:00Z" }],
   ];
   const [ours, theirs] = await Promise.all(
     [exe, go].map(async (file) => {

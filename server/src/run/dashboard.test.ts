@@ -163,6 +163,9 @@ test("the Go kman answers a browser the same", { skip: !go && "set KMAN_GO_BIN t
     ["POST", "/ui/api/auth/step-up", wrong], ["POST", "/ui/api/auth/step-up", login], ["POST", "/ui/api/auth/password", { current_password: password, new_password: "short" }], ["POST", "/ui/api/auth/password", { current_password: "nope-nope-nope", new_password: "another-good-password" }],
     ["POST", "/ui/api/auth/password", { current_password: password, new_password: "another-good-password" }], ["GET", "/ui/api/auth/sessions"], ["POST", "/ui/api/auth/sessions/revoke-all"], ["GET", "/ui/api/auth/sessions"],
     ["POST", "/ui/api/auth/login", login], ["POST", "/ui/api/auth/login", { password: "another-good-password", persistent: true }], ["GET", "/ui/api/auth/status"], ["GET", "/ui/api/v1/whoami"], ["POST", "/ui/api/auth/demo"], ["POST", "/ui/api/auth/logout"], ["POST", "/ui/api/auth/logout"], ["GET", "/ui/api/auth/status"],
+    ["POST", "/ui/api/auth/login", { password: "another-good-password" }],
+    ["POST", "/ui/api/v1/backup"], ["POST", "/ui/api/v1/prune", {}], ["POST", "/ui/api/system/restore"], ["POST", "/ui/api/system/rekey"],
+    ["GET", "/ui/api/system/status"], ["POST", "/ui/api/system/geoip/update", { source: "ftp://bad" }],
   ];
   const [ours, theirs] = await Promise.all(
     [exe, go].map(async (file) => {
@@ -186,7 +189,10 @@ function told({ status, headers, body }: Reply): unknown[] {
       .replace(/\bkmn_\w{40,}/g, "<secret>")
       .replace(/"\d{4}-\d\d-\d\dT[\d:.]+(Z|[+-]\d\d:\d\d)"/g, "<time>") // Go gives one, previous_valid_until, in the local zone
       .replace(/(?<=Expires=)[^;]+/, "<time>")
-      .replace(/(?<=Max-Age=)259\d+/, "<30 days>");
+      .replace(/(?<=Max-Age=)259\d+/, "<30 days>")
+      .replace(/127\.0\.0\.1:\d+/g, "<address>")
+      .replace(/(?<="commit":")[^"]*(?=")/g, "<commit>")
+      .replace(/(?<="built_at":")[^"]*(?=")/g, "<time>");
   const text = same(body).replace(/(?<="message":"invalid request body: ).*(?=")/, "<the JSON reader's words>");
   return [status, same(rest.filter(([name]) => name !== "content-length" || text === body).join("\n")), text];
 }

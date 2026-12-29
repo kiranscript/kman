@@ -1,6 +1,6 @@
 // The control thread's handle on the maintenance worker (backup-thread.ts). Starts lazily once and serializes SQLite
 // backup/restore-preparation jobs so only one runs at a time, and drain() guarantees no connection is open before a swap.
-import { getAsset, isSea } from "node:sea";
+import { getAsset } from "node:sea";
 import { Worker } from "node:worker_threads";
 import { StoreError } from "../store/errors.ts";
 import type { Backup } from "../store/restore.ts";
@@ -70,9 +70,7 @@ export class MaintenanceWorker {
 
   #ensureWorker(): Worker {
     if (this.#worker) return this.#worker;
-    const worker = isSea()
-      ? new Worker(getAsset("backup-thread.js", "utf8"), { eval: true, name: "backup" })
-      : new Worker(new URL("./backup-thread.ts", import.meta.url), { name: "backup" });
+    const worker = new Worker(getAsset("backup-thread.js", "utf8"), { eval: true, name: "backup" });
     const failAll = (err: Error) => {
       if (this.#worker === worker) this.#worker = undefined;
       for (const wait of this.#pending.values()) wait.reject(err);
