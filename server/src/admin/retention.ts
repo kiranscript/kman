@@ -53,11 +53,18 @@ export class Retention {
     else if (this.#log) void this.#prune();
   }
 
-  stop(): boolean {
-    const wasStarted = this.#log !== undefined;
+  stop(): void {
     this.#log = undefined;
     this.#cancel();
-    return wasStarted;
+  }
+
+  // Temporarily stops retention and returns a callback that resumes it if it was running (used across a restore swap).
+  pause(): () => void {
+    const log = this.#log;
+    this.stop();
+    return () => {
+      if (log) this.start(log);
+    };
   }
 
   #cancel(): void {
