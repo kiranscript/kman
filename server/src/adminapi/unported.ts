@@ -25,9 +25,4 @@ export const unported: readonly string[] = [
   "addKnownSource", // POST /known-sources
   "removeKnownSource", // DELETE /known-sources/{id}
   "getExposure", // GET /exposure
-
-  // #317: backups, pruning and updates
-  "createBackup", // POST /backup
-  "pruneData", // POST /prune
-  "getUpdateStatus", // GET /update
 ];

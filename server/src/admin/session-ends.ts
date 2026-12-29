@@ -20,4 +20,11 @@ export class SessionEnds {
       for (const ended of followers) ended();
     }
   }
+
+  // Ends every watched session (as after a database restore, which invalidates pre- and post-backup sessions alike).
+  endAll(): void {
+    const all = [...this.#followers.values()];
+    this.#followers.clear();
+    for (const followers of all) for (const ended of followers) ended();
+  }
 }

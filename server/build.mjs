@@ -69,7 +69,7 @@ async function bundle(entry, name) {
 // Code that runs in a worker thread is a bundle of its own, carried as an asset: list src/run/<name>.ts here, and start
 // it with new Worker(getAsset("<name>.js", "utf8"), { eval: true }).
 /** @type {string[]} */
-const workers = ["control-thread"];
+const workers = ["control-thread", "backup-thread"];
 const assets = {};
 for (const name of workers) assets[`${name}.js`] = await bundle(`src/run/${name}.ts`, `${name}.cjs`);
 
