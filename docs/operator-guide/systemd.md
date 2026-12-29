@@ -7,7 +7,7 @@ Release packages (`kman_<version>_linux_<arch>.deb` / `.rpm`) install `/usr/bin/
 Download and [verify](../verify.md) the `.deb` or `.rpm` package (systemd 250+ required for `systemd-creds`), install it, encrypt a generated master key, and start the service:
 
 ```sh
-dpkg -i kman_0.4.0_linux_amd64.deb    # or: rpm -i kman-0.4.0-1.x86_64.rpm
+apt-get install ./kman_0.4.0_amd64.deb    # or: dnf install ./kman-0.4.0-1.x86_64.rpm
 ```
 
 As root, generate and encrypt the master key into `/etc/kman/master.key.cred`, then enable and start `kman`:
@@ -56,6 +56,16 @@ Fast mode removes `MemoryDenyWriteExecute` and nothing else. What it gives up: s
 In both modes the service can run and load only `/usr/bin/kman`, `/usr/lib/kman` and the system's library folders. A program, script or library written anywhere else, the data directory and the temporary folders included, does not run, and neither does one held only in memory. The rule is about machine code and programs. It does not stop JavaScript: whoever can already run code inside kman can have it run more.
 
 kman takes no Node option except `--node-options=--jitless`, which is safe mode, and ignores `NODE_OPTIONS`. With any other it exits before it reads the master key. Node acts on its options before kman's own code starts, so a script named with `--require` on the command line has run by then. Only root can change the service's command line, so keep the unit and its drop-ins writable by root alone.
+
+## Upgrading from a Go package
+
+This too is about packages of the Node build. Install the new package over the old one and restart the service, as with any [upgrade](upgrade.md). No file has to be edited, even if you keep your own copy of the unit in `/etc/systemd/system/kman.service`.
+
+`/usr/bin/kman` in these packages is a small launcher for `/usr/lib/kman/kman`. Where memory can't be made executable, Node does not start with its compiler on, so the launcher adds `--node-options=--jitless` there. A copy of the old unit therefore runs kman in safe mode, with every restriction it had.
+
+- **A copied unit misses one new restriction:** the rule that nothing the service wrote can be run (`NoExecPaths=`, `ExecPaths=`). To get it, copy the new unit from `/usr/lib/systemd/system/kman.service` and make your changes again, or keep them in a drop-in (`systemctl edit kman`) and delete the copy.
+- **To go back to a Go package,** delete `/etc/systemd/system/kman.service.d/fast-mode.conf` if you made it. Install the old package, then run `systemctl daemon-reload` and `systemctl restart kman`. Without the reload systemd still starts kman with `--node-options`, which the Go build does not know.
+- **The packages need `libstdc++`, `libgcc` and `libatomic`.** `apt-get` and `dnf` install them. `dpkg -i` and `rpm -i` only say which are missing.
 
 ## User or system service via `kman service`
 

@@ -6,6 +6,7 @@ The project's tools in TypeScript, which take over from the Go ones in `tools/re
 |---|---|
 | `pricegen/` | Generates the price table and flags what to review ([docs/price-data.md](../../docs/price-data.md)). The weekly job runs it. |
 | `releasecheck/` | Fails when a change to the workflows, the packaging or the release scripts breaks a rule of the release. |
+| `release/` | Makes the SBOMs of the Node build's release, and signs its dry run with an authority made up for the run ([docs/releasing.md](../../docs/releasing.md#the-release-of-the-node-build)). |
 | `reference/` | Writes the CLI and admin API reference pages. |
 
 ```sh

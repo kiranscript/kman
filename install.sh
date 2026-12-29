@@ -135,8 +135,26 @@ else
 EOF
 fi
 
-# 3. Install.
+# 3. Install. On Linux kman may need libraries of the system's. One that is
+# missing is named here, while the kman it would replace still works.
 tar -xzf "$tmp/$archive" -C "$tmp" kman || die "could not unpack $archive"
+if [ "$os" = linux ] && command -v ldd >/dev/null 2>&1; then
+	# glibc's ldd says "not found". musl's says "Error loading shared library".
+	missing=$(LC_ALL=C ldd "$tmp/kman" 2>&1 | grep -E 'not found|Error loading shared library' || true)
+	if [ -n "$missing" ]; then
+		say "kman $tag needs these, which this system does not have:"
+		printf '%s\n' "$missing" | sed "s|$tmp/||g; s/^[[:space:]]*/  /" >&2
+		case $(LC_ALL=C ldd --version 2>&1) in
+		*musl*) die "kman does not run on musl systems such as Alpine; use the container image ghcr.io/$repo there. Nothing was installed." ;;
+		esac
+		say "it needs glibc 2.28 or later, libstdc++, libgcc and libatomic. To install them:"
+		say "  Debian, Ubuntu:  apt-get install libstdc++6 libgcc-s1 libatomic1"
+		say "  Fedora, RHEL:    dnf install libstdc++ libgcc libatomic"
+		say "  openSUSE:        zypper install libstdc++6 libgcc_s1 libatomic1"
+		say "  Arch:            pacman -S gcc-libs"
+		die "libraries are missing; nothing was installed"
+	fi
+fi
 dir=${KMAN_INSTALL_DIR:-}
 if [ -z "$dir" ]; then
 	if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then

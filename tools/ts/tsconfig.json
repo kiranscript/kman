@@ -18,5 +18,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["pricegen", "reference", "releasecheck"]
+  "include": ["pricegen", "reference", "release", "releasecheck"]
 }

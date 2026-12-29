@@ -19,7 +19,7 @@ test("dependabot updates every ecosystem after a cooldown", () => {
   assert.deepEqual(found, {
     gomod: ["/", "/tools"],
     "github-actions": ["/", "/.github/actions/*"],
-    docker: ["/"],
+    docker: ["/", "/packaging/node"],
     npm: ["/e2e/testdata/sdk/node", "/e2e/ts", "/server", "/tools/ts"],
     pip: ["/e2e/testdata/sdk/python"],
   });
