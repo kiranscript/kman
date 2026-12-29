@@ -168,6 +168,7 @@ test("a kman that is not hardened can be looked into, so the check can fail", as
   try {
     fs.writeFileSync(`${folder}/zz-debug.conf`, "[Service]\nExecStart=\nExecStart=/usr/bin/kman serve --config-dir %S/kman --allow-debug\n");
     sh("systemctl", "daemon-reload");
+    sh("systemctl", "reset-failed", "kman");
     sh("systemctl", "start", "kman");
     assert.equal(peek(await ready()), true);
   } finally {
@@ -188,6 +189,7 @@ test("an operator's copy of the Go kman's unit starts kman, in safe mode", async
   fs.rmSync("/etc/systemd/system/kman.service.d", { recursive: true, force: true });
   fs.writeFileSync(inCharge, goUnit);
   sh("systemctl", "daemon-reload");
+  sh("systemctl", "reset-failed", "kman");
   sh("systemctl", "start", "kman");
   assert.equal(show("kman", "FragmentPath"), inCharge);
   assert.equal(fs.readFileSync(`/proc/${await ready()}/cmdline`, "utf8").replaceAll("\0", " ").trim(), safeCommand);
@@ -204,6 +206,7 @@ test("an operator's copy of the Go kman's unit starts kman, in safe mode", async
 test("the same copy can't start Node without the launcher, so the check can fail", async () => {
   fs.writeFileSync(inCharge, goUnit.replace("ExecStart=/usr/bin/kman", `ExecStart=${lib}/kman`).replace(/^Restart=.*$/m, "Restart=no"));
   sh("systemctl", "daemon-reload");
+  sh("systemctl", "reset-failed", "kman");
   spawnSync("systemctl", ["start", "kman"]);
   for (let i = 0; i < 100 && show("kman", "ActiveState") !== "failed"; i++) await sleep(100);
   const result = show("kman", "Result");
