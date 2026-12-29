@@ -1,5 +1,6 @@
 {
   "admin": "all",
+  "alerts": "all",
   "ci": "all",
   "docs": "all",
   "events": "all",
@@ -12,10 +13,7 @@
     "kman will not start with a GeoIP database it can't read",
     "with no database, a country lock is refused where it is set, with what to do"
   ],
-  "harness": [
-    "the admin client signs in with a token, and is refused without a good one",
-    "the admin client works over a Unix socket"
-  ],
+  "harness": "all",
   "health": "all",
   "init": "all",
   "install": "all",
@@ -27,9 +25,7 @@
   "policy": "all",
   "policypreview": "all",
   "price": "all",
-  "quickstart": [
-    "the quickstart's lines install kman and open its dashboard"
-  ],
+  "quickstart": "all",
   "refuse": "all",
   "rekey": [
     "kman will not start while another process holds the database"

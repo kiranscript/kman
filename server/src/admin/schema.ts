@@ -1,8 +1,9 @@
 // The types of the admin API, each defined once: as what a request is checked against, as the TypeScript type of what it
 // holds, as the JSON of an answer and an audit entry, and as the OpenAPI document. JSON is read and written as Go's
 // encoding/json does, which is what clients of the API know.
-import { foldName, type Value } from "../token/json.ts";
+import { foldName, writeJSON, type Value } from "../token/json.ts";
 import { quote } from "../token/text.ts";
+import { parseTime, timeText } from "../token/time.ts";
 
 export type JSONSchema = { [name: string]: unknown };
 
@@ -81,7 +82,7 @@ export const string = simple<string>({
     if (value.type !== "string") throw wrong("a string");
     return value.text;
   },
-  encode: (text) => quoteJSON(text),
+  encode: (text) => writeJSON(text),
   describe: () => ({ type: "string" }),
 });
 
@@ -163,7 +164,7 @@ export const secret = simple<Secret>({
 
 // A string that is one of a few. A request is not checked for it: only answers hold one.
 export const oneOf = <T extends string>(...values: [T, ...T[]]): Schema<T> =>
-  simple<T>({ kind: "string", zero: () => values[0], decode: (value) => string.codec.decode(value) as T, encode: quoteJSON, describe: () => ({ type: "string", enum: values }) });
+  simple<T>({ kind: "string", zero: () => values[0], decode: (value) => string.codec.decode(value) as T, encode: writeJSON, describe: () => ({ type: "string", enum: values }) });
 
 export const array = <T>(items: Schema<T>): Schema<T[]> =>
   simple({
@@ -248,17 +249,14 @@ export function describe(field: Schema<unknown, Mode>, components: JSONSchema): 
 
 const isEmpty = (value: unknown) => value === "" || value === 0 || value === 0n || value === false || (Array.isArray(value) && value.length === 0);
 
-// A string in JSON as Go writes it, safe to put in a page.
-export const quoteJSON = (text: string): string => JSON.stringify(text).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
-
 function valueText(value: Value): string {
   switch (value.type) {
     case "object":
-      return `{${value.members.map(([name, member]) => `${quoteJSON(name)}:${valueText(member)}`).join(",")}}`;
+      return `{${value.members.map(([name, member]) => `${writeJSON(name)}:${valueText(member)}`).join(",")}}`;
     case "array":
       return `[${value.items.map(valueText).join(",")}]`;
     case "string":
-      return quoteJSON(value.text);
+      return writeJSON(value.text);
     case "number":
       return value.text;
     case "boolean":
@@ -267,19 +265,3 @@ function valueText(value: Value): string {
       return "null";
   }
 }
-
-const rfc3339 = /^\d{4}-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:Z|[+-](\d\d):(\d\d))$/;
-
-// The milliseconds of a time in RFC 3339 form, or undefined when it is none.
-export function parseTime(text: string): number | undefined {
-  const found = rfc3339.exec(text);
-  if (!found) return undefined;
-  const [month, day, hour, minute, second, offsetHour = 0, offsetMinute = 0] = found.slice(1).map((part) => Number(part ?? 0));
-  if (month < 1 || month > 12 || day < 1 || hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) return undefined;
-  const lastDay = new Date(Date.UTC(2000, month, 0));
-  lastDay.setUTCFullYear(Number(text.slice(0, 4)), month, 0);
-  return day > lastDay.getUTCDate() ? undefined : Date.parse(text.replace(/(\.\d{3})\d+/, "$1"));
-}
-
-// The time in RFC 3339 form, as short as it can be said. 0 is none, which Go writes as its first instant.
-export const timeText = (ms: number): string => (ms === 0 ? "0001-01-01T00:00:00Z" : new Date(ms).toISOString().replace(/\.?0*Z$/, "Z"));

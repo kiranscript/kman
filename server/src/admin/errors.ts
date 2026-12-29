@@ -1,6 +1,8 @@
 import { StoreError } from "../store/errors.ts";
 import { quote } from "../token/text.ts";
 
+export { found } from "../store/errors.ts";
+
 export type Code =
   | "invalid" // the request can't be right
   | "not_found"
@@ -35,16 +37,6 @@ export function stored<T>(what: string, ask: () => T): T {
     return ask();
   } catch (err) {
     throw fromStore(err, what);
-  }
-}
-
-// What find finds, or undefined when there is no such row.
-export function found<T>(find: () => T): T | undefined {
-  try {
-    return find();
-  } catch (err) {
-    if (err instanceof StoreError && err.problem === "not_found") return undefined;
-    throw err;
   }
 }
 

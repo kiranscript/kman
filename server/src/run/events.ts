@@ -1,5 +1,6 @@
 // What the control thread does with the events that the gateway thread sends: it saves and counts them, and hands them on to
 // the live streams.
+import type { Alerts } from "../alerts/alerts.ts";
 import { Bus } from "../events/bus.ts";
 import type { Event } from "../events/event.ts";
 import { Metrics, type Metric } from "../events/metrics.ts";
@@ -27,13 +28,13 @@ export class EventPipeline {
   readonly #observers: Observer[] = [];
   #sent: Omit<Batch, "events" | "last"> = { dropped: 0, droppedPriority: 0, waiting: 0 };
 
-  constructor(store: Store, log: Logger) {
+  constructor(store: Store, log: Logger, alerts: Pick<Alerts, "urgent" | "refusals">) {
     this.bus = new Bus(log);
     this.#writer = new Writer((events) => this.#save(store, events), log);
     this.bus.listen("store", (events) => this.#writer.add(events));
     this.bus.listen("metrics", (events) => this.#metrics.count(events));
-    this.bus.listen("alerts", () => {}); // TODO(#313): alert on the events with priority set, without waiting for the store
-    this.bus.listen("credential-warnings", () => {}); // TODO(#313): warn when an upstream answers 401 to kman's credential
+    this.bus.listen("alerts", alerts.urgent);
+    this.bus.listen("credential-warnings", alerts.refusals);
   }
 
   take({ events, last, ...sent }: Batch): void {

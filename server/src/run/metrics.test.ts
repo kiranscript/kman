@@ -7,7 +7,7 @@ import { metricsToAdmins, metricsToAll } from "./metrics.ts";
 
 test("the metrics are for admin tokens alone, in Prometheus's form", async (t) => {
   const { admin, log, logged, bearer, secret, store } = await api(t);
-  const pipeline = new EventPipeline(store, log);
+  const pipeline = new EventPipeline(store, log, { urgent: () => {}, refusals: () => {} });
   t.after(() => pipeline.close());
   pipeline.take({ events: [anEvent({ keyId: "k1", upstreamId: "up" }), anEvent({ kind: "blocked", status: 401, blockedCode: "invalid_key" })], dropped: 3, droppedPriority: 0, waiting: 2, last: false });
   const call = await served(t, metricsToAdmins(admin, log, () => pipeline.metrics([])));

@@ -1,8 +1,10 @@
 {
   "alerts-upstreams": [
+    "alert channels: add Slack & signed webhook with masked destination and show-once signing secret, test delivery, outbox status, pagehide wipe, and typed removal with goodbye alert",
     "upstreams and credentials: preset/custom create, step-up edit with redirect risk, visual preset sync diff & apply, credential add/edit/compromise multi-key rotation, and dependency-checked deletion"
   ],
   "auth-onboarding": [
+    "first-run onboarding wizard, show-once secret clearing, and Recharts strict CSP",
     "password login, 30-day persistence across server restart, and login rate limiting",
     "inline session-expired and step-up overlays preserve form inputs",
     "loopback alias origin notice enforces kman.localhost isolation"

@@ -29,7 +29,7 @@ import { isRead, metricsToAdmins, pathOf } from "./metrics.ts";
 import { notYet } from "./not-yet.ts";
 
 export const makeAdmin = (
-  config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed" | "events" | "geoip">,
+  config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed" | "events" | "alerts" | "geoip">,
   readSpend: (keyIds: string[]) => Promise<KeysSpent>, hasCountries: () => boolean, inForce: Prices,
 ): Admin =>
   new Admin({

@@ -205,3 +205,6 @@ export class Strings {
     return -1;
   }
 }
+
+// JSON as Go writes it, safe to put in a page.
+export const writeJSON = (value: unknown): string => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);

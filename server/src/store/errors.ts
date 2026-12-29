@@ -23,6 +23,16 @@ export class StoreError extends Error {
   }
 }
 
+// What find finds, or undefined when there is no such row.
+export function found<T>(find: () => T): T | undefined {
+  try {
+    return find();
+  } catch (err) {
+    if (err instanceof StoreError && err.problem === "not_found") return undefined;
+    throw err;
+  }
+}
+
 // SQLite's extended result code, if err is SQLite's.
 export function sqliteCode(err: unknown): number {
   return err instanceof Error && "errcode" in err && typeof err.errcode === "number" ? err.errcode : 0;

@@ -1,4 +1,5 @@
-// How a request names an upstream or a credential, and what keeps either from being deleted.
+// How a request names an upstream, a credential or an alert channel, and what keeps the first two from being deleted.
+import { channelById, channelByName, type AlertChannel } from "../store/alerts.ts";
 import { credentialById, credentialByName, keysOnCredential, type Credential } from "../store/credentials.ts";
 import type { Tx } from "../store/tx.ts";
 import { upstreamById, upstreamByName, type Upstream } from "../store/upstreams.ts";
@@ -19,3 +20,6 @@ export const upstreamByRef = (tx: Tx, ref: string): Upstream => found(() => upst
 
 // The same for a credential.
 export const credentialByRef = (tx: Tx, ref: string): Credential => found(() => credentialById(tx, ref)) ?? stored(`credential ${ref}`, () => credentialByName(tx, ref));
+
+// The same for an alert channel.
+export const channelByRef = (tx: Tx, ref: string): AlertChannel => found(() => channelById(tx, ref)) ?? stored(`channel ${ref}`, () => channelByName(tx, ref));

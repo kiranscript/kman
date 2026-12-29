@@ -26,7 +26,8 @@ const systemWords: Record<string, string> = {
   ENAMETOOLONG: "file name too long",
 };
 
-const systemError = (code: string, errno: number) => systemWords[code] ?? getSystemErrorMessage(errno);
+// What the system says of an error of its own.
+export const systemError = (code: string, errno: number) => systemWords[code] ?? getSystemErrorMessage(errno);
 
 // What went wrong, for a message. Node's own errors about a file or a socket are put the way Go puts them, such as
 // "open /etc/kman/kman.yaml: permission denied".
