@@ -1,8 +1,9 @@
 // The gateway thread's hold on the control thread.
 import { getAsset } from "node:sea";
 import { Worker } from "node:worker_threads";
-import type { Prices } from "../pricing/table.ts";
 import type { Meter } from "../meter/meter.ts";
+import type { DatabaseFiles } from "../policy/geoip.ts";
+import type { Prices } from "../pricing/table.ts";
 import type { SpendRow } from "../store/spend.ts";
 import type { ServedDashboard, Start, ToControl, ToGateway } from "./messages.ts";
 import type { Batch } from "./outbox.ts";
@@ -11,9 +12,16 @@ export const startControlThread = (start: Start): Worker => new Worker(getAsset(
 
 export type Change = Extract<ToGateway, { type: "change" }>;
 export type Settings = Extract<ToGateway, { type: "settings" }>;
+export type Restore = Extract<ToGateway, { type: "restore" }>;
 
-// What the control thread sets and reads of the gateway thread's spend.
-export type Spending = { meter: Meter; prices: Prices; now: () => number };
+// What the control thread sets and reads of the gateway thread's spend and live reloads.
+export type Spending = {
+  meter: Meter;
+  prices: Prices;
+  now: () => number;
+  onGeoIP?: (files: DatabaseFiles) => void;
+  onRestore?: (message: Restore) => void;
+};
 
 export class Control {
   readonly loaded: Promise<void>; // the first change is applied
@@ -28,11 +36,12 @@ export class Control {
   #probe: PromiseWithResolvers<void> | undefined;
   readonly #saves = new Map<number, PromiseWithResolvers<void>>();
   #lastSave = 0;
+  #epoch = 0;
   #events: PromiseWithResolvers<void> | undefined; // the batch on its way
   #dead: Error | undefined;
 
   // apply and set put a change into effect for the next request.
-  constructor(worker: Worker, apply: (change: Change) => void, set: (settings: Settings) => void, { meter, prices, now }: Spending) {
+  constructor(worker: Worker, apply: (change: Change) => void, set: (settings: Settings) => void, { meter, prices, now, onGeoIP, onRestore }: Spending) {
     const [loaded, listening, listenerFailed, died] = [Promise.withResolvers<void>(), Promise.withResolvers<ServedDashboard | undefined>(), Promise.withResolvers<Error>(), Promise.withResolvers<never>()];
     this.#worker = worker;
     [this.loaded, this.listening, this.listenerFailed, this.died] = [loaded.promise, listening.promise, listenerFailed.promise, died.promise];
@@ -61,6 +70,21 @@ export class Control {
           return meter.load(message.timeZone, message.rows);
         case "prices":
           prices.setOverrides(message.overrides);
+          return this.#send({ type: "applied", id: message.id });
+        case "geoip":
+          try {
+            onGeoIP?.(message.files);
+          } catch (err) {
+            return died.reject(new Error(`the gateway thread could not apply GeoIP databases: ${trace(err)}`, { cause: err }));
+          }
+          return this.#send({ type: "applied", id: message.id });
+        case "restore":
+          try {
+            this.#epoch = message.epoch;
+            onRestore?.(message);
+          } catch (err) {
+            return died.reject(new Error(`the gateway thread could not apply a restore: ${trace(err)}`, { cause: err }));
+          }
           return this.#send({ type: "applied", id: message.id });
         case "spend saved":
           return this.#saved(message.id, message.error);
@@ -117,7 +141,7 @@ export class Control {
     const id = ++this.#lastSave;
     const saved = Promise.withResolvers<void>();
     this.#saves.set(id, saved);
-    this.#send({ type: "save spend", id, rows });
+    this.#send({ type: "save spend", id, epoch: this.#epoch, rows });
     await saved.promise;
   }
 
@@ -125,7 +149,7 @@ export class Control {
   async take(batch: Batch): Promise<void> {
     if (this.#dead) throw this.#dead;
     this.#events = Promise.withResolvers();
-    this.#send({ type: "events", ...batch });
+    this.#send({ type: "events", epoch: this.#epoch, ...batch });
     await this.#events.promise;
   }
 

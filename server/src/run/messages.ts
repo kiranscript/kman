@@ -2,6 +2,7 @@
 import type { Config } from "../cmd/config.ts";
 import type { GeoIPPaths } from "../cmd/geoip.ts";
 import type { Spent } from "../meter/meter.ts";
+import type { DatabaseFiles } from "../policy/geoip.ts";
 import type { Override } from "../pricing/table.ts";
 import type { Change } from "../registry/registry.ts";
 import type { SpendRow } from "../store/spend.ts";
@@ -27,6 +28,20 @@ export type ToGateway =
   | { type: "meter"; timeZone: string; rows: SpendRow[] }
   // Every price override, when kman starts and when one is changed. It answers "applied", as above.
   | { type: "prices"; id: number; overrides: Override[] }
+  // Hot-reloaded GeoIP database buffers moved from the control thread. Answered "applied" once swapped.
+  | { type: "geoip"; id: number; files: DatabaseFiles }
+  // Full state replacement after an online database restore, applied in one synchronous turn on the gateway thread.
+  | {
+      type: "restore";
+      id: number;
+      epoch: number;
+      change: Change;
+      secrets: [credentialId: string, secret: Uint8Array<ArrayBuffer>][];
+      overrides: Override[];
+      trustedProxies: Network[];
+      timeZone: string;
+      spendRows: SpendRow[];
+    }
   | { type: "spend saved"; id: number; error: string } // the answer to "save spend"; with an error, none of it is
   | { type: "events taken" } // the answer to "events", after which the next may come
   | { type: "read spend"; id: number; keyIds: string[] } // asks what these keys have spent as of now
@@ -39,7 +54,7 @@ export type ToControl =
   | { type: "applied"; id: number }
   | { type: "listen"; proxyURL: string } // the proxy is up, there for this host, so the admin side may open
   | { type: "probe" } // take the store's write lock and let it go
-  | { type: "save spend"; id: number; rows: SpendRow[] } // add these increments to what is stored, all or none
-  | ({ type: "events" } & Batch) // what requests have ended since. One at a time is on its way
+  | { type: "save spend"; id: number; epoch?: number; rows: SpendRow[] } // add these increments to what is stored, all or none
+  | ({ type: "events"; epoch?: number } & Batch) // what requests have ended since. One at a time is on its way
   | { type: "spend"; id: number; spend: { day: Spent; month: Spent }[] } // the answer to "read spend", in its order
   | { type: "stop"; graceMs: number }; // finish the requests in flight, close the store, and end
