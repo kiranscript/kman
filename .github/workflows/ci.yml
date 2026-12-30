@@ -365,6 +365,28 @@ jobs:
       - name: Canary deadline gate
         run: KMAN_E2E_BIN="$RUNNER_TEMP/kman" npm --prefix e2e/ts test -- canary_deadline
 
+  canary-deadline-node:
+    # The same gate against the Node executable, alone on its machine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm --prefix server ci
+      - name: Build the Node kman
+        run: npm --prefix server run build
+      - name: Canary deadline gate
+        run: KMAN_E2E_BIN="server/build/kman" npm --prefix e2e/ts test -- --node canary_deadline
+
   race:
     runs-on: ubuntu-latest
     steps:
@@ -799,7 +821,7 @@ jobs:
 
   required:
     if: always()
-    needs: [lint, test, changes, dashboard-browser, dashboard-browser-node, sdk-e2e, e2e-ts, canary-deadline, canary-deadline-ts, race, cross-compile, price-flags, systemd-creds, bench, server-lint, server, systemd-unit, service-managers, tools-ts]
+    needs: [lint, test, changes, dashboard-browser, dashboard-browser-node, sdk-e2e, e2e-ts, canary-deadline, canary-deadline-ts, canary-deadline-node, race, cross-compile, price-flags, systemd-creds, bench, server-lint, server, systemd-unit, service-managers, tools-ts]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0

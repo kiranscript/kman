@@ -1,6 +1,7 @@
 {
   "admin": "all",
   "alerts": "all",
+  "canary_deadline": "all",
   "ci": "all",
   "docs": "all",
   "events": "all",
@@ -15,6 +16,7 @@
   ],
   "harness": "all",
   "health": "all",
+  "incidents": "all",
   "init": "all",
   "install": "all",
   "key": "all",
