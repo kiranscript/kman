@@ -8,10 +8,14 @@ import http from "node:http";
 import type { Event } from "../events/event.ts";
 import { channelById, enqueueAlert, listChannels, takes, type AlertChannel, type ChannelConfig, type OutboxAlert } from "../store/alerts.ts";
 import type { AuditEntry } from "../store/audit.ts";
+import { canaryById, isIgnored, recordCanaryUse, type Canary } from "../store/canaries.ts";
+import { found } from "../store/errors.ts";
+import type { Detection, Evidence, Incident } from "../store/incidents.ts";
 import { listKeys } from "../store/keys.ts";
 import { spendSince, type Labels } from "../store/spend.ts";
 import type { Store } from "../store/store.ts";
 import type { Tx } from "../store/tx.ts";
+import { formatAddress, parseAddress, plain } from "../token/address.ts";
 import { decodeUTF8 } from "../token/json.ts";
 import type { Logger } from "../token/log.ts";
 import { errorText, quote } from "../token/text.ts";
@@ -19,11 +23,14 @@ import { keyName, readAlert, writeAlert, type Alert } from "./alert.ts";
 import { auditAlert, auditPage, channelsPage } from "./audit.ts";
 import { KeyWarnings, periodOf, type Limits, type Period } from "./budgets.ts";
 import { Courier, rescanMs, type Outcome } from "./courier.ts";
+import { incidentAlert } from "./incident.ts";
 import { refusedCredentialAlert, refusesCredential } from "./refused-credential.ts";
 import { render } from "./render.ts";
 import type { Send } from "./send.ts";
 import { Throttle } from "./throttle.ts";
-import { disabledKeyAlert } from "./used-key.ts";
+import { clean, plantedDetail, usableCountry, usedKeyAlert } from "./used-key.ts";
+
+export type CanaryIncidentHook = (tx: Tx, keyId: string, at: number, evidence: Evidence) => { incidentId: number; news: boolean };
 
 export type AlertsOptions = {
   store: Store;
@@ -33,23 +40,35 @@ export type AlertsOptions = {
   dashboardURL: () => string; // the origin that the operator set, while the dashboard is served, or empty for no links
   limits: (policy: string) => Limits; // throws for a policy that can't be read
   softBudgets: () => readonly number[]; // the soft_budget_defaults setting
+  // Records a canary's use as a detection in the same transaction that records the use and queues its alert.
+  // Wired by the composition root from detect (alerts never imports detect).
+  canaryIncident?: CanaryIncidentHook;
 };
 
 const attemptMs = 10_000; // so that a channel that hangs holds only itself, and only for so long
 const checkMs = 60_000; // between looks at spend and expiry
-const usedKeyWindowMs = 10 * 60 * 1000; // in which a disabled key's use alerts once
+const usedKeyWindowMs = 10 * 60 * 1000; // in which a disabled key's or fired canary's use alerts once
 const refusalWindowMs = 60 * 60 * 1000; // in which an upstream's refusal of its credential does
+const maxPriorityBatch = 64; // bounds one priority transaction and the latency of its first alert
+const maxThrottled = 4096;
+
+type Throttled = { at: number; suppressed: number; incident: number };
 
 export class Alerts {
   readonly #options: AlertsOptions;
   readonly #configs = new Map<string, Uint8Array>(); // of the channels, in the clear
   readonly #couriers = new Map<string, Courier>();
   readonly #now = new Set<AbortController>(); // of what is sent past the outbox
-  readonly #usedKeys = new Throttle(usedKeyWindowMs);
+  readonly #priorityHeld = new Map<string, Throttled>();
   readonly #refusals = new Throttle(refusalWindowMs);
+  #priorityTxs = 0;
   #started = false;
   #woken: NodeJS.Immediate | undefined;
   #timers: NodeJS.Timeout[] = [];
+
+  get priorityTransactions(): number {
+    return this.#priorityTxs;
+  }
 
   constructor(options: AlertsOptions) {
     this.#options = options;
@@ -129,18 +148,104 @@ export class Alerts {
     this.notify(tx, auditAlert(tx, entry));
   }
 
-  // Alerts on the priority lane: the use of a disabled key, which goes to the outbox without waiting for the event to be
-  // stored. A key in use is a stream of events, so it alerts once in ten minutes, and the next alert says how many uses
-  // there were since.
+  // The alert for an incident that opened or escalated, in the transaction that changed it.
+  alertIncident(tx: Tx, change: "opened" | "escalated", incident: Incident, detection: Detection): void {
+    this.notify(tx, incidentAlert(tx, change, incident, detection));
+  }
+
+  // Alerts on the priority lane: disabled-key uses and canary uses go straight to the outbox without waiting for the
+  // periodic event writer. Events are handled in bounded batches (at most maxPriorityBatch per transaction); if a batch
+  // fails, each event is retried alone so one failing event costs no other its alert.
   readonly urgent = (events: readonly Event[]): void => {
-    // TODO(#314): canary and incident alerts plug in here.
-    // - Canary uses arrive with event.canary === true (their use, detection, incident and alert commit together, with their own hold-back rules).
-    // - Incident alerts call alerts.notify(tx, alert) in their detection tx and alerts.wake() after commit, using Alert.incidentId and Alert.rules.
-    const uses = Map.groupBy(events.filter(({ priority, canary, blockedCode, keyId }) => priority && !canary && blockedCode === "key_disabled" && keyId !== ""), ({ keyId }) => keyId);
-    for (const [key, [first, ...more]] of uses) {
-      this.#once(this.#usedKeys, key, more.length, "alerts: could not queue an alert for a priority event", { key }, (tx, _now, held) => disabledKeyAlert(first, keyName(tx, key), held));
+    for (let i = 0; i < events.length; i += maxPriorityBatch) {
+      this.#priorityBatch(events.slice(i, i + maxPriorityBatch));
     }
   };
+
+  #priorityBatch(batch: readonly Event[]): void {
+    const { store, log } = this.#options;
+    const now = this.#options.now();
+    const work: Event[] = [];
+    for (const e of batch) {
+      if (e.keyId === "" || !(e.canary || e.blockedCode === "key_disabled")) continue;
+      const held = this.#priorityHeld.get(throttleID(e));
+      if (held && now - held.at < usedKeyWindowMs && !e.canary) {
+        // Count in memory so a hammered disabled key never waits on the store behind the writer or crowds out a canary.
+        held.suppressed++;
+        continue;
+      }
+      work.push(e);
+    }
+    if (work.length === 0) return;
+
+    const pending = new Map<string, Throttled>();
+    let queued = false;
+    this.#priorityTxs++;
+    try {
+      store.do((tx) => {
+        pending.clear();
+        queued = false;
+        for (const e of work) {
+          if (this.#priorityUse(tx, pending, now, e)) queued = true;
+        }
+      });
+    } catch (err) {
+      if (work.length > 1) {
+        log.warn("alerts: a batch of priority events failed; handling each alone", { events: work.length, err: err as Error });
+        for (const e of work) this.#priorityBatch([e]);
+        return;
+      }
+      return log.error("alerts: could not queue an alert for a priority event", { key: work[0].keyId, err: err as Error });
+    }
+    for (const [id, entry] of pending) {
+      if (!this.#priorityHeld.has(id) && this.#priorityHeld.size >= maxThrottled) {
+        for (const [key, value] of this.#priorityHeld) {
+          if (now - value.at >= usedKeyWindowMs) this.#priorityHeld.delete(key);
+        }
+      }
+      this.#priorityHeld.set(id, entry);
+    }
+    if (queued) this.wake();
+  }
+
+  #priorityUse(tx: Tx, pending: Map<string, Throttled>, now: number, e: Event): boolean {
+    const id = throttleID(e);
+    const t = pending.get(id) ?? this.#priorityHeld.get(id);
+    const inWindow = t !== undefined && now - t.at < usedKeyWindowMs;
+    let canary: Canary | undefined;
+    let incidentId = 0;
+    let firedNow = false;
+    let news = false;
+    if (e.canary) {
+      const existing = found(() => canaryById(tx, e.keyId));
+      if (existing) {
+        if (isIgnored(existing, e.clientIP)) return false;
+        const recorded = recordCanaryUse(tx, e.keyId, e.time, {
+          address: e.clientIP, country: usableCountry(e.country), asn: e.asn, asOrg: clean(e.asOrg), client: clean(e.client),
+        });
+        firedNow = recorded.first;
+        canary = recorded.canary;
+        if (this.#options.canaryIncident) {
+          const outcome = this.#options.canaryIncident(tx, e.keyId, e.time, {
+            address: addressOf(e.clientIP), country: usableCountry(e.country), asn: e.asn, as_org: clean(e.asOrg), client: clean(e.client),
+            detail: plantedDetail(canary),
+          });
+          incidentId = outcome.incidentId;
+          news = outcome.news;
+        }
+      }
+    }
+    // Inside the window, only the first firing after creation/reset or a new/escalated incident alerts.
+    if (inWindow && !firedNow && !news) {
+      pending.set(id, { at: t.at, suppressed: t.suppressed + 1, incident: t.incident });
+      return false;
+    }
+    const held = { uses: t?.suppressed ?? 0, incident: t && t.incident !== incidentId ? t.incident : 0 };
+    const alert = usedKeyAlert(e, keyName(tx, e.keyId), canary, held, incidentId);
+    this.notify(tx, alert);
+    pending.set(id, { at: now, suppressed: 0, incident: incidentId });
+    return true;
+  }
 
   // Alerts when an upstream refuses kman's credential, which every request on it then meets: once in an hour.
   readonly refusals = (events: readonly Event[]): void => {
@@ -266,6 +371,14 @@ export class Alerts {
     const origin = incidentId === 0 ? "" : this.#options.dashboardURL().replace(/\/+$/, "");
     return origin === "" ? "" : `${origin}/ui/incidents/${incidentId}`;
   }
+}
+
+const throttleID = (e: Event): string => (e.canary ? `canary/${e.keyId}` : `${e.blockedCode}/${e.keyId}`);
+
+function addressOf(ip: string): string {
+  if (ip === "") return "";
+  const parsed = parseAddress(ip);
+  return parsed && parsed.zone === "" ? formatAddress(plain(parsed)) : "";
 }
 
 // Where Node has other words for a status than Go.

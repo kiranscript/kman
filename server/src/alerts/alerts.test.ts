@@ -257,7 +257,7 @@ test("audit alerts follow severity table, omit before/after, and include target-
   assert.ok(built.token.commands[0].includes("/ui/settings/tokens"));
 });
 
-test("disabled-key priority alerts scrub hostile fields, omit path, ignore non-disabled/canary, and throttle 10 min", async (t) => {
+test("disabled-key priority alerts scrub hostile fields, omit path, ignore non-disabled non-canary, and throttle 10 min", async (t) => {
   const i = await ready(t);
   i.channel("hooks", { minSeverity: "medium" });
   i.key("abcd1234", "ci-bot", "{}");
@@ -266,7 +266,7 @@ test("disabled-key priority alerts scrub hostile fields, omit path, ignore non-d
   i.alerts.urgent([
     disabledUse("", {}),
     disabledUse("abcd1234", { blockedCode: "rate_limited" }),
-    disabledUse("abcd1234", { canary: true, blockedCode: "invalid_key" }),
+    disabledUse("abcd1234", { blockedCode: "invalid_key" }),
     hostile,
     ...Array.from({ length: 4 }, () => disabledUse("abcd1234")),
   ]);
