@@ -439,6 +439,16 @@ test("the Go kman sends the same Slack messages, signed webhooks, channel answer
     const { secret: token } = json<{ secret: string }>(await firstApi("POST", "/admin-tokens", { name: "cmp" }));
     const ask = async (addr: string, method: string, p: string, body?: unknown): Promise<Reply> =>
       request(addr, `/admin/v1${p}`, { method, headers: { Authorization: `Bearer ${token}` }, body });
+    const drained = async (): Promise<Reply> => {
+      const deadline = performance.now() + 10_000;
+      for (;;) {
+        const reply = await ask(addr, "GET", "/channels");
+        const { channels } = json<{ channels: { pending?: number }[] }>(reply);
+        if (channels.every((c) => !c.pending)) return reply;
+        assert.ok(performance.now() < deadline, `outbox did not drain: ${reply.body}`);
+        await later(25);
+      }
+    };
 
     let addr = await kman.address("admin");
     json(await ask(addr, "POST", "/channels", { name: "slack", kind: "slack", url: slack.url("/s"), min_severity: "low" }));
@@ -450,6 +460,7 @@ test("the Go kman sends the same Slack messages, signed webhooks, channel answer
     await slack.waitCount(3);
     await hookMed.waitCount(2);
     await hookHigh.waitCount(1);
+    await drained();
     await kman.stop();
 
     // Restart so startup watch runs immediately for daily budget, projection, and expiry.
@@ -492,8 +503,7 @@ test("the Go kman sends the same Slack messages, signed webhooks, channel answer
     hookMed.setMode(404);
     const testFail = await step("POST", "/channels/hook-med/test", undefined, 0, 1, 0);
     hookMed.setMode(200);
-    await later(150);
-    const listed = await ask(addr, "GET", "/channels");
+    const listed = await drained();
     const removed = await step("DELETE", "/channels/hook-med", undefined, 1, 1, 1);
     await later(150);
     const audit = await ask(addr, "GET", "/audit?limit=1000");
