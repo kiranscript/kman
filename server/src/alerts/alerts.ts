@@ -114,6 +114,7 @@ export class Alerts {
   reload(channels: readonly [id: string, config: Uint8Array][]): void {
     const labels = this.#started ? this.#labels : undefined;
     this.stop();
+    this.#priorityHeld.clear();
     for (const [id, config] of channels) this.open(id, config);
     if (labels) this.start(labels);
   }

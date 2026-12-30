@@ -262,32 +262,37 @@ function publishSettings(settings: Settings): Promise<void> {
 }
 
 async function applyRestore({ change, secrets, channels, settings, overrides }: RestoredState): Promise<void> {
-  events.clearPending();
-  currentEpoch = store.epoch;
-  setOverrides(overrides);
-  dashboardProxies = settings.dashboard_trusted_proxies;
-  softBudgets = settings.soft_budget_defaults;
-  retention.follow(settings);
-  updates.setEnabled(settings.update_check);
-  alerts.reload(channels);
-  const spendRows = store.do((tx) => spendSince(tx, `${spendLabels(meterTimeZone)(Date.now()).month}-01`));
-  const moved = secrets.map(([, secret]) => secret.buffer);
-  await applied((id) =>
-    send(
-      {
-        type: "restore",
-        id,
-        epoch: currentEpoch,
-        change,
-        secrets,
-        overrides,
-        trustedProxies: proxyNetworks(settings.trusted_proxies),
-        timeZone: meterTimeZone,
-        spendRows,
-      },
-      moved,
-    ),
-  );
+  const resumeIncidents = incidents.pause();
+  try {
+    events.clearPending();
+    currentEpoch = store.epoch;
+    setOverrides(overrides);
+    dashboardProxies = settings.dashboard_trusted_proxies;
+    softBudgets = settings.soft_budget_defaults;
+    retention.follow(settings);
+    updates.setEnabled(settings.update_check);
+    alerts.reload(channels);
+    const spendRows = store.do((tx) => spendSince(tx, `${spendLabels(meterTimeZone)(Date.now()).month}-01`));
+    const moved = secrets.map(([, secret]) => secret.buffer);
+    await applied((id) =>
+      send(
+        {
+          type: "restore",
+          id,
+          epoch: currentEpoch,
+          change,
+          secrets,
+          overrides,
+          trustedProxies: proxyNetworks(settings.trusted_proxies),
+          timeZone: meterTimeZone,
+          spendRows,
+        },
+        moved,
+      ),
+    );
+  } finally {
+    resumeIncidents();
+  }
 }
 
 function applied(tell: (id: number) => void): Promise<void> {

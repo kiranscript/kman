@@ -302,4 +302,14 @@ export class Engine {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
   }
+
+  // Temporarily stops the expiry sweep and clears any pending wake, returning a callback that restarts it if it was running.
+  pause(): () => void {
+    const was = this.#timer !== undefined;
+    this.stopSweep();
+    this.#wakePending = false;
+    return () => {
+      if (was) this.startSweep();
+    };
+  }
 }

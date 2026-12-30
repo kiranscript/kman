@@ -3,6 +3,7 @@ import { test, type TestContext } from "node:test";
 import { install, noon, type Install } from "../../testing/alerts.ts";
 import { Engine } from "../detect/incidents.ts";
 import type { Event } from "../events/event.ts";
+import { listChannels } from "../store/alerts.ts";
 import { canaryById, createCanary, resetCanary } from "../store/canaries.ts";
 import { incidentById, listDetections, listIncidents, updateIncident, type Detection, type Incident } from "../store/incidents.ts";
 import type { Tx } from "../store/tx.ts";
@@ -205,4 +206,28 @@ test("incident alerts render location, retired-secret and generic evidence, resp
   // Alert directly via alertIncident keeps priority true for high/critical.
   const det: Detection = i.store.do((tx) => listDetections(tx, 2, 1)[0]);
   assert.equal(det.rule, "retired_secret");
+});
+
+test("reload clears priority throttle state so restored disabled keys and canaries alert immediately", async (t) => {
+  const { i } = await setupWithEngine(t);
+  i.key("abcd1234", "ci-bot", "{}");
+  withCanary(i, "cafe0001", "decoy", "the deploy repo's .env");
+
+  i.alerts.urgent([disabledEvent("abcd1234"), canaryEvent("cafe0001", "203.0.113.7")]);
+  await i.pass(0);
+  assert.equal(i.got("hooks").length, 2);
+
+  // Inside the 10-minute window, repeats are held.
+  i.alerts.urgent([disabledEvent("abcd1234"), canaryEvent("cafe0001", "203.0.113.7")]);
+  await i.pass(0);
+  assert.equal(i.got("hooks").length, 2);
+
+  // Reloading channels (as on online restore) clears the priority throttle map.
+  const [hooks] = i.store.do(listChannels);
+  i.alerts.reload([[hooks.id, Buffer.from(JSON.stringify({ url: "https://hooks.test" }))]]);
+  i.alerts.urgent([disabledEvent("abcd1234"), canaryEvent("cafe0001", "203.0.113.7")]);
+  await i.pass(0);
+  assert.equal(i.got("hooks").length, 4);
+  assert.ok(!i.bodies("hooks")[2].includes("more use"));
+  assert.ok(!i.bodies("hooks")[3].includes("more use"));
 });

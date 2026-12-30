@@ -287,6 +287,37 @@ test("startSweep expires on its timer and stopSweep cancels it", (t) => {
   assert.equal(r.incident(1).resolution, "expired");
 });
 
+test("pause stops sweeping, clears pending wakes, and resumes only if it was running", (t) => {
+  t.mock.timers.enable({ apis: ["setInterval"], now: t0 });
+  const r = newRig(t, { sweepEveryMs: hour });
+  r.engine.raiseNow(det("abcd1234", "new_country", "high"));
+  const before = r.wakes;
+
+  // Pausing when not started clears pending wake and does not start sweeping on resume.
+  r.engine.markWakePending();
+  const resumeStopped = r.engine.pause();
+  r.engine.afterCommit();
+  assert.equal(r.wakes, before);
+  r.now = t0 + 8 * day;
+  resumeStopped();
+  assert.equal(r.incident(1).state, "open");
+
+  // Pausing while running stops interval sweeps, clears pending wake, and sweeps immediately on resume.
+  r.now = t0;
+  r.engine.startSweep();
+  t.after(() => r.engine.stopSweep());
+  r.engine.markWakePending();
+  const resumeRunning = r.engine.pause();
+  r.engine.afterCommit();
+  assert.equal(r.wakes, before);
+  r.now = t0 + 8 * day;
+  t.mock.timers.tick(2 * hour);
+  assert.equal(r.incident(1).state, "open");
+  resumeRunning();
+  assert.equal(r.incident(1).state, "resolved");
+  assert.equal(r.incident(1).resolution, "expired");
+});
+
 test("quiet is one hour from the last firing, never for resolved incidents", () => {
   assert.equal(isQuiet({ state: "open", lastFiredAt: t0 }, t0 + hour - 1), false);
   assert.equal(isQuiet({ state: "open", lastFiredAt: t0 }, t0 + hour), true);
