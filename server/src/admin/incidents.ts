@@ -6,11 +6,13 @@ import {
   type Detection, type Evidence, type Incident as Row,
 } from "../store/incidents.ts";
 import { keyById } from "../store/keys.ts";
+import { knownSourcesFor } from "../store/knownsources.ts";
 import { networkOf } from "../store/places.ts";
 import type { Tx } from "../store/tx.ts";
 import { quote } from "../token/text.ts";
 import { AuditEntry } from "./audit.ts";
 import { conflict, found, invalid, stored } from "./errors.ts";
+import { addKnownSourceInTx, checkSourceLabel, cleanLabel, KnownSource, knownSourceDTO, type ShownKnownSource } from "./knownsources.ts";
 import { array, boolean, encode, int, int64, object, string, time, type Infer } from "./schema.ts";
 import type { Admin, Caller, Command } from "./service.ts";
 import { loadSettings } from "./settings.ts";
@@ -102,6 +104,31 @@ export const ResolveIncidentRequest = object("ResolveIncidentRequest", {
   ),
 });
 
+export const CandidateRef = object("CandidateRef", {
+  kind: string.doc("cidr, country, asn or client."),
+  value: string.doc("The candidate's value."),
+});
+
+export const ThisWasMeRequest = object("ThisWasMeRequest", {
+  add_known_sources: boolean.omitempty.doc("Also add the places the incident saw as known sources, so they stop counting as new. Never for a canary."),
+  install_wide: boolean.omitempty.doc("Add them for every key, not just this one. Needs add_known_sources."),
+  kinds: array(string).omitempty.doc("Add only these kinds: country, asn, client, network. Default all. Needs add_known_sources."),
+  label: string.omitempty.doc("The label for the known sources. Default says which incident they came from. Needs add_known_sources."),
+  expected_candidates: array(CandidateRef).omitempty.doc(
+    "Precondition: the non-withheld candidates the operator reviewed when opening confirmation. If the incident has seen any place not in this list, the request fails with conflict without resolving the incident or adding known sources.",
+  ),
+  selected_candidates: array(CandidateRef).omitempty.doc("Add only these specific candidates (each must be a place the incident saw). Needs add_known_sources."),
+});
+
+export const ThisWasMeResult = object("ThisWasMeResult", {
+  incident: Incident,
+  added: array(KnownSource).doc("The known sources added."),
+  already_known: int.omitempty.doc("Places that were already known sources in that scope, so none was added."),
+  withheld_networks: int.omitempty.doc("Networks that were not added, because adding one would give it out while expose_client_addresses is off."),
+});
+
+const thisWasMeKinds: readonly string[] = ["country", "asn", "client", "network"];
+
 export type IncidentRef = { id: number };
 type ShownIncident = Infer<typeof Incident>;
 
@@ -182,6 +209,82 @@ export async function resolveIncident(admin: Admin, caller: Caller, { id }: Inci
     const after = shownIncident(tx, stored(`incident ${id}`, () => resolveRow(tx, inc.id, res, now, who.actor)), now);
     audit({ action: "incident.resolve", kind: "incident", id: String(inc.id), before, after: encode(Incident, after), incidentId: inc.id });
     return after;
+  });
+}
+
+// Resolves an incident as a false positive and optionally saves the places it saw as known sources (never for a canary).
+export async function thisWasMe(
+  admin: Admin,
+  caller: Caller,
+  { id }: IncidentRef,
+  req: Infer<typeof ThisWasMeRequest>,
+): Promise<Infer<typeof ThisWasMeResult>> {
+  if (!req.add_known_sources && (req.install_wide || req.kinds.length > 0 || req.label !== "" || req.selected_candidates.length > 0)) {
+    throw invalid("install_wide, kinds, selected_candidates and label belong to add_known_sources");
+  }
+  for (const kind of req.kinds) {
+    if (!thisWasMeKinds.includes(kind)) throw invalid(`kind ${quote(kind)} is not one of country, asn, client or network`);
+  }
+  const label = req.label === "" ? `this was me: incident ${id}` : req.label;
+  if (req.label !== "") checkSourceLabel(req.label);
+
+  return admin.command(caller, ({ tx, now, caller: who, audit }) => {
+    const inc = stored(`incident ${id}`, () => incidentById(tx, id));
+    const key = keyById(tx, inc.keyId);
+    if (req.add_known_sources && key.kind === "canary") {
+      throw conflict(`incident ${id} is about a canary: a known source never silences a canary, so none is added`);
+    }
+    if (inc.state === "resolved" && inc.resolution !== "false_positive") {
+      throw conflict(`incident ${id} is already resolved (${inc.resolution.replaceAll("_", " ")})`);
+    }
+    let currentCands: Infer<typeof KnownSourceCandidate>[] = [];
+    if (req.expected_candidates.length > 0 || req.add_known_sources) {
+      const { expose_client_addresses: expose } = loadSettings(tx, admin.options.settingDefaults);
+      currentCands = candidates(readDetections(tx, inc.id), expose);
+    }
+    if (req.expected_candidates.length > 0) {
+      for (const cand of currentCands) {
+        if (cand.withheld) continue;
+        if (!req.expected_candidates.some((e) => e.kind === cand.kind && e.value === cand.value)) {
+          throw conflict(`incident ${id} saw new places after you opened this confirmation; refresh and review them before confirming`);
+        }
+      }
+    }
+    let incident: ShownIncident;
+    if (inc.state !== "resolved") {
+      const before = encode(Incident, shownIncident(tx, inc, now));
+      incident = shownIncident(tx, stored(`incident ${id}`, () => resolveRow(tx, inc.id, "false_positive", now, who.actor)), now);
+      audit({ action: "incident.this_was_me", kind: "incident", id: String(inc.id), before, after: encode(Incident, incident), incidentId: inc.id });
+    } else {
+      incident = shownIncident(tx, inc, now);
+    }
+    const added: ShownKnownSource[] = [];
+    let already_known = 0;
+    let withheld_networks = 0;
+    if (!req.add_known_sources) return { incident, added, already_known, withheld_networks };
+
+    const scope = req.install_wide ? "" : inc.keyId;
+    const have = knownSourcesFor(tx, inc.keyId);
+    for (const cand of currentCands) {
+      const kind = cand.kind === "cidr" ? "network" : cand.kind;
+      if (req.kinds.length > 0 && !req.kinds.includes(kind)) continue;
+      if (cand.withheld) {
+        withheld_networks++;
+        continue;
+      }
+      if (req.selected_candidates.length > 0 && !req.selected_candidates.some((sel) => sel.kind === cand.kind && sel.value === cand.value)) {
+        continue;
+      }
+      if (have.some((h) => h.kind === cand.kind && h.value === cand.value && (h.scope === "" || h.scope === scope))) {
+        already_known++;
+        continue;
+      }
+      const lbl = req.label === "" && cand.label !== "" ? cleanLabel(`${label} (${cand.label})`) : label;
+      const created = addKnownSourceInTx(tx, { scope, kind: cand.kind as "cidr" | "country" | "asn" | "client", value: cand.value, label: lbl, createdBy: who.actor, createdAt: now }, inc.id, audit);
+      have.push(created.row);
+      added.push(knownSourceDTO(tx, created.row));
+    }
+    return { incident, added, already_known, withheld_networks };
   });
 }
 

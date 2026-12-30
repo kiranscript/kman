@@ -5,7 +5,8 @@ import { Engine } from "../detect/incidents.ts";
 import { incidentById, type Detection, type Evidence, type Severity } from "../store/incidents.ts";
 import { createCanary } from "./canaries.ts";
 import { AdminError } from "./errors.ts";
-import { acknowledgeIncident, getIncident, listIncidents, resolveIncident, shownDetections } from "./incidents.ts";
+import { acknowledgeIncident, getIncident, listIncidents, resolveIncident, shownDetections, thisWasMe, ThisWasMeRequest } from "./incidents.ts";
+import { addKnownSource, listKnownSources } from "./knownsources.ts";
 import { createKey, CreateKeyRequest } from "./keys.ts";
 import { disableKey, revokeKey } from "./lifecycle.ts";
 import { rotateKey } from "./rotation.ts";
@@ -150,4 +151,62 @@ test("shownDetections keeps every escalation then oldest and newest repeats", ()
   assert.equal(shown[0].id, 1);
   assert.ok(shown.some((d) => d.id === 51)); // escalation at index 50
   assert.ok(shown.some((d) => d.id === 120)); // escalation past index 100
+});
+
+test("thisWasMe resolves as false_positive and optionally adds known sources with checks", async (t) => {
+  const { b, app, detect } = await withIncident(t);
+  const base = ThisWasMeRequest.codec.zero();
+
+  // Options requiring add_known_sources or invalid kinds are rejected without resolving.
+  for (const req of [
+    { ...base, install_wide: true },
+    { ...base, kinds: ["country"] },
+    { ...base, label: "x" },
+    { ...base, selected_candidates: [{ kind: "country", value: "DE" }] },
+    { ...base, add_known_sources: true, kinds: ["planet"] },
+    { ...base, add_known_sources: true, label: "a\nb" },
+  ]) {
+    assert.equal(await codeOf(() => thisWasMe(b.admin, owner, { id: 1 }, req)), "invalid");
+  }
+  assert.equal(b.store.do((tx) => incidentById(tx, 1)).state, "open");
+
+  // With addresses off, network is withheld; already_known counts pre-existing sources.
+  await addKnownSource(b.admin, owner, { kind: "country", value: "DE", label: "office", key: "" });
+  const got = await thisWasMe(b.admin, owner, { id: 1 }, { ...base, add_known_sources: true });
+  assert.deepEqual([got.incident.state, got.incident.resolution, got.already_known, got.withheld_networks], ["resolved", "false_positive", 1, 1]);
+  assert.deepEqual(got.added.map((k) => `${k.kind}:${k.value}`), ["asn:3320", "client:curl/8"]);
+  assert.ok(got.added[0].label.includes("incident 1") && got.added[0].label.includes("Deutsche Telekom AG"));
+
+  // Exposing addresses and calling again adds the network; expected_candidates mismatch fails with conflict.
+  await updateSettings(b.admin, owner, { expose_client_addresses: true });
+  assert.equal(
+    await codeOf(() => thisWasMe(b.admin, owner, { id: 1 }, { ...base, add_known_sources: true, expected_candidates: [{ kind: "country", value: "DE" }] })),
+    "conflict",
+  );
+  const again = await thisWasMe(b.admin, owner, { id: 1 }, { ...base, add_known_sources: true, selected_candidates: [{ kind: "cidr", value: "203.0.113.0/24" }], install_wide: true, label: "Berlin" });
+  assert.deepEqual(again.added.map((k) => [k.scope, k.kind, k.value, k.label]), [["", "cidr", "203.0.113.0/24", "Berlin"]]);
+  assert.equal(listKnownSources(b.admin, owner, { key: "" }).known_sources.length, 4);
+
+  // Canary incident refuses add_known_sources, allows plain thisWasMe.
+  const canary = await createCanary(b.admin, owner, { name: "decoy", planted: "wiki", format: "", var: "", base_url: "", tags: [], ignore: [] });
+  detect(canary.canary.id, "canary", "critical", { country: "DE" });
+  assert.equal(await codeOf(() => thisWasMe(b.admin, owner, { id: 2 }, { ...base, add_known_sources: true })), "conflict");
+  assert.equal(b.store.do((tx) => incidentById(tx, 2)).state, "open");
+  const canaryDone = await thisWasMe(b.admin, owner, { id: 2 }, base);
+  assert.equal(canaryDone.incident.resolution, "false_positive");
+
+  // Conflict when already resolved as confirmed.
+  detect(app.key.id, "new_country", "high", { country: "FR" });
+  await resolveIncident(b.admin, owner, { id: 3 }, { as: "confirmed" });
+  assert.equal(await codeOf(() => thisWasMe(b.admin, owner, { id: 3 }, base)), "conflict");
+});
+
+test("thisWasMe sees late escalations past row 100", async (t) => {
+  const { b, app, detect } = await withIncident(t);
+  await updateSettings(b.admin, owner, { expose_client_addresses: true });
+  for (let i = 0; i < 120; i++) detect(app.key.id, "new_country", "medium", { address: "203.0.113.7", country: "DE", asn: 3320, client: "curl/8" });
+  detect(app.key.id, "new_asn", "high", { address: "198.51.100.9", country: "BR", asn: 28573, as_org: "Claro", client: "evil/1" });
+  const got = await thisWasMe(b.admin, owner, { id: 1 }, { ...ThisWasMeRequest.codec.zero(), add_known_sources: true });
+  const added = got.added.map((k) => `${k.kind}:${k.value}`);
+  for (const want of ["country:DE", "country:BR", "asn:28573", "client:evil/1", "cidr:198.51.100.0/24"]) assert.ok(added.includes(want), added.join(","));
 });
