@@ -12,6 +12,7 @@ const allowed: Record<string, string[] | undefined> = {
   adminapi: ["admin"],
   dashboard: ["admin"],
   admin: ["store", "registry", "vault", "events"],
+  detect: ["store", "policy"],
   gateway: ["registry", "policy", "limiter", "meter", "vault", "profiles", "events"],
   alerts: ["store", "events"],
 };
