@@ -168,6 +168,21 @@ test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_B
     ["POST", "/channels/ops/test"], ["POST", "/channels/missing/test"],
     ["DELETE", "/channels/ops"], ["DELETE", "/channels/ops"], ["DELETE", "/channels/pager"], ["GET", "/channels"],
     ["GET", "/audit?limit=1000"], ["GET", "/audit?action=settings.set"], ["GET", "/audit/names"], ["GET", "/nope"], ["PUT", "/keys"],
+    // Canaries and incidents (#314).
+    ["GET", "/canaries"], ["GET", "/canaries/canary01"], ["PATCH", "/canaries/canary01", { planted: "new" }], ["POST", "/canaries/canary01/reset"],
+    ["GET", "/canaries/nokey123"], ["POST", "/canaries/nokey123/reset"],
+    ["POST", "/canaries", {}], ["POST", "/canaries", { planted: "x", format: "yaml" }], ["POST", "/canaries", { planted: "x", ignore: ["0.0.0.0/0"] }],
+    ["POST", "/canaries", { planted: "the deploy repo's .env", name: "decoy-env", format: "env" }],
+    ["POST", "/canaries", { planted: "the deploy repo's .env", name: "decoy-env" }],
+    ["POST", "/canaries", { planted: "mcp config", format: "mcp", base_url: "https://kman.example/v1" }],
+    ["POST", "/canaries", { planted: "shell rc", format: "shell", var: "ANTHROPIC_API_KEY", base_url: "https://kman.example" }],
+    ["POST", "/canaries", { planted: "ci secret", format: "ci", ignore: ["198.51.100.77/24", "::ffff:192.0.2.5"] }],
+    ["GET", "/canaries"],
+    ["GET", "/incidents"], ["GET", "/incidents?open=true"], ["GET", "/incidents?limit=9999"],
+    ["GET", "/incidents/1"], ["GET", "/incidents/2"], ["GET", "/incidents/3"], ["GET", "/incidents/99"], ["GET", "/incidents/abc"],
+    ["POST", "/incidents/1/acknowledge"], ["POST", "/incidents/1/resolve", { as: "confirmed" }],
+    ["POST", "/incidents/1/resolve", { as: "false_positive" }], ["POST", "/incidents/1/resolve", { as: "expired" }],
+    ["POST", "/incidents/99/acknowledge"], ["POST", "/incidents/99/resolve", {}],
   ];
   const [ours, theirs] = await Promise.all(
     [exe, go].map(async (file) => {
