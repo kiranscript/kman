@@ -13,12 +13,23 @@ import { encodeEvidence } from "../store/incidents.ts";
 import { found, StoreError } from "../store/errors.ts";
 import { keyById } from "../store/keys.ts";
 import { names, type KnownSource } from "../store/knownsources.ts";
-import type { PlaceKind } from "../store/places.ts";
+import type { NewPlace, PlaceKind } from "../store/places.ts";
 import type { Store } from "../store/store.ts";
 import type { Tx } from "../store/tx.ts";
 import { formatAddress, parseAddress, plain } from "../token/address.ts";
 import { writeJSON } from "../token/json.ts";
 import { noLog, type Logger } from "../token/log.ts";
+import {
+  maxDetectionGroupsPerBatch as defaultMaxDetectionGroupsPerBatch, maxDetectionGroupsPerKeyPerBatch,
+  maxDetectionsPerIncident, observePlacesIn, ruleNewASN, ruleNewClient, ruleNewCountry, ruleNewNetwork, type ObservedEvent,
+} from "./location.ts";
+import { maxRetiredPerKeyPerBatch } from "./retired.ts";
+
+export {
+  maxDetectionGroupsPerKeyPerBatch, maxDetectionsPerIncident, maxRetiredPerKeyPerBatch,
+  ruleNewASN, ruleNewClient, ruleNewCountry, ruleNewNetwork, type ObservedEvent,
+};
+export const maxDetectionGroupsPerBatch = defaultMaxDetectionGroupsPerBatch;
 
 // Who kman records as having made a change it decided on itself.
 export const actor = "system:detect";
@@ -29,10 +40,6 @@ export const ruleRetiredSecret = "retired_secret";
 export const defaultQuietAfterMs = incidentQuietAfterMs;
 export const defaultExpireAfterMs = incidentExpireAfterMs;
 export const defaultSweepEveryMs = 15 * 60 * 1000;
-
-// Bounds the detection rows kept under one incident. Past this, repeats only bump detection_count; escalations are
-// always recorded.
-export const maxDetectionsPerIncident = 100;
 
 const sweepBatch = 200;
 
@@ -69,6 +76,7 @@ export type EngineOptions = {
   quietAfterMs?: number;
   expireAfterMs?: number;
   sweepEveryMs?: number;
+  maxDetectionGroupsPerBatch?: number;
   log?: Logger;
   // Display name of a key for the log line (admin.keyLabel, which detect does not import).
   keyLabel?: (tx: Tx, keyId: string) => string;
@@ -90,13 +98,13 @@ export function isQuiet(incident: Pick<Incident, "state" | "lastFiredAt">, now: 
 // Returns the known source that silences a new place of this kind for a request from origin, or undefined.
 // A CIDR silences every kind of place for that request; country, asn and client silence only their own kind.
 // A canary is never matched (ADR 0013).
-export function matchKnownPlace(
-  sources: readonly KnownSource[],
+export function matchKnownPlace<S extends Pick<KnownSource, "scope" | "kind" | "value">>(
+  sources: readonly S[],
   keyId: string,
   canary: boolean,
   kind: PlaceKind,
   origin: Origin,
-): KnownSource | undefined {
+): S | undefined {
   if (canary) return undefined;
   const parsed = origin.address === "" ? undefined : parseAddress(origin.address);
   const address = parsed && parsed.zone === "" ? formatAddress(plain(parsed)) : "";
@@ -120,9 +128,10 @@ export class Engine {
   readonly #quietAfterMs: number;
   readonly #expireAfterMs: number;
   readonly #sweepEveryMs: number;
+  readonly #maxDetectionGroupsPerBatch: number;
   readonly #log: Logger;
   readonly #keyLabel: ((tx: Tx, keyId: string) => string) | undefined;
-  #wakePending = false; // seam for #315's EventPipeline observer
+  #wakePending = false;
   #timer: NodeJS.Timeout | undefined;
 
   constructor(options: EngineOptions) {
@@ -132,8 +141,27 @@ export class Engine {
     this.#quietAfterMs = options.quietAfterMs && options.quietAfterMs > 0 ? options.quietAfterMs : defaultQuietAfterMs;
     this.#expireAfterMs = options.expireAfterMs && options.expireAfterMs > 0 ? options.expireAfterMs : defaultExpireAfterMs;
     this.#sweepEveryMs = options.sweepEveryMs && options.sweepEveryMs > 0 ? options.sweepEveryMs : defaultSweepEveryMs;
+    this.#maxDetectionGroupsPerBatch =
+      options.maxDetectionGroupsPerBatch && options.maxDetectionGroupsPerBatch > 0 ? options.maxDetectionGroupsPerBatch : defaultMaxDetectionGroupsPerBatch;
     this.#log = options.log ?? noLog;
     this.#keyLabel = options.keyLabel;
+  }
+
+  // EventPipeline observer: raises retired_secret and new-location detections in the transaction that records the batch.
+  observePlaces(tx: Tx, rows: readonly ObservedEvent[], fresh: readonly NewPlace[]): void {
+    observePlacesIn(
+      {
+        quietAfterMs: this.#quietAfterMs,
+        maxDetectionGroupsPerBatch: this.#maxDetectionGroupsPerBatch,
+        log: this.#log,
+        hasAlerts: this.#alerts !== undefined,
+        raiseGroup: (t, ds) => this.raiseGroup(t, ds),
+        markWakePending: () => this.markWakePending(),
+      },
+      tx,
+      rows,
+      fresh,
+    );
   }
 
   // Runs raise in its own transaction and wakes the alert dispatcher once committed.

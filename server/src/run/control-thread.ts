@@ -143,7 +143,12 @@ async function start(): Promise<void> {
     log,
     keyLabel: (tx, keyId) => keyLabel(found(() => keyById(tx, keyId))?.name ?? "", plantedAt(tx, keyId) ?? "", keyId),
   });
-  events = new EventPipeline(store, log, alerts);
+  events = new EventPipeline(store, log, alerts, [
+    {
+      observe: (tx, rows, fresh) => incidents.observePlaces(tx, rows, fresh),
+      committed: () => incidents.afterCommit(),
+    },
+  ]);
   closers.unshift(() => events.close());
   const src = keySource(config, process.env, stderr);
   const dataKey = store.do(currentDataKey);

@@ -24,8 +24,7 @@ export class EventPipeline {
   readonly #writer: Writer;
   readonly #metrics = new Metrics();
   // Canary uses (#314) commit via the priority lane (alerts.urgent -> detect.Engine.raise).
-  // TODO(#315): add an observer here for new locations (from fresh) and retired secrets (from rotatedAt),
-  // calling engine.afterCommit() in committed().
+  // New locations and retired secrets (#315) run via observers in the batch transaction.
   readonly #observers: readonly Observer[];
   #sent: Omit<Batch, "events" | "last"> = { dropped: 0, droppedPriority: 0, waiting: 0 };
 

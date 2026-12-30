@@ -325,7 +325,7 @@ test("quiet is one hour from the last firing, never for resolved incidents", () 
 });
 
 test("known sources match by kind, CIDRs silence all kinds, and canaries are never silenced", () => {
-  const sources: KnownSource[] = [
+  const sources: Pick<KnownSource, "id" | "scope" | "kind" | "value" | "label">[] = [
     { id: 1, scope: "", kind: "cidr", value: "203.0.113.0/24", label: "runners" },
     { id: 2, scope: "", kind: "country", value: "DE", label: "office" },
     { id: 3, scope: "", kind: "asn", value: "3320", label: "telekom" },
