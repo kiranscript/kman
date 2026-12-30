@@ -691,7 +691,17 @@ jobs:
           echo "KMAN_LAST_RELEASE_BIN=$RUNNER_TEMP/kman-last$(go env GOEXE)" >> "$GITHUB_ENV"
           rm -rf last-release # it would make both builds say that the checkout was modified
       - name: Build the executable, and run the unit tests, the gates and the executable's tests
-        run: npm --prefix server test
+        shell: bash
+        run: |
+          set -o pipefail
+          npm --prefix server test 2>&1 | tee "$RUNNER_TEMP/server-test.log"
+      - name: Keep server test failure log
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-test-log-${{ matrix.os }}
+          path: ${{ runner.temp }}/server-test.log
+          if-no-files-found: ignore
       - name: The CLI reference is what this build prints
         if: runner.os == 'Linux'
         run: node tools/ts/reference/main.ts cli --kman server/build/kman

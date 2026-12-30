@@ -2,6 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { Env, Output } from "./sys.ts";
 import { writePrivate } from "./windows.ts";
@@ -97,7 +98,7 @@ const startMs = 300; // a program that could not show the page has ended by then
 // The desktop that kman runs on.
 export function desktop(env: Env, interactive: boolean): Desktop {
   const { platform } = process;
-  const release = () => (platform === "linux" ? fs.readFileSync("/proc/sys/kernel/osrelease", "utf8").toLowerCase() : "");
+  const release = () => (platform === "linux" ? os.release().toLowerCase() : "");
   return {
     platform,
     env,

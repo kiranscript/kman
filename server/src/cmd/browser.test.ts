@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { tempDir, write } from "../../testing/files.ts";
-import { forwardingPage, showDashboard, type Desktop } from "./browser.ts";
+import { desktop, forwardingPage, showDashboard, type Desktop } from "./browser.ts";
 
 const url = "http://kman.localhost:8081/ui/setup/a-b_c";
 const now = Date.UTC(2026, 11, 26, 12);
@@ -90,4 +90,9 @@ test("a page is not written through a link in place of its folder", { skip: proc
   fs.symlinkSync(elsewhere, path.join(dir, "dashboard-login"));
   assert.throws(() => forwardingPage(dir, url, now, process.platform), /dashboard-login is not a directory$/);
   assert.deepEqual(fs.readdirSync(elsewhere), []);
+});
+
+test("desktop detects WSL without reading /proc/sys/kernel/osrelease", () => {
+  assert.equal(desktop({ WSL_DISTRO_NAME: "Ubuntu" }, false).wsl, true);
+  assert.equal(desktop({}, false).platform, process.platform);
 });
