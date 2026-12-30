@@ -21,7 +21,8 @@ export function openAPI(routes: readonly Route[]): string {
   const json = (description: string, schema: JSONSchema) => ({ description, content: { "application/json": { schema } } });
   const refer = (type: Schema<unknown>) => type.codec.describe(components);
   const success = (route: Route) =>
-    "open" in route ? { 200: { description: streamed, content: { "text/event-stream": { schema: { type: "string" }, "x-message-schema": refer(route.message) } } } }
+    "download" in route ? { 200: { description: "OK", content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } } }
+    : "open" in route ? { 200: { description: streamed, content: { "text/event-stream": { schema: { type: "string" }, "x-message-schema": refer(route.message) } } } }
     : { [route.status ?? 200]: json(route.status === 201 ? "Created" : "OK", refer(route.response)) };
   for (const route of routes) {
     const { method, path, id, summary, params, query, body } = route;

@@ -348,3 +348,19 @@ test("corrupt payloads fail permanently, missing/corrupt configs stay pending, a
   i.alerts.close("ch_bad");
   assert.equal(await i.alerts.test("ch_bad"), "the channel's address is not loaded");
 });
+
+test("reload stops old couriers, wipes old channel configs, opens restored channels, and restarts delivery", async (t) => {
+  const i = await ready(t);
+  i.channel("old");
+  const oldConfig = Buffer.from(JSON.stringify({ url: "https://old.test/hook/OLD" }));
+  i.alerts.open("ch_old", oldConfig);
+  i.store.do((tx) => tx.run("del", "DELETE FROM alert_channels WHERE id = 'ch_old'"));
+  i.channel("restored");
+  const restoredConfig = Buffer.from(JSON.stringify({ url: "https://restored.test/hook/RESTORED" }));
+  i.alerts.reload([["ch_restored", restoredConfig]]);
+  assert.equal(oldConfig.every((b) => b === 0), true, "old config was wiped");
+  i.notify();
+  await i.pass(0);
+  assert.equal(i.got("old").length, 0);
+  assert.equal(i.got("restored").length, 1);
+});

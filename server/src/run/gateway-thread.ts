@@ -10,10 +10,10 @@ import { builtin } from "../pricing/builtin.ts";
 import { Prices } from "../pricing/table.ts";
 import { Registry } from "../registry/registry.ts";
 import type { Network } from "../token/address.ts";
-import type { GeoIP } from "../policy/geoip.ts";
+import { GeoIP } from "../policy/geoip.ts";
 import type { Logger } from "../token/log.ts";
 import { Credentials } from "../vault/credentials.ts";
-import { Control } from "./control.ts";
+import { Control, type Change } from "./control.ts";
 import { Readiness, withHealth } from "./health.ts";
 import { Listener } from "./listeners.ts";
 import type { ServedDashboard } from "./messages.ts";
@@ -45,22 +45,37 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
   const registry = new Registry();
   const credentials = new Credentials();
   let trustedProxies: readonly Network[] = [];
+  let currentGeoIP = geoip;
   const prices = new Prices(builtin());
   const meter = new Meter({ prices, monotonic });
   const outbox = new Outbox({ send: (batch) => control.take(batch), log });
   const gateway = new Gateway({
-    lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), meter, log, trustedProxies: () => trustedProxies, geoip: () => geoip,
+    lookup: (id) => registry.lookup(id), credentials, now, limiter: new Limiter({ now: monotonic }), meter, log, trustedProxies: () => trustedProxies, geoip: () => currentGeoIP,
     emit: (x) => outbox.emit(eventOf(x, now())),
   });
+  const applyChange = ({ change, secrets }: Pick<Change, "change" | "secrets">) => {
+    for (const [id, secret] of secrets) credentials.put(id, secret);
+    registry.apply(change);
+    for (const id of credentials.ids()) if (!registry.snapshot.credentials.has(id)) credentials.delete(id);
+  };
   const control = new Control(
     worker,
-    ({ change, secrets }) => {
-      for (const [id, secret] of secrets) credentials.put(id, secret);
-      registry.apply(change);
-      for (const id of credentials.ids()) if (!registry.snapshot.credentials.has(id)) credentials.delete(id);
-    },
+    applyChange,
     (settings) => (trustedProxies = settings.trustedProxies),
-    { meter, prices, now },
+    {
+      meter,
+      prices,
+      now,
+      onGeoIP: (files) => {
+        currentGeoIP = new GeoIP(files);
+      },
+      onRestore: ({ change, secrets, overrides, trustedProxies: proxies, timeZone, spendRows }) => {
+        applyChange({ change, secrets });
+        prices.setOverrides(overrides);
+        trustedProxies = proxies;
+        meter.reload(timeZone, spendRows);
+      },
+    },
   );
   const listenerFailed = Promise.withResolvers<Error>();
   void control.listenerFailed.then(listenerFailed.resolve);

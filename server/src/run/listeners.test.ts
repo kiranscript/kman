@@ -9,6 +9,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { selfSigned } from "../../testing/cert.ts";
 import { tempDir, write } from "../../testing/files.ts";
+import { liftBodyTimeout } from "../token/http.ts";
 import { textLogger } from "../token/log.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
 
@@ -164,6 +165,32 @@ test("a head that is too long or too slow, and a body that is too slow, are cut 
   assert.equal(await Promise.race([waiting, Promise.resolve("still open")]), "still open", "the proxy listener bounds a body");
   await patient.close(0);
   await waiting;
+});
+
+test("liftBodyTimeout lets a slow body finish past bodyTimeoutMs", { timeout: 10_000 }, async (t) => {
+  const handler: Handler = async (req, res) => {
+    if (req.url === "/lifted") liftBodyTimeout(req);
+    let body = "";
+    for await (const chunk of req.setEncoding("utf8")) body += chunk;
+    res.end(body);
+  };
+  const { port } = await open(t, { handler, bodyTimeoutMs: 250 });
+  const sendSlow = (path: string) =>
+    new Promise<Answer>((resolve, reject) => {
+      const req = http.request({ host: "127.0.0.1", port, method: "POST", path, agent: false }, (res) => {
+        let body = "";
+        res.setEncoding("utf8").on("data", (chunk: string) => (body += chunk));
+        res.on("end", () => resolve({ status: res.statusCode!, body }));
+      });
+      req.on("error", reject);
+      req.write("ab");
+      setTimeout(() => {
+        if (!req.destroyed) req.end("cd");
+      }, 450);
+    });
+  const [lifted, unlifted] = await Promise.all([sendSlow("/lifted"), sendSlow("/normal")]);
+  assert.deepEqual(lifted, { status: 200, body: "abcd" });
+  assert.equal(unlifted.status, 408);
 });
 
 test("closing lets a request end, and cuts off one that does not in time", async (t) => {

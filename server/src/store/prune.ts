@@ -27,6 +27,16 @@ export function beginPrune(tx: Tx, cutoffs: Cutoffs): Pruned {
 export const pruneEvents = (tx: Tx, before: number, most: number): number =>
   tx.run("prune events", `DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts < ? ORDER BY ts LIMIT ?)`, before, most);
 
+// Deletes audit entries older than before: the one thing that may delete from the audit log, and only inside this guard.
+// meta.audit_prune_before opens the append-only trigger for rows older than it, and closes it again in the same
+// transaction, so a prune that fails or rolls back leaves the log whole and the guard shut.
+export function pruneAuditLog(tx: Tx, before: number): number {
+  tx.run("prune the audit log", `UPDATE meta SET audit_prune_before = ? WHERE id = 1`, before);
+  const deleted = tx.run("prune the audit log", `DELETE FROM audit_log WHERE ts < ?`, before);
+  tx.run("prune the audit log", `UPDATE meta SET audit_prune_before = NULL WHERE id = 1`);
+  return deleted;
+}
+
 // The caller buckets that began before the one that holds this moment go. That one is made again from what it keeps: an
 // hour from its events, and a day from its hours, which are far fewer than its events.
 function pruneCallers(tx: Tx, before: number): void {

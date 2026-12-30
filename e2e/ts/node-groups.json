@@ -3,17 +3,11 @@
   "alerts": "all",
   "canary_deadline": "all",
   "ci": "all",
+  "dayone": "all",
   "docs": "all",
   "events": "all",
   "gateway": "all",
-  "geoip": [
-    "a key locked to networks fails from anywhere else",
-    "a key locked to countries is held to them by the databases of kman.yaml",
-    "kman will not start with a country-locked key once kman.yaml names no database",
-    "kman will not start with a GeoIP database that is not there",
-    "kman will not start with a GeoIP database it can't read",
-    "with no database, a country lock is refused where it is set, with what to do"
-  ],
+  "geoip": "all",
   "harness": "all",
   "health": "all",
   "incidents": "all",
@@ -29,9 +23,7 @@
   "price": "all",
   "quickstart": "all",
   "refuse": "all",
-  "rekey": [
-    "kman will not start while another process holds the database"
-  ],
+  "rekey": "all",
   "rotation": "all",
   "sdk": "all",
   "serve": "all",

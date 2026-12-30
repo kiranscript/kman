@@ -77,4 +77,9 @@ export class EventPipeline {
   close(): void {
     this.#writer.stop();
   }
+
+  // Drops unsaved pre-restore events after a database swap.
+  clearPending(): void {
+    this.#writer.clearPending();
+  }
 }

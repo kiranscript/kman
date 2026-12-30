@@ -149,3 +149,20 @@ test("a credential's bytes are wiped when it is replaced, deleted and closed", (
   assert.ok(second.every((b) => b === 0));
   assert.deepEqual([live.get("a"), live.open], [undefined, false]);
 });
+
+test("clone copies the data key independently, and become replaces and closes the other", async () => {
+  const { vault } = await Vault.create(source(newMasterKey()), "dek_1");
+  const { vault: next } = await Vault.create(source(newMasterKey()), "dek_2");
+  const sealed1 = vault.seal("cr_1", text("sk-one"));
+  const sealed2 = next.seal("cr_2", text("sk-two"));
+  const copy = vault.clone();
+  copy.close();
+  assert.throws(() => copy.open("cr_1", sealed1), /vault: closed/);
+  assert.equal(read(vault.open("cr_1", sealed1)), "sk-one");
+  vault.become(next);
+  assert.equal(vault.dataKeyId, "dek_2");
+  assert.equal(read(vault.open("cr_2", sealed2)), "sk-two");
+  assert.throws(() => vault.open("cr_1", sealed1), /names data key "dek_1", this vault holds "dek_2"/);
+  assert.throws(() => next.open("cr_2", sealed2), /vault: closed/);
+  vault.close();
+});

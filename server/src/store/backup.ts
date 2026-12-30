@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { errorText } from "../token/text.ts";
 import type { Logger } from "../token/log.ts";
 
@@ -18,7 +19,10 @@ export function copyAside(db: { file: string; vacuumInto(file: string): void }, 
     throw new Error(`store: copy before migrating: ${errorText(err)}`, { cause: err });
   }
   log.info("copied the database before migrating", { copy });
-  const dir = path.dirname(db.file);
+  dropOldCopies(path.dirname(db.file));
+}
+
+export function dropOldCopies(dir: string): void {
   const copies = fs.readdirSync(dir).filter((name) => named.test(name)).sort();
   for (const old of copies.slice(0, -keep)) fs.rmSync(path.join(dir, old));
 }
@@ -31,5 +35,21 @@ function writeCopy(db: { vacuumInto(file: string): void }, copy: string): void {
   } catch (err) {
     fs.rmSync(copy, { force: true });
     throw err;
+  }
+}
+
+// Writes a consistent copy of the database in file to another, which must not exist, while kman goes on writing. It holds
+// ciphertext only, as the database does. It takes seconds when the database is large, so kman does it in a thread of its
+// own, with a connection of its own.
+export function makeBackup(file: string, to: string): void {
+  try {
+    const db = new DatabaseSync(file, { readOnly: true, timeout: 5000 });
+    try {
+      writeCopy({ vacuumInto: (copy) => void db.prepare("VACUUM INTO ?").run(copy) }, to);
+    } finally {
+      db.close();
+    }
+  } catch (err) {
+    throw new Error(`store: back up: ${errorText(err)}`, { cause: err });
   }
 }

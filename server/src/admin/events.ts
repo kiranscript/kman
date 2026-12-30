@@ -194,4 +194,9 @@ export class EventStreams {
     this.#stopped = true;
     for (const end of this.#open) end();
   }
+
+  // Accepts streams again after a temporary pause (as once a restore swap finishes).
+  resume(): void {
+    this.#stopped = false;
+  }
 }

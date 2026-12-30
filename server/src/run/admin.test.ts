@@ -168,6 +168,7 @@ test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_B
     ["POST", "/channels/ops/test"], ["POST", "/channels/missing/test"],
     ["DELETE", "/channels/ops"], ["DELETE", "/channels/ops"], ["DELETE", "/channels/pager"], ["GET", "/channels"],
     ["GET", "/audit?limit=1000"], ["GET", "/audit?action=settings.set"], ["GET", "/audit/names"], ["GET", "/nope"], ["PUT", "/keys"],
+    ["GET", "/update"], ["POST", "/prune", { before: "2020-01-01T00:00:00Z" }], ["POST", "/prune", { before: "2020-01-01T00:00:00Z", audit_log: true }], ["POST", "/prune", { before: "2999-01-01T00:00:00Z" }],
     // Canaries and incidents (#314).
     ["GET", "/canaries"], ["GET", "/canaries/canary01"], ["PATCH", "/canaries/canary01", { planted: "new" }], ["POST", "/canaries/canary01/reset"],
     ["GET", "/canaries/nokey123"], ["POST", "/canaries/nokey123/reset"],

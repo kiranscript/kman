@@ -11,6 +11,7 @@ import { adminAPI, adminAPIAt } from "../adminapi/handler.ts";
 import { prefix } from "../adminapi/openapi.ts";
 import type { Config } from "../cmd/config.ts";
 import { originURL, type Origin } from "../dashboard/origin.ts";
+import { systemHandler } from "../dashboard/system.ts";
 import { Dashboard } from "../dashboard/uiapi.ts";
 import { clientAddress } from "../gateway/client-address.ts";
 import { wouldRefuse } from "../gateway/judge.ts";
@@ -29,8 +30,34 @@ import { isRead, metricsToAdmins, pathOf } from "./metrics.ts";
 import { notYet } from "./not-yet.ts";
 
 export const makeAdmin = (
-  config: Config, rest: Pick<Options, "store" | "vault" | "now" | "publish" | "proxyURL" | "dashboardServed" | "events" | "alerts" | "geoip">,
-  readSpend: (keyIds: string[]) => Promise<KeysSpent>, hasCountries: () => boolean, inForce: Prices,
+  config: Config,
+  rest: Pick<
+    Options,
+    | "store"
+    | "vault"
+    | "now"
+    | "publish"
+    | "proxyURL"
+    | "dashboardURL"
+    | "dashboardServed"
+    | "events"
+    | "alerts"
+    | "geoip"
+    | "geoipStatus"
+    | "updateGeoIP"
+    | "update"
+    | "backup"
+    | "prepareBackup"
+    | "drainBackups"
+    | "applyRestore"
+    | "buildInfo"
+    | "keySource"
+    | "keySourceType"
+    | "masterKeyFile"
+  >,
+  readSpend: (keyIds: string[]) => Promise<KeysSpent>,
+  hasCountries: () => boolean,
+  inForce: Prices,
 ): Admin =>
   new Admin({
     ...rest, presets: presets(), settingDefaults: settingDefaults(config), normalizePolicy: normalizePolicy(hasCountries), prices, spend: spendOf(readSpend), check,
@@ -69,6 +96,7 @@ export function dashboardHandler(admin: Admin, log: Logger, origin: Origin, othe
   });
   const api = "/ui/api/v1";
   dashboard.mount(api, adminAPIAt(api, admin, log, dashboard.authorize));
+  dashboard.mount("/ui/api/system", systemHandler(dashboard, admin, log, origin));
   return { handler: dashboard.wrap(other), stopStreams: () => dashboard.stopStreams() };
 }
 

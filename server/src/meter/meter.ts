@@ -114,6 +114,15 @@ export class Meter {
     }
   }
 
+  // Replaces every in-memory spend counter, unsaved increment, and fail-closed timer with rows (as after a restore).
+  reload(timeZone: string, rows: readonly SpendRow[]): void {
+    this.#accounts.clear();
+    this.#unsaved = new Map();
+    this.#unconfirmedSince = undefined;
+    this.#today = { day: "", month: "", minute: NaN };
+    this.load(timeZone, rows);
+  }
+
   // Takes a reservation for a request, or says why it is refused. It is undefined when there is nothing to reserve: the
   // upstream isn't metered, or the request can't be and its key may send such a one.
   reserve(now: number, ask: Ask): Reservation | Refused | undefined {
