@@ -4,8 +4,10 @@ import { canaryRoutes } from "./canaries.ts";
 import { channelRoutes } from "./channels.ts";
 import { credentialRoutes } from "./credentials.ts";
 import { eventRoutes } from "./events.ts";
+import { exposureRoutes } from "./exposure.ts";
 import { incidentRoutes } from "./incidents.ts";
 import { keyRoutes } from "./keys.ts";
+import { knownSourceRoutes } from "./knownsources.ts";
 import { maintenanceRoutes } from "./maintenance.ts";
 import { priceRoutes } from "./prices.ts";
 import type { Route } from "./route.ts";
@@ -20,8 +22,10 @@ export const routes: readonly Route[] = [
   ...channelRoutes,
   ...credentialRoutes,
   ...eventRoutes,
+  ...exposureRoutes,
   ...incidentRoutes,
   ...keyRoutes,
+  ...knownSourceRoutes,
   ...maintenanceRoutes,
   ...priceRoutes,
   ...settingsRoutes,

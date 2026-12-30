@@ -44,4 +44,14 @@ export const incidentRoutes: readonly Route[] = [
     response: incidents.Incident,
     run: (service, caller, { params, body }) => incidents.resolveIncident(service, caller, params, body),
   }),
+  route({
+    method: "POST",
+    path: "/incidents/{id}/this-was-me",
+    id: "thisWasMe",
+    summary: "Resolve an incident as a false positive and, if asked, add the places it saw as known sources, for its key or for every key. Never for a canary",
+    params: incidentParams,
+    body: incidents.ThisWasMeRequest,
+    response: incidents.ThisWasMeResult,
+    run: (service, caller, { params, body }) => incidents.thisWasMe(service, caller, params, body),
+  }),
 ];

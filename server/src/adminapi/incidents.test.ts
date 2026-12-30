@@ -50,3 +50,16 @@ test("the API acknowledges, resolves and links incidents on containment routes",
   assert.deepEqual([detail.state, detail.resolution], ["resolved", "confirmed"]);
   assert.equal((await call("POST", "/admin/v1/incidents/1/resolve", '{"as":"false_positive"}', bearer)).status, 409);
 });
+
+test("the API handles this-was-me validation and adds known sources", async (t) => {
+  const { call, bearer } = await withIncident(t);
+  assert.equal((await call("POST", "/admin/v1/incidents/abc/this-was-me", "{}", bearer)).status, 400);
+  assert.equal((await call("POST", "/admin/v1/incidents/1/this-was-me", '{"install_wide":true}', bearer)).status, 400);
+  assert.equal((await call("POST", "/admin/v1/incidents/99/this-was-me", "{}", bearer)).status, 404);
+  const res = await call("POST", "/admin/v1/incidents/1/this-was-me", '{"add_known_sources":true}', bearer);
+  assert.equal(res.status, 200);
+  const body = res.json() as { incident: { resolution: string }; added: { kind: string; value: string }[]; withheld_networks: number };
+  assert.equal(body.incident.resolution, "false_positive");
+  assert.equal(body.withheld_networks, 1);
+  assert.deepEqual(body.added.map((s) => `${s.kind}:${s.value}`), ["country:DE", "asn:3320", "client:curl/8"]);
+});
