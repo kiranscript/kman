@@ -129,6 +129,7 @@ for (const [mode, steps, command] of [
   ["fast", "fast-mode", "/usr/bin/kman serve --config-dir /var/lib/kman"],
 ] as const) {
   test(`the service set up as documented serves in ${mode} mode, confined and hardened`, async () => {
+    if (mode === "fast") sh("systemctl", "reset-failed", "kman");
     documented(steps);
     const pid = await ready();
     assert.equal(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim(), command);
@@ -163,6 +164,7 @@ test("in safe mode, backup, restore and online file rekey run without tripping t
     );
     const beforeLog = log("kman").length;
     sh("systemctl", "daemon-reload");
+    sh("systemctl", "reset-failed", "kman");
     sh("systemctl", "start", "kman");
     await ready();
     const cookie = await signInUnit(true, beforeLog);
@@ -181,6 +183,7 @@ test("in safe mode, backup, restore and online file rekey run without tripping t
     const parsed = JSON.parse(rekeyed.body.toString("utf8")) as { ok: boolean; secrets: number };
     assert.deepEqual([parsed.ok, parsed.secrets], [true, 1]);
 
+    sh("systemctl", "reset-failed", "kman");
     sh("systemctl", "restart", "kman");
     await ready();
     const afterCookie = await signInUnit(false);
