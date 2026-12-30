@@ -98,6 +98,7 @@ function load(t: TestContext, proxy: string, secret: () => string) {
 }
 
 const kinds = (outcomes: Outcome[], asOf: number) => [...new Set(outcomes.filter((o) => o.asOf === asOf).map(({ got }) => got))].sort();
+const apart = 50; // kman reads a clock of its own, which on Windows is some milliseconds off this one
 
 for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
   const skip = !file && "set KMAN_GO_BIN to kman built from cmd/kman";
@@ -160,7 +161,7 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     const fourthEnds = performance.now() + 2000; // or later
     const until = (await replace(3))!; // the fourth, for three seconds more
     const fourth = load(t, proxy, () => secrets[3]);
-    while (Date.now() <= until + 50) await fourth.more(20);
+    while (Date.now() <= until + 2 * apart) await fourth.more(20);
     await Promise.all([old, current, second, third, fourth].map((apps) => apps.stop()));
 
     const refused = ["401 invalid_key"];
@@ -172,7 +173,7 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     assert.deepEqual(kinds(third.outcomes, 0), refused);
     // The current secret always works, but for a request that the end of its secret overtook.
     for (const [asOf, end] of [[0, firstEnds], [1, secondEnds], [3, fourthEnds], [4, Infinity]]) assert.deepEqual(answeredBy(end, current, asOf), ["ok"]);
-    const [inGrace, past] = [fourth.outcomes.filter(({ ended }) => ended < until), fourth.outcomes.filter(({ began }) => began >= until)];
+    const [inGrace, past] = [fourth.outcomes.filter(({ ended }) => ended < until - apart), fourth.outcomes.filter(({ began }) => began >= until + apart)];
     assert.ok(inGrace.length > 0 && past.length > 0);
     assert.deepEqual([[...new Set(inGrace.map(({ got }) => got))], [...new Set(past.map(({ got }) => got))]], [["ok"], refused]);
 
@@ -194,7 +195,6 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     await apps.more(200);
     const { expires_at } = json<{ expires_at: string }>(await api("PATCH", `/keys/${id}`, { ttl_seconds: 1 }));
     const expiry = Date.parse(expires_at);
-    const apart = 50; // kman reads a clock of its own, which on Windows is some milliseconds off this one
     while (Date.now() <= expiry + 2 * apart) await apps.more(20);
     await apps.stop();
     const [before, after] = [apps.outcomes.filter(({ ended }) => ended < expiry - apart), apps.outcomes.filter(({ began }) => began >= expiry + apart)];
