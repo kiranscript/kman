@@ -6,9 +6,12 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import { administered, json, request, type Reply } from "../../testing/dashboard.ts";
+import { administered, adminToken, json, request, type Api, type Reply } from "../../testing/dashboard.ts";
 import { install, serve, type Install } from "../../testing/install.ts";
 import { exe } from "../../testing/kman.ts";
+
+const apiAt = (address: string, token: string): Api => (method, p, body) =>
+  request(address, `/admin/v1${p}`, { method, headers: { Authorization: `Bearer ${token}` }, body });
 
 const go = process.env["KMAN_GO_BIN"];
 const day = 24 * 60 * 60 * 1000;
@@ -64,7 +67,9 @@ test("canaries never forward, ignore wrong secrets, honour ignore lists and igno
   const sink = await startSink(t, 200);
   const home = withTZ(install(t, "v0.4.0.db"));
   const kman = serve(t, home);
-  const [proxy, api] = [await kman.address("proxy"), await administered(kman)];
+  const [proxy, adminAddr] = [await kman.address("proxy"), await kman.address("admin")];
+  const token = await adminToken(kman, adminAddr);
+  const api = apiAt(adminAddr, token);
   json(await api("POST", "/upstreams", { name: "local", preset: "openai", host: "127.0.0.1", port: upstream.port, tls: false }));
   json(await api("POST", "/credentials", { name: "main", upstream: "local", secret: "sk-real-0123456789" }));
   json(await api("POST", "/channels", { name: "pager", kind: "webhook", url: sink.url, min_severity: "low" }));
@@ -98,13 +103,14 @@ test("canaries never forward, ignore wrong secrets, honour ignore lists and igno
   assert.equal(await kman.stop(), 0);
   const db = new DatabaseSync(path.join(home.data, "kman.db"));
   db.exec(`
-    INSERT INTO known_sources (scope, kind, value, label, created_by, created_at) VALUES
-      ('', 'cidr', '127.0.0.0/8', 'loopback', 'owner', ${Date.now()}),
-      ('${created.canary.id}', 'client', 'curl/8', 'scanner', 'owner', ${Date.now()});
+    INSERT INTO known_sources (scope, kind, value, label, created_by, created_at, generation) VALUES
+      ('', 'cidr', '127.0.0.0/8', 'loopback', 'owner', ${Date.now()}, 1),
+      ('${created.canary.id}', 'client', 'curl/8', 'scanner', 'owner', ${Date.now()}, 1);
   `);
   db.close();
   const restarted = serve(t, home);
-  const [proxy2, api2] = [await restarted.address("proxy"), await administered(restarted)];
+  const [proxy2, adminAddr2] = [await restarted.address("proxy"), await restarted.address("admin")];
+  const api2 = apiAt(adminAddr2, token);
   json(await api2("PATCH", `/canaries/${created.canary.id}`, { ignore: [] }));
   const hit = await request(proxy2, "/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${created.secret}`, "User-Agent": "curl/8.5.0" }, body: "{}" });
   assert.equal(hit.status, 401);
@@ -119,14 +125,21 @@ test("canary use, detection, incident and alert commit together before the 4.9 s
   const sink = await startSink(t, 503);
   const home = withTZ(install(t, "v0.4.0.db"));
   const kman = serve(t, home);
-  const [proxy, api] = [await kman.address("proxy"), await administered(kman)];
+  const [proxy, adminAddr] = [await kman.address("proxy"), await kman.address("admin")];
+  const token = await adminToken(kman, adminAddr);
+  const api = apiAt(adminAddr, token);
   json(await api("POST", "/channels", { name: "pager", kind: "webhook", url: sink.url, min_severity: "low" }));
   const created = json<{ canary: { id: string }; secret: string }>(await api("POST", "/canaries", { name: "tripwire", planted: "prod .env" }));
 
+  // Immediately fire and wait for incident opened log BEFORE the 4.9 s event writer.
   const started = performance.now();
   const res = await request(proxy, "/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${created.secret}`, "User-Agent": "curl/8.5.0" }, body: "{}" });
   assert.equal(res.status, 401);
-  await kman.logged(/msg="incident opened" id=1 severity=critical rule=canary key=tripwire dashboard=\/ui\/incidents\/1/);
+  const logDeadline = performance.now() + 3000;
+  while (!/msg="incident opened" id=1 severity=critical rule=canary key=tripwire dashboard=\/ui\/incidents\/1/.test(kman.log)) {
+    assert.ok(performance.now() < logDeadline, `incident opened log missing (elapsed ${performance.now() - started} ms):\n${kman.log}`);
+    await sleep(20);
+  }
   const elapsed = performance.now() - started;
   assert.ok(elapsed < 3000, `canary commit took ${elapsed} ms; expected well before the 4.9 s event writer`);
 
@@ -137,7 +150,7 @@ test("canary use, detection, incident and alert commit together before the 4.9 s
   // Restart with the receiver healthy and confirm canary state, incident, detection, audit and queued alert all survived.
   sink.setStatus(200);
   const after = serve(t, home);
-  const api2 = await administered(after);
+  const api2 = apiAt(await after.address("admin"), token);
   const canary = json<{ state: string; fires: number; last_use?: { address_withheld?: boolean; client?: string } }>(await api2("GET", `/canaries/${created.canary.id}`));
   assert.deepEqual([canary.state, canary.fires, canary.last_use?.address_withheld, canary.last_use?.client], ["fired", 1, true, "curl/8"]);
   const inc = json<{ id: number; state: string; severity: string; rules: string[]; detection_count: number; detections: { rule: string }[]; actions: { action: string; actor: string }[] }>(
@@ -209,7 +222,9 @@ test("canary and incident lifecycle matches the Go kman", { skip: !go && "set KM
     [exe, go].map(async (file) => {
       const home = withTZ(install(t, "v0.4.0.db"));
       const kman = serve(t, home, [], file);
-      const [proxy, api] = [await kman.address("proxy"), await administered(kman)];
+      const [proxy, adminAddr] = [await kman.address("proxy"), await kman.address("admin")];
+  const token = await adminToken(kman, adminAddr);
+  const api = apiAt(adminAddr, token);
       const created = json<{ canary: { id: string }; secret: string }>(await api("POST", "/canaries", { name: "decoy", planted: "the wiki", format: "ci" }));
       const use = await request(proxy, "/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${created.secret}`, "User-Agent": "curl/8.5.0" }, body: "{}" });
       assert.equal(use.status, 401);
