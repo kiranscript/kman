@@ -2,17 +2,6 @@
 // here and adds its route: a test fails for an operation that is in both places, or in neither. When this is empty, the
 // file goes, and the whole document is compared.
 export const unported: readonly string[] = [
-  // #314: canaries and incidents
-  "listCanaries", // GET /canaries
-  "createCanary", // POST /canaries
-  "getCanary", // GET /canaries/{id}
-  "updateCanary", // PATCH /canaries/{id}
-  "resetCanary", // POST /canaries/{id}/reset
-  "listIncidents", // GET /incidents
-  "getIncident", // GET /incidents/{id}
-  "acknowledgeIncident", // POST /incidents/{id}/acknowledge
-  "resolveIncident", // POST /incidents/{id}/resolve
-
   // #315: known sources and exposure
   "thisWasMe", // POST /incidents/{id}/this-was-me
   "listKnownSources", // GET /known-sources

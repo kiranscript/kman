@@ -40,7 +40,7 @@ export function adminAPIAt(prefix: string, admin: Admin, log: Logger, authorize:
     try {
       const caller = await authorize(req, res, route);
       if (!caller) return;
-      const request = { params, query: queryOf(route.query, query), body: await bodyOf(route.body, req) };
+      const request = { params: paramsOf(route.params, params), query: queryOf(route.query, query), body: await bodyOf(route.body, req) };
       if ("open" in route) return serveStream(res, (options) => route.open(admin, caller, request, options));
       [status, body] = [route.status ?? 200, `${encode(route.response, await route.run(admin, caller, request))}\n`];
     } catch (err) {
@@ -112,6 +112,14 @@ function split(text: string, at: string): string[] {
 }
 
 const invalid = (message: string) => new AdminError("invalid", message);
+
+function paramsOf(type: ObjectSchema<Fields> | undefined, raw: Record<string, string>): object {
+  const out: Record<string, unknown> = type?.codec.zero() ?? {};
+  for (const [name, { codec }] of Object.entries(type?.fields ?? {})) {
+    if (Object.hasOwn(raw, name)) out[name] = parameter(codec.kind, raw[name], `path parameter ${name}: ${quote(raw[name])}`);
+  }
+  return out;
+}
 
 function queryOf(type: ObjectSchema<Fields> | undefined, text: string): object {
   const query: Record<string, unknown> = type?.codec.zero() ?? {};
