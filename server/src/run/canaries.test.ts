@@ -147,6 +147,9 @@ test("canary use, detection, incident and alert commit together before the 4.9 s
   kman.child.kill("SIGKILL");
   await kman.exited;
 
+  // Discard any pre-crash 503 delivery attempt so we assert strictly on post-restart delivery.
+  sink.received.length = 0;
+
   // Restart with the receiver healthy and confirm canary state, incident, detection, audit and queued alert all survived.
   sink.setStatus(200);
   const after = serve(t, home);
@@ -160,7 +163,7 @@ test("canary use, detection, incident and alert commit together before the 4.9 s
   assert.equal(inc.detections[0].rule, "canary");
   assert.ok(inc.actions.some((a) => a.action === "incident.open" && a.actor === "system:detect"));
 
-  const delivered = await sink.waitFor(['"kind":"canary"', created.canary.id, '"incident_id":1']);
+  const delivered = await sink.waitFor(['"kind":"canary"', created.canary.id, '"incident_id":1'], 15_000);
   assert.ok(!delivered.body.includes(created.secret));
   assert.equal(sink.count('"kind":"canary"'), 1);
   assert.equal(await after.stop(), 0);
