@@ -57,6 +57,12 @@ export class Writer {
     clearInterval(this.#ticker);
   }
 
+  // Drops unsaved pre-restore events once the underlying database is swapped.
+  clearPending(): void {
+    this.#waiting = [];
+    this.#failing = false;
+  }
+
   // Saves what is left, for a kman whose requests have all ended.
   finish(): void {
     this.stop();

@@ -4,6 +4,7 @@ import { channelRoutes } from "./channels.ts";
 import { credentialRoutes } from "./credentials.ts";
 import { eventRoutes } from "./events.ts";
 import { keyRoutes } from "./keys.ts";
+import { maintenanceRoutes } from "./maintenance.ts";
 import { priceRoutes } from "./prices.ts";
 import type { Route } from "./route.ts";
 import { settingsRoutes } from "./settings.ts";
@@ -17,6 +18,7 @@ export const routes: readonly Route[] = [
   ...credentialRoutes,
   ...eventRoutes,
   ...keyRoutes,
+  ...maintenanceRoutes,
   ...priceRoutes,
   ...settingsRoutes,
   ...tokenRoutes,

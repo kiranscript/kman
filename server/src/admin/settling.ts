@@ -35,6 +35,15 @@ export class Settling {
     clearTimeout(this.#timer);
   }
 
+  // Temporarily stops settling and returns a callback that resumes it if it was running.
+  pause(): () => void {
+    const was = this.#started;
+    this.stop();
+    return () => {
+      if (was) this.start();
+    };
+  }
+
   // Returns how long to wait before the next time.
   #settle(): number {
     const { store, now } = this.#admin.options;

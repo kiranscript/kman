@@ -33,6 +33,7 @@ const maxBody = 1 << 20;
 const confirmed = new Set([
   "createAdminToken", "rotateAdminToken", "revokeAdminToken", "updateUpstream", "syncUpstream",
   "removeUpstream", "updateCredential", "removeCredential", "createBackup", "pruneData",
+  "restoreDatabase", "rekeyMasterKey",
 ]);
 
 const Status = object("Status", { needs_setup: boolean, authenticated: boolean, demo: boolean.omitempty, session: auth.BrowserSession.optional });
@@ -65,6 +66,11 @@ export class Dashboard {
 
   constructor(options: DashboardOptions) {
     this.#options = options;
+  }
+
+  // Headers that clear the browser's session cookie and cached site data (after logout or restore).
+  signedOutHeaders(): OutgoingHttpHeaders {
+    return this.#signedOut();
   }
 
   // Serves handler under a prefix below /ui/api, to browsers that are signed in.
@@ -244,6 +250,15 @@ export class Dashboard {
     this.#answer(req, res, Problem, { error: { code, message } }, {}, status);
   }
 
+  // Answers a request with JSON, using the dashboard's standard error formatting on failure.
+  sendJSON<F extends Fields>(req: IncomingMessage, res: ServerResponse, type: ObjectSchema<F>, value: Infer<ObjectSchema<F>>, more: OutgoingHttpHeaders = {}, status = 200): void {
+    this.#answer(req, res, type, value, more, status);
+  }
+
+  sendError(req: IncomingMessage, res: ServerResponse, err: unknown, route = ""): void {
+    this.#refuse(req, res, err, route);
+  }
+
   #answer<F extends Fields>(req: IncomingMessage, res: ServerResponse, type: ObjectSchema<F>, value: Infer<ObjectSchema<F>>, more: OutgoingHttpHeaders = {}, status = 200): void {
     answer(req, res, status, `${encode(type, value)}\n`, { ...more, "Content-Type": "application/json" });
   }
@@ -265,13 +280,16 @@ function decoded(path: string): string {
   }
 }
 
-async function bodyOf<F extends Fields>(type: ObjectSchema<F>, req: IncomingMessage): Promise<Infer<ObjectSchema<F>>> {
+export async function bodyOf<F extends Fields>(type: ObjectSchema<F>, req: IncomingMessage, required = true): Promise<Infer<ObjectSchema<F>>> {
   const invalid = (message: string) => new AdminError("invalid", message);
   const bytes = await readBody(req, maxBody);
   if (!bytes) throw invalid(`request body is over ${maxBody} bytes`);
   const text = decodeUTF8(bytes);
   bytes.fill(0); // it holds a password
-  if (text.trim() === "") throw invalid("request body is required");
+  if (text.trim() === "") {
+    if (!required) return type.codec.zero();
+    throw invalid("request body is required");
+  }
   let body: Infer<ObjectSchema<F>>;
   let rest: string;
   try {

@@ -14,9 +14,11 @@ import type { Bus } from "../events/bus.ts";
 import type { Change, Upstream } from "../registry/registry.ts";
 import type { Preset } from "../registry/spec.ts";
 import { appendAudit, type AuditEntry } from "../store/audit.ts";
+import type { Backup } from "../store/restore.ts";
 import type { Store } from "../store/store.ts";
 import type { Tx } from "../store/tx.ts";
 import type { Random } from "../token/token.ts";
+import type { KeySource } from "../vault/keysource.ts";
 import type { Vault } from "../vault/vault.ts";
 import { Backoff } from "./backoff.ts";
 import { AdminError } from "./errors.ts";
@@ -35,6 +37,12 @@ import { Settling } from "./settling.ts";
 // address is empty when there is none, as over a Unix socket.
 export type Caller = { readonly actor: string; readonly clientIP: string };
 
+export type GeoIPInfo = { country: boolean; asn: boolean; country_path: string; asn_path: string; updated_at?: number | undefined; age_days: number };
+
+export type UpdateInfo = { enabled: boolean; current: string; latest: string; available: boolean; url: string; checked_at?: number | undefined; error: string };
+
+export type RestoredState = { change: Change; secrets: Secrets; channels: Secrets; settings: Settings; overrides: PublishedOverride[] };
+
 export type Options = {
   store: Store;
   vault: Vault;
@@ -48,6 +56,7 @@ export type Options = {
   settingDefaults: Settings; // until an operator changes one
   normalizePolicy: (policy: string) => { version: number; policy: string }; // throws what is wrong with it
   proxyURL: () => string; // where apps reach kman from this host; empty while the proxy is not listening
+  dashboardURL?: () => string; // dashboard origin URL, or empty when disabled
   dashboardServed: boolean;
   random?: Random;
   demo?: boolean; // this is kman demo, whose dashboard signs in without a password
@@ -60,6 +69,17 @@ export type Options = {
   tryPolicy?: (upstream: Upstream, version: number, policy: string) => (method: string, path: string, model: string) => string;
   events?: Bus; // of the requests this process serves
   geoip?: () => { country: boolean; asn: boolean }; // which GeoIP databases are loaded
+  geoipStatus?: () => GeoIPInfo; // extended GeoIP status for /ui/api/system/status
+  updateGeoIP?: (source: string) => Promise<GeoIPInfo>; // downloads, validates, and hot-swaps GeoIP databases
+  update?: () => UpdateInfo; // status from the opt-in update checker
+  backup?: (from: string, to: string) => Promise<void>; // runs VACUUM INTO on a dedicated worker thread
+  prepareBackup?: (stage: string, now: number) => Promise<Backup>; // validates and migrates a staged backup off-thread
+  drainBackups?: () => Promise<void>; // waits for any in-flight backup/prepare job to finish and close its DB handle
+  applyRestore?: (restored: RestoredState) => Promise<void>; // atomically syncs both threads after a database swap
+  buildInfo?: { version: string; commit: string; builtAt: string };
+  keySource?: KeySource; // live master key source (unset for passphrase)
+  keySourceType?: string; // file, env, systemd-creds, or passphrase
+  masterKeyFile?: string; // path to the master key file when keySourceType is file or passphrase
 };
 
 // The alerts, as admin uses them.
@@ -101,56 +121,85 @@ export class Admin {
   readonly retention = new Retention(this); // once it is started
   readonly eventStreams = new EventStreams(16); // of the admin API
   readonly watchedStreams = new EventStreams(64); // of the dashboard, apart, so that open pages leave the API its own (ADR 0016)
+  readonly unpricedResetters = new Set<() => void>();
+  #serial: Promise<void> = Promise.resolve();
+  #geoipSerial: Promise<void> = Promise.resolve();
 
   constructor(options: Options) {
     this.options = options;
+  }
+
+  // Serializes mutations, restores, and rekeys so memory and the gateway see them in commit order.
+  exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.#serial.then(fn, fn);
+    this.#serial = next.then(() => undefined, () => undefined);
+    return next;
+  }
+
+  // Serializes GeoIP downloads separately from admin mutations so a slow download does not stall other commands.
+  geoipExclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const next = this.#geoipSerial.then(fn, fn);
+    this.#geoipSerial = next.then(() => undefined, () => undefined);
+    return next;
   }
 
   // Runs fn in one transaction, with the audit entries it asks for. A change without one is refused, so that nothing can
   // change unrecorded; a command that turns out to change nothing records nothing.
   async command<T>(caller: Caller, fn: (command: Command) => T & (T extends Promise<unknown> ? never : unknown)): Promise<T> {
     checkCaller(caller);
-    const { store, now, alerts, publish, check } = this.options;
-    const [at, audits] = [now(), [] as Audit[]];
-    const effects: Effects = { change: { generation: 0, reset: false, upstreams: [], credentials: [], keys: [], deletedUpstreams: [], deletedCredentials: [], deletedKeys: [] }, secrets: [] };
-    let result: T;
-    try {
-      result = store.do((tx) => {
-        const before = tx.changes();
-        const out = fn({ tx, now: at, caller, effects, audit: (entry) => audits.push(entry) });
-        if (audits.length === 0) {
-          if (tx.changes() !== before) throw new Error("admin: a command changed the store with no audit entry");
+    return this.exclusive(async () => {
+      const { store, now, alerts, publish, check } = this.options;
+      const [at, audits] = [now(), [] as Audit[]];
+      const effects: Effects = { change: { generation: 0, reset: false, upstreams: [], credentials: [], keys: [], deletedUpstreams: [], deletedCredentials: [], deletedKeys: [] }, secrets: [] };
+      let result: T;
+      try {
+        result = store.do((tx) => {
+          const before = tx.changes();
+          const out = fn({ tx, now: at, caller, effects, audit: (entry) => audits.push(entry) });
+          if (audits.length === 0) {
+            if (tx.changes() !== before) throw new Error("admin: a command changed the store with no audit entry");
+            return out;
+          }
+          for (const { action, kind, id, before: was = "", after = "", incidentId = 0 } of audits) {
+            const entry = { ts: at, actor: caller.actor, action, targetKind: kind, targetId: id, incidentId, beforeJSON: was, afterJSON: after, clientIP: caller.clientIP, requestId: "" };
+            const appended = appendAudit(tx, entry);
+            alerts?.alertAudit(tx, appended);
+          }
+          effects.change.generation = tx.generation();
+          check?.(effects.change);
           return out;
-        }
-        for (const { action, kind, id, before: was = "", after = "", incidentId = 0 } of audits) {
-          const entry = { ts: at, actor: caller.actor, action, targetKind: kind, targetId: id, incidentId, beforeJSON: was, afterJSON: after, clientIP: caller.clientIP, requestId: "" };
-          const appended = appendAudit(tx, entry);
-          alerts?.alertAudit(tx, appended);
-        }
-        effects.change.generation = tx.generation();
-        check?.(effects.change);
-        return out;
-      });
-    } catch (err) {
-      for (const [, secret] of effects.secrets) secret.fill(0);
-      effects.newChannel?.config.fill(0);
-      throw err;
-    }
-    if (audits.length === 0) return result;
-    const { newChannel, removedChannel } = effects;
-    if (newChannel) {
-      if (alerts) alerts.open(newChannel.id, newChannel.config);
-      else newChannel.config.fill(0);
-    }
-    if (removedChannel) alerts?.close(removedChannel);
-    await publish(effects);
-    alerts?.wake();
-    return result;
+        });
+      } catch (err) {
+        for (const [, secret] of effects.secrets) secret.fill(0);
+        effects.newChannel?.config.fill(0);
+        throw err;
+      }
+      if (audits.length === 0) return result;
+      const { newChannel, removedChannel } = effects;
+      if (newChannel) {
+        if (alerts) alerts.open(newChannel.id, newChannel.config);
+        else newChannel.config.fill(0);
+      }
+      if (removedChannel) alerts?.close(removedChannel);
+      await publish(effects);
+      alerts?.wake();
+      return result;
+    });
   }
 
-  // Ends the live streams and takes no more. Call it before the listeners close.
+  // Ends the live streams and takes no more. Call it before the listeners close or while swapping the database.
   stopEventStreams(): void {
     for (const streams of [this.eventStreams, this.watchedStreams]) streams.stop();
+  }
+
+  // Allows live streams again after a temporary pause (as once a restore swap finishes).
+  resumeEventStreams(): void {
+    for (const streams of [this.eventStreams, this.watchedStreams]) streams.resume();
+  }
+
+  // Drops cached views of the store (as after a database restore).
+  resetCaches(): void {
+    for (const reset of this.unpricedResetters) reset();
   }
 
   // Runs fn in a transaction that is only to read.

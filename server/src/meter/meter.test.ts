@@ -352,3 +352,17 @@ test("whatever happens to its requests, a key's spend and reservations keep to i
   assert.ok(costMicro <= cap + overshoot);
   assert.deepEqual([reservedMicro, stored.cost, costMicro, stored.requests], [0n, charged, charged, requests]);
 });
+
+test("reload clears accounts, unsaved increments, and fail-closed state before loading restored rows", () => {
+  const { meter, clock } = aMeter();
+  spendOnce(meter);
+  meter.notSaved(meter.takeUnsaved()!);
+  meter.takeUnsaved();
+  clock.at = 60 * second;
+  assert.equal(meter.failedClosed(), true);
+  meter.reload("UTC", [row({ keyId: "restored", costMicro: 42n, requests: 1 })]);
+  assert.equal(meter.failedClosed(), false);
+  assert.equal(meter.takeUnsaved(), undefined);
+  assert.equal(meter.spend("k", t0).day.costMicro, 0n);
+  assert.deepEqual([meter.spend("restored", t0).day.costMicro, meter.spend("restored", t0).month.requests], [42n, 1]);
+});

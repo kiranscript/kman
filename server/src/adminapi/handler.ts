@@ -1,9 +1,11 @@
+import fs from "node:fs";
 import type { IncomingMessage, OutgoingHttpHeaders, ServerResponse } from "node:http";
+import type { Download } from "../admin/backup.ts";
 import { AdminError, type Code } from "../admin/errors.ts";
 import { encode, read, type Fields, type ObjectSchema } from "../admin/schema.ts";
 import type { Admin, Caller } from "../admin/service.ts";
 import { authenticate } from "../admin/tokens.ts";
-import { answer, readBody } from "../token/http.ts";
+import { answer, cutOff, readBody } from "../token/http.ts";
 import { decodeUTF8, readJSON } from "../token/json.ts";
 import type { Logger } from "../token/log.ts";
 import { quote } from "../token/text.ts";
@@ -40,6 +42,7 @@ export function adminAPIAt(prefix: string, admin: Admin, log: Logger, authorize:
     try {
       const caller = await authorize(req, res, route);
       if (!caller) return;
+      if ("download" in route) return serveDownload(req, res, await route.download(admin, caller), route.id, log);
       const request = { params, query: queryOf(route.query, query), body: await bodyOf(route.body, req) };
       if ("open" in route) return serveStream(res, (options) => route.open(admin, caller, request, options));
       [status, body] = [route.status ?? 200, `${encode(route.response, await route.run(admin, caller, request))}\n`];
@@ -71,6 +74,36 @@ const refuse = (req: IncomingMessage, res: ServerResponse, { code, message }: Ad
 function answerError(req: IncomingMessage, res: ServerResponse, status: number, code: string, message: string): void {
   type ErrorCode = "invalid"; // whichever of the document's it is
   answerJSON(req, res, status, `${encode(ErrorResponse, { error: { code: code as ErrorCode, message } })}\n`, status === 401 ? { "WWW-Authenticate": 'Bearer realm="kman admin"' } : {});
+}
+
+function serveDownload(req: IncomingMessage, res: ServerResponse, download: Download, routeId: string, log: Logger): void {
+  res.writeHead(200, {
+    "Cache-Control": "no-store",
+    "Content-Type": "application/octet-stream",
+    "Content-Disposition": `attachment; filename="${download.name}"`,
+    "Content-Length": String(download.size),
+  });
+  if (req.method === "HEAD") {
+    res.end();
+    download.cleanup();
+    return;
+  }
+  const stream = fs.createReadStream(download.file);
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    download.cleanup();
+  };
+  stream.once("close", cleanup);
+  stream.once("error", (err) => {
+    log.warn("admin API: a download was cut short", { route: routeId, err });
+    cutOff(res);
+  });
+  res.once("close", () => {
+    if (!res.writableEnded) stream.destroy();
+  });
+  stream.pipe(res);
 }
 
 // Answers hold secrets and the state of the install, so nothing may keep one.

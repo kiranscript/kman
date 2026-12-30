@@ -10,7 +10,7 @@ const maxBody = 1 << 20;
 const maxRedirects = 10;
 
 export type Answer = { status: number; statusText: string; body: string };
-export type Get = (url: string, headers: Record<string, string>) => Promise<Answer>;
+export type Get = (url: string, headers: Record<string, string>, signal?: AbortSignal) => Promise<Answer>;
 
 // GET over HTTPS as the operator's system does it: with the system's certificates and the operator's proxy settings.
 export function httpsGet(env: Record<string, string | undefined>, timeoutMs = 15_000): Get {
@@ -19,15 +19,19 @@ export function httpsGet(env: Record<string, string | undefined>, timeoutMs = 15
     https_proxy: proxy === "" || proxy.includes("://") ? proxy : `http://${proxy}`,
     no_proxy: env["NO_PROXY"] || env["no_proxy"] || "",
   };
-  return (url, headers) =>
+  return (url, headers, signal) =>
     new Promise((resolve, reject) => {
+      if (signal?.aborted) return reject(signal.reason instanceof Error ? signal.reason : new Error("aborted"));
       // An agent waiting for a proxy sees neither an abort signal nor its request destroyed. It needs its own timeout to
       // let go of that connection.
       const agent = new https.Agent({ proxyEnv, ca: tls.getCACertificates("system"), timeout: timeoutMs });
+      const onAbort = () => fail(signal!.reason instanceof Error ? signal!.reason : new Error("aborted"));
       const timer = setTimeout(() => done(() => reject(new Error(`no answer within ${timeoutMs / 1000} seconds`))), timeoutMs);
+      signal?.addEventListener("abort", onAbort, { once: true });
       let req: ClientRequest | undefined;
       const done = (settle: () => void) => {
         clearTimeout(timer);
+        signal?.removeEventListener("abort", onAbort);
         settle();
         req?.destroy();
         agent.destroy();
@@ -61,10 +65,10 @@ export type Release = { tag: string; url: string };
 
 // The request carries the program and its version as the User-Agent, which GitHub requires, and nothing else: no
 // install id, no key, no token, no query.
-export async function latestRelease(get: Get, current: string): Promise<Release> {
+export async function latestRelease(get: Get, current: string, signal?: AbortSignal): Promise<Release> {
   let answer: Answer;
   try {
-    answer = await get(releasesURL, { "User-Agent": current ? `kman/${current}` : "kman", Accept: "application/vnd.github+json" });
+    answer = await get(releasesURL, { "User-Agent": current ? `kman/${current}` : "kman", Accept: "application/vnd.github+json" }, signal);
   } catch (err) {
     throw new Error(`ask GitHub for the latest release: ${(err as Error).message}`, { cause: err });
   }

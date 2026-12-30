@@ -1,7 +1,8 @@
 import { appendAudit } from "../store/audit.ts";
-import { dayMs, hourMs } from "../store/events.ts";
+import { dayMs } from "../store/events.ts";
 import { beginPrune, pruneEvents, type Cutoffs, type Pruned } from "../store/prune.ts";
 import type { Logger } from "../token/log.ts";
+import { deleteEventsInChunks, eventsAtOnce, reclaimInChunks } from "./prune.ts";
 import { encode, int, int64, object, time, type Infer } from "./schema.ts";
 import type { Admin } from "./service.ts";
 import type { Settings } from "./settings.ts";
@@ -11,9 +12,7 @@ import type { Settings } from "./settings.ts";
 const keptDays: Cutoffs = { events: 30, hourlyUsage: 400, deliveredAlerts: 30 };
 
 const everyMs = dayMs;
-const retryMs = hourMs;
-const eventsAtOnce = 1000; // so that nothing waits long for the database
-const pagesAtOnce = 500;
+const retryMs = 60 * 60 * 1000;
 
 const Retained = object("Retained", {
   retention_days: object("RetentionDays", { events: int, hourly_usage: int, delivered_alerts: int }),
@@ -59,6 +58,15 @@ export class Retention {
     this.#cancel();
   }
 
+  // Temporarily stops retention and returns a callback that resumes it if it was running (used across a restore swap).
+  pause(): () => void {
+    const log = this.#log;
+    this.stop();
+    return () => {
+      if (log) this.start(log);
+    };
+  }
+
   #cancel(): void {
     this.#pass++;
     clearTimeout(this.#timer);
@@ -83,6 +91,7 @@ export class Retention {
   async #pruneOnce(mayGoOn: () => boolean): Promise<Pruned | undefined> {
     const { store, now, alerts } = this.#admin.options;
     const at = now();
+    const epoch = store.epoch;
     const before: Cutoffs = { events: at - keptDays.events * dayMs, hourlyUsage: at - keptDays.hourlyUsage * dayMs, deliveredAlerts: at - keptDays.deliveredAlerts * dayMs };
     const pruned = store.do((tx) => {
       const pruned = beginPrune(tx, before);
@@ -96,11 +105,8 @@ export class Retention {
     });
     if (!pruned) return undefined;
     alerts?.wake();
-    const next = () => new Promise(setImmediate).then(mayGoOn);
-    for (let left = pruned.events - eventsAtOnce; left > 0 && (await next()); left -= eventsAtOnce) store.do((tx) => tx.quietly(() => pruneEvents(tx, before.events, eventsAtOnce)));
-    try {
-      while ((await next()) && store.reclaim(pagesAtOnce));
-    } catch {} // it costs only the disk space, which the next one gets back
+    await deleteEventsInChunks(store, before.events, pruned.events - eventsAtOnce, epoch, mayGoOn);
+    await reclaimInChunks(store, epoch, mayGoOn);
     return pruned;
   }
 }

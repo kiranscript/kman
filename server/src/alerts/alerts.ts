@@ -48,6 +48,7 @@ export class Alerts {
   readonly #usedKeys = new Throttle(usedKeyWindowMs);
   readonly #refusals = new Throttle(refusalWindowMs);
   #started = false;
+  #labels: ((at: number) => Labels) | undefined;
   #woken: NodeJS.Immediate | undefined;
   #timers: NodeJS.Timeout[] = [];
 
@@ -70,6 +71,7 @@ export class Alerts {
   // spend_timezone.
   start(labels: (at: number) => Labels): void {
     this.#started = true;
+    this.#labels = labels;
     const check = () => this.#check(labels(this.#options.now()));
     check();
     this.#timers = [setInterval(check, checkMs), setInterval(() => this.wake(), rescanMs)];
@@ -79,6 +81,7 @@ export class Alerts {
   // Ends at once. What is not delivered waits in the outbox for the next run.
   stop(): void {
     this.#started = false;
+    this.#labels = undefined;
     clearImmediate(this.#woken);
     this.#woken = undefined;
     for (const timer of this.#timers.splice(0)) clearInterval(timer);
@@ -86,6 +89,14 @@ export class Alerts {
     this.#couriers.clear();
     for (const attempt of this.#now) attempt.abort();
     for (const id of this.#configs.keys()) this.close(id);
+  }
+
+  // Stops active couriers, wipes old channel configs, loads the restored ones, and restarts delivery if it was running.
+  reload(channels: readonly [id: string, config: Uint8Array][]): void {
+    const labels = this.#started ? this.#labels : undefined;
+    this.stop();
+    for (const [id, config] of channels) this.open(id, config);
+    if (labels) this.start(labels);
   }
 
   // Has the outbox and the channels looked at again: call it after the commit of what may have changed either. It returns
