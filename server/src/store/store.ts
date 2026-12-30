@@ -63,17 +63,20 @@ export class Store {
     }
     let result: T & (T extends Promise<unknown> ? never : unknown);
     let changed = false;
+    let after: readonly (() => void)[] = [];
     try {
       const tx = new Tx(this.#db, this.#statements);
       const before = this.#watchers.size > 0 ? tx.changes() : 0;
       result = fn(tx);
       changed = this.#watchers.size > 0 && tx.changes() - tx.quiet > before;
+      after = tx.after;
       this.#db.exec("COMMIT");
     } catch (err) {
       if (this.#db.isTransaction) this.#db.exec("ROLLBACK");
       throw err;
     }
     if (changed) for (const tell of this.#watchers) tell();
+    for (const run of after) run();
     return result;
   }
 

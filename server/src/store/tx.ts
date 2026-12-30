@@ -12,6 +12,7 @@ export class Tx {
   readonly #statements: Map<string, StatementSync>;
   #generation = 0;
   #quiet = 0;
+  readonly #after: (() => void)[] = [];
 
   constructor(db: DatabaseSync, statements: Map<string, StatementSync>) {
     this.#db = db;
@@ -64,6 +65,15 @@ export class Tx {
   // How many of the changes were made quietly.
   get quiet(): number {
     return this.#quiet;
+  }
+
+  // Runs fn after this transaction commits. Nothing runs if it rolls back.
+  afterCommit(fn: () => void): void {
+    this.#after.push(fn);
+  }
+
+  get after(): readonly (() => void)[] {
+    return this.#after;
   }
 
   // The rows one at a time, for more than fit in memory.

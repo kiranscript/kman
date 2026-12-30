@@ -52,6 +52,11 @@ export function auditEntriesOf(tx: Tx, targetKind: string, targetId: string, act
   return tx.all("list audit entries", sql, targetKind, targetId, action);
 }
 
+// Every entry that carries an incident's id, oldest first: with its detections, the incident's timeline.
+export function auditEntriesForIncident(tx: Tx, incidentId: number): AuditEntry[] {
+  return tx.all("list incident audit entries", `SELECT ${columns} FROM audit_log WHERE incident_id = ? ORDER BY id`, incidentId);
+}
+
 // Who the log names, and what it says they did.
 export function auditNames(tx: Tx): { actors: string[]; actions: string[] } {
   const distinct = (column: "actor" | "action") =>

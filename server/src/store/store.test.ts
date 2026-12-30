@@ -240,3 +240,24 @@ test("an address counts in the network that Go's kman counts it in", () => {
   const { networks } = createRequire(import.meta.url)("../../../golden/data/detections.json") as Golden;
   for (const { address, want } of networks) assert.equal(networkOf(address), want, address);
 });
+
+test("afterCommit runs only after a transaction commits", (t) => {
+  const store = Store.open(tempDir(t), now);
+  t.after(() => store.close());
+  const ran: string[] = [];
+  store.do((tx) => {
+    tx.afterCommit(() => ran.push("first"));
+    tx.afterCommit(() => ran.push("second"));
+    assert.deepEqual(ran, []);
+  });
+  assert.deepEqual(ran, ["first", "second"]);
+  assert.throws(
+    () =>
+      store.do((tx) => {
+        tx.afterCommit(() => ran.push("rolled back"));
+        throw new Error("boom");
+      }),
+    /boom/,
+  );
+  assert.deepEqual(ran, ["first", "second"]);
+});
