@@ -165,6 +165,7 @@ function openStream(urlText: string, env: Env, timeoutMs: number, signal?: Abort
     let settled = false;
     let currentReq: ClientRequest | undefined;
     let currentAgent: http.Agent | https.Agent | undefined;
+    let activeRes: IncomingMessage | undefined;
     const cleanup = () => {
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
@@ -174,7 +175,12 @@ function openStream(urlText: string, env: Env, timeoutMs: number, signal?: Abort
       currentAgent?.destroy();
     };
     const fail = (err: Error) => {
-      if (settled) return;
+      if (settled) {
+        activeRes?.destroy(err);
+        cleanup();
+        destroy();
+        return;
+      }
       settled = true;
       cleanup();
       destroy();
@@ -215,6 +221,7 @@ function openStream(urlText: string, env: Env, timeoutMs: number, signal?: Abort
           res.destroy();
           return;
         }
+        activeRes = res;
         settled = true;
         resolve({
           res,

@@ -133,3 +133,24 @@ test("downloadGeoIP keeps old files and removes temps on failures, oversized pay
   });
   assert.ok(fs.existsSync(path.join(dir, "rc.mmdb")));
 });
+
+test("downloadGeoIP times out mid-body stalls, cleans temp files, and keeps existing databases", async (t) => {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "application/gzip" });
+    res.write(Buffer.from([0x1f, 0x8b, 0x08]));
+  });
+  await once(server.listen(0, "127.0.0.1"), "listening");
+  t.after(() => server.close().closeAllConnections());
+  const source = `http://127.0.0.1:${(server.address() as AddressInfo).port}/free`;
+  const dir = tempDir(t);
+  const [cpath, apath] = [path.join(dir, "c.mmdb"), path.join(dir, "a.mmdb")];
+  fs.writeFileSync(cpath, "old country", { mode: 0o600 });
+  fs.writeFileSync(apath, "old asn", { mode: 0o600 });
+  await assert.rejects(
+    downloadGeoIP({ source, countryDest: cpath, asnDest: apath, now: nov2026, timeoutMs: 150 }),
+    /no answer within/,
+  );
+  assert.equal(fs.readFileSync(cpath, "utf8"), "old country");
+  assert.equal(fs.readFileSync(apath, "utf8"), "old asn");
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes(".tmp-")), []);
+});

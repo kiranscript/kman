@@ -268,12 +268,13 @@ test("online rekey runs under proxy traffic, leaves zero old ciphertext anywhere
   const key = json<{ secret: string }>(await firstOp.api("POST", "/keys", { upstream: "rk", name: "traffic" }));
   await first.stop();
 
-  const preRekeyDbCopy = fs.readFileSync(path.join(home.data, "kman.db"));
-  const db = new DatabaseSync(path.join(home.data, "kman.db"), { readOnly: true });
+  const db = new DatabaseSync(path.join(home.data, "kman.db"));
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   const oldWrapped = Buffer.from((db.prepare("SELECT wrapped FROM data_keys WHERE retired_at IS NULL").get() as { wrapped: Uint8Array }).wrapped);
   const oldCipher = Buffer.from((db.prepare("SELECT ciphertext FROM credentials WHERE name = 'main' AND deleted_at IS NULL").get() as { ciphertext: Uint8Array }).ciphertext);
   const oldChanCipher = Buffer.from((db.prepare("SELECT config_ciphertext FROM alert_channels WHERE name = 'rk-hook' AND deleted_at IS NULL").get() as { config_ciphertext: Uint8Array }).config_ciphertext);
   db.close();
+  const preRekeyDbCopy = fs.readFileSync(path.join(home.data, "kman.db"));
 
   const kman = serve(t, home);
   const [proxy, admin] = [await kman.address("proxy"), await kman.address("admin")];
