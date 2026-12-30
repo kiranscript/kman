@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parentPort, workerData } from "node:worker_threads";
+import { keyLabel } from "../admin/canaries.ts";
 import { load } from "../admin/load.ts";
 import { proxyNetworks } from "../admin/proxies.ts";
 import type { Admin, Effects } from "../admin/service.ts";
@@ -11,6 +12,7 @@ import type { Retention } from "../admin/retention.ts";
 import { loadSettings, type Settings } from "../admin/settings.ts";
 import { Alerts } from "../alerts/alerts.ts";
 import { sender } from "../alerts/send.ts";
+import { canaryRule, Engine } from "../detect/incidents.ts";
 import { isLoopbackHost, joinHostPort, splitHostPort } from "../cmd/hostport.ts";
 import { keySource } from "../cmd/keysource.ts";
 import { addressFile } from "../cmd/paths.ts";
@@ -20,6 +22,9 @@ import { parsePolicy } from "../policy/policy.ts";
 import { builtin } from "../pricing/builtin.ts";
 import { Prices, type Override } from "../pricing/table.ts";
 import { currentDataKey } from "../store/datakeys.ts";
+import { found } from "../store/errors.ts";
+import { plantedAt } from "../store/incidents.ts";
+import { keyById } from "../store/keys.ts";
 import { addSpend, spendLabels, spendSince, type Labels, type SpendRow } from "../store/spend.ts";
 import { Store } from "../store/store.ts";
 import { textLogger } from "../token/log.ts";
@@ -95,8 +100,30 @@ async function start(): Promise<void> {
   if (process.platform === "linux") os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness); // only this thread, there
   store = Store.open(config.data_dir, Date.now(), log);
   closers.unshift(() => store.close());
-  const alerts = new Alerts({ store, now: Date.now, log, send: sender(), dashboardURL: () => dashboardURL, limits: parsePolicy, softBudgets: () => softBudgets });
+  const incidentsRef: { engine?: Engine } = {};
+  const alerts = new Alerts({
+    store,
+    now: Date.now,
+    log,
+    send: sender(),
+    dashboardURL: () => dashboardURL,
+    limits: parsePolicy,
+    softBudgets: () => softBudgets,
+    canaryIncident: (tx, keyId, at, evidence) => {
+      // A canary's use opens or escalates the canary's incident; the canary's alert is its own (ADR 0013, ADR 0014).
+      const out = incidentsRef.engine!.raise(tx, { keyId, rule: canaryRule, severity: "critical", at, evidence, silent: true });
+      return { incidentId: out.incident.id, news: out.change !== "repeated" };
+    },
+  });
   closers.unshift(() => alerts.stop());
+  const incidents = new Engine({
+    store,
+    now: Date.now,
+    alerts,
+    log,
+    keyLabel: (tx, keyId) => keyLabel(found(() => keyById(tx, keyId))?.name ?? "", plantedAt(tx, keyId) ?? "", keyId),
+  });
+  incidentsRef.engine = incidents;
   events = new EventPipeline(store, log, alerts);
   closers.unshift(() => events.close());
   const vault = await Vault.unlock(keySource(config, process.env, stderr), store.do(currentDataKey));
@@ -111,6 +138,8 @@ async function start(): Promise<void> {
   await publish({ ...registry, settings, overrides });
   admin.settling.start();
   closers.unshift(() => admin.settling.stop());
+  incidents.startSweep();
+  closers.unshift(() => incidents.stopSweep());
   await told.promise;
   const served = await listen(admin);
   closers.unshift(() => retention.stop());

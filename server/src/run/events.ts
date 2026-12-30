@@ -23,12 +23,14 @@ export class EventPipeline {
   readonly bus: Bus;
   readonly #writer: Writer;
   readonly #metrics = new Metrics();
-  // TODO(#314): the use of a canary, which is an event with canary set.
-  // TODO(#315): a new location, from fresh, and a retired secret, from an event's rotatedAt.
-  readonly #observers: Observer[] = [];
+  // Canary uses (#314) commit via the priority lane (alerts.urgent -> detect.Engine.raise).
+  // TODO(#315): add an observer here for new locations (from fresh) and retired secrets (from rotatedAt),
+  // calling engine.afterCommit() in committed().
+  readonly #observers: readonly Observer[];
   #sent: Omit<Batch, "events" | "last"> = { dropped: 0, droppedPriority: 0, waiting: 0 };
 
-  constructor(store: Store, log: Logger, alerts: Pick<Alerts, "urgent" | "refusals">) {
+  constructor(store: Store, log: Logger, alerts: Pick<Alerts, "urgent" | "refusals">, observers: readonly Observer[] = []) {
+    this.#observers = observers;
     this.bus = new Bus(log);
     this.#writer = new Writer((events) => this.#save(store, events), log);
     this.bus.listen("store", (events) => this.#writer.add(events));
