@@ -233,3 +233,15 @@ export function forwardedShapes(tx: Tx, keyId: string, since: number, most: numb
   );
   return { shapes, partial: shapes.reduce((sum, { requests }) => sum + requests, 0) > most };
 }
+
+// The start of the earliest hour usage_hourly holds a row for, or undefined when it holds none.
+export function firstUsageHour(tx: Tx): number | undefined {
+  const row = tx.one<{ hour: number | null }>("read usage", `SELECT MIN(hour) AS hour FROM usage_hourly`);
+  return row.hour ?? undefined;
+}
+
+// For each key that has forwarded a request, the start of the latest hour in which it did.
+export function lastUsed(tx: Tx): Map<string, number> {
+  const rows = tx.all<{ keyId: string; hour: number }>("read usage", `SELECT key_id AS keyId, MAX(hour) AS hour FROM usage_hourly WHERE requests > 0 GROUP BY key_id`);
+  return new Map(rows.map(({ keyId, hour }) => [keyId, hour]));
+}

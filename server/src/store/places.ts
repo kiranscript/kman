@@ -154,3 +154,30 @@ export function lastSightings(tx: Tx, keyId = ""): Map<string, Sighting> {
   }
   return sightings;
 }
+
+// The places of one kind that a key is used from most: those with forwarded requests, busiest first, then most recently
+// seen, excluding the overflow row and values in except. When by is non-zero, only places first seen at or before it count.
+export function usualPlaces(tx: Tx, keyId: string, kind: PlaceKind, except: readonly string[], by: number, limit: number): { places: Place[]; total: number } {
+  const seenBy = by === 0 ? 2n ** 63n - 1n : by;
+  const rows = tx.all<Place>(
+    "read places",
+    `SELECT kind, value, COALESCE(label, '') AS label, first_seen AS first, last_seen AS last, count, blocked, 0 AS unproven
+      FROM baseline_places WHERE key_id = ?1 AND kind = ?2 AND value <> '' AND count > 0 AND first_seen <= ?3
+      ORDER BY count DESC, last_seen DESC, value`,
+    keyId, kind, seenBy,
+  );
+  const skip = new Set(except);
+  const places: Place[] = [];
+  let total = 0;
+  for (const row of rows) {
+    if (skip.has(row.value)) continue;
+    total++;
+    if (places.length < limit) places.push(row);
+  }
+  return { places, total };
+}
+
+// When the key's learning period began (its first forwarded request or session), or undefined if it has had none.
+export function learningStart(tx: Tx, keyId: string): number | undefined {
+  return tx.all<{ startedAt: number }>(`read the learning period of key ${keyId}`, `SELECT started_at AS startedAt FROM key_learning WHERE key_id = ?`, keyId)[0]?.startedAt;
+}
