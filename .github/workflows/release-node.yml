@@ -230,6 +230,8 @@ jobs:
       # The same steps as in release-snapshot.yml.
       - name: The documented Compose steps run kman
         run: |
+          # compose.yaml reads KMAN_VERSION, so unset the workflow's dry-run tag to use the local :latest image.
+          unset KMAN_VERSION
           work="$RUNNER_TEMP/compose"
           mkdir -p "$work"
           cp examples/compose/compose.yaml "$work/"
