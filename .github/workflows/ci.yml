@@ -272,7 +272,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -654,7 +654,7 @@ jobs:
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15, windows-2025, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -712,6 +712,9 @@ jobs:
           echo "KMAN_E2E_SDK=required" >> "$GITHUB_ENV"
       - name: End-to-end tests that node-groups.json switches on
         run: KMAN_E2E_BIN="server/build/kman$(go env GOEXE)" npm --prefix e2e/ts test -- --node
+      - name: End-to-end tests in safe mode (Linux)
+        if: runner.os == 'Linux'
+        run: KMAN_E2E_BIN="server/build/kman" npm --prefix e2e/ts test -- --node --safe
 
   systemd-unit:
     # The packaged unit of the Node build (packaging/node) under real systemd,
@@ -829,9 +832,41 @@ jobs:
           echo "KMAN_BIN=$RUNNER_TEMP/kman" >> "$GITHUB_ENV"
       - run: npm --prefix tools/ts test
 
+  bench-node:
+    # ADR 0024 load benchmark gate: measures the finished Node executable
+    # against Go in fast mode (128 streams, idle and busy) and safe mode
+    # (32 streams, idle and busy). Keeps the Go bench job intact above.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-go
+        with:
+          cache: test
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: server/package.json
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm --prefix server ci
+      - name: Build the Node kman
+        run: npm --prefix server run build
+      - name: Build the Go kman to compare with
+        env:
+          CGO_ENABLED: "0"
+        run: go build -trimpath -o "$RUNNER_TEMP/kman-go" ./cmd/kman
+      - name: Load benchmark gate (fast 128 and safe 32, idle and busy)
+        run: KMAN_GO_BIN="$RUNNER_TEMP/kman-go" KMAN_NODE_BIN="server/build/kman" KMAN_BENCH_DIR="$RUNNER_TEMP/kman-bench" node server/testing/bench/bench.ts --gate --rounds 3 --limit 5
+
   required:
     if: always()
-    needs: [lint, test, changes, dashboard-browser, dashboard-browser-node, sdk-e2e, e2e-ts, canary-deadline, canary-deadline-ts, canary-deadline-node, race, cross-compile, price-flags, systemd-creds, bench, server-lint, server, systemd-unit, service-managers, tools-ts]
+    needs: [lint, test, changes, dashboard-browser, dashboard-browser-node, sdk-e2e, e2e-ts, canary-deadline, canary-deadline-ts, canary-deadline-node, race, cross-compile, price-flags, systemd-creds, bench, bench-node, server-lint, server, systemd-unit, service-managers, tools-ts]
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
