@@ -337,7 +337,7 @@ From [release, signing, and distribution](https://github.com/kiranscript/kman/is
 
 All in the repo, verified by CI tests (`tools/ts/reference`, `tools/ts/releasecheck`, `e2e/ts/docs.test.ts`, plus `cmd/kman/docs_test.go`, `cmd/kman/clidoc_test.go`, `internal/adminapi`, and `tools/releasecheck` while Go remains):
 - `README.md`, `docs/quickstart.md`, `docs/operator-guide/*.md`, `docs/policy.md`, `docs/price-data.md`, `docs/sdks.md`, `docs/verify.md`, `docs/releasing.md`, `CONTRIBUTING.md`, `THREAT-MODEL.md`, `SECURITY.md`, `CHANGELOG.md`, `GLOSSARY.md`.
-- Generated references (`docs/cli.md`, `docs/admin-api/openapi.json`, `docs/admin-api/README.md`, `web/src/api/generated.ts`) checked for staleness in CI.
+- Generated references (`docs/cli.md`, `docs/admin-api/openapi.json`, `docs/admin-api/README.md`) checked for staleness in CI.
 
 ## 17. Testing and quality gates
 
@@ -345,7 +345,7 @@ What every build relies on:
 - Time is injected; timer-driven module tests use `node:test`'s `mock.timers`. Only `main.ts`, `cmd/`, and `run/` read the wall clock (`server/gates/clock.ts`).
 - Each module is tested through its interface with isolated SQLite databases; pure calculations are checked against recorded Go answers in `golden/data/*.json`.
 - **E2E (`e2e/ts/`):** real `kman` executable (Node in fast and safe modes, and Go while Go remains) against mock upstreams, pinned Python & Node SDKs, planted-secrets leakage sweep, canary deadline gate (`canary_deadline`, 256-way load, its own CI job), and quickstart/policy/SDK doc checks.
-- **Frontend & Browser (`web/`):** OpenAPI/TypeScript type sync (`check:api`), `tsc`, Vitest unit tests, production Vite build, and Playwright end-to-end tests asserting workflows plus zero CSP violations (`web/e2e/`, `npm --prefix web run test:e2e:node`).
+- **Frontend & Browser (`web/`):** shared admin API types imported directly from `server/src/adminapi/types.ts`, OpenAPI sync (`check:api`), `tsc`, Vitest unit tests, production Vite build, and full Playwright end-to-end tests asserting workflows plus zero CSP violations (`web/e2e/`, `npm --prefix web run test:e2e:node`).
 - **Required gates (`server/gates/`, `tools/ts/`):** `tsc`, `oxlint --type-aware --deny-warnings` (banning `fs.copyFile`/`fs.cp`), strict import DAG & no untested `server/src/` module, offline `server/src/pricing/` and `server/src/policy/`, 6-target native builds verified against `server/node-runtime.json`, `server/testing/unit/unit.check.ts` under real systemd in both modes (`amd64`/`arm64`), `tools/ts/releasecheck` (and `tools/releasecheck`), and price checks.
 - **Regression tests:** `TestRegression_F1_…` through `F9` (including F8 SQLite zeroing on online rekey), carried over alongside Go until removal.
 

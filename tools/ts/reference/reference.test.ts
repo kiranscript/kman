@@ -4,16 +4,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { openAPI } from "../../../server/src/adminapi/openapi.ts";
+import { endpointList } from "../../../server/src/adminapi/spec.ts";
 import { summaries } from "../../../server/src/cmd/help.ts";
 import { adminAPIReference, type OpenAPI } from "./admin-api.ts";
 import { cliReference, commandsOf } from "./cli.ts";
 import { isCurrent, page } from "./main.ts";
 
 const docs = path.join(import.meta.dirname, "../../../docs");
-const openapi = JSON.parse(fs.readFileSync(path.join(docs, "admin-api/openapi.json"), "utf8")) as OpenAPI;
+const openapi = JSON.parse(openAPI(endpointList)) as OpenAPI;
+
+test("the OpenAPI document is current", () => {
+  assert.ok(isCurrent(page("openapi")), "docs/admin-api/openapi.json is stale: run node tools/ts/reference/main.ts openapi --write");
+});
 
 test("the admin API page is current", () => {
-  assert.ok(isCurrent(page("admin-api")), "docs/admin-api/README.md is stale: run go test ./internal/adminapi -run AdminAPIReferenceIsCurrent -update");
+  assert.ok(isCurrent(page("admin-api")), "docs/admin-api/README.md is stale: run node tools/ts/reference/main.ts admin-api --write");
 });
 
 // An operation or a schema the generator dropped would make the page quietly short.
@@ -79,6 +85,7 @@ test("the CLI page is current, and has every command kman lists", { skip }, () =
 
 test("as a program it says whether a page is current", () => {
   const run = (...args: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, "main.ts"), ...args], { encoding: "utf8" });
+  assert.deepEqual([run("openapi").status, run("openapi").stderr], [0, ""]);
   assert.deepEqual([run("admin-api").status, run("admin-api").stderr], [0, ""]);
   assert.equal(run("nonsense").status, 1);
   assert.match(run("cli").stderr, /usage: reference/);

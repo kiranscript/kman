@@ -102,7 +102,7 @@ jobs:
         run: go -C tools test -count=1 ./...
       - uses: ./.github/actions/save-go-cache
 
-  # Frontend checks, TypeScript OpenAPI codegen sync, Vitest, Vite build, and
+  # Frontend checks, admin API OpenAPI sync, Vitest, Vite build, and
   # Playwright browser e2e / CSP security suite run in dashboard-browser below.
   changes:
     # Whether a pull request can change what the dashboard-browser gate tests.
@@ -195,8 +195,8 @@ jobs:
           if-no-files-found: ignore
 
   dashboard-browser-node:
-    # The browser tests that web/e2e/node-tests.json switches on, against the Node
-    # kman, which has the same dashboard inside. dashboard-browser checks web/ itself.
+    # The full Playwright browser suite against the Node kman, which has the same
+    # dashboard inside. dashboard-browser checks web/ itself and runs against Go.
     needs: changes
     if: needs.changes.outputs.browser == 'true'
     runs-on: ubuntu-latest

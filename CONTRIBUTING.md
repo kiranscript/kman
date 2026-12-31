@@ -50,13 +50,12 @@ The embedded React 19 + TypeScript SPA lives in `web/` and builds into `internal
 
 ```sh
 npm --prefix web ci --prefer-offline
-npm --prefix web run gen:api        # regenerate src/api/generated.ts from docs/admin-api/openapi.json
-npm --prefix web run check:api      # fail if generated.ts is stale
+npm --prefix web run check:api      # fail if docs/admin-api/openapi.json is stale or generated.ts exists
 npm --prefix web run typecheck
 npm --prefix web run test           # Vitest unit tests
 npm --prefix web run build          # builds SPA into internal/dashboard/spadist/
-npm --prefix web run test:e2e       # Playwright browser & CSP/security suite
-npm --prefix web run test:e2e:node  # specs listed in web/e2e/node-tests.json, against server/build/kman
+npm --prefix web run test:e2e       # Playwright browser & CSP/security suite (Go build)
+npm --prefix web run test:e2e:node  # full Playwright suite against server/build/kman
 ```
 
 ### End-to-end tests in TypeScript (`e2e/ts/`)
@@ -123,17 +122,16 @@ for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 wi
 done
 ```
 
-### Regenerating committed docs and TypeScript types
+### Regenerating committed docs
 
 If you edit CLI help/flags, admin API routes/schemas, SDK snippets, or change a calculation recorded in `golden/`, regenerate committed artifacts before committing (tests fail when stale):
 
 ```sh
 go test ./cmd/kman -run CLIReferenceIsCurrent -update               # docs/cli.md
-go test ./internal/adminapi -run OpenAPIDocumentIsCurrent -update   # docs/admin-api/openapi.json
-go test ./internal/adminapi -run AdminAPIReferenceIsCurrent -update # docs/admin-api/README.md
+node tools/ts/reference/main.ts openapi --write                     # docs/admin-api/openapi.json
+node tools/ts/reference/main.ts admin-api --write                   # docs/admin-api/README.md
 go test ./e2e -run TheSDKDocIsCurrent -update                       # docs/sdks.md
 go test ./golden -run Recorded -update                              # golden/data (see golden/README.md)
-npm --prefix web run gen:api                                        # web/src/api/generated.ts
 ```
 
 ## Interactive demo (`kman demo`)

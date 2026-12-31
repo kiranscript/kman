@@ -1,10 +1,13 @@
 // Checks that a generated reference page is current, or writes it.
 //
+//   node tools/ts/reference/main.ts openapi [--write]
 //   node tools/ts/reference/main.ts admin-api [--write]
 //   node tools/ts/reference/main.ts cli --kman <the kman executable> [--write]
 import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { openAPI } from "../../../server/src/adminapi/openapi.ts";
+import { endpointList } from "../../../server/src/adminapi/spec.ts";
 import { adminAPIReference, type OpenAPI } from "./admin-api.ts";
 import { cliReference, commandsOf } from "./cli.ts";
 
@@ -12,12 +15,15 @@ const docs = path.join(import.meta.dirname, "../../../docs");
 
 // A page, and what it should say. kman is the executable the CLI page describes.
 export function page(name: string, kman?: string): { file: string; text: string } {
+  if (name === "openapi") {
+    return { file: path.join(docs, "admin-api/openapi.json"), text: openAPI(endpointList) };
+  }
   if (name === "admin-api") {
-    const doc = JSON.parse(fs.readFileSync(path.join(docs, "admin-api/openapi.json"), "utf8")) as OpenAPI;
+    const doc = JSON.parse(openAPI(endpointList)) as OpenAPI;
     return { file: path.join(docs, "admin-api/README.md"), text: adminAPIReference(doc) };
   }
   if (name === "cli" && kman) return { file: path.join(docs, "cli.md"), text: cliReference(commandsOf(path.resolve(kman))) };
-  throw new Error("usage: reference admin-api [--write] | cli --kman <executable> [--write]");
+  throw new Error("usage: reference openapi [--write] | admin-api [--write] | cli --kman <executable> [--write]");
 }
 
 export function isCurrent({ file, text }: { file: string; text: string }): boolean {
