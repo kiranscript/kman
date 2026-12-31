@@ -37,7 +37,7 @@ async function run(args: string[], sys: Sys): Promise<number> {
     case "reset-password":
       return resetPassword(rest, sys);
     case "demo":
-      return demo(rest, sys);
+      return demo(rest, { ...serving, desktop: desktop(sys.env, isatty(0) && isatty(1)) });
     case "keygen":
       return keygen(rest, sys);
     case "version":

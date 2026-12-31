@@ -63,10 +63,6 @@ test("an unknown command is a usage error", async () => {
   assert.deepEqual(await kman("nope"), { code: 1, stdout: "", stderr: `kman: unknown command "nope"\n\n${usage}` });
 });
 
-test("a command that is not ported yet says so and fails", async () => {
-  assert.deepEqual(await kman("demo"), { code: 1, stdout: "", stderr: "kman demo: not in the Node build yet\n" });
-});
-
 test("version prints the version, the commit and the build date", async () => {
   const { code, stdout, stderr } = await kman("version");
   assert.deepEqual({ code, stderr }, { code: 0, stderr: "" });
@@ -111,7 +107,7 @@ test("every command line answers as the Go build does", { skip: !go && "set KMAN
     "service", "service -h", "service -help", "service --help x", "service help", "service bogus", "service install -h", "service uninstall --help", "service start -h",
     "service stop -h", "service status -h", "service install x", "service status x", "service status --allow-debug", "service install --nope", "service start --name",
     "service install --config-dir /nope --name ../bad", "service status --config-dir /nope --name=", "service stop --system=2", "reset-password -h", "reset-password x",
-    "reset-password --nope", "reset-password --config-dir", "reset-password --config-dir /nope", "reset-password", "demo -h", "demo x", "demo --nope", "",
+    "reset-password --nope", "reset-password --config-dir", "reset-password --config-dir /nope", "reset-password", "demo -h", "demo x", "demo --nope", "demo --config-dir", "demo --config-dir /nope", "",
     "--nope", "--no-open x", "--no-open=2", "--no-open -h", "--allow-debug --help", "--config-dir", "-", "-- x", "--config-dir= --help",
   ];
   await Promise.all(
