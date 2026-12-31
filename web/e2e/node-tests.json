@@ -10,9 +10,11 @@
     "loopback alias origin notice enforces kman.localhost isolation"
   ],
   "canaries-sources": [
-    "canary keys: create with show-once secret & planting snippet, unnamed display, edit, fire through proxy, incident link, and reset"
+    "canary keys: create with show-once secret & planting snippet, unnamed display, edit, fire through proxy, incident link, and reset",
+    "known sources: canary notice, inline validation, add cidr/country/asn/client, scope & search filters, and remove"
   ],
   "feed-audit": [
+    "live event feed streams SSE requests, pauses/resumes, auto-pauses on hover, filters, badges, and respects expose_client_addresses",
     "audit log supports pagination, actor/action/search filtering, live SSE updates, XSS-safe diffs, and JSON/CSV export"
   ],
   "geoip-maintenance": [
@@ -23,7 +25,14 @@
   "keys-policy": [
     "virtual keys list, create with $5 default cap & snippets, gauges, charts, callers/places, lifecycle, live policy preview, observed CIDR suggestion, and 409 conflict"
   ],
+  "overview-incidents": [
+    "Overview charts/warnings and full end-to-end leak response workflow with live SSE"
+  ],
+  "pricing-exposure": [
+    "pricing search, unpriced-model banner unblocking a capped key, override CRUD, atomic bulk import, and live exposure report resolution"
+  ],
   "security": [
+    "XSS defense-in-depth and strict zero-violation CSP across all dashboard routes",
     "show-once secrets wipe from DOM and memory on close and pagehide/pageshow across all 6 flows",
     "CSRF protection, host isolation, framing denial, admin cookie boundary, SW & Clear-Site-Data",
     "all 13 high-risk operations enforce 403 step_up_required and step-up overlay unlocks actions"
