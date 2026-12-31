@@ -270,14 +270,17 @@ describe("what kman tells of the requests that its keys send", { concurrency: tr
       const ready = await prepared(t);
       return Promise.all([watched(t, ready, ready.home, exe), watched(t, ready, ready.twin, go!)]);
     };
-    // Places and callers are listed by when they were last seen. A machine whose clock is set meanwhile, as WSL's is every
-    // few minutes, may give the two another order, so that run doesn't count.
+    // Places and callers are listed by when they were last seen, and hourly usage buckets split at the UTC hour.
+    // A machine whose clock is set meanwhile, or a run crossing a UTC hour boundary, may split the two, so retry.
     const clock = () => Date.now() - performance.now();
+    const hourOf = (ms: number) => Math.floor(ms / 3_600_000);
     let before = clock();
+    let startHour = hourOf(Date.now());
     let [ours, theirs] = await both();
-    for (let again = 0; Math.abs(clock() - before) > 2 && again < 3; again++) {
-      t.diagnostic("the clock was set, so once more");
+    for (let again = 0; (Math.abs(clock() - before) > 2 || hourOf(Date.now()) !== startHour) && again < 3; again++) {
+      t.diagnostic(hourOf(Date.now()) !== startHour ? "crossed a UTC hour boundary, so once more" : "the clock was set, so once more");
       before = clock();
+      startHour = hourOf(Date.now());
       [ours, theirs] = await both();
     }
     for (const when of ["withheld", "shown"] as const) {

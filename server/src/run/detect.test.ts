@@ -7,7 +7,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 import { administered, adminToken, Browser, json, password, request, type Api } from "../../testing/dashboard.ts";
 import { fixture, fixtureKey, tempDir, write } from "../../testing/files.ts";
 import { databaseOf } from "../../testing/golden.ts";
@@ -319,8 +319,8 @@ test("a new location is persisted atomically and not re-raised after SIGKILL res
   await after.stop();
 });
 
-test("keys that finished learning stay finished across upgrade from v0.4.0 DB fixture and live Go binaries", async (t) => {
-  await t.test("seeded v0.4.0.db with finished learning period", async (st) => {
+describe("keys that finished learning stay finished across upgrade from v0.4.0 DB fixture and live Go binaries", () => {
+  test("seeded v0.4.0.db with finished learning period", async (st) => {
     const port = await startUpstream(st);
     const home = withTZ(install(st, "v0.4.0.db"));
     const [secret] = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, '{"allowed_paths":["* /**"]}');
@@ -349,7 +349,7 @@ test("keys that finished learning stay finished across upgrade from v0.4.0 DB fi
   });
 
   for (const [label, bin] of [["KMAN_GO_BIN", go], ["KMAN_LAST_RELEASE_BIN", lastRelease]] as const) {
-    await t.test(`live upgrade from ${label}`, { skip: !bin && `set ${label}` }, async (st) => {
+    test(`live upgrade from ${label}`, { skip: !bin && `set ${label}` }, async (st) => {
       const port = await startUpstream(st);
       const home = withTZ(install(st, "v0.4.0.db"));
       const [secret] = adoptOpenAI(home, { host: "127.0.0.1", port, tls: false }, '{"allowed_paths":["* /**"],"learning_period":"0s"}');
