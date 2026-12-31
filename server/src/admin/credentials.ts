@@ -6,36 +6,12 @@ import { decodeUTF8 } from "../token/json.ts";
 import { checkName, hasControl, invalid, stored } from "./errors.ts";
 import { publishedCredential, publishedUpstream } from "./published.ts";
 import { credentialByRef, refuseIfKeysDepend, upstreamByRef, type Ref } from "./refs.ts";
-import { encode, object, secret, string, time, type Infer, type Secret } from "./schema.ts";
+import { encode, type Infer, type Secret } from "./schema.ts";
+import { AddCredentialRequest, Credential, CredentialUpdate, NewCredential } from "./schemas.ts";
 import type { Admin, Caller, Command } from "./service.ts";
 
-// It never holds the secret: nothing does, after it is entered.
-export const Credential = object("Credential", {
-  id: string,
-  name: string,
-  upstream_id: string,
-  upstream: string.doc("The upstream's name."),
-  last4: string.omitempty.doc("The end of the secret, to tell credentials apart. Absent for a secret too short to show any of."),
-  created_at: time,
-  rotated_at: time.optional.doc("When the secret was last replaced."),
-});
+export { AddCredentialRequest, Credential, CredentialUpdate, NewCredential };
 type Shown = Infer<typeof Credential>;
-
-const secretDoc = "The real secret. kman seals it and never shows it again. For basic auth without a username, the whole user:password.";
-
-export const AddCredentialRequest = object("AddCredentialRequest", {
-  name: string.doc("1 to 63 of a-z, 0-9, '.', '_' and '-', starting with a letter or digit, unique among credentials not deleted."),
-  upstream: string.doc("The upstream's name or id."),
-  secret: secret.doc(secretDoc),
-});
-
-// The credential that an upstream is added with.
-export const NewCredential = object("NewCredential", { name: string.omitempty.doc("Defaults to the upstream's name."), secret: secret.doc(secretDoc) });
-
-export const CredentialUpdate = object("CredentialUpdate", {
-  name: string.optional.doc("A new name."),
-  secret: secret.optional.doc("A new secret, which overwrites the old one. The credential keeps its id, so virtual keys on it are not touched."),
-});
 
 const maxSecret = 16 << 10; // bytes
 const minForLast4 = 16; // any shorter, and the last four would give away too much of it

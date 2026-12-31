@@ -3,26 +3,14 @@ import { beginPrune, pruneAuditLog, pruneEvents } from "../store/prune.ts";
 import type { Store } from "../store/store.ts";
 import { invalid } from "./errors.ts";
 import { boolean, encode, int64, object, time, type Infer } from "./schema.ts";
+import { PruneRequest, PruneResult } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
+
+export { PruneRequest, PruneResult };
 
 export const eventsAtOnce = 1000; // so that nothing waits long for the database
 const pagesAtOnce = 500;
 const zeroTime = Date.parse("0001-01-01T00:00:00Z");
-
-export const PruneRequest = object("PruneRequest", {
-  before: time.expected.doc("Delete what is older than this: events, hourly usage, and alerts delivered before it. Not in the future."),
-  audit_log: boolean.omitempty.doc(
-    "Also delete the audit log's entries older than before. The one thing that ever deletes from the audit log. The prune is recorded in the log, and that record stays.",
-  ),
-});
-
-export const PruneResult = object("PruneResult", {
-  before: time,
-  events: int64.doc("Events deleted."),
-  hourly_usage: int64.doc("Hourly usage rows deleted: those whose hour ended before the date."),
-  delivered_alerts: int64.doc("Alerts deleted that were delivered before the date. Pending and failed alerts are kept."),
-  audit_entries: int64.doc("Audit log entries deleted. 0 unless audit_log was set."),
-});
 
 const PruneAudit = object("PruneAudit", {
   before: time,

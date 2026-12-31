@@ -4,14 +4,11 @@ import { conflict, stored } from "./errors.ts";
 import { confirmIncident, incidentForKey } from "./incidents.ts";
 import { Key, liveNames, refuseCanary, shownKey, type KeyRef } from "./keys.ts";
 import { publishedKeyNow } from "./published.ts";
-import { encode, int64, object, type Infer } from "./schema.ts";
+import { encode, type Infer } from "./schema.ts";
+import { ContainKeyRequest } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 
-export const ContainKeyRequest = object("ContainKeyRequest", {
-  incident_id: int64.omitempty.doc(
-    "The incident this is done for. It must exist, be about this key and be unresolved. The audit entry carries its id, so the incident's timeline shows the action. Disabling leaves the incident open; revoking resolves it as confirmed.",
-  ),
-});
+export { ContainKeyRequest };
 type Contain = Infer<typeof ContainKeyRequest>;
 type Shown = Infer<typeof Key>;
 

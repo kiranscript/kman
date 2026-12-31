@@ -6,21 +6,12 @@ import { Credential, sealSecret, shownCredential } from "./credentials.ts";
 import { confirmIncident, incidentForCredential } from "./incidents.ts";
 import { publishedCredential, publishedUpstream } from "./published.ts";
 import { credentialByRef, type Ref } from "./refs.ts";
-import { rotate, RotatedKey, showingSpend } from "./rotation.ts";
-import { array, encode, int64, object, secret, type Infer } from "./schema.ts";
+import { rotate, showingSpend } from "./rotation.ts";
+import { encode, type Infer } from "./schema.ts";
+import { CompromiseCredentialRequest, CompromisedCredential } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 
-export const CompromiseCredentialRequest = object("CompromiseCredentialRequest", {
-  secret: secret.doc("The new real secret, made at the provider after the leaked one was revoked there. kman seals it and never shows it again."),
-  incident_id: int64.omitempty.doc(
-    "The incident this is done for. It must exist, be unresolved and be about a key on this credential. The compromise and that key's rotation are audited with its id, and it is resolved as confirmed.",
-  ),
-});
-
-export const CompromisedCredential = object("CompromisedCredential", {
-  credential: Credential,
-  rotated_keys: array(RotatedKey).doc("Every virtual key on the credential that was not revoked, oldest first, with its new secret, shown only this once. Each is an app that needs its new key."),
-});
+export { CompromiseCredentialRequest, CompromisedCredential };
 
 // Answers a leaked credential in one transaction: replaces its secret, and gives every key on it that is not revoked a new
 // one with no grace, since a leak is no time to leave an old secret working. The leaked secret must already be revoked at

@@ -42,9 +42,9 @@ export function adminAPIAt(prefix: string, admin: Admin, log: Logger, authorize:
     try {
       const caller = await authorize(req, res, route);
       if (!caller) return;
-      if ("download" in route) return serveDownload(req, res, await route.download(admin, caller), route.id, log);
+      if (route.kind === "download") return serveDownload(req, res, await route.download(admin, caller), route.id, log);
       const request = { params: paramsOf(route.params, params), query: queryOf(route.query, query), body: await bodyOf(route.body, req) };
-      if ("open" in route) return serveStream(res, (options) => route.open(admin, caller, request, options));
+      if (route.kind === "stream") return serveStream(res, (options) => route.open(admin, caller, request, options));
       [status, body] = [route.status ?? 200, `${encode(route.response, await route.run(admin, caller, request))}\n`];
     } catch (err) {
       if (req.destroyed && !req.complete) return; // its client has gone

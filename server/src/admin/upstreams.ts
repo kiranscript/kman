@@ -2,70 +2,18 @@ import { checkSpec, type Spec } from "../registry/spec.ts";
 import { deleteCredential, listCredentials, type Credential as CredentialRow } from "../store/credentials.ts";
 import * as rows from "../store/upstreams.ts";
 import { quote } from "../token/text.ts";
-import { Credential, NewCredential, newCredential, shownCredential } from "./credentials.ts";
+import { Credential, newCredential, shownCredential } from "./credentials.ts";
 import { checked, checkName, invalid, stored } from "./errors.ts";
-import { Auth, findPreset, shownAuth } from "./presets.ts";
+import { findPreset, shownAuth } from "./presets.ts";
 import { removeOverridesOf } from "./priceoverrides.ts";
 import { publishedUpstream } from "./published.ts";
 import { refuseIfKeysDepend, upstreamByRef, type Ref } from "./refs.ts";
-import { array, boolean, encode, int, int64, object, string, time, type Infer } from "./schema.ts";
+import { array, encode, string, type Infer } from "./schema.ts";
+import { AddUpstreamRequest, Auth, Upstream, UpstreamList, UpstreamUpdate } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 
-export const Upstream = object("Upstream", {
-  id: string,
-  name: string,
-  preset: string.omitempty.doc("The preset it was copied from. Absent for a custom upstream."),
-  preset_version: int.omitempty.doc("The version of the preset it was last copied from."),
-  update_available: boolean.omitempty.doc("Whether this kman holds a newer version of the preset: see the sync operation."),
-  profile: string.doc("openai, anthropic or generic."),
-  host: string,
-  port: int,
-  tls: boolean,
-  server_name: string.omitempty.doc("The TLS server name, when it is not the host."),
-  path_allowlist: array(string).doc("The rules a request must match, as METHOD /path: * is any method or one segment, and a last segment of ** is the rest of the path."),
-  inject_usage: boolean.doc("Whether OpenAI-style streams get stream_options.include_usage."),
-  auth: Auth,
-  sdk_env: string.omitempty.doc("The variable an SDK for this upstream reads its key from."),
-  sdk_base_path: string.omitempty.doc("Appended to kman's proxy URL to make an SDK's base URL."),
-  price_multiplier_ppm: int64.doc("What built-in prices and install-wide overrides are multiplied by on this upstream, in parts per million: 1000000 is x1."),
-  credentials: array(Credential).omitempty.doc("Its credentials, by name. Never a secret."),
-  base_url: string.omitempty.doc(
-    "In a read or a list: the base URL to give an app for this upstream, which is kman's proxy as reached from the server host plus sdk_base_path. Absent when the proxy is not listening.",
-  ),
-  created_at: time,
-  updated_at: time,
-});
+export { AddUpstreamRequest, Upstream, UpstreamList, UpstreamUpdate };
 type Shown = Infer<typeof Upstream>;
-
-export const UpstreamList = object("UpstreamList", { upstreams: array(Upstream) });
-
-// What can be set on an upstream. What is not given stays as it is: as the preset or the default has it when adding, and
-// unchanged when updating.
-const settable = {
-  profile: string.optional.doc("openai, anthropic or generic. A custom upstream defaults to generic."),
-  host: string.optional.doc("A host name or IP address, with no scheme, port or path. A custom upstream needs one."),
-  port: int.optional.doc("A custom upstream defaults to 443 with TLS and 80 without."),
-  tls: boolean.optional.doc("A custom upstream defaults to true."),
-  server_name: string.optional.doc("The TLS server name, when it is not the host."),
-  path_allowlist: array(string).optional.doc("The rules a request must match, as METHOD /path. A custom upstream needs at least one; * /** allows everything."),
-  inject_usage: boolean.optional.doc("Only for the openai profile."),
-  auth: Auth.optional.doc("A custom upstream defaults to Authorization: Bearer {key}, or x-api-key: {key} on the anthropic profile."),
-  sdk_env: string.optional,
-  sdk_base_path: string.optional,
-  price_multiplier_ppm: int64.optional.doc(
-    "What built-in prices and install-wide overrides are multiplied by on this upstream, in parts per million, for a regional uplift: 1000000 is x1, the default, and 1100000 is x1.1. Above 0, up to x100. It does not touch a per-upstream override or a cost the provider reports.",
-  ),
-};
-
-export const AddUpstreamRequest = object("AddUpstreamRequest", {
-  name: string.omitempty.doc("1 to 63 of a-z, 0-9, '.', '_' and '-', starting with a letter or digit. With a preset, it defaults to the preset's name."),
-  preset: string.omitempty.doc("The preset to copy. Absent to build a custom upstream from the settings."),
-  ...settable,
-  credential: NewCredential.optional.doc("A first credential, added in the same transaction: a bad secret adds no upstream either."),
-});
-
-export const UpstreamUpdate = object("UpstreamUpdate", { name: string.optional.doc("A new name."), ...settable });
-
 type Settable = Omit<Infer<typeof UpstreamUpdate>, "name">;
 
 const defaultMultiplier = 1_000_000;

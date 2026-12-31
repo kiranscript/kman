@@ -7,20 +7,11 @@ import { conflict, found, invalid, stored } from "./errors.ts";
 import { confirmIncident, incidentForKey } from "./incidents.ts";
 import { Key, liveNames, refuseCanary, shownKey, withSpend, type KeyRef } from "./keys.ts";
 import { publishedKeyNow, retiredForMs } from "./published.ts";
-import { array, encode, int, int64, object, string, time, type Infer } from "./schema.ts";
+import { encode, int64, object, time, type Infer } from "./schema.ts";
+import { KeyRotation, KeyRotations, RotatedKey, RotateKeyRequest } from "./schemas.ts";
 import type { Admin, Caller, Command } from "./service.ts";
 
-export const RotateKeyRequest = object("RotateKeyRequest", {
-  grace_seconds: int64.omitempty.doc("How long the old secret keeps working beside the new one, at most 30 days. Absent or 0 ends it at once, on the next request."),
-  incident_id: int64.omitempty.doc("The incident this is done for. It must exist, be about this key and be unresolved. The rotation is audited with its id and resolves it as confirmed."),
-});
-
-export const RotatedKey = object("RotatedKey", {
-  key: Key.doc("The same key, with the same id, spend, policy and history: only its secret is new."),
-  secret: string.doc("The new virtual key (kmn_...). kman keeps only its hash, so it is shown only this once."),
-  previous_valid_until: time.optional.doc("When the old secret stops working. Absent when it stopped at once."),
-  sdk_env: string.omitempty.doc("The variable an SDK for its upstream reads the key from."),
-});
+export { KeyRotation, KeyRotations, RotatedKey, RotateKeyRequest };
 type Rotated = Infer<typeof RotatedKey>;
 
 // What the audit log holds of a rotation: no secret.
@@ -65,21 +56,6 @@ export async function showingSpend(admin: Admin, rotated: Rotated[]): Promise<Ro
   const keys = await withSpend(admin, rotated.map(({ key }) => key));
   return rotated.map((one, i) => ({ ...one, key: keys[i] }));
 }
-
-export const KeyRotation = object("KeyRotation", {
-  at: time,
-  actor: string.doc("The admin token that rotated the key."),
-  grace_seconds: int64.doc("The grace period asked for."),
-  incident_id: int64.omitempty.doc("The incident it was done for."),
-  old_secret_until: time.doc("When the secret it replaced stopped working, or will: at the end of the grace period, or sooner if the key was rotated again or revoked."),
-  old_secret_kept_until: time.doc("Until when kman keeps that secret's hash, to recognise it. It never works again."),
-});
-
-export const KeyRotations = object("KeyRotations", {
-  key_id: string,
-  rotations: array(KeyRotation).doc("The newest first, at most 50, from the audit log: a rotation pruned from it is not listed."),
-  total: int.doc("How many rotations the audit log holds. More than the length of rotations when the list was cut."),
-});
 
 const maxRotations = 50;
 

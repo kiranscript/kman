@@ -11,46 +11,18 @@ import type { Tx } from "../store/tx.ts";
 import { formatNetwork, network, parseAddress, parseNetwork, plain } from "../token/address.ts";
 import { quote } from "../token/text.ts";
 import { conflict, found, invalid, stored } from "./errors.ts";
-import { array, encode, int64, object, string, time, type Infer } from "./schema.ts";
+import { encode, type Infer } from "./schema.ts";
+import { AddKnownSourceRequest, KnownSource, KnownSourceList, KnownSourceQuery, KnownSourceRef } from "./schemas.ts";
 import type { Admin, Audit, Caller } from "./service.ts";
+
+export { AddKnownSourceRequest, KnownSource, KnownSourceList, KnownSourceQuery, KnownSourceRef };
+export type ShownKnownSource = Infer<typeof KnownSource>;
 
 // Limits so known sources cannot silence everything (same CIDR bounds as a canary's ignore list).
 const minSourceBits4 = 16;
 const minSourceBits6 = 32;
 const maxSourceLabel = 64;
 const maxKnownPerScope = 200;
-
-export const KnownSource = object("KnownSource", {
-  id: int64.doc("A plain integer."),
-  scope: string.omitempty.doc("The key id it applies to. Empty: every key."),
-  key_name: string.omitempty,
-  kind: string.doc("cidr, country, asn or client."),
-  value: string.doc("A network in CIDR form, an ISO 3166-1 country code, an AS number without the AS, or a client (a User-Agent reduced to a product and major version, such as curl/8)."),
-  label: string.doc("What the operator calls it."),
-  created_by: string,
-  created_at: time,
-});
-
-export type ShownKnownSource = Infer<typeof KnownSource>;
-
-export const KnownSourceQuery = object("KnownSourceQuery", {
-  key: string.doc("Only those that apply to this key, by key id: the install-wide ones and its own."),
-});
-
-export const KnownSourceList = object("KnownSourceList", {
-  known_sources: array(KnownSource),
-});
-
-export const KnownSourceRef = object("KnownSourceRef", {
-  id: int64.doc("The known source's id."),
-});
-
-export const AddKnownSourceRequest = object("AddKnownSourceRequest", {
-  kind: string.doc("cidr, country, asn or client."),
-  value: string.doc("cidr: a network no wider than an IPv4 /16 or an IPv6 /32, or one address. country: two capital letters. asn: a number, with or without AS. client: a product and major version as events record it, such as curl/8; none and unknown are refused, since they would silence every request that does not say what it is."),
-  label: string.doc("What it is, 1 to 64 characters with no control characters."),
-  key: string.omitempty.doc("The key id it applies to. Absent: every key. A canary has none."),
-});
 
 export function checkSourceLabel(s: string): void {
   if (s.trim() === "") throw invalid("a known source needs a label: say what it is");

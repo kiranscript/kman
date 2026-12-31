@@ -4,9 +4,12 @@ import { listKeys, type VirtualKey } from "../store/keys.ts";
 import { otherPlaces, placesOf } from "../store/places.ts";
 import type { Tx } from "../store/tx.ts";
 import { foldName, readJSON, writeJSON, type Value } from "../token/json.ts";
-import { object, array, int, string, time, type Infer } from "./schema.ts";
+import type { Infer } from "./schema.ts";
+import { Exposure, ExposureFinding } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 import { loadSettings, type Settings } from "./settings.ts";
+
+export { Exposure, ExposureFinding };
 
 export const exposureOpenToEveryAddress = "open_to_every_address";
 export const exposureNeverExpires = "never_expires";
@@ -14,20 +17,6 @@ export const exposureUnused = "unused";
 
 const unusedAfterMs = 30 * dayMs;
 const maxNamedNetworks = 16;
-
-export const ExposureFinding = object("ExposureFinding", {
-  key_id: string,
-  name: string.omitempty,
-  rule: string.doc("open_to_every_address, never_expires or unused."),
-  message: string,
-  last_used_at: time.optional.doc("For unused: the start of the last hour in which the key forwarded a request. Absent if it never has."),
-  fix: string.doc("Recommended remediation in the dashboard or via the Admin API. An open key's names the networks the key was used from when expose_client_addresses is on, and otherwise uses a placeholder."),
-});
-
-export const Exposure = object("Exposure", {
-  findings: array(ExposureFinding),
-  keys_checked: int.doc("How many keys were looked at: the keys that work now. A disabled, revoked or expired key cannot be abused, and a canary is meant to be left alone."),
-});
 
 type Finding = Infer<typeof ExposureFinding>;
 

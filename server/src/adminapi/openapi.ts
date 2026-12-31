@@ -1,29 +1,29 @@
-import { object, oneOf, string, type Fields, type JSONSchema, type ObjectSchema, type Schema } from "../admin/schema.ts";
-import type { Route } from "./route.ts";
+import type { AnySchema, Fields, JSONSchema, ObjectSchema } from "../admin/schema.ts";
+import { documentPath, endpointList, ErrorResponse, prefix, type Endpoint } from "./spec.ts";
 
-export const prefix = "/admin/v1";
-export const documentPath = "/openapi.json";
-
-// The body of every error.
-export const ErrorResponse = object("ErrorResponse", {
-  error: object("Error", { code: oneOf("invalid", "not_found", "conflict", "unauthorized", "internal"), message: string }),
-});
+export { documentPath, ErrorResponse, prefix };
 
 const streamed =
   "A stream of server-sent events that lasts until the client leaves. Each message's data is one Event as JSON; an event: dropped message says how many events this client has missed, " +
   'as {"missed": n}; lines that start with a colon are keep-alives.';
 
 // The API's OpenAPI 3.1 document, made from its routes and the types of what they take and answer.
-export function openAPI(routes: readonly Route[]): string {
+export function openAPI(routes: readonly Endpoint[] = endpointList): string {
   const components: JSONSchema = {};
   const paths: { [path: string]: JSONSchema } = {};
   const add = (path: string, method: string, operation: JSONSchema) => ((paths[prefix + path] ??= {})[method.toLowerCase()] = operation);
   const json = (description: string, schema: JSONSchema) => ({ description, content: { "application/json": { schema } } });
-  const refer = (type: Schema<unknown>) => type.codec.describe(components);
-  const success = (route: Route) =>
-    "download" in route ? { 200: { description: "OK", content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } } }
-    : "open" in route ? { 200: { description: streamed, content: { "text/event-stream": { schema: { type: "string" }, "x-message-schema": refer(route.message) } } } }
-    : { [route.status ?? 200]: json(route.status === 201 ? "Created" : "OK", refer(route.response)) };
+  const refer = (type: AnySchema) => type.codec.describe(components);
+  const success = (route: Endpoint) => {
+    switch (route.kind) {
+      case "download":
+        return { 200: { description: "OK", content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } } } };
+      case "stream":
+        return { 200: { description: streamed, content: { "text/event-stream": { schema: { type: "string" }, "x-message-schema": refer(route.message) } } } };
+      case "json":
+        return { [route.status ?? 200]: json(route.status === 201 ? "Created" : "OK", refer(route.response)) };
+    }
+  };
   for (const route of routes) {
     const { method, path, id, summary, params, query, body } = route;
     const parameters = [...parametersOf("path", params, components), ...parametersOf("query", query, components)];

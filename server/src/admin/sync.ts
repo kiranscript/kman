@@ -5,33 +5,12 @@ import { conflict, invalid, stored } from "./errors.ts";
 import { findPreset } from "./presets.ts";
 import { publishedUpstream } from "./published.ts";
 import { upstreamByRef, type Ref } from "./refs.ts";
-import { array, boolean, encode, int, int64, object, string, type Infer } from "./schema.ts";
+import { encode, type Infer } from "./schema.ts";
+import { UpstreamChange, UpstreamSyncPlan, UpstreamSyncRequest } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 import { columns, shown, Upstream, whole } from "./upstreams.ts";
 
-// For the path allowlist there is one per rule: to alone for a rule added, from alone for one removed.
-export const UpstreamChange = object("UpstreamChange", {
-  field: string.doc("The upstream's field, by its name in the API."),
-  from: string.omitempty.doc("What it holds now. Absent if nothing."),
-  to: string.omitempty.doc("What the sync would set. Absent if nothing."),
-});
-
-export const UpstreamSyncPlan = object("UpstreamSyncPlan", {
-  upstream: string,
-  preset: string,
-  from_version: int.doc("The version of the preset the upstream was last copied from."),
-  to_version: int.doc("The version of the preset this kman holds."),
-  up_to_date: boolean.doc("Whether this kman holds no newer version, so there is nothing to sync."),
-  generation: int64.doc("The upstream's generation: pass it to the sync, which refuses if the upstream has changed since."),
-  changes: array(UpstreamChange).doc(
-    "What the sync would change, which undoes any edit made since the last copy. Empty when up to date, and possibly when only the version moves.",
-  ),
-});
-
-export const UpstreamSyncRequest = object("UpstreamSyncRequest", {
-  to_version: int.doc("The plan's to_version."),
-  generation: int64.doc("The plan's generation."),
-});
+export { UpstreamChange, UpstreamSyncPlan, UpstreamSyncRequest };
 
 // Shows how an upstream differs from the preset it came from, changing nothing.
 export const planUpstreamSync = (admin: Admin, caller: Caller, { ref }: Ref): Infer<typeof UpstreamSyncPlan> =>

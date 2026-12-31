@@ -1,13 +1,14 @@
 // The types of the admin API, each defined once: as what a request is checked against, as the TypeScript type of what it
 // holds, as the JSON of an answer and an audit entry, and as the OpenAPI document. JSON is read and written as Go's
 // encoding/json does, which is what clients of the API know.
-import { foldName, writeJSON, type Value } from "../token/json.ts";
-import { quote } from "../token/text.ts";
+import { foldName, writeJSON, type Value } from "../token/json-value.ts";
+import { quote } from "../token/quote.ts";
 import { parseTime, timeText } from "../token/time.ts";
 
 export type JSONSchema = { [name: string]: unknown };
 
-type Codec<T> = {
+type Codec<T, W = T> = {
+  readonly _wire?: W;
   readonly kind: string; // what the value is called when it is not one
   zero(): T; // what a field that is not given holds
   decode(value: Value): T; // of anything but null, which leaves the zero value, except for JSON itself
@@ -21,45 +22,48 @@ type Codec<T> = {
 //   optional: undefined is left out, so nothing given can be told from a zero value.
 export type Mode = "required" | "omitempty" | "optional";
 
-export class Schema<T, M extends Mode = "required"> {
-  readonly codec: Codec<T>;
+export class Schema<T, M extends Mode = "required", W = T, R extends boolean = M extends "required" ? true : false> {
+  readonly codec: Codec<T, W>;
   readonly mode: M;
   readonly description: string;
-  readonly mustGive: boolean; // what the document says; a field that is not given is no error in itself
+  readonly mustGive: R; // what the document says; a field that is not given is no error in itself
 
-  constructor(codec: Codec<T>, mode: M, description = "", mustGive = mode === "required") {
+  constructor(codec: Codec<T, W>, mode: M, description = "", mustGive: R = (mode === "required") as R) {
     [this.codec, this.mode, this.description, this.mustGive] = [codec, mode, description, mustGive];
   }
 
-  doc(description: string): Schema<T, M> {
+  doc(description: string): Schema<T, M, W, R> {
     return new Schema(this.codec, this.mode, description, this.mustGive);
   }
 
-  get omitempty(): Schema<T, "omitempty"> {
-    return new Schema(this.codec, "omitempty", this.description);
+  get omitempty(): Schema<T, "omitempty", W, false> {
+    return new Schema(this.codec, "omitempty", this.description, false);
   }
 
-  get optional(): Schema<T, "optional"> {
-    return new Schema(this.codec, "optional", this.description);
+  get optional(): Schema<T, "optional", W, false> {
+    return new Schema(this.codec, "optional", this.description, false);
   }
 
   // An optional field that the document says to give, whose absence the command itself refuses.
-  get expected(): Schema<T, "optional"> {
+  get expected(): Schema<T, "optional", W, true> {
     return new Schema(this.codec, "optional", this.description, true);
   }
 }
 
-type AnySchema = Schema<any, Mode>; // oxlint-disable-line typescript/no-explicit-any
+export type AnySchema = Schema<any, Mode, any, boolean>; // oxlint-disable-line typescript/no-explicit-any
 export type Fields = { readonly [name: string]: AnySchema };
 
-// The type of the values that a schema describes.
-export type Infer<S> = S extends Schema<infer T, Mode> ? T : never;
+// The type of the values that a schema holds inside the server, and on the JSON wire.
+export type Infer<S> = S extends Schema<infer T, Mode, any, boolean> ? T : never; // oxlint-disable-line typescript/no-explicit-any
+export type Wire<S> = S extends Schema<any, Mode, infer W, boolean> ? W : never; // oxlint-disable-line typescript/no-explicit-any
 
-type OptionalNames<F extends Fields> = { [K in keyof F]: F[K] extends Schema<any, "optional"> ? K : never }[keyof F]; // oxlint-disable-line typescript/no-explicit-any
+type OptionalNames<F extends Fields> = { [K in keyof F]: F[K] extends Schema<any, "optional", any, boolean> ? K : never }[keyof F]; // oxlint-disable-line typescript/no-explicit-any
+type RequiredWireNames<F extends Fields> = { [K in keyof F]: F[K] extends Schema<any, Mode, any, true> ? K : never }[keyof F]; // oxlint-disable-line typescript/no-explicit-any
 type ObjectOf<F extends Fields> = { [K in Exclude<keyof F, OptionalNames<F>>]: Infer<F[K]> } & { [K in OptionalNames<F>]?: Infer<F[K]> | undefined };
+type WireObjectOf<F extends Fields> = { [K in RequiredWireNames<F>]: Wire<F[K]> } & { [K in Exclude<keyof F, RequiredWireNames<F>>]?: Wire<F[K]> };
 type Flat<T> = { [K in keyof T]: T[K] };
 
-const simple = <T>(codec: Codec<T>) => new Schema<T>(codec, "required");
+const simple = <T, W = T>(codec: Codec<T, W>) => new Schema<T, "required", W, true>(codec, "required", "", true);
 const wrong = (what: string): Error => new Error(`it is not ${what}`);
 
 function whole(value: Value, what: string): bigint {
@@ -103,7 +107,7 @@ export const int = simple<number>({ kind: "integer", zero: () => 0, decode: safe
 export const int64 = simple<number>({ kind: "integer", zero: () => 0, decode: safe, encode: String, describe: () => ({ type: "integer", format: "int64" }) });
 
 // The same for amounts of money and counts of tokens, which no arithmetic may round.
-export const amount = simple<bigint>({
+export const amount = simple<bigint, number>({
   kind: "integer",
   zero: () => 0n,
   decode: (value) => whole(value, "a whole number"),
@@ -112,7 +116,7 @@ export const amount = simple<bigint>({
 });
 
 // A time in milliseconds, in RFC 3339 form on the wire. A time that may be missing is optional, never 0.
-export const time = simple<number>({
+export const time = simple<number, string>({
   kind: "time",
   zero: () => 0,
   decode: (value) => {
@@ -125,7 +129,7 @@ export const time = simple<number>({
 });
 
 // Any JSON, held as its text. Empty is none, which is only for a field that may be left out.
-export const json = simple<string>({ kind: "JSON", zero: () => "", decode: valueText, encode: (text) => text || "null", describe: () => ({ description: "Any JSON value." }) });
+export const json = simple<string, unknown>({ kind: "JSON", zero: () => "", decode: valueText, encode: (text) => text || "null", describe: () => ({ description: "Any JSON value." }) });
 
 // A secret on its way in. It prints as a placeholder, so that a request that reaches a log line leaks nothing.
 export class Secret {
@@ -152,7 +156,7 @@ export class Secret {
   }
 }
 
-export const secret = simple<Secret>({
+export const secret = simple<Secret, string>({
   kind: "secret",
   zero: () => new Secret(""),
   decode: (value) => new Secret(string.codec.decode(value)),
@@ -163,11 +167,11 @@ export const secret = simple<Secret>({
 });
 
 // A string that is one of a few. A request is not checked for it: only answers hold one.
-export const oneOf = <T extends string>(...values: [T, ...T[]]): Schema<T> =>
+export const oneOf = <T extends string>(...values: [T, ...T[]]): Schema<T, "required", T, true> =>
   simple<T>({ kind: "string", zero: () => values[0], decode: (value) => string.codec.decode(value) as T, encode: writeJSON, describe: () => ({ type: "string", enum: values }) });
 
-export const array = <T>(items: Schema<T>): Schema<T[]> =>
-  simple({
+export const array = <T, W = T>(items: Schema<T, Mode, W, boolean>): Schema<T[], "required", W[], true> =>
+  simple<T[], W[]>({
     kind: "list",
     zero: () => [],
     decode: (value) => {
@@ -178,11 +182,11 @@ export const array = <T>(items: Schema<T>): Schema<T[]> =>
     describe: (components) => ({ type: "array", items: items.codec.describe(components) }),
   });
 
-export class ObjectSchema<F extends Fields> extends Schema<Flat<ObjectOf<F>>> {
-  readonly name: string;
+export class ObjectSchema<F extends Fields, N extends string = string> extends Schema<Flat<ObjectOf<F>>, "required", Flat<WireObjectOf<F>>, true> {
+  readonly name: N;
   readonly fields: F;
 
-  constructor(name: string, fields: F) {
+  constructor(name: N, fields: F) {
     const entries = Object.entries(fields);
     const zero = (): Record<string, unknown> => Object.fromEntries(entries.filter(([, field]) => field.mode !== "optional").map(([key, field]) => [key, field.codec.zero()]));
     const codec: Codec<Record<string, unknown>> = {
@@ -226,21 +230,21 @@ export class ObjectSchema<F extends Fields> extends Schema<Flat<ObjectOf<F>>> {
         return { $ref: `#/components/schemas/${name}` };
       },
     };
-    super(codec as Codec<Flat<ObjectOf<F>>>, "required");
+    super(codec as Codec<Flat<ObjectOf<F>>, Flat<WireObjectOf<F>>>, "required", "", true);
     [this.name, this.fields] = [name, fields];
   }
 }
 
 // An object with these fields and no other. Its name is the one it has in the OpenAPI document.
-export const object = <F extends Fields>(name: string, fields: F): ObjectSchema<F> => new ObjectSchema(name, fields);
+export const object = <const N extends string, F extends Fields>(name: N, fields: F): ObjectSchema<F, N> => new ObjectSchema(name, fields);
 
 // Reads a value as a request's or a stored one, null leaving the zero value.
-export const read = <T>(schema: Schema<T, Mode>, value: Value): T => (value.type === "null" ? schema.codec.zero() : schema.codec.decode(value));
+export const read = <T, W = T>(schema: Schema<T, Mode, W, boolean>, value: Value): T => (value.type === "null" ? schema.codec.zero() : schema.codec.decode(value));
 
-export const encode = <T>(schema: Schema<T, Mode>, value: T): string => schema.codec.encode(value);
+export const encode = <T, W = T>(schema: Schema<T, Mode, W, boolean>, value: T): string => schema.codec.encode(value);
 
 // The JSON Schema of a field, with the types it needs put in components.
-export function describe(field: Schema<unknown, Mode>, components: JSONSchema): JSONSchema {
+export function describe(field: Schema<unknown, Mode, unknown, boolean>, components: JSONSchema): JSONSchema {
   const { description, codec } = field;
   const schema = codec.describe(components);
   if (description === "") return schema;

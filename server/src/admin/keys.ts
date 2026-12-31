@@ -10,105 +10,14 @@ import { mint, newKeyId } from "../token/token.ts";
 import { checked, checkName, conflict, found, hasControl, invalid, stored } from "./errors.ts";
 import { publishedKeyNow } from "./published.ts";
 import { credentialByRef, upstreamByRef } from "./refs.ts";
-import { amount, array, boolean, encode, int, int64, json, object, string, time, type Infer } from "./schema.ts";
+import { array, encode, string, type Infer } from "./schema.ts";
+import { CreatedKey, CreateKeyRequest, Key, KeyLastSeen, KeyList, KeyQuery, KeySpend, KeyUpdate, SpendPeriod } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 import { loadSettings, maxLifetime } from "./settings.ts";
 
-export const SpendPeriod = object("SpendPeriod", {
-  period: string.doc("The day, such as 2026-11-11, or the month, such as 2026-11."),
-  cost_micro: amount.doc("What has been charged, in microdollars, estimated_micro included."),
-  estimated_micro: amount.doc("The part of cost_micro charged as an estimate: the whole reservation, for a response that was cut off or reported no usage."),
-  reserved_micro: amount.doc("Held for requests in flight. A cap counts it as it counts cost_micro."),
-  requests: int64.doc("Requests charged."),
-  unmetered_requests: int64.doc("Requests forwarded that could not be metered, whose cost is unknown and so is not in cost_micro."),
-  cap_micro: amount.omitempty.doc("The key's cap for the period, in microdollars. Absent for none."),
-  projected_micro: amount.omitempty.doc(
-    "For the month, in a read of one key: what the month is on course to cost, which is cost_micro plus the daily average of the last 7 days for each day left, as the budget_projection alert counts it. Absent when it is nothing.",
-  ),
-});
-
-export const KeySpend = object("KeySpend", {
-  today: SpendPeriod,
-  month: SpendPeriod,
-  warn_percents: array(int).omitempty.doc(
-    "In a read of one key: the percentages of a cap or soft budget that raise a warning when crossed, the key's own or the install's. Absent for none.",
-  ),
-});
-
-// A key's latest request, as its places keep it, which outlive the events. It holds no client address.
-export const KeyLastSeen = object("KeyLastSeen", {
-  at: time,
-  country: string.omitempty.doc("ISO 3166-1 alpha-2 country code, when there is a country database that knows the address."),
-  asn: string.omitempty.doc("The autonomous system number, when there is an ASN database that knows the address."),
-  as_org: string.omitempty.doc("The autonomous system's organisation, from the ASN database."),
-  client: string.omitempty.doc("The client: the User-Agent reduced to a product and major version, or none."),
-});
-
-// It never holds the secret, which is shown once, in CreatedKey.
-export const Key = object("Key", {
-  id: string.doc("The key id: the non-secret handle inside the key, and how this API addresses it."),
-  name: string.omitempty.doc("An optional label, unique among keys not revoked."),
-  kind: string.doc(
-    "standard, or canary: a key with no credential that forwards nothing and raises an alert when used. A canary is not in the list of keys; GET /canaries lists them.",
-  ),
-  upstream_id: string.omitempty,
-  upstream: string.omitempty.doc("The upstream's name. Absent once a revoked key's upstream is deleted."),
-  credential_id: string.omitempty,
-  credential: string.omitempty.doc("The credential's name. Absent once a revoked key's credential is deleted."),
-  status: string.doc("active, disabled or revoked."),
-  expired: boolean.doc("Whether its expiry has passed, whatever its status."),
-  note: string.omitempty,
-  tags: array(string),
-  policy: json.doc("The key's policy, a JSON object: empty until it is edited."),
-  policy_version: int.doc("The version of the policy format the policy is in."),
-  expires_at: time.doc("When the key stops working. Every key has one: there is no never. A canary has none, and shows the zero time."),
-  created_at: time,
-  spend: KeySpend.optional.doc("What the key has spent today and this month, beside its caps. Shown when the key is read, and not in the audit log."),
-  last_seen: KeyLastSeen.optional.doc(
-    "When the key was last used, forwarded or refused, and from where. Absent for a key never used. Shown when the key is read or listed, and not in the audit log.",
-  ),
-  revision: string.omitempty.doc(
-    "Stands for the key's policy and expiry: it changes when either does, and with nothing else. Give it to an update as if_revision to have the update refused if either has changed since. Shown when the key is read, listed or updated, and not in the audit log.",
-  ),
-});
+export { CreatedKey, CreateKeyRequest, Key, KeyLastSeen, KeyList, KeyQuery, KeySpend, KeyUpdate, SpendPeriod };
 type Shown = Infer<typeof Key>;
-
-export const CreatedKey = object("CreatedKey", {
-  proxy_url: string.omitempty.doc("The running proxy origin on the kman host, including its bound port."),
-  key: Key,
-  secret: string.doc("The virtual key itself (kmn_...). kman keeps only its hash, so it is shown only this once."),
-  sdk_env: string.omitempty.doc("The variable an SDK for its upstream reads the key from."),
-  sdk_base_path: string.omitempty.doc("Appended to kman's proxy URL to make an SDK's base URL."),
-});
-
-export const KeyList = object("KeyList", { keys: array(Key) });
-
-export const KeyQuery = object("KeyQuery", { name: string.doc("Only the key not revoked with this name.") });
-
 export type KeyRef = { id: string };
-
-export const CreateKeyRequest = object("CreateKeyRequest", {
-  name: string.omitempty.doc("An optional label: 1 to 63 of a-z, 0-9, '.', '_' and '-', starting with a letter or digit, unique among keys not revoked."),
-  upstream: string.doc("The upstream's name or id."),
-  credential: string.omitempty.doc("The credential's name or id. Needed when the upstream has more than one."),
-  ttl_seconds: int64.optional.doc("How long the key stays valid from now, at most the maximum key lifetime. Defaults to the default key TTL."),
-  note: string.omitempty.doc("Free text of at most 1024 bytes, with no control characters."),
-  tags: array(string).omitempty.doc("At most 32 labels of a-z, 0-9, '.', '_', ':' and '-'."),
-  policy: json.omitempty.doc("The key's policy, a JSON object. Defaults to the empty policy."),
-});
-
-export const KeyUpdate = object("KeyUpdate", {
-  name: string.optional.doc("A new name, or empty for none."),
-  note: string.optional.doc("A new note, or empty for none."),
-  tags: array(string).optional.doc("The new tags, which replace the old ones."),
-  ttl_seconds: int64.optional.doc(
-    "A new expiry, this long from now. It may not be later than the key's creation plus the maximum key lifetime, unless that shortens the key's life.",
-  ),
-  policy: json.omitempty.doc("The new policy, a JSON object, which replaces the old one."),
-  if_revision: string.omitempty.doc(
-    "Make the update only if the key still has this revision, so that its policy and expiry are as they were when it was read: otherwise it is refused as a conflict and changes nothing.",
-  ),
-});
 
 const maxNote = 1024; // bytes
 const maxTags = 32;

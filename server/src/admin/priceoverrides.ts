@@ -6,58 +6,13 @@ import { readJSON } from "../token/json.ts";
 import { quote } from "../token/text.ts";
 import { found, invalid, stored } from "./errors.ts";
 import { upstreamByRef } from "./refs.ts";
-import { amount, array, encode, int, object, read, string, time, type Infer } from "./schema.ts";
+import { encode, read, type Infer } from "./schema.ts";
+import { PriceOverride, PriceOverrideImport, PriceOverrideImportResult, PriceOverrideRates, PriceOverrideRef, PriceOverrideSet } from "./schemas.ts";
 import type { Admin, Caller, Command } from "./service.ts";
 
-// The rates that a price may leave out, which then follow another.
-const PriceOverrideRates = object("PriceOverrideRates", {
-  cached_micro: amount.optional.doc("Cached input. Absent: billed at the input price."),
-  cache_write_micro: amount.optional.doc("Cache writes. Absent: billed at the input price."),
-  cache_write_1h_micro: amount.optional.doc("One-hour cache writes. Absent: billed at the cache write price."),
-  audio_input_micro: amount.optional.doc("Audio input. Absent: billed at the input price."),
-  audio_output_micro: amount.optional.doc("Audio output. Absent: billed at the output price."),
-  audio_cached_micro: amount.optional.doc("Cached audio input. Absent: billed at the audio input price."),
-});
-
-// An operator's price for one model, in the whole install or on one upstream. It wins over the built-in entries until it
-// is removed, and replaces a whole entry: the built-in's long-context bands, service tiers and per-call fees do not apply.
-export const PriceOverride = object("PriceOverride", {
-  upstream: string.omitempty.doc("The upstream it applies to, by name. Absent for an install-wide override."),
-  upstream_id: string.omitempty,
-  model: string.doc("The model id, matched exactly."),
-  input_micro: amount,
-  output_micro: amount,
-  max_output: amount.doc("The most tokens one response can output, which sizes reservations."),
-  ...PriceOverrideRates.fields,
-  hides: array(string).omitempty.doc("The sections of the price table whose built-in entry for this model it hides: global or a preset's name."),
-  actor: string.doc("Who last set it."),
-  updated_at: time,
-});
-
-// Setting the prices that an override already has changes nothing and records nothing.
-export const PriceOverrideSet = object("PriceOverrideSet", {
-  upstream: string.omitempty.doc("The upstream to price it on, by name or id. Absent for the whole install."),
-  model: string.doc("The model id, matched exactly."),
-  input_micro: amount.expected.doc("Input, in microdollars per million tokens."),
-  output_micro: amount.expected.doc("Output, in microdollars per million tokens."),
-  max_output: amount.expected.doc("The most tokens one response can output, which sizes reservations."),
-  ...PriceOverrideRates.fields,
-});
+export { PriceOverride, PriceOverrideImport, PriceOverrideImportResult, PriceOverrideRef, PriceOverrideSet };
 type Setting = Infer<typeof PriceOverrideSet>;
 type Shown = Infer<typeof PriceOverride>;
-
-export const PriceOverrideRef = object("PriceOverrideRef", {
-  upstream: string.doc("The upstream it is on, by name or id. Absent for an install-wide override."),
-  model: string.doc("The model id, matched exactly."),
-});
-
-export const PriceOverrideImport = object("PriceOverrideImport", { overrides: array(PriceOverrideSet) });
-
-export const PriceOverrideImportResult = object("PriceOverrideImportResult", {
-  changed: int.doc("How many it added or changed, each with its own audit entry."),
-  unchanged: int.doc("How many already had these prices."),
-  overrides: array(PriceOverride).doc("Every override it named, as it now stands."),
-});
 
 // An override as requests are priced by it.
 export type PublishedOverride = {

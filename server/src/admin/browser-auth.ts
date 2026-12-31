@@ -6,8 +6,11 @@ import * as store from "../store/browserauth.ts";
 import type { Tx } from "../store/tx.ts";
 import { AdminError, conflict, found, stored } from "./errors.ts";
 import { checkPassword, hashPassword, inTurn, isPassword, type PasswordHash } from "./password.ts";
-import { array, boolean, encode, int, object, oneOf, string, time, type Infer } from "./schema.ts";
+import { boolean, encode, int, object, oneOf, string, time, type Infer } from "./schema.ts";
+import { BrowserSession, BrowserSessionList } from "./schemas.ts";
 import type { Admin, Caller, Command } from "./service.ts";
+
+export { BrowserSession, BrowserSessionList };
 
 const [minute, hour] = [60_000, 3_600_000];
 const setupTokenLife = hour;
@@ -24,21 +27,6 @@ export const SetupToken = object("SetupToken", {
   created_at: time,
   expires_at: time,
 });
-
-export const BrowserSession = object("BrowserSession", {
-  id: string,
-  created_at: time,
-  last_used_at: time,
-  idle_until: time,
-  expires_at: time,
-  remembered: boolean,
-  elevated_until: time.optional, // when the password was last confirmed, plus five minutes
-  client: string,
-  client_ip: string,
-  current: boolean.omitempty,
-});
-
-export const BrowserSessionList = object("BrowserSessionList", { sessions: array(BrowserSession) });
 
 // A browser that is signed in, and who its requests are from.
 export type SignedIn = { readonly session: Infer<typeof BrowserSession>; readonly caller: Caller };

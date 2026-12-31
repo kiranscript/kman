@@ -7,56 +7,13 @@ import { keyById } from "../store/keys.ts";
 import type { Tx } from "../store/tx.ts";
 import { quote } from "../token/text.ts";
 import { conflict, found, invalid, stored } from "./errors.ts";
-import { GeoIP, loadedGeoIP } from "./geoip.ts";
-import { array, boolean, encode, int, int64, object, string, time, type Infer } from "./schema.ts";
+import { loadedGeoIP } from "./geoip.ts";
+import { encode, type Infer } from "./schema.ts";
+import { Event, EventPage, EventQuery, EventStreamQuery } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 import { loadSettings } from "./settings.ts";
 
-export const Event = object("Event", {
-  id: int64.omitempty.doc("The stored event's id, which pages by. Not set on an event from the live stream, which is not stored yet."),
-  time,
-  kind: string.doc("forwarded: kman sent the request to an upstream, or it was a realtime session. refused: kman answered it itself, with a refusal code."),
-  key_id: string.omitempty.doc("The virtual key's id. Empty when the request presented no key that kman could identify."),
-  key_name: string.omitempty,
-  planted: string.omitempty.doc("For a canary's request, where the canary was planted, in the operator's words. A canary with no name is shown by it."),
-  unidentified_key: boolean.omitempty.doc("The request presented no key that kman could identify: a key that does not exist, or none. Many of these from one place is probing."),
-  client_address: string.omitempty.doc("The client address: the connection's, or X-Forwarded-For only through trusted_proxies. Left out unless the expose_client_addresses setting is on."),
-  client_address_withheld: boolean.omitempty.doc("The event has a client address, which is left out because expose_client_addresses is off."),
-  country: string.omitempty.doc("ISO 3166-1 code, from the country database, when there is one that knows the address."),
-  asn: int64.omitempty.doc("The autonomous system number, from the ASN database, when there is one that knows the address."),
-  asn_label: string.omitempty.doc("The autonomous system's organisation, when the ASN database names one."),
-  client: string.omitempty.doc(
-    "What made the request: its User-Agent reduced to a product and major version, such as openai-python/3 or curl/8, or none when it sent no User-Agent. Never the header itself. Empty for an event stored before kman recorded it. It is not personal data, so it is always shown.",
-  ),
-  operation: string.omitempty.doc("The request's method and path, such as POST /v1/chat/completions. Never a query string."),
-  model: string.omitempty,
-  status: int.omitempty.doc("The status the app was sent."),
-  refusal_code: string.omitempty.doc("The error code of a refusal, such as key_disabled or invalid_key."),
-});
-
-const filters = {
-  key: string.doc("Only events of this key id."),
-  kind: string.doc("Only events of this kind: forwarded or refused."),
-  code: string.doc("Only events with this refusal code, such as invalid_key."),
-};
-
-export const EventStreamQuery = object("EventStreamQuery", filters);
-
-export const EventQuery = object("EventQuery", {
-  ...filters,
-  since: time.optional.doc("Only events at or after this time (RFC 3339)."),
-  until: time.optional.doc("Only events before this time (RFC 3339)."),
-  before: int64.doc("Return the events older than the one with this id: the previous page's next_before. From the newest when 0."),
-  limit: int.doc("The most events to return, 1 to 1000. Default 100."),
-});
-
-export const EventPage = object("EventPage", {
-  events: array(Event),
-  more: boolean.doc("Whether there are older events that match."),
-  next_before: int64.omitempty.doc("The id to send as before for the next, older page. Set when more is true."),
-  client_addresses_withheld: boolean.omitempty.doc("Client addresses were left out because expose_client_addresses is off."),
-  geoip: GeoIP.doc("Which GeoIP databases kman has. An event has no country or AS when it has none, or when no database holds the address."),
-});
+export { Event, EventPage, EventQuery, EventStreamQuery };
 
 const defaultLimit = 100;
 const maxLimit = 1000;

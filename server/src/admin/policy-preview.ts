@@ -7,25 +7,11 @@ import { withoutQuery } from "./events.ts";
 import type { KeyRef } from "./keys.ts";
 import { callersWindowMs } from "./places.ts";
 import { publishedUpstream } from "./published.ts";
-import { array, boolean, int64, json, object, string, time, type Infer } from "./schema.ts";
+import type { Infer } from "./schema.ts";
+import { PolicyPreview, PolicyPreviewRequest, RefusedRequests } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 
-export const PolicyPreviewRequest = object("PolicyPreviewRequest", { policy: json.doc("The policy to judge, as the update of a key takes it.") });
-
-export const RefusedRequests = object("RefusedRequests", {
-  code: string.doc("The error code the app would get: unmetered_request, unknown_model_price, model_not_allowed or path_not_allowed."),
-  operation: string.omitempty.doc("The requests' method and path, for unmetered_request and path_not_allowed."),
-  model: string.omitempty.doc("The model they asked for, for unknown_model_price and model_not_allowed."),
-  requests: int64,
-});
-
-export const PolicyPreview = object("PolicyPreview", {
-  key_id: string,
-  since: time.doc("The requests judged were forwarded from this time on."),
-  requests: int64.doc("How many of them the policy would refuse."),
-  refused: array(RefusedRequests).doc("Those requests by why they would be refused, the most first."),
-  partial: boolean.omitempty.doc("The key sent more than the preview reads, so only the newest were judged and the counts are at least these."),
-});
+export { PolicyPreview, PolicyPreviewRequest, RefusedRequests };
 
 const mostJudged = 100_000;
 const atOnce = 1000; // so that a key whose every request was another doesn't hold up everything else here

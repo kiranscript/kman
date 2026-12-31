@@ -1,15 +1,10 @@
 // JSON read as Go's encoding/json reads it, for what JSON.parse gets wrong: fields given twice, integers past 2^53,
 // numbers whose text matters, and bytes that are not UTF-8. It is here because every module may import this one.
 import { isUtf8 } from "node:buffer";
+import { foldName, writeJSON, type Value } from "./json-value.ts";
 import { quote } from "./text.ts";
 
-export type Value =
-  | { type: "object"; members: [name: string, value: Value][] }
-  | { type: "array"; items: Value[] }
-  | { type: "string"; text: string }
-  | { type: "number"; text: string } // as it was written
-  | { type: "boolean"; value: boolean }
-  | { type: "null" };
+export { foldName, writeJSON, type Value };
 
 const maxDepth = 10_000;
 const scalar = /(?:-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?|true|false|null)/y;
@@ -100,9 +95,6 @@ function add(parent: Extract<Value, { type: "object" | "array" }>, name: string,
   if (parent.type === "object") parent.members.push([name, value]);
   else parent.items.push(value);
 }
-
-// The name as Go compares a field's: letters match in either case.
-export const foldName = (name: string) => name.toLowerCase().replaceAll("\u017f", "s");
 
 // The string that a quoted JSON string holds, or undefined when it is no good one.
 export function unquote(quoted: string): string | undefined {
@@ -205,6 +197,3 @@ export class Strings {
     return -1;
   }
 }
-
-// JSON as Go writes it, safe to put in a page.
-export const writeJSON = (value: unknown): string => JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);

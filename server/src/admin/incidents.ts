@@ -10,12 +10,20 @@ import { knownSourcesFor } from "../store/knownsources.ts";
 import { networkOf } from "../store/places.ts";
 import type { Tx } from "../store/tx.ts";
 import { quote } from "../token/text.ts";
-import { AuditEntry } from "./audit.ts";
 import { conflict, found, invalid, stored } from "./errors.ts";
-import { addKnownSourceInTx, checkSourceLabel, cleanLabel, KnownSource, knownSourceDTO, type ShownKnownSource } from "./knownsources.ts";
-import { array, boolean, encode, int, int64, object, string, time, type Infer } from "./schema.ts";
+import { addKnownSourceInTx, checkSourceLabel, cleanLabel, knownSourceDTO, type ShownKnownSource } from "./knownsources.ts";
+import { encode, type Infer } from "./schema.ts";
+import {
+  CandidateRef, Incident, IncidentDetail, IncidentDetection, IncidentEvidence, IncidentList, IncidentQuery,
+  KnownSourceCandidate, ResolveIncidentRequest, ThisWasMeRequest, ThisWasMeResult,
+} from "./schemas.ts";
 import type { Admin, Caller, Command } from "./service.ts";
 import { loadSettings } from "./settings.ts";
+
+export {
+  CandidateRef, Incident, IncidentDetail, IncidentDetection, IncidentEvidence, IncidentList, IncidentQuery,
+  KnownSourceCandidate, ResolveIncidentRequest, ThisWasMeRequest, ThisWasMeResult,
+};
 
 const defaultIncidentLimit = 50;
 const maxIncidentLimit = 500;
@@ -23,109 +31,6 @@ const maxShownDetections = 100;
 const recordedFirings = 100; // matches detect.maxDetectionsPerIncident
 const maxNewestDetections = 10_000;
 const ruleRetiredSecret = "retired_secret";
-
-export const Incident = object("Incident", {
-  id: int64.doc("A plain integer, as alerts and commands name it."),
-  key_id: string,
-  key_name: string.omitempty,
-  planted: string.omitempty.doc("For a canary's incident, where the canary was planted, in the operator's words. A canary with no name is shown by it."),
-  state: string.doc("open, acknowledged or resolved."),
-  quiet: boolean.omitempty.doc("Nothing has fired for an hour. Display only: the incident is still unresolved, and a new firing on a quiet incident alerts again."),
-  severity: string.doc("low, medium, high or critical: the highest of its detections."),
-  rules: array(string).doc("The rules that have fired, in the order they first did."),
-  detection_count: int64.doc("Every detection raised, repeats included. The detail lists at most 100 of them, every escalation included when there are 100 or fewer."),
-  opened_at: time,
-  last_fired_at: time,
-  acknowledged_at: time.optional,
-  acknowledged_by: string.omitempty,
-  resolved_at: time.optional,
-  resolved_by: string.omitempty.doc("An admin token's name, or system:detect when it expired."),
-  resolution: string.omitempty.doc("confirmed, false_positive or expired."),
-});
-
-export const IncidentQuery = object("IncidentQuery", {
-  open: boolean.doc("Only incidents that are not resolved."),
-  key: string.doc("Only this key's incidents, by key id."),
-  before: int64.doc("Only incidents with an id below this: the cursor for paging."),
-  limit: int.doc("The most incidents to return, 1 to 500. Default 50."),
-});
-
-export const IncidentList = object("IncidentList", {
-  incidents: array(Incident),
-  more: boolean.doc("There are older incidents beyond this page: pass the last id as before."),
-});
-
-export const IncidentEvidence = object("IncidentEvidence", {
-  address: string.omitempty.doc("The client address. Left out unless expose_client_addresses is on."),
-  usual: string.omitempty.doc("For a new network, the networks the key normally uses, busiest first. Left out unless expose_client_addresses is on."),
-  network: string.omitempty.doc("The network (IPv4 /24, IPv6 /64). Left out unless expose_client_addresses is on."),
-  address_withheld: boolean.omitempty.doc("There is an address or network, which is left out because expose_client_addresses is off."),
-  country: string.omitempty,
-  asn: int64.omitempty,
-  as_org: string.omitempty,
-  client: string.omitempty.doc("What called: the User-Agent reduced to a product and major version."),
-  observed: string.omitempty.doc("What the rule saw, for a rule that compares: a rate, a spend, a place."),
-  baseline: string.omitempty.doc("What the key normally does."),
-  detail: string.omitempty,
-});
-
-export const IncidentDetection = object("IncidentDetection", {
-  id: int64,
-  time,
-  rule: string,
-  severity: string,
-  evidence: IncidentEvidence,
-});
-
-export const KnownSourceCandidate = object("KnownSourceCandidate", {
-  kind: string.doc("cidr, country, asn or client."),
-  value: string.omitempty.doc("The value to add. Empty for a network while expose_client_addresses is off."),
-  label: string.omitempty,
-  withheld: boolean.omitempty,
-});
-
-export const IncidentDetail = object("IncidentDetail", {
-  ...Incident.fields,
-  detections: array(IncidentDetection).doc(
-    "What fired, oldest first, at most 100: the detections that escalated the incident (the first and the newest, if there are more), then the oldest and the newest of the rest. detection_count says how many there were.",
-  ),
-  actions: array(AuditEntry).doc(
-    "The audit entries that carry the incident's id: its opening and escalations by system:detect, and what operators did about it. With the detections, the timeline.",
-  ),
-  known_source_candidates: array(KnownSourceCandidate).doc(
-    "The places the detections saw, which this was me can add as known sources. None for a canary, and none from a retired_secret detection.",
-  ),
-  addresses_withheld: boolean.omitempty.doc("A client address or network was left out of the evidence because expose_client_addresses is off."),
-});
-
-export const ResolveIncidentRequest = object("ResolveIncidentRequest", {
-  as: string.omitempty.doc(
-    "confirmed (the default) or false_positive (false-positive is accepted). A false positive lets what the incident held out of the key's baseline back in, so it is the operator's call. expired is only ever set by kman.",
-  ),
-});
-
-export const CandidateRef = object("CandidateRef", {
-  kind: string.doc("cidr, country, asn or client."),
-  value: string.doc("The candidate's value."),
-});
-
-export const ThisWasMeRequest = object("ThisWasMeRequest", {
-  add_known_sources: boolean.omitempty.doc("Also add the places the incident saw as known sources, so they stop counting as new. Never for a canary."),
-  install_wide: boolean.omitempty.doc("Add them for every key, not just this one. Needs add_known_sources."),
-  kinds: array(string).omitempty.doc("Add only these kinds: country, asn, client, network. Default all. Needs add_known_sources."),
-  label: string.omitempty.doc("The label for the known sources. Default says which incident they came from. Needs add_known_sources."),
-  expected_candidates: array(CandidateRef).omitempty.doc(
-    "Precondition: the non-withheld candidates the operator reviewed when opening confirmation. If the incident has seen any place not in this list, the request fails with conflict without resolving the incident or adding known sources.",
-  ),
-  selected_candidates: array(CandidateRef).omitempty.doc("Add only these specific candidates (each must be a place the incident saw). Needs add_known_sources."),
-});
-
-export const ThisWasMeResult = object("ThisWasMeResult", {
-  incident: Incident,
-  added: array(KnownSource).doc("The known sources added."),
-  already_known: int.omitempty.doc("Places that were already known sources in that scope, so none was added."),
-  withheld_networks: int.omitempty.doc("Networks that were not added, because adding one would give it out while expose_client_addresses is off."),
-});
 
 const thisWasMeKinds: readonly string[] = ["country", "asn", "client", "network"];
 

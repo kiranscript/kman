@@ -7,9 +7,12 @@ import { mint, newKeyId } from "../token/token.ts";
 import { checked, checkName, conflict, hasControl, invalid, stored } from "./errors.ts";
 import { checkTags } from "./keys.ts";
 import { publishedKeyNow } from "./published.ts";
-import { array, boolean, encode, int64, object, string, time, type Infer } from "./schema.ts";
+import { array, encode, string, type Infer } from "./schema.ts";
+import { Canary, CanaryList, CanaryOrigin, CanaryUpdate, CreateCanaryRequest, CreatedCanary } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 import { loadSettings } from "./settings.ts";
+
+export { Canary, CanaryList, CanaryOrigin, CanaryUpdate, CreateCanaryRequest, CreatedCanary };
 
 const maxPlanted = 200;
 const maxLabelPlanted = 60;
@@ -20,62 +23,6 @@ const maxBaseURL = 256;
 const defaultVar = "OPENAI_API_KEY";
 const envVar = /^[A-Z][A-Z0-9_]{0,63}$/;
 const formats = ["env", "mcp", "shell", "ci"];
-
-export const CanaryOrigin = object("CanaryOrigin", {
-  address: string.omitempty.doc("The client address. Left out unless the expose_client_addresses setting is on."),
-  address_withheld: boolean.omitempty.doc("There is an address, which is left out because expose_client_addresses is off."),
-  country: string.omitempty.doc("An ISO 3166-1 alpha-2 code, when a GeoIP database names one."),
-  asn: int64.omitempty,
-  as_org: string.omitempty.doc("The organisation the ASN belongs to, when the ASN database names one."),
-  client: string.omitempty.doc("What called: the User-Agent reduced to a product and major version, such as curl/8, or none."),
-});
-
-export const Canary = object("Canary", {
-  id: string.doc("The key id: the non-secret handle inside the canary's key, and how this API addresses it. It is the id the canary's alerts and its events name."),
-  name: string.omitempty.doc("An optional label, unique among keys not revoked."),
-  planted: string.doc("Where it was planted, in the operator's words: what an alert says so that the leak can be found."),
-  tags: array(string),
-  state: string.doc(
-    "armed: its next use raises an alert. fired: it was used since it was armed, so more uses count and only now and then alert again, until it is reset. revoked: it is over and answers key_revoked.",
-  ),
-  ignore: array(string).doc("Addresses and networks whose use does not fire it, such as the operator's own scanners. The use is still an event."),
-  created_at: time,
-  armed_at: time.doc("When it was made or last reset."),
-  fired_at: time.optional.doc("The first use since it was armed. Absent while it is armed."),
-  last_fired_at: time.optional.doc("The last use. A reset keeps it."),
-  fires: int64.doc("How many uses were counted since the canary was made, from addresses not on its ignore list."),
-  last_use: CanaryOrigin.optional.doc("Where the last use came from."),
-});
-
-export const CreateCanaryRequest = object("CreateCanaryRequest", {
-  name: string.omitempty.doc("An optional label: 1 to 63 of a-z, 0-9, '.', '_' and '-', starting with a letter or digit, unique among keys not revoked. It stays out of the snippet."),
-  planted: string.doc("Where it will be planted: 1 to 200 characters, with no control characters. An alert names it."),
-  format: string.omitempty.doc("The snippet to plant: env (a .env line), mcp (an MCP server config's env block), shell (an export line) or ci (a gh secret set command). Defaults to env."),
-  var: string.omitempty.doc("The variable the snippet sets, such as OPENAI_API_KEY (the default). A thief finds a key by the name it is under."),
-  base_url: string.omitempty.doc("kman's proxy URL, as an app would be told it. When given, the snippet sets the variable's base URL too, so a thief who finds the snippet alone can reach kman with it."),
-  tags: array(string).omitempty.doc("At most 32 labels of a-z, 0-9, '.', '_', ':' and '-'."),
-  ignore: array(string).omitempty.doc("Addresses and networks (CIDR) whose use does not fire the canary. At most 100, none wider than an IPv4 /16 or an IPv6 /32."),
-});
-
-export const CreatedCanary = object("CreatedCanary", {
-  canary: Canary,
-  secret: string.doc("The canary's key (kmn_...), in the standard format: nothing in it says it is a canary. kman keeps only its hash, so it is shown only this once."),
-  format: string.doc("The format of the snippet."),
-  snippet: string.doc("What to plant, in the format asked for. It holds the secret, so it is shown only this once, and it says nothing of what it is: not the canary's name, where it is planted, or its tags."),
-});
-
-export const CanaryList = object("CanaryList", {
-  canaries: array(Canary),
-  proxy_url: string.omitempty.doc(
-    "The running proxy origin as reached from the server host, including its bound port: where a new canary's base_url starts, if the address is one a thief could reach. Absent when the proxy is not listening.",
-  ),
-});
-
-export const CanaryUpdate = object("CanaryUpdate", {
-  planted: string.optional.doc("A new place it was planted."),
-  tags: array(string).optional.doc("The new tags, which replace the old ones."),
-  ignore: array(string).optional.doc("The new ignore list, which replaces the old one; empty clears it."),
-});
 
 export type CanaryRef = { id: string };
 type ShownCanary = Infer<typeof Canary>;

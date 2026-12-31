@@ -5,45 +5,12 @@ import { readJSON } from "../token/json.ts";
 import { quote } from "../token/text.ts";
 import { checked, invalid } from "./errors.ts";
 import { parseProxy } from "./proxies.ts";
-import { array, boolean, encode, int, int64, object, read, string, type Infer } from "./schema.ts";
+import { encode, read, type Infer } from "./schema.ts";
+import { Settings, SettingsUpdate } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 
-export const Settings = object("Settings", {
-  max_key_lifetime_seconds: int64.doc("The longest any virtual key may stay valid. No key is created or extended past it. Default 365 days."),
-  default_key_ttl_seconds: int64.doc("How long a new virtual key stays valid unless told otherwise. At most the maximum key lifetime. Default 90 days."),
-  spend_timezone: string.doc("The IANA time zone in which daily and monthly spend periods start at 00:00. Default UTC. A change takes effect when kman restarts."),
-  expose_client_addresses: boolean.doc(
-    "Whether the admin API may tell which client addresses used a key (GET /keys/{id}/clients), the networks a key was used from (GET /keys/{id}/places), and the client address of each event (GET /events and its stream). Off by default: an address is personal data, and it stays out of the API until an operator turns it on. Turning it on and off is audited.",
-  ),
-  learning_period_seconds: int64.doc(
-    "How long, from its first forwarded request, a key's location rules (a new country, ASN, network or client) only record where it is used from, before they raise detections. A key's policy may set its own (learning_period). 0 is no learning period. Default 7 days, at most 90. A change applies at once, to keys that have already learned too: lowering it ends learning for the keys that have passed the shorter period, and raising it puts keys that had finished learning back into learning until the longer period, counted from each key's first forwarded request, has passed.",
-  ),
-  soft_budget_defaults: array(int).doc(
-    "The percentages of each spend cap or soft budget that raise a warning when crossed, rising, for keys whose policy sets none (soft_budget_percents). Each warns once per day or month. Default 50, 80, 100; an empty list warns for no key that sets none. A change takes effect at the next check, within a minute.",
-  ),
-  retention: string.doc(
-    "How long kman keeps events, hourly usage and delivered alerts: default (30 days of events and delivered alerts, 400 days of hourly usage) or keep_everything (never prune automatically). Changes apply without restarting.",
-  ),
-  update_check: boolean.doc("When true, kman asks the GitHub releases API once a day whether a newer release exists. Off by default. Changes apply without restarting."),
-  trusted_proxies: array(string).doc("Addresses or CIDR networks of reverse proxies in front of the proxy listener whose X-Forwarded-For kman trusts. Changes apply without restarting."),
-  dashboard_trusted_proxies: array(string).doc(
-    "Addresses or CIDR networks of reverse proxies in front of the dashboard whose X-Forwarded-For kman trusts. Changes apply without restarting.",
-  ),
-});
+export { Settings, SettingsUpdate };
 export type Settings = Infer<typeof Settings>;
-
-export const SettingsUpdate = object("SettingsUpdate", {
-  max_key_lifetime_seconds: int64.optional,
-  default_key_ttl_seconds: int64.optional,
-  spend_timezone: string.optional,
-  soft_budget_defaults: array(int).optional,
-  learning_period_seconds: int64.optional,
-  expose_client_addresses: boolean.optional,
-  retention: string.optional,
-  update_check: boolean.optional,
-  trusted_proxies: array(string).optional,
-  dashboard_trusted_proxies: array(string).optional,
-});
 
 const hour = 60 * 60;
 const day = 24 * hour;

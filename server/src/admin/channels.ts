@@ -9,44 +9,12 @@ import { quote } from "../token/text.ts";
 import { parseWebAddress } from "../token/url.ts";
 import { checkName, invalid, stored } from "./errors.ts";
 import { channelByRef, type Ref } from "./refs.ts";
-import { array, boolean, encode, int, object, secret, string, time, type Infer } from "./schema.ts";
+import { encode, type Infer } from "./schema.ts";
+import { AddChannelRequest, Channel, ChannelList, ChannelTestResult, CreatedChannel } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 
-export const Channel = object("Channel", {
-  id: string,
-  name: string,
-  kind: string.doc("slack or webhook."),
-  host: string.doc("The host of its address, which is all of the address that is shown."),
-  min_severity: string.doc("The lowest severity it takes: low, medium, high or critical."),
-  lifecycle_alerts: boolean.doc("Whether it also takes spend and lifecycle warnings."),
-  created_at: time,
-  pending: int.omitempty.doc("How many alerts wait in the outbox for it."),
-  failed: int.omitempty.doc("How many alerts were given up on."),
-  delivered: int.omitempty.doc("How many alerts it has been sent, until they are pruned."),
-  last_error: string.omitempty.doc("Why the latest failed attempt failed. Never the address."),
-});
+export { AddChannelRequest, Channel, ChannelList, ChannelTestResult, CreatedChannel };
 type Shown = Infer<typeof Channel>;
-
-export const ChannelList = object("ChannelList", { channels: array(Channel) });
-
-export const AddChannelRequest = object("AddChannelRequest", {
-  name: string.doc("1 to 63 of a-z, 0-9, '.', '_' and '-', starting with a letter or digit, unique among channels not removed."),
-  kind: string.doc("slack or webhook."),
-  url: secret.doc("Where alerts go: a Slack incoming-webhook address, or the webhook's. It is https, or http to this machine. kman seals it and never shows it again."),
-  min_severity: string.omitempty.doc("The lowest severity the channel takes: low, medium, high or critical. Default medium."),
-  lifecycle_alerts: boolean.optional.doc("Whether the channel also takes spend and lifecycle warnings. Default true."),
-});
-
-export const CreatedChannel = object("CreatedChannel", {
-  channel: Channel,
-  signing_secret: string.omitempty.doc("For a webhook, the secret that signs each request (kmwhsec_...), shown only this once. A receiver recomputes the signature with it."),
-});
-
-export const ChannelTestResult = object("ChannelTestResult", {
-  channel: string.doc("The channel's name."),
-  ok: boolean,
-  error: string.omitempty.doc("Why the test alert did not arrive. Never the address."),
-});
 
 const maxURL = 2048; // bytes
 const farewellMs = 5000; // for the last word to a channel, so that one which does not answer can still be removed

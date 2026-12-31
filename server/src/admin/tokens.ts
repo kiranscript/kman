@@ -1,31 +1,11 @@
 import * as tokens from "../store/admintokens.ts";
 import { mint, parse, sameHash } from "../token/token.ts";
 import { AdminError, checkName, conflict, found, stored } from "./errors.ts";
-import { array, boolean, encode, object, string, time, type Infer } from "./schema.ts";
+import { encode, type Infer } from "./schema.ts";
+import { AdminToken, AdminTokenList, CreateAdminTokenRequest, CreatedAdminToken, Whoami } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 
-export const Whoami = object("Whoami", {
-  actor: string.doc("The name of the admin token the request was made with."),
-  dashboard_served: boolean.omitempty.doc("This server also serves the embedded web dashboard."),
-});
-
-export const AdminToken = object("AdminToken", {
-  name: string.doc("The token's name, which is the actor of every change made with it."),
-  created_at: time,
-  last_used_at: time.optional.doc("When the token last authenticated a request, to the minute. Absent if never."),
-  revoked_at: time.optional.doc("When the token was revoked. Absent while it is live."),
-});
-
-export const CreatedAdminToken = object("CreatedAdminToken", {
-  token: AdminToken,
-  secret: string.doc("The token itself (kma_...). kman keeps only its hash, so it is shown only this once."),
-});
-
-export const AdminTokenList = object("AdminTokenList", { tokens: array(AdminToken) });
-
-export const CreateAdminTokenRequest = object("CreateAdminTokenRequest", {
-  name: string.doc("1 to 63 of a-z, 0-9, '.', '_' and '-', starting with a letter or digit. A revoked token's name stays taken."),
-});
+export { AdminToken, AdminTokenList, CreateAdminTokenRequest, CreatedAdminToken, Whoami };
 
 export type AdminTokenRef = { name: string };
 

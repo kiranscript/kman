@@ -6,91 +6,15 @@ import { otherPlaces, placesOf, type PlaceKind } from "../store/places.ts";
 import type { Tx } from "../store/tx.ts";
 import { quote } from "../token/text.ts";
 import { conflict, invalid, stored } from "./errors.ts";
-import { GeoIP, loadedGeoIP } from "./geoip.ts";
+import { loadedGeoIP } from "./geoip.ts";
 import type { KeyRef } from "./keys.ts";
-import { amount, array, boolean, int, int64, object, string, time, type Infer } from "./schema.ts";
+import type { Infer } from "./schema.ts";
+import { KeyCaller, KeyCallers, KeyClient, KeyClients, KeyPlaces, Place, PlaceQuery, SourceMatch } from "./schemas.ts";
 import type { Admin, Caller } from "./service.ts";
 import { loadSettings } from "./settings.ts";
 
-export const SourceMatch = object("SourceMatch", {
-  id: int64.doc("The known source's id."),
-  kind: string.doc("cidr, country, asn or client."),
-  value: string,
-  label: string.doc("What the operator calls it."),
-});
+export { KeyCaller, KeyCallers, KeyClient, KeyClients, KeyPlaces, Place, PlaceQuery, SourceMatch };
 type SourceMatch = Infer<typeof SourceMatch>;
-
-export const PlaceQuery = object("PlaceQuery", { kind: string.doc("Only places of this kind: country, asn, network or client.") });
-
-export const Place = object("Place", {
-  kind: string.doc("country, asn, network or client."),
-  value: string.doc(
-    "An ISO 3166-1 alpha-2 country code, an AS number, an IPv4 /24 or IPv6 /64 network, or a client: the User-Agent reduced to a product and major version, such as openai-python/3, or none. Empty for the other row.",
-  ),
-  other: boolean.omitempty.doc("This row counts every place of its kind past the first 1,000 the key was seen from."),
-  label: string.omitempty.doc("A name for the value, when kman has one: an AS's organisation, from the ASN database."),
-  first_seen: time,
-  last_seen: time,
-  requests: int64.doc("Requests kman forwarded from here, and realtime sessions."),
-  refused: int64.doc("Requests kman refused from here."),
-  without_secret: int64.omitempty.doc(
-    "How many of the refused requests named the key without a working secret. Anyone who knows the key id can send those, so they show nothing about where the key is used from.",
-  ),
-  known: array(SourceMatch).omitempty.doc(
-    "The known sources that apply to the key and name this place: a country, ASN or client source of this value, or a CIDR source that holds all of this network. None applies to a canary.",
-  ),
-});
-
-export const KeyPlaces = object("KeyPlaces", {
-  key_id: string,
-  places: array(Place).doc("Most recently seen first."),
-  networks_withheld: boolean.omitempty.doc("Network places were left out because expose_client_addresses is off."),
-  geoip: GeoIP.doc("Which GeoIP databases kman has. Without one, a key has no country or AS places."),
-});
-
-export const KeyCaller = object("KeyCaller", {
-  client: string.omitempty.doc("The User-Agent reduced to a product and major version, or none."),
-  country: string.omitempty,
-  asn: string.omitempty.doc("The autonomous system number."),
-  as_org: string.omitempty.doc("The autonomous system's organisation."),
-  address: string.omitempty.doc("The client address, only when expose_client_addresses is on."),
-  requests: int64.doc("Requests kman forwarded, and realtime sessions."),
-  refused: int64.doc("Requests kman refused."),
-  first_seen: time.doc("The first of these requests in the 7 days."),
-  last_seen: time,
-  known: array(SourceMatch).omitempty.doc(
-    "The known sources that apply to the key and name this caller's country, AS, client or address. Each names only that: a known country says nothing of who is calling from it. None applies to a canary.",
-  ),
-});
-
-export const KeyCallers = object("KeyCallers", {
-  key_id: string,
-  since: time.doc("The start of the 7 days. Events older than the retention setting are gone, so a shorter retention shows less."),
-  callers: array(KeyCaller).doc(
-    "The most recently seen first, at most 50. A caller is the events that show the same client, country and AS, and the same client address when expose_client_addresses is on.",
-  ),
-  total: int.doc("How many callers there are. More than the length of callers when the list was cut."),
-  addresses_withheld: boolean.omitempty.doc("Client addresses were left out, and no CIDR known source was matched, because expose_client_addresses is off."),
-  geoip: GeoIP.doc("Which GeoIP databases kman has. A caller has no country or AS when it has none, or when no database holds the address."),
-});
-
-export const KeyClient = object("KeyClient", {
-  address: string.doc("The client address: the connection's, or X-Forwarded-For only through trusted_proxies."),
-  requests: int64.doc("Forwarded requests and realtime sessions."),
-  blocked: int64.doc("Requests kman refused: a locked address, a refused key, a policy."),
-  first_seen: time,
-  last_seen: time,
-  country: string.omitempty.doc("ISO 3166-1 code, from the country database, when there is one that knows the address."),
-  asn: int64.omitempty.doc("The autonomous system number, from the ASN database, when there is one that knows the address."),
-  cost_micro: amount.doc("The known cost of its requests, in microdollars."),
-  unmetered_requests: int64.omitempty.doc("Forwarded requests whose cost is not known, which cost_micro does not include."),
-});
-
-export const KeyClients = object("KeyClients", {
-  key_id: string,
-  clients: array(KeyClient).doc("The addresses the key was used from, the most recently seen first, at most 50. A request that came in on a Unix socket has no address and is not counted."),
-  total: int.doc("How many distinct addresses the key was used from. More than the length of clients when the list was cut."),
-});
 
 export const callersWindowMs = 7 * dayMs;
 const maxCallers = 50;
