@@ -98,6 +98,8 @@ function normalized(replies: [string, Reply][]): unknown[] {
       .replace(/\bkmwhsec_[0-9a-f]{64}\b/g, name("secret"))
       .replace(/\b(?:up|cr|ch|ds|st)_[0-9A-Za-z]{12}\b/g, name("id"))
       .replace(/(?<="(?:key_|target_)?id":")[0-9A-Za-z]{8}(?=")/g, name("key"))
+      .replace(/(?<="scope":")[0-9A-Za-z]{8}(?=")/g, (id) => names.get(id) ?? id)
+      .replace(/(?<=Update key |\/keys\/)[0-9A-Za-z]{8}(?=[ /])/g, (id) => names.get(id) ?? id)
       .replace(/(?<="revision":")[0-9a-f]{16}(?=")/g, name("revision")) // of a new key: what it is made from differs
       .replace(/(?<=depend on it \()[^)]*/, "<keys>")
       .replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, (at) => (at.slice(1, 11) >= started ? '"<time>"' : at))
@@ -117,7 +119,12 @@ function withIncidents({ data }: Install): void {
     INSERT INTO incidents (id, key_id, state, severity, rules_json, detection_count, opened_at, last_fired_at, acknowledged_at, acknowledged_by, generation) VALUES
       (1, 'lrkG3iXP', 'open', 'high', '["new_country","new_client"]', 3, ${at}, ${at}, NULL, NULL, 1),
       (2, 'YTdcQ8Sv', 'acknowledged', 'low', '[]', 1, ${at}, ${at}, ${at}, 'owner', 1),
-      (3, 'canary01', 'open', 'critical', '["canary"]', 1, ${at}, ${at}, NULL, NULL, 1);
+      (3, 'canary01', 'open', 'critical', '["canary"]', 1, ${at}, ${at}, NULL, NULL, 1),
+      (4, '40JcURsP', 'open', 'high', '["new_country","new_client"]', 1, ${at}, ${at}, NULL, NULL, 1);
+    INSERT INTO detections (incident_id, key_id, ts, rule, severity, evidence_json) VALUES
+      (4, '40JcURsP', ${at}, 'new_country', 'high', '{"address":"203.0.113.7","network":"203.0.113.0/24","country":"DE","asn":3320,"as_org":"Deutsche Telekom AG","client":"curl/8"}');
+    INSERT INTO baseline_places (key_id, kind, value, label, first_seen, last_seen, count, blocked) VALUES
+      ('40JcURsP', 'network', '198.51.100.0/24', NULL, 1767225600000, 1767225600000, 5, 0);
   `);
   db.close();
 }
@@ -184,6 +191,39 @@ test("the Go kman answers the admin API the same", { skip: !go && "set KMAN_GO_B
     ["POST", "/incidents/1/acknowledge"], ["POST", "/incidents/1/resolve", { as: "confirmed" }],
     ["POST", "/incidents/1/resolve", { as: "false_positive" }], ["POST", "/incidents/1/resolve", { as: "expired" }],
     ["POST", "/incidents/99/acknowledge"], ["POST", "/incidents/99/resolve", {}],
+    // Known sources, this-was-me, and exposure (#315).
+    ["GET", "/known-sources"], ["GET", "/known-sources?key=YTdcQ8Sv"], ["GET", "/known-sources?key=nokey123"],
+    ["POST", "/known-sources", {}],
+    ["POST", "/known-sources", { kind: "country", value: "DE", label: "a\nb" }],
+    ["POST", "/known-sources", { kind: "planet", value: "DE", label: "x" }],
+    ["POST", "/known-sources", { kind: "cidr", value: "10.0.0.0/15", label: "x" }],
+    ["POST", "/known-sources", { kind: "cidr", value: "::ffff:10.0.0.0/120", label: "x" }],
+    ["POST", "/known-sources", { kind: "country", value: "de", label: "x" }],
+    ["POST", "/known-sources", { kind: "asn", value: "0", label: "x" }],
+    ["POST", "/known-sources", { kind: "client", value: "none", label: "x" }],
+    ["POST", "/known-sources", { kind: "country", value: "DE", label: "x", key: "nokey123" }],
+    ["POST", "/known-sources", { kind: "country", value: "DE", label: "x", key: "canary01" }],
+    ["POST", "/known-sources", { kind: "cidr", value: "203.0.113.77/24", label: "CI runners" }],
+    ["POST", "/known-sources", { kind: "country", value: "FR", label: "Paris" }],
+    ["POST", "/known-sources", { kind: "asn", value: "AS3320", label: "Telekom", key: "YTdcQ8Sv" }],
+    ["POST", "/known-sources", { kind: "client", value: "OpenAI-Python/3", label: "SDK" }],
+    ["POST", "/known-sources", { kind: "asn", value: "3320", label: "again", key: "YTdcQ8Sv" }],
+    ["GET", "/known-sources"],
+    ["DELETE", "/known-sources/1"], ["DELETE", "/known-sources/1"], ["DELETE", "/known-sources/abc"],
+    ["GET", "/exposure"],
+    ["POST", "/incidents/4/this-was-me", { install_wide: true }],
+    ["POST", "/incidents/4/this-was-me", { add_known_sources: true, kinds: ["planet"] }],
+    ["POST", "/incidents/abc/this-was-me", {}],
+    ["POST", "/incidents/99/this-was-me", {}],
+    ["POST", "/incidents/3/this-was-me", { add_known_sources: true }],
+    ["POST", "/incidents/1/this-was-me", {}],
+    ["POST", "/incidents/4/this-was-me", { expected_candidates: [{ kind: "country", value: "FR" }] }],
+    ["POST", "/incidents/4/this-was-me", { add_known_sources: true }],
+    ["PATCH", "/settings", { expose_client_addresses: true }],
+    ["POST", "/incidents/4/this-was-me", { add_known_sources: true }],
+    ["GET", "/exposure"],
+    ["GET", "/known-sources"],
+    ["GET", "/incidents/4"],
   ];
   const [ours, theirs] = await Promise.all(
     [exe, go].map(async (file) => {
