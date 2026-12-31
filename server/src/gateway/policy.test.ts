@@ -1,5 +1,6 @@
 // What a key is held to: paths, models, addresses, countries and its rate. spend.test.ts has its caps.
 import assert from "node:assert/strict";
+import http from "node:http";
 import { test, type TestContext } from "node:test";
 import { Limiter } from "../limiter/limiter.ts";
 import type { Key, Upstream } from "../registry/registry.ts";
@@ -156,4 +157,29 @@ test("an address that guesses keys is throttled, its good key too, and no other 
   assert.equal((await from("203.0.113.8", good.secret)).status, 200);
   now.at += 120_000;
   assert.equal((await from("203.0.113.7", good.secret)).status, 200);
+});
+
+test("regression F6: the limiter stays bounded under a flood of keys and addresses", { timeout: 30_000 }, async (t) => {
+  const trusted = parseNetwork("127.0.0.0/8")!;
+  const limiter = new Limiter({ now: () => t0, maxKeys: 64, maxAddresses: 64, invalidPerMinute: 1_000_000 });
+  const [proxy, mock] = await Promise.all([Proxy.open(t, { trustedProxies: () => [trusted], limiter }), Mock.open(t)]);
+  const minted = Array.from({ length: 500 }, () => aKey({ policy: '{"rpm_limit":5}' }));
+  proxy.registry.apply({
+    generation: 1,
+    reset: false,
+    upstreams: [mock.upstream],
+    credentials: [{ id: "cr_test", upstreamId: mock.upstream.id, name: "main", generation: 1 }],
+    keys: minted.map((m) => m.key),
+    deletedUpstreams: [],
+    deletedCredentials: [],
+    deletedKeys: [],
+  });
+  const agent = new http.Agent({ keepAlive: true, maxSockets: 16 });
+  t.after(() => agent.destroy());
+  for (let i = 0; i < 2000; i++) {
+    await proxy.send({ path: "/v1/x", headers: { ...bearer(`kmn_AAAAAAAA_${"B".repeat(49)}`), "X-Forwarded-For": `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}` } }, agent);
+    await proxy.send({ path: "/v1/x", headers: { ...bearer(minted[i % minted.length].secret), "X-Forwarded-For": `11.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}` } }, agent);
+  }
+  assert.ok(limiter.tracked.keys <= 64 && limiter.tracked.addresses <= 64, JSON.stringify(limiter.tracked));
+  assert.deepEqual(limiter.tracked, { keys: 64, addresses: 64 });
 });

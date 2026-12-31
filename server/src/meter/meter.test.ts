@@ -366,3 +366,37 @@ test("reload clears accounts, unsaved increments, and fail-closed state before l
   assert.equal(meter.spend("k", t0).day.costMicro, 0n);
   assert.deepEqual([meter.spend("restored", t0).day.costMicro, meter.spend("restored", t0).month.requests], [42n, 1]);
 });
+
+test("regression F1: a strict key never forwards a request with no model", () => {
+  const { meter } = aMeter();
+  for (const strict of [capped(1_000_000n), capped(0n, 1_000_000n), ask({ strict: true })]) {
+    assert.equal(meter.reserve(t0, { ...strict, metered: false, model: "" }), "unmetered");
+    assert.equal(meter.reserve(t0, { ...strict, meters: false, metered: false, model: "" }), "unmetered");
+    assert.equal(meter.reserve(t0, { ...strict, model: "unpriced-model" }), "unknown price");
+  }
+  const { costMicro, reservedMicro, requests, unmetered } = meter.spend("k", t0).day;
+  assert.deepEqual([costMicro, reservedMicro, requests, unmetered], [0n, 0n, 0, 0]);
+});
+
+test("regression F2: an error with no usage charges nothing", () => {
+  const { meter } = aMeter();
+  const cap = capped(2100n);
+  for (const status of [429, 500, 503]) {
+    const r = reserved(meter, cap);
+    const charge = meter.settle(t0, r, outcome({ status, usage: undefined }));
+    assert.deepEqual([charge.micro, charge.estimated], [0n, false], `status ${status}`);
+  }
+  const { costMicro, estimatedMicro, reservedMicro, requests } = meter.spend("k", t0).day;
+  assert.deepEqual([costMicro, estimatedMicro, reservedMicro, requests], [0n, 0n, 0n, 3]);
+  assert.equal(typeof meter.reserve(t0, cap), "object");
+});
+
+test("regression F3: a cap added late counts what was spent before", () => {
+  const { meter } = aMeter();
+  for (let i = 0; i < 4; i++) spendOnce(meter); // 280 spent while uncapped
+  assert.equal(meter.reserve(t0, capped(2379n)), "cap reached");
+  assert.equal(meter.reserve(t0, capped(0n, 2379n)), "cap reached");
+  const r = reserved(meter, capped(2380n, 2380n));
+  meter.settle(t0, r, outcome());
+  assert.equal(meter.spend("k", t0).day.costMicro, 350n);
+});

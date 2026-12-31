@@ -59,3 +59,28 @@ test("a change that is late is ignored, and a reset is not", () => {
   registry.apply(change(2, { reset: true, upstreams: [upstream("other")] }));
   assert.deepEqual([registry.snapshot.generation, [...registry.snapshot.upstreams.keys()], registry.snapshot.keys.size], [2, ["other"], 0]);
 });
+
+test("SPEC invariant 5: lookups see only whole, immutable snapshots across interleaved updates", () => {
+  const registry = new Registry();
+  const captured: { snapshot: typeof registry.snapshot; gen: number; host: string; rpm: number }[] = [];
+  for (let gen = 1; gen <= 50; gen++) {
+    registry.apply(
+      change(gen, {
+        upstreams: [{ ...upstream("u", `u-${gen}`), host: `h${gen}.example`, paths: [`GET /v${gen}`], generation: gen }],
+        credentials: [{ id: "c", upstreamId: "u", name: `c-${gen}`, generation: gen }],
+        keys: [{ ...key("k", "c"), policy: `{"rpm_limit":${gen}}`, policyVersion: 1, generation: gen }],
+      }),
+    );
+    const snap = registry.snapshot;
+    const found = registry.lookup("k")!;
+    assert.deepEqual([snap.generation, found.upstream!.generation, found.credential!.generation, found.key.generation], [gen, gen, gen, gen]);
+    captured.push({ snapshot: snap, gen, host: `h${gen}.example`, rpm: gen });
+  }
+  for (const { snapshot, gen, host, rpm } of captured) {
+    assert.equal(snapshot.generation, gen);
+    assert.equal(snapshot.upstreams.get("u")!.host, host);
+    assert.equal(snapshot.upstreams.get("u")!.rules!.match("GET", `/v${gen}`), true);
+    assert.equal(snapshot.credentials.get("c")!.generation, gen);
+    assert.equal(snapshot.keys.get("k")!.compiled.rpm, rpm);
+  }
+});

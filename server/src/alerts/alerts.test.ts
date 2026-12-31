@@ -364,3 +364,24 @@ test("reload stops old couriers, wipes old channel configs, opens restored chann
   assert.equal(i.got("old").length, 0);
   assert.equal(i.got("restored").length, 1);
 });
+
+test("regression F7: a hung channel neither drops nor delays other channels' alerts", async (t) => {
+  const i = await ready(t);
+  i.channel("hung", { minSeverity: "low" });
+  i.channel("ok", { minSeverity: "low" });
+  i.channel("hook", { kind: "webhook", minSeverity: "low" });
+  i.hosts.set("hung.test", hang);
+  const total = 300;
+  i.store.do((tx) => {
+    for (let n = 0; n < total; n++) i.alerts.notify(tx, { ...sample, priority: n % 7 === 0 });
+  });
+  i.alerts.wake();
+  await i.pass(0);
+  assert.equal(i.got("ok").length, total);
+  assert.equal(i.got("hook").length, total);
+  assert.deepEqual(i.outbox("hung"), { pending: total, failed: 0, delivered: 0, lastError: "" });
+
+  i.hosts.delete("hung.test");
+  await i.pass(minute, 5000);
+  assert.deepEqual(i.outbox("hung"), { pending: 0, failed: 0, delivered: total, lastError: "" });
+});

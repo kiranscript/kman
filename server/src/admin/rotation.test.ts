@@ -5,7 +5,7 @@ import { putIncident } from "../../testing/incidents.ts";
 import { Registry, type Change } from "../registry/registry.ts";
 import { listKeySecrets } from "../store/keys.ts";
 import { parse } from "../token/token.ts";
-import { createKey, CreateKeyRequest, getKey, Key } from "./keys.ts";
+import { createKey, CreateKeyRequest, getKey, Key, listKeys, updateKey } from "./keys.ts";
 import { disableKey, revokeKey } from "./lifecycle.ts";
 import { load } from "./load.ts";
 import { listKeyRotations, rotateKey } from "./rotation.ts";
@@ -218,4 +218,27 @@ test("only the newest 50 rotations are listed, and all are counted", async (t) =
   }
   const { rotations, total } = listKeyRotations(b.admin, owner, { id: b.key.id });
   assert.deepEqual([rotations.length, total, rotations[0].at, rotations[49].at], [50, 52, start + 52_000, start + 3000]);
+});
+
+test("regression F4: rotation keeps the key, its spend, its policy and its history", async (t) => {
+  const spent = { period: "2026-11-24", cost_micro: 1234n, estimated_micro: 0n, reserved_micro: 0n, requests: 7, unmetered_requests: 0, cap_micro: 5_000_000n, projected_micro: 0n };
+  const spend = { today: spent, month: spent, warn_percents: [] };
+  const b = await withKey(t, { spend: async (keys) => keys.map(() => spend) });
+  await updateKey(b.admin, owner, { id: b.key.id }, { policy: JSON.stringify({ daily_cap_micro: 5_000_000 }), note: "billing", if_revision: b.key.revision });
+  b.clock.now += hour;
+  const beforeAudit = b.audit();
+
+  await rotate(b, b.key.id, 0);
+
+  const got = await getKey(b.admin, owner, { id: b.key.id });
+  assert.deepEqual(got.spend, { ...spend, month: { ...spent, projected_micro: 1234n }, warn_percents: [50, 80, 100] });
+  assert.equal(got.id, b.key.id);
+  assert.equal(got.created_at, b.key.created_at);
+  assert.equal(got.note, "billing");
+  assert.equal(got.policy, '{"daily_cap_micro":5000000}');
+  const afterAudit = b.audit();
+  assert.equal(afterAudit.length, beforeAudit.length + 1);
+  assert.deepEqual([afterAudit.at(-1)!.action, afterAudit.at(-1)!.targetId], ["key.rotate", b.key.id]);
+  for (const entry of beforeAudit) if (entry.targetKind === "key") assert.equal(entry.targetId, b.key.id);
+  assert.equal((await listKeys(b.admin, owner, { name: "" })).keys.length, 1);
 });

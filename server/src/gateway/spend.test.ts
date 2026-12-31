@@ -228,3 +228,46 @@ test("a price that changes during a request holds from the next one", async (t) 
   await send();
   assert.equal(today().costMicro, 11n * cost);
 });
+
+test("regression F1: a capped key cannot skip its cap by sending no model", async (t) => {
+  const { mock, send, today } = await spending(t, '{"daily_cap_micro":1000000}');
+  const multipart = '--b\r\nContent-Disposition: form-data; name="model"\r\n\r\nm\r\n--b--';
+  const requests: Sent[] = [
+    { body: '{"messages":[]}' },
+    { body: '{"input":{"model":"m"}}' },
+    { body: '{"model":["m"]}' },
+    { body: '{"model":123}' },
+    { body: '{"Model":"m"}' },
+    { body: '[{"model":"m"}]' },
+    { path: "/v1/audio/transcriptions", body: multipart },
+    { body: "not json" },
+    { method: "GET", path: "/v1/models", body: "" },
+    { path: `${chat}?model=m`, body: "{}" },
+  ];
+  for (const sent of requests) wantRefusal(await send(sent), 403, "unmetered_request");
+  assert.equal(mock.got.length, 0);
+  assert.deepEqual(today(), spent());
+});
+
+test("regression F2: upstream errors do not charge the cap", async (t) => {
+  let n = 0;
+  const statuses = [429, 500, 503];
+  const { send, today } = await spending(t, '{"daily_cap_micro":2100}', (req, res) => json('{"error":{"message":"err"}}', statuses[n++ % statuses.length])(req, res));
+  for (let i = 0; i < 30; i++) {
+    const answer = await send();
+    assert.notEqual(answer.status, 403, `request ${i}: ${answer.body}`);
+  }
+  assert.deepEqual(today(), spent({ requests: 30 }));
+});
+
+test("regression F3: a cap added after spending counts what was spent", async (t) => {
+  const { mock, send, publish, today } = await spending(t, "{}");
+  for (let i = 0; i < 3; i++) assert.equal((await send()).status, 200);
+  assert.deepEqual(today(), spent({ costMicro: 3n * cost, requests: 3 }));
+  publish({ policy: '{"daily_cap_micro":2309}' }); // 210 spent + 2100 reserved = 2310
+  wantRefusal(await send(), 403, "spend_cap_reached");
+  assert.equal(mock.got.length, 3);
+  publish({ policy: '{"daily_cap_micro":2310}' });
+  assert.equal((await send()).status, 200);
+  assert.equal(mock.got.length, 4);
+});
