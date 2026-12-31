@@ -15,6 +15,7 @@
   "incidents": "all",
   "init": "all",
   "install": "all",
+  "install_ps1": "all",
   "key": "all",
   "keygen": "all",
   "launcher": "all",

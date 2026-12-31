@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { kmanArgs } from "./lib/kman.ts";
 import { linkTools, needsUnix, runProgram, type Ran } from "./lib/program.ts";
 import { identityPrefix, issuer, serveRelease, unixRelease, wantAll, type Release, type Verifiers } from "./lib/release.ts";
 import { repo } from "./lib/repo.ts";
@@ -42,7 +43,7 @@ class Installer {
   async install(t: T, release: Release, vars?: Record<string, string>): Promise<Ran> {
     const ran = await this.run(await serveRelease(t, release), vars);
     assert.equal(ran.code, 0, ran.stderr);
-    const { stdout } = await runProgram(join(this.bin, "kman"), ["version"], { env: {} });
+    const { stdout } = await runProgram(join(this.bin, "kman"), kmanArgs(["version"]), { env: {} });
     assert.match(stdout, /^kman /, "the installed kman does not run");
     return ran;
   }

@@ -16,6 +16,14 @@ if (!process.env.KMAN_E2E_BIN || !existsSync(kman)) {
   throw new Error(`set KMAN_E2E_BIN to the kman executable to test (it is ${JSON.stringify(process.env.KMAN_E2E_BIN ?? "")})`);
 }
 
+/** Whether the Node executable is tested in safe mode (--node-options=--jitless). */
+export const safeMode = process.env.KMAN_E2E_SAFE === "1";
+
+/** Arguments to pass to the kman executable, prepending safe mode when requested. */
+export function kmanArgs(args: string[]): string[] {
+  return safeMode ? ["--node-options=--jitless", ...args] : args;
+}
+
 /** Skips a test that expects kman to run outside a container when the tests run in one. */
 export function notInContainer(t: T): void {
   if (existsSync("/.dockerenv") || existsSync("/run/.containerenv")) t.skip("the tests run in a container");
@@ -72,7 +80,7 @@ export class Home {
 
   /** Runs kman to its end, which must come within 30 s. */
   run(args: string[], input?: string): Promise<Ran> {
-    return runProgram(kman, args, { cwd: this.root, env: this.env, input });
+    return runProgram(kman, kmanArgs(args), { cwd: this.root, env: this.env, input });
   }
 
   /** Runs kman, which must exit 0. */
@@ -166,8 +174,9 @@ export class Server {
   }
 
   static async start(home: Home, args: string[], { program = kman, ready = listening, timeout = 30_000 }: StartOptions = {}): Promise<Server> {
-    const command = ["kman", ...args].join(" ");
-    const child = spawn(program, args, { cwd: home.root, env: home.env, stdio: ["ignore", "pipe", "pipe"] });
+    const argv = kmanArgs(args);
+    const command = ["kman", ...argv].join(" ");
+    const child = spawn(program, argv, { cwd: home.root, env: home.env, stdio: ["ignore", "pipe", "pipe"] });
     track(child);
     const server = new Server(command, child);
     home.t.cleanup(() => server.kill());

@@ -38,6 +38,7 @@ function runPowerShell(command: string, vars: Record<string, string | undefined>
     const WSLENV = [process.env.WSLENV, ...Object.keys(vars)].filter(Boolean).join(":"); // what WSL hands on
     return runProgram(powershell, ["-NoProfile", "-NonInteractive", "-InputFormat", "None", "-ExecutionPolicy", "Bypass", "-Command", command], {
       env: { ...process.env, ...vars, WSLENV },
+      timeout: 90_000,
     });
   };
   if (windows) return run();

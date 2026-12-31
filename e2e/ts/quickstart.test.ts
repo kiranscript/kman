@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
-import { delimiter, join } from "node:path";
+import { chmod, mkdir, readFile, symlink, writeFile } from "node:fs/promises";
+import { delimiter, dirname, join } from "node:path";
 import { AdminClient } from "./lib/admin.ts";
 import { DashboardSession } from "./lib/dashboard.ts";
 import { bearer, send } from "./lib/http.ts";
-import { Home, kman, notInContainer, type Server } from "./lib/kman.ts";
+import { Home, kman, kmanArgs, notInContainer, safeMode, type Server } from "./lib/kman.ts";
 import { linkTools, needsUnix, runProgram } from "./lib/program.ts";
 import { Proxied, wantError } from "./lib/proxied.ts";
 import { unixRelease } from "./lib/release.ts";
@@ -80,12 +80,17 @@ async function follow(t: T): Promise<{ home: Home; server: Server; admin: number
   assert.ok(stderr.includes("signature was NOT verified"), `with no cosign or gh it must say the signature was not checked:\n${stderr}`);
   assert.ok(existsSync(installed), "it left no kman");
   assert.ok((await readFile(installed)).equals(await readFile(kman)), "the installed kman is not the release's");
+  if (safeMode) {
+    const harden = [join(dirname(kman), "kman-harden.node"), "/usr/lib/kman/kman-harden.node"].find((file) => existsSync(file));
+    assert.ok(harden, "safe mode needs kman-harden.node beside KMAN_E2E_BIN or at /usr/lib/kman/kman-harden.node");
+    await symlink(harden, join(bin, "kman-harden.node"));
+  }
 
   // kman, found in PATH as the operator's shell finds it.
   const link = new RegExp(`http://kman\\.localhost:${admin}/ui/setup/\\S+(?=\\r?\\n)`);
   const server = await home.start(["--no-open"], { program: "kman", ready: ({ output, proxy }) => proxy !== "" && link.test(output) });
   // Typed again, it opens the running dashboard.
-  const again = await runProgram(installed, ["--no-open"], { cwd: home.root, env: home.env });
+  const again = await runProgram(installed, kmanArgs(["--no-open"]), { cwd: home.root, env: home.env });
   assert.equal(again.code, 0, again.stderr);
   assert.ok(again.stdout.includes(`http://kman.localhost:${admin}/ui/`) && !again.stdout.includes("/ui/setup/"), again.stdout);
 
