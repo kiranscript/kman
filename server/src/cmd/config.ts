@@ -133,12 +133,17 @@ function isPlainURL(text: string): boolean {
 }
 
 // The settings kman picks when it sets itself up.
-export type FirstConfig = Pick<Config, "data_dir" | "key_source" | "master_key_file" | "proxy_listen" | "admin_listen" | "allow_plain_http">;
+export type FirstConfig = Pick<Config, "data_dir" | "key_source" | "master_key_file" | "proxy_listen" | "admin_listen" | "allow_plain_http"> & {
+  trusted_proxies?: string[];
+};
 
 export const fullConfig = (first: FirstConfig): Config => ({ ...parseYAML("", shape), ...first });
 
-export function configText({ master_key_file, allow_plain_http, ...always }: FirstConfig): string {
+export function configText({ master_key_file, allow_plain_http, trusted_proxies, ...always }: FirstConfig): string {
   const { data_dir, key_source, ...listeners } = always;
-  const fields = { data_dir, key_source, ...(master_key_file && { master_key_file }), ...listeners, ...(allow_plain_http && { allow_plain_http }) };
+  const fields = {
+    data_dir, key_source, ...(master_key_file && { master_key_file }), ...listeners, ...(allow_plain_http && { allow_plain_http }),
+    ...(trusted_proxies?.length && { trusted_proxies }),
+  };
   return `# kman configuration. kman serve reads it once, at startup.\n${stringify(fields, { lineWidth: 0, singleQuote: true })}`;
 }

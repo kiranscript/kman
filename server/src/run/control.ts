@@ -8,7 +8,10 @@ import type { SpendRow } from "../store/spend.ts";
 import type { ServedDashboard, Start, ToControl, ToGateway } from "./messages.ts";
 import type { Batch } from "./outbox.ts";
 
-export const startControlThread = (start: Start): Worker => new Worker(getAsset("control-thread.js", "utf8"), { eval: true, name: "control", workerData: start });
+export const startControlThread = (start: Start): Worker => {
+  const env = start.demo ? Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("KMAN_"))) : undefined;
+  return new Worker(getAsset("control-thread.js", "utf8"), { eval: true, name: "control", workerData: start, ...(env && { env }) });
+};
 
 export type Change = Extract<ToGateway, { type: "change" }>;
 export type Settings = Extract<ToGateway, { type: "settings" }>;
@@ -38,6 +41,7 @@ export class Control {
   #lastSave = 0;
   #epoch = 0;
   #events: PromiseWithResolvers<void> | undefined; // the batch on its way
+  #demo: PromiseWithResolvers<void> | undefined;
   #dead: Error | undefined;
 
   // apply and set put a change into effect for the next request.
@@ -51,6 +55,7 @@ export class Control {
       this.#probe?.reject(err);
       for (const save of this.#saves.values()) save.reject(err);
       this.#events?.reject(err);
+      this.#demo?.reject(err);
     });
     worker.on("message", (message: ToGateway) => {
       switch (message.type) {
@@ -96,6 +101,11 @@ export class Control {
         }
         case "listening":
           return listening.resolve(message.dashboard);
+        case "demo seeded":
+          if (message.error === "") this.#demo?.resolve();
+          else this.#demo?.reject(new Error(message.error));
+          this.#demo = undefined;
+          return;
         case "failed":
           return died.reject(new Error(message.error));
         case "listener failed":
@@ -116,6 +126,17 @@ export class Control {
 
   listen(proxyURL: string): void {
     this.#send({ type: "listen", proxyURL });
+  }
+
+  async seedDemo(): Promise<void> {
+    if (this.#dead) throw this.#dead;
+    this.#demo = Promise.withResolvers();
+    this.#send({ type: "seed demo" });
+    await this.#demo.promise;
+  }
+
+  abortDemo(): void {
+    if (!this.#dead) this.#send({ type: "abort demo" });
   }
 
   // Whether the store takes writes. A thread that is too busy to answer in time fails this one, and is not asked again

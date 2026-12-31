@@ -28,10 +28,10 @@ export class EventPipeline {
   readonly #observers: readonly Observer[];
   #sent: Omit<Batch, "events" | "last"> = { dropped: 0, droppedPriority: 0, waiting: 0 };
 
-  constructor(store: Store, log: Logger, alerts: Pick<Alerts, "urgent" | "refusals">, observers: readonly Observer[] = []) {
+  constructor(store: Store, log: Logger, alerts: Pick<Alerts, "urgent" | "refusals">, observers: readonly Observer[] = [], flushEveryMs?: number) {
     this.#observers = observers;
     this.bus = new Bus(log);
-    this.#writer = new Writer((events) => this.#save(store, events), log);
+    this.#writer = new Writer((events) => this.#save(store, events), log, flushEveryMs);
     this.bus.listen("store", (events) => this.#writer.add(events));
     this.bus.listen("metrics", (events) => this.#metrics.count(events));
     this.bus.listen("alerts", alerts.urgent);

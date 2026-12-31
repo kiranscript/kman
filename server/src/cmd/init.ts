@@ -19,18 +19,29 @@ export const hasOutsideKey = (env: Env) => Boolean(env[keyFileVariable] || env["
 
 export type Asked = {
   passphrase?: (prompt: string) => Promise<Uint8Array>; // seal the new master key with a passphrase, which this asks for
+  demo?: { dataDir: string; proxyListen: string; adminListen: string; trustedProxies: string[] };
 };
 
 // Writes a new install, or nothing. It never overwrites one. Unless a master key is given from outside, it makes one.
-export async function initialize(configDir: string, sys: Sys, { passphrase }: Asked = {}): Promise<void> {
+export async function initialize(configDir: string, sys: Sys, { passphrase, demo }: Asked = {}): Promise<void> {
   configDir = path.resolve(configDir);
-  const dataDir = path.resolve(chooseDataDir(configDir, sys.env));
+  const dataDir = path.resolve(demo ? demo.dataDir : chooseDataDir(configDir, sys.env));
   const configPath = path.join(configDir, configFile);
   if (fs.existsSync(configPath)) throw new Error(`${configPath} already exists: this install is set up, so run kman serve`);
   if (fs.existsSync(path.join(dataDir, databaseFile))) throw new Error(`${dataDir} already holds a kman database: init never overwrites one`);
-  const first = chooseConfig(configDir, dataDir, passphrase !== undefined, sys.env);
-  const makesKey = passphrase !== undefined || !hasOutsideKey(sys.env);
-  if (makesKey && inContainer(sys.env)) {
+  const first: FirstConfig = demo
+    ? {
+        data_dir: dataDir,
+        key_source: "file",
+        master_key_file: path.join(configDir, "master.key"),
+        proxy_listen: demo.proxyListen,
+        admin_listen: demo.adminListen,
+        allow_plain_http: false,
+        trusted_proxies: demo.trustedProxies,
+      }
+    : chooseConfig(configDir, dataDir, passphrase !== undefined, sys.env);
+  const makesKey = demo !== undefined || passphrase !== undefined || !hasOutsideKey(sys.env);
+  if (!demo && makesKey && inContainer(sys.env)) {
     sys.stderr.write(`kman: this looks like a container, and no master key was given (key source ${first.key_source}).\n\n${dockerSteps}`);
     throw new Error("this looks like a container, and no external master key was given");
   }

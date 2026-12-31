@@ -39,6 +39,7 @@ import { unlockKeyFile } from "../vault/keyfile.ts";
 import { Vault } from "../vault/vault.ts";
 import { adminHandler, announce, dashboardHandler, makeAdmin, type KeysSpent } from "./admin-side.ts";
 import { MaintenanceWorker } from "./backup.ts";
+import { DemoClock, tellTheStory } from "./demo.ts";
 import { EventPipeline } from "./events.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
 import type { ServedDashboard, Start, ToControl, ToGateway } from "./messages.ts";
@@ -49,11 +50,13 @@ import { LiveUpdateChecker } from "./update-checker.ts";
 const bodyTimeoutMs = 30_000; // of the admin side: a request there is a form or a small JSON document
 const niceness = 10; // so that the gateway thread runs first when the processor is busy
 
-const { config, dashboard, geoip } = workerData as Start;
+const { config, dashboard, geoip, demo } = workerData as Start;
+const demoClock = demo ? new DemoClock(demo.clock) : undefined;
+const now = demoClock ? demoClock.now : Date.now;
 const gateway = parentPort!;
 const send = (message: ToGateway, moved: ArrayBuffer[] = []) => gateway.postMessage(message, moved);
 const stderr = fileOutput(2, "/dev/stderr");
-const log = textLogger((line) => stderr.write(line), Date.now);
+const log = textLogger((line) => stderr.write(line), now, demo ? "warn" : "info");
 
 const closers: (() => void)[] = []; // of the store and the vault, last first
 const listeners: Listener[] = [];
@@ -81,6 +84,12 @@ gateway.on("message", (message: ToControl) => {
     case "listen":
       proxyURL = message.proxyURL;
       return told.resolve();
+    case "seed demo":
+      void seedDemo();
+      return;
+    case "abort demo":
+      demoAbort?.abort();
+      return;
     case "probe":
       return probe();
     case "save spend":
@@ -100,13 +109,15 @@ gateway.on("message", (message: ToControl) => {
 });
 
 let store: Store;
+let adminSvc: Admin | undefined;
+let demoAbort: AbortController | undefined;
 let alerts: Alerts;
 let incidents: Engine;
 let events: EventPipeline;
 let retention: Retention;
 const maintenance = new MaintenanceWorker();
-const updates = new LiveUpdateChecker(stamp.version, Date.now, (signal) => latestRelease(httpsGet(process.env), stamp.version, signal));
-const geoTracker = makeGeoIPTracker();
+const updates = new LiveUpdateChecker(stamp.version, now, (signal) => latestRelease(httpsGet(process.env), stamp.version, signal));
+const geoTracker = makeGeoIPTracker(Boolean(demo));
 
 start().catch(async (err: unknown) => {
   await Promise.all(listeners.map((listener) => listener.close(0)));
@@ -119,11 +130,11 @@ start().catch(async (err: unknown) => {
 async function start(): Promise<void> {
   if (process.platform === "linux") os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness); // only this thread, there
   tidyDataDir(config.data_dir);
-  store = Store.open(config.data_dir, Date.now(), log);
+  store = Store.open(config.data_dir, now(), log);
   closers.unshift(() => store.close());
   alerts = new Alerts({
     store,
-    now: Date.now,
+    now,
     log,
     send: sender(),
     dashboardURL: () => alertDashboardURL,
@@ -138,17 +149,23 @@ async function start(): Promise<void> {
   closers.unshift(() => alerts.stop());
   incidents = new Engine({
     store,
-    now: Date.now,
+    now,
     alerts,
     log,
     keyLabel: (tx, keyId) => keyLabel(found(() => keyById(tx, keyId))?.name ?? "", plantedAt(tx, keyId) ?? "", keyId),
   });
-  events = new EventPipeline(store, log, alerts, [
-    {
-      observe: (tx, rows, fresh) => incidents.observePlaces(tx, rows, fresh),
-      committed: () => incidents.afterCommit(),
-    },
-  ]);
+  events = new EventPipeline(
+    store,
+    log,
+    alerts,
+    [
+      {
+        observe: (tx, rows, fresh) => incidents.observePlaces(tx, rows, fresh),
+        committed: () => incidents.afterCommit(),
+      },
+    ],
+    demo?.flushEveryMs,
+  );
   closers.unshift(() => events.close());
   const src = keySource(config, process.env, stderr);
   const dataKey = store.do(currentDataKey);
@@ -163,14 +180,15 @@ async function start(): Promise<void> {
     {
       store,
       vault,
-      now: Date.now,
+      now,
       publish,
       proxyURL: () => proxyURL,
       dashboardURL: () => servedDashboardURL,
       dashboardServed: dashboard.address !== "",
+      demo: Boolean(demo),
       events: events.bus,
       alerts,
-      geoip: () => ({ country: geoTracker.hasCountries(), asn: geoTracker.hasASNs() }),
+      geoip: () => geoTracker.reported(),
       geoipStatus: () => geoTracker.status(),
       updateGeoIP: (source) => geoTracker.update(source),
       update: () => updates.status(),
@@ -187,6 +205,7 @@ async function start(): Promise<void> {
     () => geoTracker.hasCountries(),
     prices,
   );
+  adminSvc = admin;
   retention = admin.retention;
   closers.unshift(() => updates.stop());
   const settings = store.do((tx) => loadSettings(tx, admin.options.settingDefaults));
@@ -216,7 +235,7 @@ function startMeter(timeZone: string): (at: number) => Labels {
     throw new Error(`the spend_timezone setting, ${quote(timeZone)}: ${errorText(err)}`, { cause: err });
   }
   meterTimeZone = timeZone;
-  send({ type: "meter", timeZone, rows: store.do((tx) => spendSince(tx, `${labels(Date.now()).month}-01`)) });
+  send({ type: "meter", timeZone, rows: store.do((tx) => spendSince(tx, `${labels(now()).month}-01`)) });
   return labels;
 }
 
@@ -277,7 +296,7 @@ async function applyRestore({ change, secrets, channels, settings, overrides }: 
     retention.follow(settings);
     updates.setEnabled(settings.update_check);
     alerts.reload(channels);
-    const spendRows = store.do((tx) => spendSince(tx, `${spendLabels(meterTimeZone)(Date.now()).month}-01`));
+    const spendRows = store.do((tx) => spendSince(tx, `${spendLabels(meterTimeZone)(now()).month}-01`));
     const moved = secrets.map(([, secret]) => secret.buffer);
     await applied((id) =>
       send(
@@ -311,7 +330,7 @@ const metrics = () =>
   events.metrics([
     {
       name: "kman_price_data_age_seconds", help: "Seconds since the embedded price table was generated.", type: "gauge",
-      samples: () => [{ value: (Date.now() - builtin().generatedAt.getTime()) / 1000 }],
+      samples: () => [{ value: (now() - builtin().generatedAt.getTime()) / 1000 }],
     },
     ...(updates.enabled ? [updates.metric()] : []),
   ]);
@@ -333,8 +352,28 @@ async function listen(admin: Admin): Promise<ServedDashboard | undefined> {
       log.warn("metrics_listen is not a loopback address, and it serves metrics with no authentication", { addr: config.metrics_listen });
     }
   }
-  tellAddress(dashboard.shared || !origin ? "admin" : "dashboard", origin);
-  return origin && announce(admin, log, origin);
+  if (!demo) tellAddress(dashboard.shared || !origin ? "admin" : "dashboard", origin);
+  if (!origin) return undefined;
+  if (demo) {
+    const url = originURL(origin);
+    log.info("dashboard ready", { url: `${url}/ui/` });
+    return { url, setupURL: "" };
+  }
+  return announce(admin, log, origin);
+}
+
+async function seedDemo(): Promise<void> {
+  if (!demo || !demoClock || !adminSvc) {
+    send({ type: "demo seeded", error: "demo mode is not configured" });
+    return;
+  }
+  demoAbort = new AbortController();
+  try {
+    await tellTheStory({ admin: adminSvc, proxyURL, mockPort: demo.mockPort, clock: demoClock, stop: demoAbort.signal });
+    send({ type: "demo seeded", error: "" });
+  } catch (err) {
+    send({ type: "demo seeded", error: demoAbort.signal.aborted ? "" : errorText(err) });
+  }
 }
 
 // Leaves the address in the data directory, where plain kman finds this kman. Without it, that asks where kman.yaml says.
@@ -362,25 +401,32 @@ async function openDashboard(admin: Admin, options: ListenerOptions): Promise<Or
   return origin;
 }
 
-function makeGeoIPTracker() {
+function makeGeoIPTracker(stood: boolean) {
   let countryPath = geoip.country;
   let asnPath = geoip.asn;
   let updatedAt = earliestModTime(countryPath, asnPath);
   return {
     hasCountries: () => countryPath !== "",
     hasASNs: () => asnPath !== "",
-    status: (): GeoIPInfo => ({
-      country: countryPath !== "",
-      asn: asnPath !== "",
-      country_path: countryPath,
-      asn_path: asnPath,
-      updated_at: updatedAt,
-      age_days: 0,
-    }),
+    reported: () =>
+      countryPath !== "" || asnPath !== ""
+        ? { country: countryPath !== "", asn: asnPath !== "" }
+        : { country: stood, asn: stood },
+    status: (): GeoIPInfo =>
+      countryPath === "" && asnPath === "" && stood
+        ? { country: true, asn: true, country_path: "", asn_path: "", updated_at: undefined, age_days: 0 }
+        : {
+            country: countryPath !== "",
+            asn: asnPath !== "",
+            country_path: countryPath,
+            asn_path: asnPath,
+            updated_at: updatedAt,
+            age_days: 0,
+          },
     async update(sourceOverride: string): Promise<GeoIPInfo> {
       const source = sourceOverride || config.geoip.source || defaultGeoIPSource;
       const targets = geoipTargets(config);
-      const at = Date.now();
+      const at = now();
       await downloadGeoIP({ source, countryDest: targets.country, asnDest: targets.asn, now: at, env: process.env });
       const files = readDatabases(targets.country, targets.asn);
       new GeoIP(files); // validate before transferring
@@ -435,6 +481,7 @@ function probe(): void {
 }
 
 async function stop(graceMs: number): Promise<void> {
+  demoAbort?.abort();
   alertDashboardURL = "";
   servedDashboardURL = "";
   for (const stopper of stoppers) stopper();

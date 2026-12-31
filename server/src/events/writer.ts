@@ -21,10 +21,10 @@ export class Writer {
   lost = 0; // events given up
 
   // save stores all of a batch, or throws and stores none.
-  constructor(save: (events: readonly Event[]) => void, log: Logger) {
+  constructor(save: (events: readonly Event[]) => void, log: Logger, flushEveryMs = saveEveryMs) {
     this.#save = save;
     this.#log = log;
-    this.#ticker = setInterval(() => this.#flush(), saveEveryMs);
+    this.#ticker = setInterval(() => this.#flush(), flushEveryMs);
   }
 
   add(events: readonly Event[]): void {

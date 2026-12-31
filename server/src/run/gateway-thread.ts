@@ -31,7 +31,8 @@ export type Served = { proxyURL: string; dashboard?: ServedDashboard };
 
 export type GatewayOptions = {
   config: Config;
-  geoip?: GeoIP; // the databases that kman starts with
+  geoip?: Pick<GeoIP, "hasCountries" | "lookup">; // the databases that kman starts with
+  demo?: boolean;
   log: Logger;
   now: () => number; // Unix milliseconds
   monotonic: () => number; // milliseconds, from a clock that nobody sets
@@ -41,11 +42,11 @@ export type GatewayOptions = {
 };
 
 // Serves until it is asked to stop. It throws when kman could not start, when a listener failed and when a thread did.
-export async function runGateway(worker: Worker, { config, geoip, log, now, monotonic, warmUpMs, ready, stop }: GatewayOptions): Promise<void> {
+export async function runGateway(worker: Worker, { config, geoip, demo, log, now, monotonic, warmUpMs, ready, stop }: GatewayOptions): Promise<void> {
   const registry = new Registry();
   const credentials = new Credentials();
   let trustedProxies: readonly Network[] = [];
-  let currentGeoIP = geoip;
+  let currentGeoIP: Pick<GeoIP, "hasCountries" | "lookup"> | undefined = geoip;
   const prices = new Prices(builtin());
   const meter = new Meter({ prices, monotonic });
   const outbox = new Outbox({ send: (batch) => control.take(batch), log });
@@ -95,12 +96,14 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
   };
   let proxy: Listener | undefined;
   let saver: Saver | undefined;
+  let controlStopped = false;
   try {
     const warmed = warm();
     await during(control.loaded);
     const locked = geoip?.hasCountries ? [] : [...registry.snapshot.keys.values()].filter((key) => key.compiled.countryLocked).map((key) => key.id);
     if (locked.length > 0) {
       await control.stop(0);
+      controlStopped = true;
       throw new Error(noCountries(locked));
     }
     await during(warmed);
@@ -117,15 +120,32 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
       });
     } catch (err) {
       await control.stop(0);
+      controlStopped = true;
       throw err;
     }
     saver = new Saver({ meter, save: (rows) => control.save(rows), log });
     control.listen(proxy.url);
     const dashboard = await during(control.listening);
     log.info("kman is running");
-    const told = ready?.({ proxyURL: proxy.url, dashboard });
+    const seedFailed = Promise.withResolvers<Error>();
+    const told = (async () => {
+      if (demo) {
+        const onAbort = () => control.abortDemo();
+        stop.addEventListener("abort", onAbort, { once: true });
+        try {
+          await control.seedDemo();
+        } catch (err) {
+          if (!stop.aborted) seedFailed.resolve(err instanceof Error ? err : new Error(String(err)));
+          return;
+        } finally {
+          stop.removeEventListener("abort", onAbort);
+        }
+        if (stop.aborted) return;
+      }
+      await ready?.({ proxyURL: proxy.url, dashboard });
+    })();
 
-    const failure = await Promise.race([asked, listenerFailed.promise, control.died]);
+    const failure = await Promise.race([asked, listenerFailed.promise, control.died, seedFailed.promise]);
     if (failure) log.error("a listener failed; shutting down", { err: failure });
     else log.info("shutting down");
     await told;
@@ -135,6 +155,7 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
     await saver.finish(lastSaveMs);
     await outbox.finish(lastSaveMs);
     await control.stop(Math.max(0, deadline - monotonic()));
+    controlStopped = true;
     if (failure) throw failure;
   } finally {
     warming.abort();
@@ -143,6 +164,7 @@ export async function runGateway(worker: Worker, { config, geoip, log, now, mono
     await proxy?.close(0);
     gateway.close();
     credentials.close();
+    if (!controlStopped) await worker.terminate();
   }
 }
 

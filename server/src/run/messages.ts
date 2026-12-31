@@ -12,7 +12,8 @@ import type { Batch } from "./outbox.ts";
 
 // What the control thread is started with.
 // The gateway thread holds the GeoIP databases, as it is the one that looks addresses up; this thread knows which there are.
-export type Start = { config: Config; dashboard: DashboardPlan; geoip: GeoIPPaths };
+export type DemoStart = { clock: SharedArrayBuffer; mockPort: number; flushEveryMs: number };
+export type Start = { config: Config; dashboard: DashboardPlan; geoip: GeoIPPaths; demo?: DemoStart };
 
 // The dashboard that is served: its origin, and the link that sets the operator's password, until there is one.
 export type ServedDashboard = { url: string; setupURL: string };
@@ -46,6 +47,7 @@ export type ToGateway =
   | { type: "events taken" } // the answer to "events", after which the next may come
   | { type: "read spend"; id: number; keyIds: string[] } // asks what these keys have spent as of now
   | { type: "listening"; dashboard?: ServedDashboard } // the admin side is up, and the dashboard with it unless there is none
+  | { type: "demo seeded"; error: string } // the demo's story is seeded, or failed with error
   | { type: "failed"; error: string } // it could not start: it has closed everything, and ends
   | { type: "listener failed"; error: string } // one that was up
   | { type: "probed"; error: string }; // the answer to "probe"; an empty error is a store that takes writes
@@ -53,6 +55,8 @@ export type ToGateway =
 export type ToControl =
   | { type: "applied"; id: number }
   | { type: "listen"; proxyURL: string } // the proxy is up, there for this host, so the admin side may open
+  | { type: "seed demo" } // tell the demo's story through admin and the proxy
+  | { type: "abort demo" } // stop seeding the demo
   | { type: "probe" } // take the store's write lock and let it go
   | { type: "save spend"; id: number; epoch?: number; rows: SpendRow[] } // add these increments to what is stored, all or none
   | ({ type: "events"; epoch?: number } & Batch) // what requests have ended since. One at a time is on its way

@@ -40,6 +40,7 @@ export const makeAdmin = (
     | "proxyURL"
     | "dashboardURL"
     | "dashboardServed"
+    | "demo"
     | "events"
     | "alerts"
     | "geoip"
