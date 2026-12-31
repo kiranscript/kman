@@ -13,6 +13,9 @@
     "canary keys: create with show-once secret & planting snippet, unnamed display, edit, fire through proxy, incident link, and reset",
     "known sources: canary notice, inline validation, add cidr/country/asn/client, scope & search filters, and remove"
   ],
+  "demo": [
+    "kman demo opens React dashboard directly with DEMO banner and resolves decoy incident"
+  ],
   "feed-audit": [
     "live event feed streams SSE requests, pauses/resumes, auto-pauses on hover, filters, badges, and respects expose_client_addresses",
     "audit log supports pagination, actor/action/search filtering, live SSE updates, XSS-safe diffs, and JSON/CSV export"

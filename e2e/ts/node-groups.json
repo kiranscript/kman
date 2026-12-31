@@ -5,6 +5,7 @@
   "canary_deadline": "all",
   "ci": "all",
   "dayone": "all",
+  "demo": "all",
   "docs": "all",
   "events": "all",
   "gateway": "all",
