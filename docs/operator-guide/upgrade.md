@@ -46,7 +46,7 @@ Because the Node release adds no database schema migration, a data directory use
 2. Reinstall the Go release: run `install.sh` / `install.ps1` with `KMAN_VERSION=v0.4.0`, switch the Docker image tag to `v0.4.0`, or install the `v0.4.0` archive or `.deb`/`.rpm` package.
 3. **On `.deb`/`.rpm` systemd systems:** delete `/etc/systemd/system/kman.service.d/fast-mode.conf` if you created it, install the Go package, then run `systemctl daemon-reload` and `systemctl restart kman`. Without the reload, systemd still starts kman with `--node-options`, which the Go binary does not accept.
 4. **On Windows:** an existing Task Scheduler task also runs the Go binary; if you need Service Control Manager boot startup again, re-run `kman service install --system` using the Go binary.
-5. Verify with `kman version` and `kman healthcheck`.
+5. Verify with `kman version` and open the dashboard (`kman healthcheck` was added after `v0.4.0`).
 
 ### Upgrading from v0.3.x
 
