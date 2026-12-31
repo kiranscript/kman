@@ -9,8 +9,7 @@
     "typecheck": "tsc -b --noEmit",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:e2e:node": "playwright test --config playwright.node.config.ts",
-    "gen:api": "openapi-typescript ../docs/admin-api/openapi.json -o src/api/generated.ts",
+    "test:e2e:node": "KMAN_BIN=../server/build/kman playwright test",
     "check:api": "node scripts/check-api.mjs"
   },
   "dependencies": {
@@ -41,7 +40,6 @@
     "@vitejs/plugin-react": "^5.1.2",
     "@tailwindcss/vite": "^4.1.18",
     "jsdom": "^27.4.0",
-    "openapi-typescript": "^7.10.1",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.9.3",
     "vite": "^7.3.1",

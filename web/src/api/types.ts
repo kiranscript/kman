@@ -1,17 +1,5 @@
-export type { components, operations, paths } from "./generated.ts";
-
-export interface BrowserSession {
-  id: string;
-  created_at: string;
-  last_used_at: string;
-  idle_until: string;
-  expires_at: string;
-  remembered: boolean;
-  elevated_until?: string;
-  client: string;
-  client_ip: string;
-  current?: boolean;
-}
+export type { BrowserSession, BrowserSessionList, components, operations, paths } from "../../../server/src/adminapi/types.ts";
+import type { BrowserSession } from "../../../server/src/adminapi/types.ts";
 
 export interface AuthStatusResponse {
   needs_setup: boolean;
@@ -29,10 +17,6 @@ export interface SetupTokenInfo {
 
 export interface CreatedBrowserSession {
   session: BrowserSession;
-}
-
-export interface BrowserSessionList {
-  sessions: BrowserSession[];
 }
 
 export interface APIErrorEnvelope {

@@ -1,7 +1,7 @@
-// A client of kman's admin API, /admin/v1. Its types come from the published
-// OpenAPI document, through the dashboard's generated file; only types do.
+// A client of kman's admin API, /admin/v1. Its types come from the server's
+// shared API definitions; only types do.
 import assert from "node:assert/strict";
-import type { components } from "../../../web/src/api/generated.ts";
+import type { components } from "../../../server/src/adminapi/types.ts";
 import { EventStream } from "./events.ts";
 import { open, send, type Answer } from "./http.ts";
 import type { Sink } from "./sink.ts";
