@@ -10,6 +10,7 @@ const go = process.env["KMAN_GO_BIN"];
 const windows = process.platform === "win32";
 const demoLink = /^\s*(http:\/\/kman\.localhost:(\d+)\/ui\/)\s*$/m;
 const hourMs = 60 * 60 * 1000;
+const builtUI = path.join(import.meta.dirname, "..", "..", "..", "internal", "dashboard", "spadist", "index.html");
 
 function demoEnv(t: TestContext, extra: Record<string, string> = {}) {
   const tmp = tempDir(t);
@@ -77,7 +78,8 @@ async function collectDemoSnapshot(browser: Browser) {
   assert.deepEqual(statusBefore, { needs_setup: false, authenticated: false, demo: true });
 
   const uiPage = await browser.ask("GET", "/ui/");
-  assert.equal(uiPage.status, 200, uiPage.body);
+  if (fs.existsSync(builtUI)) assert.equal(uiPage.status, 200, uiPage.body);
+  else assert.deepEqual([uiPage.status, uiPage.body.includes("Dashboard assets are not built")], [503, true]);
   assert.match(String(uiPage.headers["content-type"] ?? ""), /text\/html/i);
 
   const login = await browser.ask("POST", "/ui/api/auth/demo", {});
