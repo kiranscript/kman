@@ -7,6 +7,8 @@ All notable changes to kman are recorded here. The format follows
 
 ## [Unreleased]
 
+The server now runs in TypeScript on Node.js ([ADR 0024](https://github.com/kiranscript/kman/blob/main/docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md)) as a single self-contained executable bundling pinned Node.js `26.15.1` (no separate Node install required). Commands, ports, `kman.yaml`, virtual keys, the admin API, the dashboard, and the database schema (no migration) stay the same.
+
 ### Added
 
 - Health checks on the proxy listener: `GET /kman/healthz` says the process serves, and `GET /kman/readyz` says kman can serve requests (master key loaded, store writable, spend reaching the store), answering `503` and naming the failing check otherwise ([#285](https://github.com/kiranscript/kman/issues/285)).
@@ -15,11 +17,22 @@ All notable changes to kman are recorded here. The format follows
 
 ### Changed
 
+- **Size increase.** The single-file executable is about 37–47 MB to download and 92–152 MB installed (container image ~54 MB compressed / ~152 MB unpacked), up from ~15 MB / ~28 MB for the Go build. See [Sizes of the Node build](https://github.com/kiranscript/kman/blob/main/docs/releasing.md#sizes-of-the-node-build).
+- **Safe mode and fast mode.** The packaged `.deb`/`.rpm` systemd service runs in **safe mode** by default (`--node-options=--jitless`, measured at **32 concurrent streams**) to keep `MemoryDenyWriteExecute=yes`. Switch to **fast mode** (measured at **128 concurrent streams**; default for `kman`, `kman serve`, `kman service`, Docker, macOS, and Windows) with `/usr/lib/kman/fast-mode.conf`. Packaged `/usr/bin/kman` is a static C launcher for `/usr/lib/kman/kman` that enables safe mode automatically under copied Go units. See [Safe mode and fast mode](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/systemd.md#safe-mode-and-fast-mode).
+- **Linux system requirements.** Linux binaries dynamically link `glibc >= 2.28`, `libstdc++`, `libgcc`, and `libatomic` (declared by `.deb`/`.rpm` and checked before install by `install.sh`; Homebrew on Linux does not declare `libatomic`, so install it from your OS if missing). musl systems such as Alpine Linux are unsupported natively — use `ghcr.io/kiranscript/kman` there. See [System requirements](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/install.md#system-requirements).
+- **Windows service change.** `kman service` on Windows now runs via **Task Scheduler** (starting at user log-on) instead of the Windows Service Control Manager. `kman service install --system` and `kman service start --system` refuse on Windows and print migration steps; `status`, `stop`, and `uninstall` with `--system` remain available to inspect, stop, and remove a Go Windows service.
+- **Going back to Go.** No database schema migration ships with this release, so rolling back to `v0.4.0` works over the same data directory. On `.deb`/`.rpm` systemd systems, remove `/etc/systemd/system/kman.service.d/fast-mode.conf` if created, install the Go package, and run `systemctl daemon-reload && systemctl restart kman`. See [Going back to the Go version](https://github.com/kiranscript/kman/blob/main/docs/operator-guide/upgrade.md#going-back-to-the-go-version).
 - The dashboard works on phones: a top bar with a menu drawer, tables that stack with labelled cells, folding Live Feed filters, and tab bars that scroll sideways.
 - Who and where come first. A key's page shows its callers, clients, places and incidents before spend; the key list has a **Last seen** column (when, country, client) and marks keys with an open incident; the sidebar counts open incidents; Overview lists every key at risk.
 - Live Feed keeps its key filter in the URL (`/feed?key=`), so a key or incident page links straight to its traffic, and a row opens in place with links to its incident and key.
 - An incident shows its evidence beside the response checklist, with only the next step highlighted, and rules, settings and timeline entries by name rather than raw identifiers.
 - Every timestamp reads one way, such as `Dec 16, 2026, 18:33 UTC`. The theme follows the system's light or dark setting until it is toggled.
+
+### Security
+
+- **Node runtime hardening.** `NODE_OPTIONS` is ignored, `SIGUSR1` inspector is disabled, `OPENSSL_CONF` is neutralized, `NODE_*` environment variables are stripped on Linux/macOS (on Windows, `NODE_TLS_REJECT_UNAUTHORIZED` is cleared and logging/coverage variables such as `NODE_DEBUG` refuse startup), and CLI startup rejects any Node option except `--node-options=--jitless` before reading secrets. Process hardening runs via `node:ffi` in fast mode and the root-owned `kman-harden.node` C add-on in safe mode.
+- **No-outside-programs rule (packaged systemd unit).** `packaging/node/kman.service` adds `NoExecPaths=`, `ExecPaths=`, and `SystemCallFilter=~memfd_create:EPERM` in both modes, blocking binaries, scripts, and shared libraries written to writable folders or memory.
+- **Runtime security updates.** `server/node-runtime.json` pins all six official Node.js executable SHA-256 digests verified against Node's GPG-signed `SHASUMS256.txt.asc` via `server/scripts/node-runtime.ts`. `.github/workflows/node-version.yml` checks daily, and Node security fixes affecting kman trigger a new signed kman release.
 
 ## [0.4.0] - 2026-12-16
 

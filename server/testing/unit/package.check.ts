@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -17,11 +18,29 @@ const sh = (file: string, ...args: string[]) => execFileSync(file, args, { encod
 const install = (deb: string) => sh("apt-get", "install", "-y", "-q", "--allow-downgrades", path.resolve(process.env[deb]!));
 const show = (property: string) => sh("systemctl", "show", "--property", property, "--value", "kman").trim();
 
+function statusOf(options: http.RequestOptions): Promise<number | undefined> {
+  return new Promise((resolve) => {
+    const req = http.request({ ...options, agent: false, timeout: 1000 }, (res) => {
+      res.resume();
+      resolve(res.statusCode);
+    });
+    req.on("timeout", () => {
+      req.destroy();
+      resolve(undefined);
+    });
+    req.on("error", () => resolve(undefined));
+    req.end();
+  });
+}
+
 // The command of the service, once it answers.
-async function serving(): Promise<string> {
+async function serving(readyz = true): Promise<string> {
+  // v0.4.0 predates /kman/readyz; its admin listener serves /ui/api/auth/status without auth for the dashboard Host.
+  const target: http.RequestOptions = readyz
+    ? { host: "127.0.0.1", port: 8080, path: "/kman/readyz" }
+    : { host: "127.0.0.1", port: 8081, path: "/ui/api/auth/status", headers: { Host: "kman.localhost:8081" } };
   for (let i = 0; i < 100; i++) {
-    const answer = await fetch("http://127.0.0.1:8080/kman/readyz", { signal: AbortSignal.timeout(1000) }).catch(() => undefined);
-    if (answer?.status === 200) return fs.readFileSync(`/proc/${show("MainPID")}/cmdline`, "utf8").replaceAll("\0", " ").trim();
+    if ((await statusOf(target)) === 200) return fs.readFileSync(`/proc/${show("MainPID")}/cmdline`, "utf8").replaceAll("\0", " ").trim();
     await sleep(100);
   }
   throw new Error(`the service is not ready:\n${sh("journalctl", "--unit", "kman", "--no-pager", "-n", "50")}`);
@@ -41,7 +60,7 @@ test("the service of the Go package goes on in the Node build once it is upgrade
   goUnit = fs.readFileSync(packaged, "utf8");
   assert.doesNotMatch(goUnit, /jitless/);
   sh("sh", "-euc", sh("sh", "scripts/doc-steps.sh", "docs/operator-guide/systemd.md", "systemd"));
-  assert.equal(await serving(), "/usr/bin/kman serve --config-dir /var/lib/kman");
+  assert.equal(await serving(false), "/usr/bin/kman serve --config-dir /var/lib/kman");
   install("KMAN_DEB");
   assert.match(fs.readFileSync(packaged, "utf8"), /--node-options=--jitless/);
   sh("systemd-analyze", "verify", packaged);
@@ -63,5 +82,5 @@ test("the Go package goes back in the same way, after a daemon-reload", async ()
   install("KMAN_OLD_DEB");
   sh("systemctl", "daemon-reload");
   sh("systemctl", "restart", "kman");
-  assert.equal(await serving(), "/usr/bin/kman serve --config-dir /var/lib/kman");
+  assert.equal(await serving(false), "/usr/bin/kman serve --config-dir /var/lib/kman");
 });

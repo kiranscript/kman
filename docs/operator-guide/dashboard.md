@@ -1,6 +1,6 @@
 # The dashboard
 
-The dashboard is kman's embedded web interface (React SPA served from the binary itself: zero runtime dependencies, no CDN, strict CSP, and works offline). Everything day-to-day and maintenance lives here: onboarding, virtual keys and policy preview, incidents, canary keys, known sources, live request feed, audit log, alert channels, upstreams and credentials, model pricing overrides, runtime settings, admin tokens, sessions, GeoIP updates, database backups/pruning/restore, and online master-key rekeying.
+The dashboard is kman's embedded web interface (React SPA bundled inside the kman executable: no separate Node install or UI service, no CDN, strict CSP, and works offline). Everything day-to-day and maintenance lives here: onboarding, virtual keys and policy preview, incidents, canary keys, known sources, live request feed, audit log, alert channels, upstreams and credentials, model pricing overrides, runtime settings, admin tokens, sessions, GeoIP updates, database backups/pruning/restore, and online master-key rekeying.
 
 Want to explore it first with synthetic data? [Try `kman demo`](#try-it-first-kman-demo).
 
@@ -48,7 +48,7 @@ It unlocks the database using the local master key, invalidates existing session
 
 - **Argon2id password storage & login throttling:** the operator password hash is stored in SQLite (`operator_auth`) using Argon2id, with progressive login backoff after failed attempts.
 - **Persistent, revocable sessions:** signed browser sessions (`__Host-kman_session_<port>` / `kman_session_<port>`, `HttpOnly`, `SameSite=Strict`) are stored hashed in SQLite (`dashboard_sessions`), so sessions **survive server restarts** (up to 12h idle / 7d max lifetime, or 30d with **Remember me**). Under **Settings → Security**, you can inspect active sessions and revoke any session (or sign out everywhere).
-- **CSRF & origin isolation:** every mutating `/ui/api/*` request validates Go `CrossOriginProtection` (`Sec-Fetch-Site` / `Origin`), and the browser host header is restricted to `kman.localhost:<port>` (or configured `dashboard.url`).
+- **CSRF & origin isolation:** every mutating `/ui/api/*` request validates same-origin CSRF checks (`Sec-Fetch-Site` / `Origin`), and the browser host header is restricted to `kman.localhost:<port>` (or configured `dashboard.url`).
 - **Step-up confirmation:** high-risk operations (online database restore, online file-based master-key rekey, changing your operator password, minting/rotating/revoking admin tokens, updating/syncing/deleting upstreams, updating/deleting credentials, downloading backups, and pruning data) require confirming your operator password (held for a 5-minute step-up window).
 
 ## What the dashboard covers
