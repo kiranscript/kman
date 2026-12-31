@@ -53,7 +53,7 @@ import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 import { Browser, json, password, request, type Reply } from "../../testing/dashboard.ts";
 import { fixture, fixtureKey, fixtures, tempDir } from "../../testing/files.ts";
 import { adoptOpenAI, type Install } from "../../testing/install.ts";
@@ -284,13 +284,15 @@ test("regression F8: online rekey leaves nothing of the old data key", { timeout
   assert.equal(await verify.stop(), 0);
 });
 
-test("every released database fixture upgrades through the Node executable with its data intact", { timeout: 120_000 }, async (t) => {
-  for (const name of expectedFixtures) {
-    assert.ok(fixtures.includes(name), `missing expected fixture ${name} in ${JSON.stringify(fixtures)}`);
-  }
+describe("every released database fixture upgrades through the Node executable with its data intact", () => {
+  test("all six released fixtures are present", () => {
+    for (const name of expectedFixtures) {
+      assert.ok(fixtures.includes(name), `missing expected fixture ${name} in ${JSON.stringify(fixtures)}`);
+    }
+  });
 
   for (const name of [...fixtures].sort()) {
-    await t.test(name, async (st) => {
+    test(name, async (st) => {
       const mock = await openMock(st, '{"model":"gpt-4o-mini","usage":{"prompt_tokens":10,"completion_tokens":5}}');
       const home = ownInstall(st, name);
       const before = snapshotFixture(home.data);
@@ -302,7 +304,13 @@ test("every released database fixture upgrades through the Node executable with 
       if (before.userVersion < 4) {
         assert.equal(fs.existsSync(preBackup), true, `${name} must create kman.db.pre-0004`);
         if (process.platform !== "win32") assert.equal(fs.statSync(preBackup).mode & 0o777, 0o600);
-        const backupVersion = Number(new DatabaseSync(preBackup, { readOnly: true }).prepare("PRAGMA user_version").get()!["user_version"]);
+        const backupDb = new DatabaseSync(preBackup, { readOnly: true });
+        let backupVersion: number;
+        try {
+          backupVersion = Number(backupDb.prepare("PRAGMA user_version").get()!["user_version"]);
+        } finally {
+          backupDb.close();
+        }
         assert.equal(backupVersion, before.userVersion);
       } else {
         assert.equal(fs.existsSync(preBackup), false, `${name} already at schema 4 must not create kman.db.pre-0004`);
@@ -351,11 +359,11 @@ test("every released database fixture upgrades through the Node executable with 
   }
 });
 
-test("older fixtures with seeded events backfill places, learning and callers, and v0.4.0 state survives intact", { timeout: 120_000 }, async (t) => {
+describe("older fixtures with seeded events backfill places, learning and callers, and v0.4.0 state survives intact", () => {
   const day = 86_400_000;
   const start = Math.floor(Date.now() / day) * day - 2 * day;
   for (const name of ["v0.1.0.db", "v0.3.1.db"]) {
-    await t.test(`backfill ${name}`, async (st) => {
+    test(`backfill ${name}`, async (st) => {
       const home = ownInstall(st, name);
       const keyId = withDb(home.data, (db) => {
         const id = String((db.prepare("SELECT key_id FROM virtual_keys WHERE status = 'active' ORDER BY key_id LIMIT 1").get() as { key_id: string }).key_id);
@@ -384,7 +392,7 @@ test("older fixtures with seeded events backfill places, learning and callers, a
     });
   }
 
-  await t.test("rich v0.4.0 install upgrades into Node", { skip: !lastRelease && "set KMAN_LAST_RELEASE_BIN to v0.4.0" }, async (st) => {
+  test("rich v0.4.0 install upgrades into Node", { skip: !lastRelease && "set KMAN_LAST_RELEASE_BIN to v0.4.0" }, async (st) => {
     const mock = await openMock(st);
     const home = ownInstall(st, "v0.4.0.db");
     const old = serveAt(st, home, lastRelease);

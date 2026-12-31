@@ -301,6 +301,20 @@ test("a new location is persisted atomically and not re-raised after SIGKILL res
   await sink.waitFor(['"kind":"incident"', '"new_client"']);
   const alertsBefore = sink.count('"kind":"incident"');
   assert.equal(alertsBefore, 1);
+  const deliveredDeadline = performance.now() + 10_000;
+  for (;;) {
+    const db = new DatabaseSync(path.join(home.data, "kman.db"), { readOnly: true, timeout: 5000 });
+    let delivered = false;
+    try {
+      const row = db.prepare("SELECT count(*) AS n FROM alert_outbox WHERE kind = 'incident' AND delivered_at IS NOT NULL").get() as { n: number };
+      delivered = row.n === 1;
+    } finally {
+      db.close();
+    }
+    if (delivered) break;
+    assert.ok(performance.now() < deliveredDeadline, "timed out waiting for alert_outbox.delivered_at before SIGKILL");
+    await sleep(25);
+  }
 
   kman.child.kill("SIGKILL");
   await kman.exited;
@@ -316,6 +330,14 @@ test("a new location is persisted atomically and not re-raised after SIGKILL res
   const incAfter = json<IncidentDetail>(await api2("GET", "/incidents/1"));
   assert.equal(incAfter.detection_count, 1);
   assert.equal(sink.count('"kind":"incident"'), 1);
+  const outboxDb = new DatabaseSync(path.join(home.data, "kman.db"), { readOnly: true, timeout: 5000 });
+  let outboxIncidents: number;
+  try {
+    outboxIncidents = (outboxDb.prepare("SELECT count(*) AS n FROM alert_outbox WHERE kind = 'incident'").get() as { n: number }).n;
+  } finally {
+    outboxDb.close();
+  }
+  assert.equal(outboxIncidents, 1);
   await after.stop();
 });
 
