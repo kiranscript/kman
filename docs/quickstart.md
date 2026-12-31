@@ -1,6 +1,6 @@
 # Quickstart
 
-From nothing to a working, metered virtual key, in about two minutes. You need Linux, macOS, or Windows, a browser, and an API key from OpenAI. (Docker, packages, systemd/launchd/Windows services, and other providers: see [install](operator-guide/install.md) and [SDKs](sdks.md).)
+From nothing to a working, metered virtual key, in about two minutes. You need Linux, macOS, or Windows, a browser, and an API key from OpenAI. (Docker, packages, systemd/launchd/Task Scheduler, Linux library requirements, and other providers: see [install](operator-guide/install.md) and [SDKs](sdks.md).)
 
 kman holds your real API key. Your apps get a **virtual key** instead: one you can cap, watch, and kill without touching the real one.
 
@@ -26,7 +26,7 @@ kman
 
 What each line does:
 
-1. **The installer** downloads the latest release for your machine, checks its SHA-256, and verifies its signature when `cosign` or `gh` is available (`install.ps1` also unblocks the binary and adds it to your user `PATH`). On Linux/macOS, `install.sh` installs to `/usr/local/bin` if writable or `~/.local/bin` otherwise. Without `cosign` or `gh`, it warns that the signature was not checked and continues; see [Verify a kman release](verify.md).
+1. **The installer** downloads the latest release for your machine, checks its SHA-256, and verifies its signature when `cosign` or `gh` is available (`install.ps1` also unblocks the binary and adds it to your user `PATH`). On Linux, `install.sh` also checks for `glibc >= 2.28`, `libstdc++`, `libgcc`, and `libatomic` (directing musl systems such as Alpine Linux to the Docker image) and exits without replacing any existing binary if something is missing. On Linux/macOS, `install.sh` installs to `/usr/local/bin` if writable or `~/.local/bin` otherwise. Without `cosign` or `gh`, it warns that the signature was not checked and continues; see [Verify a kman release](verify.md).
 2. **`kman`** auto-initializes a fresh install (`kman.yaml`, a `master.key` sealed `0600` outside the data directory, and the SQLite store), starts the proxy on `127.0.0.1:8080` and the dashboard on `127.0.0.1:8081`, and opens your browser to the **onboarding wizard** using a one-time setup link (`kman --no-open` prints the URL instead of opening a browser).
    - **Back up `master.key` apart from the data directory** (`~/.config/kman/master.key` on Linux, `~/Library/Application Support/kman/master.key` on macOS, `%APPDATA%\kman\master.key` on Windows): without it nothing in the data directory can be decrypted.
    - Running `kman` again while the server is already running opens the running dashboard instead of failing on a port conflict. To run kman continuously in the background, register it with `kman service install` or run headless `kman serve`.

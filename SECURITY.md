@@ -22,3 +22,11 @@ The **latest release** gets fixes. Before v1.0.0 there is no support for older o
 ## Verify what you install
 
 Every release is signed and attested, and `install.sh` checks it for you. To check one yourself, with the exact commands and the signing identity to check against, see **[docs/verify.md](docs/verify.md)**.
+
+## Bundled Node.js runtime updates
+
+kman ships as a single-file executable embedding a pinned Node.js runtime (operators do not install or update Node separately). The exact version and all six target executable SHA-256 digests are pinned in `server/package.json` and `server/node-runtime.json`, verified against Node's GPG-signed `SHASUMS256.txt.asc` by `server/scripts/node-runtime.ts`.
+
+- `.github/workflows/node-version.yml` checks nodejs.org daily via `server/scripts/node-version.ts`, waits 7 days for routine releases, and opens an update pull request immediately for releases marked as security releases.
+- Maintainers also monitor Node.js security announcements directly, because nodejs.org's release index can omit the `security` flag (as with Node 26.15.1 / CVE-2026-143945), updating `server/node-runtime.json` via `server/scripts/node-runtime.ts` when needed.
+- Any Node.js security fix that affects kman triggers a new signed kman release once CI passes. See [Moving to a newer Node](docs/releasing.md#moving-to-a-newer-node).

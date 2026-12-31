@@ -216,7 +216,11 @@ With `KMAN_VERSION`, `KMAN_COMMIT` and `KMAN_DATE` set it is a release build, wh
 
 ### Moving to a newer Node
 
-`.github/workflows/node-version.yml` proposes it. By hand: change `engines.node` in `server/package.json` and the lock file, and take the hashes for `server/node-runtime.json` from `runtimeOf` in `server/scripts/node-runtime.ts`, which checks the signature. The job waits a week unless nodejs.org's index marks a release as a security one, and the index can miss one: 26.15.1 fixes a critical flaw in `JSON.parse` (CVE-2026-143945) and is not marked. Read Node's security posts too.
+A security fix in the bundled Node.js runtime leads to a kman release through this flow:
+
+1. **Detection.** `.github/workflows/node-version.yml` runs `server/scripts/node-version.ts` daily and opens a pull request for the newest release of the pinned major line once it is 7 days old, or immediately when nodejs.org's index marks `"security": true`. Because that index can omit a security flag — Node `26.15.1` fixes a critical flaw in `JSON.parse` (CVE-2026-143945) and is not marked — maintainers also read Node's security announcements directly and bump manually when needed.
+2. **Cryptographic verification and pinning (`server/scripts/node-runtime.ts`).** The script downloads `SHASUMS256.txt.asc` and Node's active release keyring (`pubring.kbx`), verifies the signature with `gpgv` against the hardcoded Node releaser primary key fingerprints, verifies each archive's SHA-256, extracts `bin/node` for Linux/macOS (and takes the signed `node.exe` hash for Windows), and records all six executable SHA-256 digests in `server/node-runtime.json`. Run `node server/scripts/node-runtime.ts` directly to verify the committed pins (CI runs this as **node-pins**). For a manual bump, update `engines.node` in `server/package.json` and `server/package-lock.json`, then regenerate `server/node-runtime.json` with `runtimeOf` from `server/scripts/node-runtime.ts`. `server/build.mjs` refuses any Node binary whose version or SHA-256 does not match both files.
+3. **Release.** Wait for CI (**node-pins**, the six-target `server` builds/tests, `systemd-unit`, and release checks) to pass and merge the PR. If the Node release includes a security fix affecting kman, record the Node version and CVE(s) in `CHANGELOG.md`, tag a new kman release (`vX.Y.Z`), and push the tag so `release.yml` rebuilds all six targets with the new runtime, updates the SPDX 2.3 SBOMs, signs, and publishes.
 
 ### The cutover
 
@@ -225,7 +229,7 @@ For [#325](https://github.com/kiranscript/kman/issues/325). Signing has to stay 
 1. Move `.goreleaser.node.yaml` over `.goreleaser.yaml`, and `packaging/node/Dockerfile` over `Dockerfile`. Change its `snapshot.version_template` only if the dry run no longer sets `KMAN_VERSION`.
 2. In `release.yml`, put the jobs **dashboard** and **build** before **release** and **rebuild**, with `KMAN_VERSION` set to the tag, and download their files into `server/release`. Build the second copies after the release, with a dashboard of their own. Take out `setup-go` and govulncheck.
 3. Leave the signing and attesting steps as they are. The file names and the list of archives do not change.
-4. Update "Rebuild it yourself" in `docs/verify.md`, which describes a Go build.
+4. Confirm "Rebuild it yourself" in `docs/verify.md` (already updated for the Node build) matches the final cutover pipeline.
 5. Delete `release-snapshot.yml` and keep this dry run.
 6. Say in the release notes what [the systemd guide](operator-guide/systemd.md#upgrading-from-a-go-package) says about upgrades and going back.
 
