@@ -94,6 +94,20 @@ _Avoid_: Import, recover
 How long kman keeps the data that grows: events, hourly usage and delivered alerts are pruned past their windows, and daily spend, key places, incidents and the audit log are kept forever. Manual pruning (`POST /admin/v1/prune` or **Maintenance → Prune** in the dashboard) prunes by a date of the operator's own.
 _Avoid_: Cleanup, expiry (that is a key's)
 
+**Safe mode**:
+Running the Node.js kman executable with V8's runtime JIT compiler disabled (`--node-options=--jitless`) so systemd's `MemoryDenyWriteExecute=yes` stays enforced. It is the default in the packaged Linux systemd service and is measured at 32 concurrent streams.
+_Avoid_: Restricted mode, hardened mode
+
+**Fast mode**:
+Running the Node.js kman executable with V8's runtime JIT compiler enabled. It is the default everywhere outside the packaged Linux systemd service (`kman`, `kman serve`, `kman service`, Docker, macOS, Windows), an explicit opt-in there via `/usr/lib/kman/fast-mode.conf`, and is measured at 128 concurrent streams.
+_Avoid_: Unsafe mode, unhardened mode
+
+**Gateway thread**:
+The main thread inside the kman process that owns the proxy listener, immutable registry snapshot, rate limiter, spend reservations, and live credentials. It does no database work, so dashboard queries and backups cannot stall proxied requests.
+
+**Control thread**:
+The worker thread inside the kman process that owns the SQLite database, `admin`, `detect`, `alerts`, and the admin and dashboard listeners. It sends snapshot updates to the gateway thread and waits for confirmation before answering mutations. Backups run on a separate backup worker thread.
+
 ### Upstreams and credentials
 
 **Upstream**:
