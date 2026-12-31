@@ -24,9 +24,29 @@ Stop kman with `Ctrl+C` or `SIGTERM` (or `kman service stop`): it stops acceptin
 - **The database migrates forward once.** When opening an older schema, kman first writes a consistent `VACUUM INTO` snapshot to **`kman.db.pre-<NNNN>`** (`0600`) in the data directory (where `NNNN` is the target schema version, e.g. `kman.db.pre-0004`), keeping the **last two** pre-migration copies. Databases newer than the running binary are refused without modification.
 - **Historical migrations.** Migration `0002` backfilled known places and client user-agents; `0003` built 7-day caller rollup buckets; `0004` added the Argon2id operator password (`operator_auth`), persistent dashboard sessions (`dashboard_sessions`), and single-use setup and reset tokens (`setup_tokens`). Large databases log `migrating the database` while backfilling; allow startup to complete.
 - **Existing upstreams stay unchanged.** Presets record their version at creation; inspect and apply upstream preset updates explicitly in **Upstreams → Sync preset** (or `POST /admin/v1/upstreams/{ref}/sync`), preserving your upstream id, name, credentials, and price multiplier.
-- **Prices update with the binary.** The model price table is embedded statically and never fetched at runtime. Upgrading updates built-in pricing while preserving your custom price overrides.
+- **Prices update with the binary.** The model price table is bundled in the executable and never fetched at runtime. Upgrading updates built-in pricing while preserving your custom price overrides.
 - **Startup config vs runtime settings.** `kman.yaml` settings (listeners, TLS, trusted proxies, key source, retention mode) are read at startup; operational defaults (`default_key_ttl`, `max_key_lifetime`, `learning_period`, `spend_timezone`, `soft_budget_defaults`, `expose_client_addresses`, `update_check`) live in **Settings** (`PATCH /admin/v1/settings`).
 - **Automatic retention.** Unless `retention: keep_everything` is set in `kman.yaml`, kman prunes expired events, hourly usage, and delivered alerts at startup and daily (see [Retention](backup.md#retention)).
+
+### Upgrading from the Go release (v0.4.0) to the Node release
+
+The Node.js build ([ADR 0024](../adr/0024-the-server-moves-to-typescript-on-nodejs.md)) keeps the same commands, ports, `kman.yaml`, master key, virtual keys, admin API, and dashboard.
+
+- **No schema migration.** The database stays at schema `0004`. Upstreams, credentials, virtual keys, spend, places, incidents, sessions, and audit entries remain intact, and you can go back to `v0.4.0` if needed.
+- **Size increase.** Downloads grow from ~15 MB to ~37–47 MB, and installed size from ~28 MB to ~92–152 MB (container image ~54 MB compressed / ~152 MB unpacked); see [sizes](../releasing.md#sizes-of-the-node-build).
+- **Linux system requirements.** Linux builds now require `glibc >= 2.28`, `libstdc++`, `libgcc`, and `libatomic` (declared by `.deb`/`.rpm` and checked by `install.sh`; Homebrew on Linux may need the OS `libatomic` package). musl systems such as Alpine Linux are unsupported natively — use the [Docker image](docker.md). See [System requirements](install.md#system-requirements).
+- **Packaged systemd service.** Runs in **safe mode** by default (measured at 32 concurrent streams) to keep `MemoryDenyWriteExecute=yes`; opt in to **fast mode** (128 concurrent streams) with `/usr/lib/kman/fast-mode.conf`. Copied Go units keep starting in safe mode through the `/usr/bin/kman` launcher; see [systemd](systemd.md#upgrading-from-a-go-package).
+- **Windows service change.** `kman service` on Windows uses **Task Scheduler** (starting at user log-on) instead of the Windows Service Control Manager. If you ran the Go build as a Windows Service (`--system`), remove it in an Administrator terminal (`kman service uninstall --system`), then install and start the task in your own terminal (`kman service install --config-dir "<dir>"` followed by `kman service start`).
+
+### Going back to the Go version
+
+Because the Node release adds no database schema migration, a data directory used by the Node build opens cleanly in the previous Go release (`v0.4.0`) with all data intact:
+
+1. Stop kman cleanly (`Ctrl+C`, `SIGTERM`, `kman service stop`, `systemctl stop kman`, or `docker compose down`) so pending spend and events flush to SQLite.
+2. Reinstall the Go release: run `install.sh` / `install.ps1` with `KMAN_VERSION=v0.4.0`, switch the Docker image tag to `v0.4.0`, or install the `v0.4.0` archive or `.deb`/`.rpm` package.
+3. **On `.deb`/`.rpm` systemd systems:** delete `/etc/systemd/system/kman.service.d/fast-mode.conf` if you created it, install the Go package, then run `systemctl daemon-reload` and `systemctl restart kman`. Without the reload, systemd still starts kman with `--node-options`, which the Go binary does not accept.
+4. **On Windows:** an existing Task Scheduler task also runs the Go binary; if you need Service Control Manager boot startup again, re-run `kman service install --system` using the Go binary.
+5. Verify with `kman version` and `kman healthcheck`.
 
 ### Upgrading from v0.3.x
 

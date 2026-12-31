@@ -3,7 +3,7 @@
 Every kman release is built by one GitHub Actions workflow, `release.yml`, from a pushed tag. Each release proves where it came from in three ways:
 
 - **A cosign signature on `checksums.txt`**, made keylessly with Sigstore. `checksums.txt` lists the SHA-256 of every archive, package and SBOM, so one signature covers them all.
-- **GitHub artifact attestations** (SLSA Build L2 provenance) for every archive, the source archive and the image, plus an SPDX 2.3 SBOM attestation for each archive. An offline copy of every attestation is attached as `kman_<version>.intoto.jsonl`.
+- **GitHub artifact attestations** (SLSA Build L2 provenance) for every archive, the source archive and the image, plus an SPDX 2.3 SBOM attestation for each archive listing the bundled Node.js runtime and bundled server/dashboard npm packages. An offline copy of every attestation is attached as `kman_<version>.intoto.jsonl`.
 - **An immutable GitHub release**, which GitHub attests itself. Its assets and tag cannot change after publishing.
 
 Whichever you check, check it against this exact identity, with the tag you are installing:
@@ -101,18 +101,22 @@ gh attestation verify "oci://ghcr.io/kiranscript/kman:$V" -R kiranscript/kman \
 
 ## Rebuild it yourself
 
-Releases are reproducible: `CGO_ENABLED=0 -trimpath`, the Go toolchain pinned in `go.mod`, and every timestamp taken from the commit. The post-release job rebuilds each tag and compares the archives' checksums with the published ones. To do the same:
+Node single-file releases are built natively on each target (`linux`, `darwin`, `windows` × `amd64`, `arm64`) with `server/build.mjs`: the official nodejs.org binary pinned in `server/package.json` and SHA-256-verified in `server/node-runtime.json` (checked against Node's GPG-signed `SHASUMS256.txt.asc` by `server/scripts/node-runtime.ts`), `--random-seed=1` for deterministic V8 SEA packaging, commit timestamps, stripped Linux executables, ad-hoc signed macOS binaries, and unsigned Windows `kman.exe`. The post-release `rebuild` job builds all six targets a second time and compares checksums with `scripts/compare-checksums.sh`. To rebuild the executable for your current OS and architecture:
 
 ```sh
 git clone https://github.com/kiranscript/kman && cd kman && git checkout "$TAG"
-npm --prefix web ci
-npm --prefix web run build
-goreleaser release --clean --skip=publish,sign,sbom,docker,announce,validate
-gh release download "$TAG" -R kiranscript/kman -p checksums.txt -O published-checksums.txt
-sh scripts/compare-checksums.sh dist/checksums.txt published-checksums.txt
+node server/scripts/node-runtime.ts
+npm --prefix web ci --ignore-scripts && npm --prefix web run build
+npm --prefix server ci --ignore-scripts
+KMAN_VERSION="$TAG" \
+KMAN_COMMIT="$(git rev-parse HEAD)" \
+KMAN_DATE="$(TZ=UTC git log -1 --no-show-signature --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd)" \
+npm --prefix server run build
 ```
 
-Use the Node and GoReleaser versions pinned in `.github/workflows/release.yml`. SBOMs are not compared: Syft stamps each with a time and a random namespace.
+Then extract the published archive for your target and compare `server/build/kman` (or `server/build/kman.exe`) against the published binary. (Packaging all six targets together with GoReleaser requires every target's binary from its own OS and architecture.)
+
+Runner system tools (`cc` for `kman-harden.node` and the Linux launcher, `strip` on Linux, and `codesign` / linker on macOS) are not pinned by the repository, so an updated runner image can change those bytes; rebuild soon after release or on the same runner image. Source archive SBOMs are not compared (Syft stamps each with a time and a random namespace); archive SBOMs do match.
 
 ## What install.sh and install.ps1 check
 
@@ -122,6 +126,6 @@ Use the Node and GoReleaser versions pinned in `.github/workflows/release.yml`. 
 - Otherwise, with `gh` 2.49 or later, they run `gh attestation verify` on the archive with the attached `kman_<version>.intoto.jsonl`, which needs no `gh auth login`.
 - With neither, they install with a loud warning. Set `KMAN_REQUIRE_SIGNATURE=1` (`$env:KMAN_REQUIRE_SIGNATURE = "1"` on Windows) to refuse instead.
 
-A failed check stops the install and never falls back to the next verifier.
+A failed check stops the install and never falls back to the next verifier. On Linux, `install.sh` also runs `ldd` before replacing any existing binary and exits without installing if `musl` (such as Alpine Linux) is detected or `glibc >= 2.28`, `libstdc++`, `libgcc`, or `libatomic` is missing.
 
 The checksum alone proves only that the download is intact, since it comes from the same release as the archive. Piping an installer directly (`curl … | sh` or `irm … | iex`) trusts GitHub and TLS for the script itself; to verify manually first, download the installer from the tag, inspect it, and run it with `KMAN_VERSION` pinned.

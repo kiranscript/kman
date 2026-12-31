@@ -1,6 +1,6 @@
 # Threat model
 
-What kman v0.4.0 is built to defend, against whom, how, and what it leaves to you. It draws on [the v0.1.0 security review](docs/security-review-v0.1.0.md), [the v0.3.0 security review](docs/security-review-v0.3.0.md), and the v0.4.0 browser-native authentication and embedded React SPA security controls ([ADR 0022](docs/adr/0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md)). Finding ids (`S-1`, `M-3`, `L-4`, …) refer to those reviews. Report a vulnerability as [SECURITY.md](SECURITY.md) says.
+What kman is built to defend, against whom, how, and what it leaves to you. It describes the TypeScript on Node.js single-file server ([ADR 0024](docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md)) and draws on [the v0.1.0 security review](docs/security-review-v0.1.0.md), [the v0.3.0 security review](docs/security-review-v0.3.0.md), and the v0.4.0 browser-native authentication and embedded React SPA security controls ([ADR 0022](docs/adr/0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md)). Finding ids (`S-1`, `M-3`, `L-4`, …) refer to those reviews. Report a vulnerability as [SECURITY.md](SECURITY.md) says.
 
 ## The one-line version
 
@@ -41,18 +41,18 @@ Each of SPEC §1's eight invariants holds and is tested across unit, integration
 |---|---|---|---|
 | 1 | The master key is never in the data directory | `kman serve` refuses to start if the master key path resolves inside the data directory (symlinks followed). Backups and copies hold ciphertext only. | E2E & startup checks for direct, symlinked, and env-supplied paths. |
 | 2 | Every state change goes through the admin service in one transaction, audited with its actor | Changes commit alongside their audit log entry (`owner`/admin token name, `operator` dashboard actor, or `system:*`). | Service-layer and UI API audit coverage (`adminapi`, `dashboard`, `admin`). |
-| 3 | A credential is never shown after entry; virtual-key secrets, admin tokens, and webhook secrets are shown once | Secrets are hashed (`SHA-256`) or envelope-encrypted (`AES-256-GCM`); the planted-secrets sweep verifies HTTP/SSE/HTML/logs/storage hold nothing leaked (`last4` of credentials aside: L-1). | `e2e/secrets_test.go`. |
+| 3 | A credential is never shown after entry; virtual-key secrets, admin tokens, and webhook secrets are shown once | Secrets are hashed (`SHA-256`) or envelope-encrypted (`AES-256-GCM`); the planted-secrets sweep verifies HTTP/SSE/HTML/logs/storage hold nothing leaked (`last4` of credentials aside: L-1). | `e2e/ts/secrets.test.ts` (and `e2e/secrets_test.go` while Go remains). |
 | 4 | Capped or allowlisted keys never forward an unmetered request | Malformed JSON, duplicate/re-cased `model`, non-string `model`, compressed bodies, and `GET`s without models refuse with `unmetered_request`; missing prices refuse with `unknown_model_price`. | Gateway, meter, and e2e tests (`M-2`, `M-3` caveats below). |
-| 5 | The request path takes no locks on registry lookup | Proxy lookups read an immutable atomic snapshot; limiters and meter rollovers use bounded atomics/small locks. | `registry` lock/allocation tests. |
-| 6 | kman makes no network call the operator didn't configure or ask for | Bare install sends 0 packets; GeoIP/update/alert calls occur strictly on explicit action or configured channels/settings. | `scripts/record-network.sh`, `gates` (`internal/pricing`, `internal/policy/geoip`). |
-| 7 | Price data changes only with a release or an audited price override | Price table is embedded statically at build time; overrides commit through `admin` and audit `price_override.*`. | `gates`, `internal/pricing`. |
-| 8 | No listener is public by default; plain HTTP off loopback admin/dashboard is refused | Listeners default to loopback (`127.0.0.1`, plus `[::1]` where dashboard binds). Non-loopback admin requires TLS or explicit `allow_plain_http`; cookie issuance follows origin rules. | `cmd/kman/listener_test.go`, `internal/dashboard/dashboard_test.go`. |
+| 5 | The request path takes no locks on registry lookup | The gateway thread owns the proxy listener and reads an immutable snapshot updated by message from the control thread; limiters and meter rollovers stay in that single thread. | `server/src/registry/`, `server/src/run/` tests. |
+| 6 | kman makes no network call the operator didn't configure or ask for | Bare install sends 0 packets; GeoIP/update/alert calls occur strictly on explicit action or configured channels/settings. | `scripts/record-network.sh`, `server/gates/offline.ts` (`server/src/pricing/`, `server/src/policy/`). |
+| 7 | Price data changes only with a release or an audited price override | Price table is bundled into the executable at build time; overrides commit through `admin` and audit `price_override.*`. | `server/gates/offline.ts`, `server/src/pricing/`. |
+| 8 | No listener is public by default; plain HTTP off loopback admin/dashboard is refused | Listeners default to loopback (`127.0.0.1`, plus `[::1]` where dashboard binds). Non-loopback admin requires TLS or explicit `allow_plain_http`; cookie issuance follows origin rules. | `server/src/run/`, `server/src/dashboard/` tests. |
 
 ## Threats, one by one
 
 ### A virtual key leaks
 
-**What kman does.** A key can only exercise its policy: daily/monthly spend caps (reserved prior to forwarding), allowed models/paths, CIDR/country locks, RPM limit, and bounded lifetime (`max_key_lifetime` 365 days default). Disabling, revoking, or rotating (`grace: 0`) takes effect on the very next request; authentication checks key status after secret verification across every header form (`Authorization`, `x-api-key`, `x-goog-api-key`, `api-key`). Snapshots swap atomically. Real credentials remain opaque to key holders.
+**What kman does.** A key can only exercise its policy: daily/monthly spend caps (reserved prior to forwarding), allowed models/paths, CIDR/country locks, RPM limit, and bounded lifetime (`max_key_lifetime` 365 days default). Disabling, revoking, or rotating (`grace: 0`) takes effect on the very next request; authentication checks key status after secret verification across every header form (`Authorization`, `x-api-key`, `x-goog-api-key`, `api-key`). The control thread commits the change, sends the updated immutable snapshot to the gateway thread, and waits for acknowledgment before answering the mutation. Real credentials remain opaque to key holders.
 
 **Residual risks.**
 
@@ -76,13 +76,47 @@ Without a key, the proxy listener answers only `/kman/healthz` and `/kman/readyz
 
 ### Real credentials, master key, and data directory
 
-**What kman does.** Credentials encrypt with AES-256-GCM under a data key wrapped by the master key (`file`, `systemd-creds`, `passphrase`, or `env` source), stored outside the data directory (invariant 1). Process hardening disables core dumps and Linux ptrace/mem-read (`prctl(PR_SET_DUMPABLE, 0)`) unless `--allow-debug` is passed. **Online file-backed rekey** (`POST /ui/api/system/rekey`) generates a new data key and master key, re-encrypts every credential and alert channel secret in one transaction with SQLite `secure_delete(ON)`, swaps the live vault atomically, removes the old key file, and scrubs freed database pages (`TestRegression_F8_RekeyLeavesNothingOfTheOldDataKey`).
+**What kman does.** Credentials encrypt with AES-256-GCM under a data key wrapped by the master key (`file`, `systemd-creds`, `passphrase`, or `env` source), stored outside the data directory (invariant 1). Before reading any secret, process hardening disables core dumps (`RLIMIT_CORE=0`) and Linux ptrace/mem-read (`prctl(PR_SET_DUMPABLE, 0)`) unless `--allow-debug` is passed — via `node:ffi` in fast mode and the bundled `kman-harden.node` C add-on in safe mode. **Online file-backed rekey** (`POST /ui/api/system/rekey`) generates a new data key and master key, re-encrypts every credential and alert channel secret in one transaction with SQLite `secure_delete(ON)`, swaps the live vault and replaces/wipes gateway credential buffers, removes the old key file, and scrubs freed database pages (`TestRegression_F8_RekeyLeavesNothingOfTheOldDataKey`).
 
 **Residual risks.**
 
 - **Pre-rekey database copies:** snapshots, `kman.db.pre-<NNNN>` files, and backups created prior to a rekey still open with the pre-rekey master key. After any master-key compromise, destroy old copies and rotate real keys at upstream providers ([Upgrade, rekey and old copies](docs/operator-guide/upgrade.md#replace-the-master-key)).
-- **Environment key source & key file permissions (`L-4`):** `KMAN_MASTER_KEY` lives in the process environment (kman warns at startup); key file modes are not rejected if permissive (to accommodate `0444` container secret mounts); Go request header strings are not explicitly zeroed.
+- **Environment key source & key file permissions (`L-4`):** `KMAN_MASTER_KEY` lives in the process environment (kman warns at startup); key file modes are not rejected if permissive (to accommodate `0444` container secret mounts); JavaScript/Node.js request header strings are not explicitly zeroed.
 - **`last4` (`L-1`) & Windows/macOS:** credential last-4 suffixes remain visible so operators know which provider key to rotate. Windows offers no `0600` mode or dumpability locks.
+
+### The bundled Node.js runtime, safe mode, and fast mode
+
+kman ships as a single-file executable embedding a pinned Node.js runtime ([ADR 0024](docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md)). Operators do not install Node separately, and kman locks down the runtime boundary before reading any secret.
+
+**What the bundled runtime adds, and how it is bounded.**
+
+- **Environment and signal injection blocked:** `server/build.mjs` builds the single-file executable with `execArgvExtension: "cli"` (ignoring `NODE_OPTIONS`), `--disable-sigusr1` (preventing `SIGUSR1` from opening the inspector), `--openssl-config=/dev/null` (`NUL` on Windows, blocking `OPENSSL_CONF` library loading), and no `NODE_COMPILE_CACHE`.
+- **CLI runtime options refused:** `server/src/cmd/runtime-options.ts` exits before reading any secret if started with any Node option other than `--node-options=--jitless` (safe mode). **Residual risk:** Node evaluates preload flags such as `--require` before JavaScript starts, so keep systemd units and drop-ins writable by root only.
+- **`NODE_*` environment variables:** On Linux and macOS, `server/src/cmd/runtime.ts` re-execs kman without any `NODE_*` variables before proceeding. On Windows (which cannot replace its own process), kman deletes `NODE_TLS_REJECT_UNAUTHORIZED`, passes system CA certificates explicitly (so `NODE_EXTRA_CA_CERTS` adds nothing), and refuses to start if `NODE_DEBUG`, `NODE_DEBUG_NATIVE`, `NODE_REDIRECT_WARNINGS`, or `NODE_V8_COVERAGE` is set.
+- **No backtracking DoS or banned syscalls:** Parsers applied to caller-supplied text avoid catastrophic regex backtracking so input processing runs in bounded time. `oxlint` bans `fs.copyFile` and `fs.cp` in `server/` because `fchown` trips the packaged systemd syscall filter.
+- **Runtime security fixes:** The bundled Node.js version and all six platform executable SHA-256 digests are pinned in `server/package.json` and `server/node-runtime.json`. A daily job (`.github/workflows/node-version.yml`) proposes updates using `server/scripts/node-runtime.ts`, and maintainers also monitor Node security posts directly for releases nodejs.org's index does not flag ([SECURITY.md](SECURITY.md#bundled-nodejs-runtime-updates), [Releasing](docs/releasing.md#moving-to-a-newer-node)). Any Node security fix affecting kman triggers a kman release.
+
+**Safe mode (`--node-options=--jitless`).**
+
+- V8's runtime JIT compiler needs memory that is both writable and executable, which conflicts with systemd's `MemoryDenyWriteExecute=yes`. Safe mode turns the JIT compiler off so the packaged Linux `.deb`/`.rpm` service keeps `MemoryDenyWriteExecute=yes` and every other sandbox restriction it has today.
+- Because `node:ffi` also requires writable+executable memory, safe mode runs `PR_SET_DUMPABLE=0` and `RLIMIT_CORE=0` through the root-owned C add-on `/usr/lib/kman/kman-harden.node`.
+- `/usr/bin/kman` in the packages is a small static C launcher that automatically adds `--node-options=--jitless` when executable memory is denied, so an operator's copy of an older Go systemd unit keeps running in safe mode without edits.
+- Measured at **32 concurrent streams** (CPU and tail latency rise sharply under heavy concurrency; see [Safe mode and fast mode](docs/operator-guide/systemd.md#safe-mode-and-fast-mode)).
+
+**Fast mode (JIT enabled).**
+
+- Default everywhere outside the packaged Linux systemd service (`kman`, `kman serve`, `kman service`, Docker, macOS, Windows), and an explicit root opt-in on the packaged service via `/usr/lib/kman/fast-mode.conf`.
+- Measured at **128 concurrent streams**.
+- **What fast mode gives up:** On the packaged systemd service, `fast-mode.conf` sets `MemoryDenyWriteExecute=no` and removes `--node-options=--jitless` — and nothing else. An attacker who has already achieved code execution or memory corruption inside kman could then allocate writable and executable memory to run arbitrary machine code.
+
+**The no-outside-programs rule (both modes, packaged systemd unit).**
+
+- `packaging/node/kman.service` blocks executing or loading files from any writable path:
+  - `NoExecPaths=/ /run -/dev/hugepages /etc/kman /tmp /var/tmp /dev/shm %S/kman`
+  - `ExecPaths=/usr/bin/kman /usr/lib/kman -/usr/lib/x86_64-linux-gnu -/usr/lib/aarch64-linux-gnu -/usr/lib64`
+  - `SystemCallFilter=~memfd_create:EPERM` (refuses anonymous memory-only executable files that live on no path)
+- Because systemd treats folders named in `ExecPaths=` as writable inside the sandbox, `/usr/lib/kman` and the system library directories must remain root-owned only.
+- **Residual risk:** This rule blocks native binaries, scripts, and shared libraries written to disk or memory. It does not stop JavaScript: an attacker who already has arbitrary JavaScript execution inside kman can run more JavaScript or read secrets already in memory.
 
 ### The admin API (`/admin/v1`) and `/metrics`
 
@@ -98,9 +132,9 @@ Without a key, the proxy listener answers only `/kman/healthz` and `/kman/readyz
 
 ### The supply chain
 
-**What kman does.** Reproducible static `CGO_ENABLED=0 -trimpath` builds across 6 targets (`linux/macOS/Windows` × `amd64/arm64`) with pinned toolchain and commit timestamps; cosign v3 signature on `checksums.txt`, SLSA Build L2 provenance attestations, SPDX 2.3 SBOMs, immutable GitHub releases; SHA-256 + signature checks in `install.sh` (Linux/macOS) and `install.ps1` (Windows) with optional `KMAN_REQUIRE_SIGNATURE=1` fail-closed enforcement; SHA-pinned GitHub Actions, Dependabot, `govulncheck`, and `harden-runner`. `go install` is unsupported so users run verified release artifacts ([Verify](docs/verify.md)).
+**What kman does.** Single-file Node.js executable builds (`server/build.mjs`) across 6 native targets (`linux/macOS/Windows` × `amd64/arm64`) with pinned Node.js binary SHA-256 digests verified against Node's GPG-signed `SHASUMS256.txt.asc` (`server/node-runtime.json`, `server/scripts/node-runtime.ts`), `--random-seed=1` for deterministic V8 SEA compilation, commit timestamps, stripped Linux executables (`glibc >= 2.28`, `libstdc++`, `libgcc`, `libatomic`), ad-hoc signed macOS binaries, and unsigned Windows `kman.exe`; cosign v3 signature on `checksums.txt`, SLSA Build L2 provenance attestations, SPDX 2.3 SBOMs listing the embedded Node runtime and bundled server/dashboard npm packages, immutable GitHub releases; SHA-256 + signature checks in `install.sh` (Linux/macOS) and `install.ps1` (Windows) with optional `KMAN_REQUIRE_SIGNATURE=1` fail-closed enforcement; SHA-pinned GitHub Actions, Dependabot, `--ignore-scripts` installs, daily `node-version.yml`, and `harden-runner`. Installing through npm, Bun, Deno, or `go install` is unsupported so users run verified release artifacts ([Verify](docs/verify.md)).
 
-**Residual risks.** Without `cosign` or `gh`, installers warn and continue on SHA-256 alone unless `KMAN_REQUIRE_SIGNATURE=1` is set (`M-5`); release workflow jobs combine signing scopes (`M-6`); weekly price datasets come from upstream community repositories reviewed manually via PR (`M-7`).
+**Residual risks.** Without `cosign` or `gh`, installers warn and continue on SHA-256 alone unless `KMAN_REQUIRE_SIGNATURE=1` is set (`M-5`); release workflow jobs combine signing scopes (`M-6`); weekly price datasets come from upstream community repositories reviewed manually via PR (`M-7`); runner system tools (`cc`, `strip`, `codesign`) can change bytes across OS image updates; and Node.js CVEs require a new kman release when nodejs.org ships fixes (nodejs.org's index does not always flag security releases, as with 26.15.1 / CVE-2026-143945).
 
 ### Event telemetry (`User-Agent`), unauthenticated key-ID probes, and location rules
 
@@ -108,7 +142,7 @@ Without a key, the proxy listener answers only `/kman/healthz` and `/kman/readyz
 
 ## Dashboard
 
-The v0.4.0 dashboard is an embedded React 19 + TypeScript SPA served under `/ui/` from `internal/dashboard/spadist/` behind Go HTTP handlers, browser-native Argon2id password authentication, persistent revocable SQLite sessions, and step-up checks ([ADR 0022](docs/adr/0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md)).
+The dashboard is an embedded React 19 + TypeScript SPA served under `/ui/` from SEA assets (`ui/<path>`, built from `web/` into `internal/dashboard/spadist/`) behind `server/src/dashboard/` HTTP handlers, browser-native Argon2id password authentication, persistent revocable SQLite sessions, and step-up checks ([ADR 0022](docs/adr/0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md)).
 
 The threat model covers both **malicious web pages / sibling `localhost` servers** in the operator's browser and **local users on shared hosts**.
 
@@ -132,7 +166,7 @@ The threat model covers both **malicious web pages / sibling `localhost` servers
 
 **What kman does.**
 
-- **Origin & CSRF defenses:** Go `http.CrossOriginProtection` (`Sec-Fetch-Site` + `Origin`) guards all state-changing `/ui/api/*` endpoints (`POST`, `PATCH`, `PUT`, `DELETE`), rejecting cross-site and sibling-port same-site requests (`TestUIAPISetupAuthHostCSRFAndStepUp`, `TestUIAPIHTTPSOriginRequiresHTTPSOriginHeaderOnMutations`).
+- **Origin & CSRF defenses:** Same-origin CSRF checks (`Sec-Fetch-Site` + `Origin` in `server/src/dashboard/origin.ts`) guard all state-changing `/ui/api/*` endpoints (`POST`, `PATCH`, `PUT`, `DELETE`), rejecting cross-site and sibling-port same-site requests (`TestUIAPISetupAuthHostCSRFAndStepUp`, `TestUIAPIHTTPSOriginRequiresHTTPSOriginHeaderOnMutations`).
 - **Host allowlist:** Requests must match the configured dashboard origin (`kman.localhost:<port>` or `dashboard.url`); DNS-rebound names fail with `421` (`TestDashboardRefusesAForeignHost`).
 - **Dual-stack loopback reservation:** On loopback addresses kman binds both `127.0.0.1` and `[::1]`, failing closed if another local process holds either (`cmd/kman/listener_test.go`).
 - **Cookie & API isolation:** Session cookies (`__Host-kman_session_<port>` over HTTPS, `kman_session_<port>` over loopback HTTP) carry `HttpOnly; SameSite=Strict`, isolate from `localhost` development servers via `kman.localhost`, and are explicitly ignored by `/admin/v1/*` and `/metrics` (`TestADashboardCookieIsNeverAccepted`, `TestMetricsRefusesTheDashboardCookie`).
@@ -158,9 +192,10 @@ The threat model covers both **malicious web pages / sibling `localhost` servers
 
 ## How this is checked
 
-Regression and security checks run continuously in CI (`bash .github/scripts/test-go.sh`, `go test -count=1 ./gates`, `npm --prefix web run test:e2e`):
+Regression and security checks run continuously in CI (`npm --prefix server test`, `npm --prefix server run lint`, `npm --prefix e2e/ts test`, `npm --prefix tools/ts test`, `npm --prefix web run test:e2e`, plus the Go suite while Go remains):
 
-- **Secret leakage sweep (`e2e/secrets_test.go`):** drives proxy, `/admin/v1`, and `/ui/api/*` flows with planted secrets and asserts no unexpected leaks across logs, events, HTTP bodies, and responses.
+- **Secret leakage sweep (`e2e/ts/secrets.test.ts`):** drives proxy, `/admin/v1`, and `/ui/api/*` flows with planted secrets and asserts no unexpected leaks across logs, events, HTTP bodies, and responses.
 - **Browser security & strict CSP (`web/e2e/security.spec.ts`, `web/e2e/auth-onboarding.spec.ts`):** Playwright suite asserting zero CSP violations, no secret retention across navigation/back/reload, login/setup/step-up flows, and session revocation.
+- **Systemd sandbox & no-outside-programs check (`server/testing/unit/unit.check.ts`):** runs the packaged unit under real systemd on `amd64` and `arm64` in both safe mode and fast mode, verifying hardening and that executables/libraries dropped into writable folders or memory cannot run.
 - **Zero-egress check (`scripts/record-network.sh`):** Linux user-namespace trace proving bare `kman serve`, `kman demo`, and idle dashboard serving send 0 network packets.
-- **Body, listener, and architectural gates (`internal/gateway/bodyhold_test.go`, `cmd/kman/listener_test.go`, `gates/gates_test.go`, `cmd/kman/unshipped_test.go`):** enforce invariants, DAG module boundaries, clock seams, and strict offline pricing/GeoIP packages.
+- **Architectural & runtime-boundary gates (`server/gates/`, `server/src/cmd/`):** enforce DAG module boundaries, clock seams, module test coverage, offline pricing/GeoIP modules, refused CLI runtime options, stripped/refused `NODE_*` env vars, and `fs.copyFile`/`fs.cp` bans.

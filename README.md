@@ -16,7 +16,7 @@ An API key for OpenAI or Anthropic, pasted into an app, a CI job, or a laptop, i
 - **Kill or rotate it in one click.** Disable or revoke a virtual key from the dashboard (effective on the very next request), rotate a leaked key while resolving its incident, or handle a compromised provider credential by replacing it and rotating all dependent virtual keys atomically. Every virtual key expires (90 days by default, bounded by `max_key_lifetime` of 365 days).
 - **Spend caps bound the loss.** kman prices each response as it passes and refuses a request that would exceed a key's daily or monthly cap, so a leaked key can spend only what you allow. Requests kman cannot meter are refused on capped keys, never forwarded unmetered.
 - **Drop-in.** The official OpenAI and Anthropic SDKs, `curl`, and anything that accepts a base URL and bearer key work with no code changes. Streaming works. See [Snippets](docs/sdks.md).
-- **Private and sealed.** Real keys are encrypted under a master key stored outside the data directory, never shown after entry, and never logged. Listeners bind to `127.0.0.1` by default, and kman makes no outbound calls unless configured (no telemetry, no automatic update checks). Built as one static Go binary embedding the React dashboard, with signed releases, provenance attestations, SBOMs, Argon2id password auth, persistent revocable sessions, step-up confirmation, and an audited change log.
+- **Private and sealed.** Real keys are encrypted under a master key stored outside the data directory, never shown after entry, and never logged. Listeners bind to `127.0.0.1` by default, and kman makes no outbound calls unless configured (no telemetry, no automatic update checks). Built as one self-contained executable (TypeScript on an embedded, pinned Node.js runtime — no separate Node install required) carrying the React dashboard, with signed releases, provenance attestations, SBOMs covering the runtime and bundled packages, Argon2id password auth, persistent revocable sessions, step-up confirmation, and an audited change log.
 
 ## Quickstart
 
@@ -71,8 +71,8 @@ Every operational capability is available in the embedded browser dashboard and 
 
 ## Install
 
-Shell installer (`install.sh`) for Linux and macOS, PowerShell installer (`install.ps1`) for Windows (amd64 & arm64), release archives, Homebrew, Scoop, winget, `.deb`/`.rpm`, and Docker images: see [Install](docs/operator-guide/install.md). Every release is built reproducibly from a signed workflow, attested, and verifiable: [verify it](docs/verify.md).
+Shell installer (`install.sh`) for Linux and macOS, PowerShell installer (`install.ps1`) for Windows (amd64 & arm64), release archives, Homebrew, Scoop, winget, `.deb`/`.rpm`, and Docker images: see [Install](docs/operator-guide/install.md). Linux binaries require `glibc >= 2.28`, `libstdc++`, `libgcc`, and `libatomic`; on musl systems such as Alpine, use the Docker image. Every release is built reproducibly from a signed workflow, attested, and verifiable: [verify it](docs/verify.md).
 
 ## Security
 
-Please report vulnerabilities privately: see [SECURITY.md](SECURITY.md).
+Please report vulnerabilities privately: see [SECURITY.md](SECURITY.md). Security fixes in the bundled Node.js runtime ship as kman releases ([details](SECURITY.md#bundled-nodejs-runtime-updates)).
