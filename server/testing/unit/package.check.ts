@@ -64,6 +64,7 @@ test("the service of the Go package goes on in the Node build once it is upgrade
   install("KMAN_DEB");
   assert.match(fs.readFileSync(packaged, "utf8"), /--node-options=--jitless/);
   sh("systemd-analyze", "verify", packaged);
+  sh("systemctl", "reset-failed", "kman");
   sh("systemctl", "restart", "kman");
   assert.equal(await serving(), safe);
   assert.equal(show("NRestarts"), "0");
@@ -72,6 +73,7 @@ test("the service of the Go package goes on in the Node build once it is upgrade
 test("it does so with a full copy of the Go package's unit in /etc too, and nobody edits a file", async () => {
   fs.writeFileSync(copied, goUnit);
   sh("systemctl", "daemon-reload");
+  sh("systemctl", "reset-failed", "kman");
   sh("systemctl", "restart", "kman");
   assert.equal(await serving(), safe);
   assert.deepEqual([show("FragmentPath"), show("MemoryDenyWriteExecute"), show("NRestarts")], [copied, "yes", "0"]);
@@ -81,6 +83,8 @@ test("it does so with a full copy of the Go package's unit in /etc too, and nobo
 test("the Go package goes back in the same way, after a daemon-reload", async () => {
   install("KMAN_OLD_DEB");
   sh("systemctl", "daemon-reload");
+  // needrestart can restart kman during apt-get install, tripping systemd's start-limit burst counter.
+  sh("systemctl", "reset-failed", "kman");
   sh("systemctl", "restart", "kman");
   assert.equal(await serving(false), "/usr/bin/kman serve --config-dir /var/lib/kman");
 });
