@@ -1,9 +1,9 @@
 {
 "clients": [
-{"name":"openai python","user_agent":"OpenAI/Python 3.71.0","want":"openai-python/3","is_client":true},
-{"name":"anthropic python","user_agent":"Anthropic/Python 2.21.0","want":"anthropic-python/2","is_client":true},
-{"name":"openai js","user_agent":"OpenAI/JS 7.76.0","want":"openai-js/7","is_client":true},
-{"name":"anthropic js","user_agent":"Anthropic/JS 1.21.0","want":"anthropic-js/1","is_client":true},
+{"name":"openai python","user_agent":"OpenAI/Python 3.76.1","want":"openai-python/3","is_client":true},
+{"name":"anthropic python","user_agent":"Anthropic/Python 2.25.0","want":"anthropic-python/2","is_client":true},
+{"name":"openai js","user_agent":"OpenAI/JS 7.82.1","want":"openai-js/7","is_client":true},
+{"name":"anthropic js","user_agent":"Anthropic/JS 1.25.0","want":"anthropic-js/1","is_client":true},
 {"name":"openai python, an older major","user_agent":"OpenAI/Python 1.51.0","want":"openai-python/1","is_client":true},
 {"name":"anthropic js before 1.0","user_agent":"Anthropic/JS 0.27.3","want":"anthropic-js/0","is_client":true},
 {"name":"curl","user_agent":"curl/8.5.0","want":"curl/8","is_client":true},

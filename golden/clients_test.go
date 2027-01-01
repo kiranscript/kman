@@ -27,10 +27,10 @@ func clients(t *testing.T) []section {
 		cases = append(cases, clientCase{name, ua, got, events.IsClient(got)})
 	}
 	for _, c := range []struct{ name, ua string }{
-		{"openai python", "OpenAI/Python 3.71.0"},
-		{"anthropic python", "Anthropic/Python 2.21.0"},
-		{"openai js", "OpenAI/JS 7.76.0"},
-		{"anthropic js", "Anthropic/JS 1.21.0"},
+		{"openai python", "OpenAI/Python 3.76.1"},
+		{"anthropic python", "Anthropic/Python 2.25.0"},
+		{"openai js", "OpenAI/JS 7.82.1"},
+		{"anthropic js", "Anthropic/JS 1.25.0"},
 		{"openai python, an older major", "OpenAI/Python 1.51.0"},
 		{"anthropic js before 1.0", "Anthropic/JS 0.27.3"},
 		{"curl", "curl/8.5.0"},
