@@ -42,52 +42,62 @@ These hold in every milestone. Each has a test.
 2. **Every change to a running kman goes through the admin API's service layer**, is one store transaction, and is audited with its **actor**. Nothing is dashboard-only ([ADR 0004](docs/adr/0004-one-mutation-path-nothing-dashboard-only.md), superseded in part by [ADR 0020](docs/adr/0020-drop-cli-parity-keep-admin-service-and-bearer-api.md) and [ADR 0022](docs/adr/0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md)). Child keys and `SettleSecrets` / retention housekeeping are the explicit exceptions.
 3. **A credential is never shown to an app, an operator, a log, an event, an alert, or a metric** after it is entered. Virtual-key secrets and admin tokens are shown once, at creation.
 4. **Capped or allowlisted keys never forward an unmetered request.**
-5. **The request path takes no locks** and reads an immutable snapshot ([ADR 0006](docs/adr/0006-module-map.md)).
+5. **The request path takes no locks** and reads an immutable snapshot ([ADR 0006](docs/adr/0006-module-map.md), amended by [ADR 0024](docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md)).
 6. **kman makes no network call the operator didn't configure or ask for** ([ADR 0008](docs/adr/0008-no-network-call-unless-configured.md)).
 7. **Price data changes only with a release or an audited price override** ([ADR 0007](docs/adr/0007-price-data-ships-with-releases.md)).
 8. **No listener is public by default.** Both bind to loopback (`127.0.0.1`, and `[::1]` too where the dashboard is served). Plain HTTP on a non-loopback admin or dashboard address is refused unless explicitly enabled, and the dashboard never signs a browser in over plain HTTP to a name that is not loopback ([ADR 0016](docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md)).
 
 ## 2. Architecture
 
-Fourteen modules, one Go package each under `internal/`, plus the `token` leaf package, with an import rule checked by `gates/gates_test.go` ([ADR 0006](docs/adr/0006-module-map.md)).
+The server is written in TypeScript on Node.js ([ADR 0024](docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md)) and ships as one self-contained single-file executable bundling the pinned Node.js runtime (`server/package.json`, `server/node-runtime.json`). Modules live as folders under `server/src/`, with the composition root in `server/src/main.ts`, `cmd/`, and `run/`, and the import rule enforced by `server/gates/imports.ts` ([ADR 0006](docs/adr/0006-module-map.md)).
+
+One process runs two main threads that share no memory, plus a dedicated backup worker thread (`server/src/run/gateway-thread.ts`, `control-thread.ts`, `backup-thread.ts`, `messages.ts`):
+
+- **Gateway thread** (main thread): owns the proxy listener, immutable registry snapshot, limiter, spend reservations, and live credentials. It does no database work, so dashboard queries and backups cannot delay proxied requests.
+- **Control thread** (worker thread): owns the SQLite database, `admin`, `detect`, `alerts`, and the admin and dashboard listeners. A mutation commits its store transaction, sends the new snapshot to the gateway thread, and returns only after the gateway acknowledges it.
+- **Backup worker thread**: runs online SQLite backups so they do not stall revocations or control requests.
+
+The same executable runs in two modes:
+
+- **Fast mode** (V8 JIT compiler enabled): default everywhere outside the packaged Linux systemd unit (`kman`, `kman serve`, `kman service`, Docker, macOS, Windows), and an explicit opt-in there via `/usr/lib/kman/fast-mode.conf`. Measured at **128 concurrent streams**.
+- **Safe mode** (`--node-options=--jitless`, V8 JIT compiler disabled): default in the packaged Linux systemd unit so `MemoryDenyWriteExecute=yes` remains enforced (its `kman-harden.node` add-on ships only in `.deb`/`.rpm` packages). Measured at **32 concurrent streams**.
 
 | Module | Interface | Owns |
 |---|---|---|
-| `gateway` | `http.Handler` for the proxy listener | The pipeline: authenticate → policy → limit → reserve → forward → settle → emit. Header stripping, redirect blocking, a bounded body buffer. |
-| `profiles` | `Profile`, `RealtimeAdapter` | OpenAI, Anthropic, and generic profiles; realtime adapters; presets as data. |
-| `policy` | `Evaluate(facts, policy) Decision`, pure | Allowlists, locks (`allowed_cidrs`, `allowed_countries`; each lock that is set must hold), model rules, the unmetered rule, and the GeoIP reader (`policy/geoip`, files only, no network). |
-| `limiter` | `Allow(key)`, `AllowInvalid(ip)` | RPM limits and invalid-key throttling, in bounded LRU memory. |
-| `meter` | `Reserve`, `Settle`, `Spend` | All spend: counters, periods, increment flushes, fail-closed. |
-| `pricing` | `Estimate`, `Cost` | The **price table** and **price overrides**. |
-| `registry` | `Lookup(keyID)`, `Apply(change)` | The snapshot, swapped atomically, and its generation. |
-| `vault` | `Credential(id) []byte`, `Seal`, `Rekey` | Envelope encryption, the wipeable plaintext cache, four key-source adapters. |
-| `store` | `Do(ctx, func(Tx) error)`, typed repos | SQLite, migrations, typed errors (`ErrConflict`, `ErrNotFound`). |
-| `events` | `Emit`, `Subscribe` | A bounded queue with a priority lane, and fan-out. |
-| `detect` | `Observe(event) []Decision` | Baselines, rules, incidents. Returns decisions, mutates nothing. |
-| `alerts` | `AlertAudit(tx, entry)`, `Wake`, `Run`, `RunWatch`, `Check` | The persisted outbox, retries, the channel adapters, and warning producers: soft-budget crossings and projections, expiry, and refused credentials. |
-| `sessions` | `Open`, `CloseKey(keyID)`, child-key mint | Live realtime sessions and in-memory child keys. |
-| `admin` | one command per operation | Store transaction → registry update → audit entry; browser auth, persistent sessions, step-up, system maintenance. |
-| `adminapi`, `dashboard` | transports over `admin` | Typed bearer `/admin/v1` + OpenAPI 3.1; embedded React/TS SPA (`web/` -> `internal/dashboard/spadist/`) + `/ui/api/*`. |
-| `token` | `Kind`, `KeyID`, and the token formats | A leaf: the token types shared by every module, and minting and parsing per ADR 0001. It imports no internal package. |
+| `gateway` | Node HTTP/HTTPS handler for the proxy listener | The pipeline: authenticate → policy → limit → reserve → forward → settle → emit. Header stripping, redirect blocking, a bounded body buffer. |
+| `profiles` | `Profile` | OpenAI, Anthropic, and generic profiles; presets as data. |
+| `policy` | `evaluate(facts, policy)`, pure | Allowlists, locks (`allowed_cidrs`, `allowed_countries`; each lock that is set must hold), model rules, the unmetered rule, and the `.mmdb` GeoIP reader (files only, no network). |
+| `limiter` | `allow(key)`, `allowInvalid(ip)` | RPM limits and invalid-key throttling, in bounded LRU memory. |
+| `meter` | `reserve`, `settle`, `spend` | All spend: counters, periods, increment flushes, fail-closed. |
+| `pricing` | `estimate`, `cost` | The **price table** and **price overrides**. |
+| `registry` | `lookup(keyID)`, `apply(change)` | The immutable snapshot, replaced by message from the control thread, and its generation. |
+| `vault` | `seal`, `open`, `rekey` | Envelope encryption, wipeable credential byte buffers, four key-source adapters, and process hardening (`node:ffi` in fast mode, `kman-harden.node` in safe mode). |
+| `store` | `do(tx => ...)`, typed repos | `node:sqlite` (`DatabaseSync`), migrations, typed errors. |
+| `events` | `EventPipeline`, `Bus` | A bounded queue with a priority lane, and fan-out. |
+| `detect` | `Engine` | Baselines, location and retired-secret rules, canary detections, incidents. |
+| `alerts` | `alertAudit(tx, entry)`, `urgent`, `wake` | The persisted outbox, retries, Slack/webhook senders, and warning producers: soft-budget crossings and projections, expiry, and refused credentials. |
+| `admin` | one command per operation | Store transaction → snapshot publish + gateway ack → audit entry; browser auth, persistent sessions, step-up, system maintenance, shared schema definitions (`schema.ts`). |
+| `adminapi`, `dashboard` | transports over `admin` | Typed bearer `/admin/v1` + OpenAPI 3.1; embedded React/TS SPA (`web/` -> `internal/dashboard/spadist/`, carried as SEA assets `ui/<path>`) + `/ui/api/*`. |
+| `token` | token formats, HTTP/JSON/log/time helpers | A leaf: the token types shared by every module, and minting and parsing per ADR 0001. It imports no other module. |
 
-Import rule: transports (`adminapi`, `dashboard`) import only `admin` (plus `token`) and never each other. `admin` imports `store`, `registry`, `vault`, `events`, `sessions`, `policy`, `pricing`, `profiles`, `meter`, `detect`, `token`. `gateway` imports `registry`, `policy`, `limiter`, `meter`, `vault`, `profiles`, `events`, `sessions`, `token`, and never `admin`. `alerts` imports `store`, `events`, `token`, and gets audit entries via an interface defined by `admin`. Nothing imports a transport. `token` is a leaf importing no internal package. `detect` decides; `admin` executes its decisions as actor `system:detect`.
+Import rule (`server/gates/imports.ts`): transports (`adminapi`, `dashboard`) import only `admin` (plus `token`) and never each other. `admin` imports `store`, `registry`, `vault`, `events`, and `token`. `gateway` imports `registry`, `policy`, `limiter`, `meter`, `vault`, `profiles`, `events`, and `token`, and never `admin`. `detect` imports `store`, `policy`, and `token`. `alerts` imports `store`, `events`, and `token`. Nothing imports a transport or the composition root (`main.ts`, `cmd/`, `run/`). `token` is a leaf importing no other module. Type-only imports count toward the rule. `sessions` (realtime) is deferred until M4.
 
 ## 3. Install, first run, and configuration
 
 **Platforms and channels** ([onboarding](https://github.com/kiranscript/kman/issues/23), [release](https://github.com/kiranscript/kman/issues/24), [ADR 0023](docs/adr/0023-one-command-foreground-launch-to-dashboard.md)):
-- First-class: release archives for Linux, macOS, and Windows (`amd64` and `arm64`); `install.sh` (Linux/macOS) and `install.ps1` (Windows); the GHCR multi-arch image with a Compose example.
-- Best-effort: Homebrew (`kiranscript/homebrew-tap`), Scoop (`kiranscript/scoop-bucket`), winget (`kiranscript.kman`), and `.deb`/`.rpm` with `kman.service`. `go install` is unsupported.
-- Not code-signed by Apple or Microsoft. `install.sh`, `install.ps1`, and Homebrew avoid browser quarantine/SmartScreen friction; browser downloads carry platform unblock guidance.
+- First-class: self-contained release executables bundling the pinned Node.js runtime (no separate Node install required) for Linux, macOS, and Windows (`amd64` and `arm64`); `install.sh` (Linux/macOS) and `install.ps1` (Windows); the GHCR multi-arch image with a Compose example. Linux binaries dynamically link `glibc >= 2.28`, `libstdc++`, `libgcc`, and `libatomic`; musl systems such as Alpine Linux are unsupported natively (use the container image).
+- Best-effort: Homebrew (`kiranscript/homebrew-tap`), Scoop (`kiranscript/scoop-bucket`), winget (`kiranscript.kman`), and `.deb`/`.rpm` with `packaging/node/kman.service`. Installing via npm, Bun, Deno, or `go install` is unsupported.
+- Not code-signed by Apple or Microsoft; macOS executables are ad-hoc signed (`codesign --sign -`) so Apple silicon runs them. `install.sh`, `install.ps1`, and Homebrew avoid browser quarantine/SmartScreen friction; browser downloads carry platform unblock guidance.
 
 **One-command launch (`kman`) and headless serving (`kman serve`):**
 - Plain `kman` automatically initializes an unconfigured install (`kman.yaml`, `0600` `master.key`, SQLite `kman.db`), starts proxy (`127.0.0.1:8080`) and admin/dashboard (`127.0.0.1:8081`) listeners in the foreground, logs/prints a one-time setup link (`/ui/setup/<token>`), and opens the browser onboarding wizard (`--no-open` prints the URL without opening a browser). Running `kman` while already serving opens `/ui/` without port conflicts.
-- `kman serve` runs headless auto-initializing serving for containers, servers, and `kman service` (systemd / launchd / Windows Service). Inside containers, `serve` requires a mounted `KMAN_MASTER_KEY_FILE`, `$CREDENTIALS_DIRECTORY/master.key`, or `KMAN_MASTER_KEY` and refuses to mint an ephemeral key inside the container filesystem.
+- `kman serve` runs headless auto-initializing serving for containers, servers, and `kman service` (systemd / launchd / Task Scheduler on Windows). On Windows, legacy Go Service Control Manager (`--system`) installs are refused on `install`/`start` with instructions to move to Task Scheduler, while `status`/`stop`/`uninstall --system` remain available to inspect, stop, or remove them. Inside containers, `serve` requires a mounted `KMAN_MASTER_KEY_FILE`, `$CREDENTIALS_DIRECTORY/master.key`, or `KMAN_MASTER_KEY` and refuses to mint an ephemeral key inside the container filesystem.
 - Directories: `~/.config/kman/` and `~/.local/share/kman/` on Linux; `~/Library/Application Support/kman/` on macOS; `%APPDATA%\kman\` and `%LOCALAPPDATA%\kman\` on Windows.
 - Listeners: proxy `127.0.0.1:8080`, admin/dashboard `127.0.0.1:8081` (or `unix:/run/kman/admin.sock` + `dashboard_listen`). Loopback dashboards bind both `127.0.0.1` and `[::1]`.
 
 **Docker:** `docker run --rm ghcr.io/kiranscript/kman keygen > master.key`, then `docker compose up -d`. Read the setup link from `docker compose logs kman` and complete onboarding in the browser.
 
-**systemd:** the packaged unit uses `DynamicUser=yes`, `StateDirectory=kman`, `LoadCredentialEncrypted=master.key:/etc/kman/master.key.cred`, and `ExecStart=/usr/bin/kman serve --config-dir %S/kman`.
+**systemd:** the packaged unit (`packaging/node/kman.service`) uses `DynamicUser=yes`, `StateDirectory=kman`, `LoadCredentialEncrypted=master.key:/etc/kman/master.key.cred`, `MemoryDenyWriteExecute=yes`, the no-outside-programs rule (`NoExecPaths=`, `ExecPaths=`, `SystemCallFilter=~memfd_create:EPERM`), and safe mode (`ExecStart=/usr/bin/kman --node-options=--jitless serve --config-dir %S/kman`). `/usr/bin/kman` is a small static C launcher for `/usr/lib/kman/kman` that enables safe mode whenever executable memory is forbidden, keeping copied Go units running. `/usr/lib/kman/fast-mode.conf` is the opt-in drop-in for fast mode.
 
 **The happy path** (run end-to-end by CI from the quickstart):
 ```sh
@@ -145,8 +155,8 @@ Or on Windows PowerShell: `irm https://raw.githubusercontent.com/kiranscript/kma
 **Secret handling** ([ADR 0003](docs/adr/0003-master-key-outside-the-data-dir.md), [secrets model](https://github.com/kiranscript/kman/issues/9)):
 - Credentials are encrypted with a **data key** (AES-256-GCM, bound to the credential id as AAD). The data key is stored only wrapped under the **master key**.
 - **Key sources** (four adapters): file (default; also Docker and Kubernetes secret mounts), systemd-creds (`$CREDENTIALS_DIRECTORY`), env `KMAN_MASTER_KEY` (warns on every start), passphrase sealed with Argon2id (prompts on every start).
-- The master key is wiped once the data key is unwrapped. kman holds one decrypted copy of each credential as a wipeable `[]byte`, wiped on rotation or delete.
-- Before reading any secret: `PR_SET_DUMPABLE=0` and `RLIMIT_CORE=0` (`--allow-debug` opts out).
+- The master key is wiped once the data key is unwrapped. kman holds one decrypted copy of each credential as a wipeable byte buffer (`Uint8Array`) on the gateway thread, wiped on rotation, delete, or close.
+- Before reading any secret: `PR_SET_DUMPABLE=0` and `RLIMIT_CORE=0` (`--allow-debug` opts out), applied via `node:ffi` in fast mode and the bundled `kman-harden.node` C add-on in safe mode. At the Node runtime boundary, `NODE_OPTIONS` is ignored, `SIGUSR1` is disabled, `OPENSSL_CONF` is neutralized, `NODE_*` variables are stripped via `execve` on Linux/macOS (and `NODE_TLS_REJECT_UNAUTHORIZED` deleted / `NODE_COMPILE_CACHE`, logging, and coverage vars refused on Windows), and any CLI `--node-options=` other than `--jitless` is refused before reading secrets.
 - Online file-backed rekeying (**Maintenance → Rekey** / `POST /ui/api/system/rekey`) generates a fresh data key and master key, re-seals all credentials/channels in one `secure_delete(ON)` transaction, swaps the live vault atomically, removes the old key file, and scrubs residual SQLite pages.
 - `kman keygen` prints a fresh master key and stores nothing.
 - `THREAT-MODEL.md` lists what is and isn't resisted, as recorded in the secrets ticket. Root, `CAP_SYS_PTRACE`, a same-user process reading the key file, and a lost master key are not resisted.
@@ -279,10 +289,11 @@ From [realtime](https://github.com/kiranscript/kman/issues/13), [ADR 0005](docs/
 ## 12. Admin API and CLI
 
 - **Bearer Admin API (`/admin/v1`):** typed JSON endpoints generated into OpenAPI 3.1 (`docs/admin-api/openapi.json`) and reference docs (`docs/admin-api/README.md`). Authenticates strictly via named admin tokens (`Authorization: Bearer kma_…`); session cookies are never accepted. Covers upstreams, credentials (including compromise rotation), virtual keys (places, callers, clients, rotations, policy preview, disable/enable/rotate/revoke), canaries (`env`/`mcp`/`shell`/`ci` snippets, reset), known sources, events & SSE stream, incidents (`ack`/`resolve`/`this-was-me`), exposure findings, pricing/overrides, alert channels, backups, pruning, runtime settings, update checks, and admin token lifecycle.
-- **Minimal CLI (`cmd/kman`, [ADR 0020](docs/adr/0020-drop-cli-parity-keep-admin-service-and-bearer-api.md), [ADR 0023](docs/adr/0023-one-command-foreground-launch-to-dashboard.md)):**
+- **Minimal CLI (`server/src/cmd/`, [ADR 0020](docs/adr/0020-drop-cli-parity-keep-admin-service-and-bearer-api.md), [ADR 0023](docs/adr/0023-one-command-foreground-launch-to-dashboard.md)):**
   - `kman [--no-open] [--config-dir dir] [--allow-debug]` — auto-initialize if needed, start foreground proxy & dashboard, open `/ui/` or one-time `/ui/setup/<token>` (or open an already-running local instance).
   - `kman serve [--config-dir dir] [--allow-debug]` — headless auto-initializing server for containers, systemd, and services.
-  - `kman service install|uninstall|start|stop|status [--config-dir dir] [--name kman] [--system] [--allow-debug]` — OS background service management (systemd, launchd, Windows Service).
+  - `kman service install|uninstall|start|stop|status [--config-dir dir] [--name kman] [--system] [--allow-debug]` — OS background service management (systemd, launchd, Task Scheduler on Windows).
+  - `kman healthcheck [--config-dir dir] [--live] [--url url]` — ask `/kman/readyz` (or `/kman/healthz` with `--live`) and exit `0` when ready.
   - `kman reset-password [--config-dir dir] [--allow-debug]` — invalidate sessions and mint a fresh one-time browser password-setup link using the host's master key.
   - `kman demo [--no-open] [--print-link]` — isolated ephemeral demo server with mock traffic and leaks to answer.
   - `kman keygen` — generate a fresh master key to stdout without touching disk.
@@ -291,20 +302,20 @@ From [realtime](https://github.com/kiranscript/kman/issues/13), [ADR 0005](docs/
 
 ## 13. Dashboard
 
-Embedded React 19 + TypeScript SPA (`web/`) compiled ahead of time into `internal/dashboard/spadist/` and served by `internal/dashboard` under `/ui/`, backed by `/ui/api/v1/*` (sharing the `/admin/v1` route table), `/ui/api/auth/*`, `/ui/api/system/*`, and `/ui/api/stream` ([ADR 0022](docs/adr/0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md), [THREAT-MODEL.md](THREAT-MODEL.md#dashboard)).
+Embedded React 19 + TypeScript SPA (`web/`) compiled ahead of time into `internal/dashboard/spadist/`, carried inside the Node executable as SEA assets (`ui/<path>`), and served by `server/src/dashboard/` under `/ui/`, backed by `/ui/api/v1/*` (sharing the `/admin/v1` route table and `server/src/admin/schema.ts`), `/ui/api/auth/*`, `/ui/api/system/*`, and `/ui/api/stream` ([ADR 0022](docs/adr/0022-embedded-react-dashboard-password-auth-and-persistent-sessions.md), [THREAT-MODEL.md](THREAT-MODEL.md#dashboard)).
 
 - Served on the admin listener under `/ui/` (or `dashboard_listen` + optional `tls.dashboard` when `admin_listen` is a Unix socket). Configurable origin via `dashboard.url`; defaults to `http://kman.localhost:<port>` (`http` allowed only on loopback names). Loopback binds both `127.0.0.1` and `[::1]`. `dashboard: false` disables it.
 - **Browser-native auth & onboarding:** unconfigured installs emit a one-time setup token (`/ui/setup/<token>`) opening a 4-step guided onboarding wizard (operator password, first upstream/credential, first virtual key + copyable SDK snippets, optional alert channel). Passwords store as Argon2id hashes (`auth_credentials`) with progressive login backoff.
 - **Persistent sessions & step-up confirmation:** sessions persist hashed in SQLite (`dashboard_sessions`) across restarts (12h idle / 7d max, or 30d with *Remember me*), list/revoke cleanly under **Security**, and invalidate on logout, password change/reset, or database restore. High-risk actions (`POST /ui/api/auth/step-up`) enforce a 5-minute password confirmation window.
-- **CSRF, CSP & strict isolation:** `http.CrossOriginProtection` (`Sec-Fetch-Site` + `Origin`) guards all state-changing `/ui/api/*` endpoints; strict `Host` validation rejects DNS rebinding (`421`); strict CSP (`script-src 'self'`, `style-src 'self'`, zero `unsafe-*`, `frame-ancestors 'none'`, `worker-src 'none'`); `Cache-Control: no-store`; `Clear-Site-Data` on verified sign-in/sign-out/reset only. Show-once secrets clear from dialog state on close and unmount on logout.
+- **CSRF, CSP & strict isolation:** same-origin CSRF checks (`Sec-Fetch-Site` + `Origin` in `server/src/dashboard/origin.ts`) guard all state-changing `/ui/api/*` endpoints; strict `Host` validation rejects DNS rebinding (`421`); strict CSP (`script-src 'self'`, `style-src 'self'`, zero `unsafe-*`, `frame-ancestors 'none'`, `worker-src 'none'`); `Cache-Control: no-store`; `Clear-Site-Data` on verified sign-in/sign-out/reset only. Show-once secrets clear from dialog state on close and unmount on logout.
 - **Operational coverage:** Overview charts (daily/hourly rollups) & Incidents checklist; Virtual Keys, Key detail, Policy Editor + live Policy Preview against 7-day history; Canaries & Known sources; Live SSE feed & searchable/exportable Audit log; Alert channels & Upstreams/Credentials full CRUD + preset sync; Pricing & Price overrides + Exposure findings; Runtime settings, Admin tokens, Security sessions, one-click GeoIP download/hot-reload, online Backup/Prune/Restore, and online file-backed master-key Rekey.
 - **`kman demo`:** isolated demo mode (`/ui/api/auth/demo`, persistent `DEMO` badge), never writing to user config/data directories.
 
 ## 14. Storage
 
-- `modernc.org/sqlite` (pure Go), WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `trusted_schema=OFF`, `auto_vacuum=INCREMENTAL`, `secure_delete=ON`. Files `0600`, data directory `0700`.
+- Node.js built-in `node:sqlite` (`DatabaseSync`) on the control thread, binding integers as `BigInt` wherever SQL divides or values may exceed 2^53. Pragmas: WAL, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`, `trusted_schema=OFF`, `auto_vacuum=INCREMENTAL`, `secure_delete=ON`. Files `0600`, data directory `0700`.
 - `STRICT` tables, Unix-millisecond integer timestamps, integer microdollars rounded up per request, prefixed random `TEXT` ids, integer incident ids, JSON as `TEXT`, one install-wide `generation` stamped per admin transaction, soft deletes for configuration rows, no tenant column.
-- Forward-only numbered migrations tracked by `user_version`: `0001` (core contain/audit/keys/upstreams), `0002` (detection, baselines, canaries, incidents, known sources), `0003` (7-day caller rollup buckets, ADR 0017), and `0004` (`auth_credentials`, `dashboard_sessions`, SQLite runtime `settings`, hourly/daily spend & request `rollups`, ADR 0022).
+- Forward-only numbered migrations tracked by `user_version`: `0001` (core contain/audit/keys/upstreams), `0002` (detection, baselines, canaries, incidents, known sources), `0003` (7-day caller rollup buckets, ADR 0017), and `0004` (`auth_credentials`, `dashboard_sessions`, SQLite runtime `settings`, hourly/daily spend & request `rollups`, ADR 0022). No schema migration ships with the Node server cutover, so an operator can roll back to the previous Go release over the same data directory.
 - Spend is `spend_daily`, written as increments; `usage_hourly` and `rollups` increment with event batches; `audit` is append-only enforced by trigger (pruned only under guarded `meta.audit_prune_before`).
 - **Never persisted:** reservations, limiter windows, child keys, live realtime sessions, plaintext secrets/tokens.
 - **Retention defaults:** events 30 days (`retention_events_days`), hourly usage 400 days (`retention_usage_days`), delivered alerts 30 days (`retention_alerts_days`), daily spend / key places / incidents / audit kept forever unless manually pruned (`POST /admin/v1/prune`). `retention: keep_everything` in `kman.yaml` turns off background pruning.
@@ -314,27 +325,29 @@ Embedded React 19 + TypeScript SPA (`web/`) compiled ahead of time into `interna
 
 From [release, signing, and distribution](https://github.com/kiranscript/kman/issues/24):
 - Public repository at `kiranscript/kman`. Signing identity: `https://github.com/kiranscript/kman/.github/workflows/release.yml@refs/tags/<tag>`, issuer `https://token.actions.githubusercontent.com`.
-- GoReleaser OSS, pinned, from `.github/workflows/release.yml` triggered by `v*` tags: six static targets (`linux`, `darwin`, `windows` × `amd64`, `arm64`), `CGO_ENABLED=0 -trimpath`, pinned Go toolchain, commit timestamps, `.deb`/`.rpm` packages (`packaging/kman.service`), Homebrew formula, Scoop manifest, winget manifests, and deterministic embedded Vite SPA assets built with pinned Node (`web/`).
-- `cosign` v3 signs `checksums.txt`; SLSA Build L2 provenance + SPDX 2.3 SBOM attestations (`kman_<v>.intoto.jsonl`); immutable GitHub releases.
-- Container image: `distroless/static-debian12:nonroot` pinned by digest, UID 65532, multi-arch (`linux/amd64`, `linux/arm64`), cosign-signed and attested. `latest` on stable tags only.
-- `install.sh` (Linux/macOS) and `install.ps1` (Windows) verify SHA-256 and `gh`/`cosign` signatures against the release workflow identity (`KMAN_REQUIRE_SIGNATURE=1` fails closed). `go install` is unsupported.
-- CI hygiene: SHA-pinned actions, Dependabot (`gomod`, `github-actions`, `docker`, `npm`), `govulncheck`, `harden-runner`, read-only permissions, tag rulesets.
+- Native 6-target single-file builds (`server/build.mjs` on `linux`, `darwin`, `windows` × `amd64`, `arm64`) using the Node.js binary pinned in `server/package.json` and SHA-256-verified in `server/node-runtime.json` against Node's GPG-signed `SHASUMS256.txt.asc` (`server/scripts/node-runtime.ts`), `--random-seed=1` for deterministic V8 SEA packaging, commit timestamps, stripped Linux executables (`glibc >= 2.28`, `libstdc++`, `libgcc`, `libatomic`), ad-hoc signed macOS executables, and unsigned Windows `kman.exe`. Size budget: at most 60 MB to download and 160 MB installed (`scripts/release-sizes.sh`).
+- GoReleaser OSS, pinned, packages the finished executables (`.goreleaser.node.yaml`, rehearsed by `.github/workflows/release-node.yml` until cutover into `release.yml`): archives, `.deb`/`.rpm` packages (`packaging/node/kman.service`, `fast-mode.conf`, `/usr/bin/kman` launcher, `kman-harden.node`), Homebrew formula, Scoop manifest, winget manifests, and deterministic embedded Vite SPA assets built with pinned Node (`web/`).
+- `cosign` v3 signs `checksums.txt`; SLSA Build L2 provenance + SPDX 2.3 SBOM attestations (`kman_<v>.intoto.jsonl`), with archive SBOMs listing the bundled Node.js runtime and server/dashboard npm packages; immutable GitHub releases.
+- Container image: `gcr.io/distroless/base-nossl-debian13:nonroot` with `libstdc++`, `libgcc_s`, and `libatomic` copied from `gcr.io/distroless/nodejs26-debian13:nonroot`, both pinned by digest, UID 65532, multi-arch (`linux/amd64`, `linux/arm64`), cosign-signed and attested. `latest` on stable tags only.
+- `install.sh` (Linux/macOS) and `install.ps1` (Windows) verify SHA-256 and `gh`/`cosign` signatures against the release workflow identity (`KMAN_REQUIRE_SIGNATURE=1` fails closed); on Linux `install.sh` also checks required shared libraries and rejects musl systems before installing. Installing through npm, Bun, Deno, or `go install` is unsupported.
+- Node security updates: `.github/workflows/node-version.yml` runs `server/scripts/node-version.ts` daily (7-day cooldown for routine releases, immediate PR for releases marked as security releases), regenerating `server/node-runtime.json` via `server/scripts/node-runtime.ts`. Maintainers also track Node security announcements for unmarked CVEs (such as Node 26.15.1 / CVE-2026-143945) and cut a kman release whenever a Node security fix affects kman ([Releasing](docs/releasing.md#moving-to-a-newer-node)).
+- CI hygiene: SHA-pinned actions, Dependabot (`npm`, `github-actions`, `docker`, plus `gomod` while Go remains), `--ignore-scripts` installs, `harden-runner`, read-only permissions, tag rulesets.
 
 ## 16. Docs
 
-All in the repo, verified by CI tests (`cmd/kman/docs_test.go`, `cmd/kman/clidoc_test.go`, `internal/adminapi`, `e2e/docs_test.go`, `tools/releasecheck`):
+All in the repo, verified by CI tests (`tools/ts/reference`, `tools/ts/releasecheck`, `e2e/ts/docs.test.ts`, plus `cmd/kman/docs_test.go`, `cmd/kman/clidoc_test.go`, `internal/adminapi`, and `tools/releasecheck` while Go remains):
 - `README.md`, `docs/quickstart.md`, `docs/operator-guide/*.md`, `docs/policy.md`, `docs/price-data.md`, `docs/sdks.md`, `docs/verify.md`, `docs/releasing.md`, `CONTRIBUTING.md`, `THREAT-MODEL.md`, `SECURITY.md`, `CHANGELOG.md`, `GLOSSARY.md`.
-- Generated references (`docs/cli.md`, `docs/admin-api/openapi.json`, `docs/admin-api/README.md`, `web/src/api/generated.ts`) checked for staleness in CI.
+- Generated references (`docs/cli.md`, `docs/admin-api/openapi.json`, `docs/admin-api/README.md`) checked for staleness in CI.
 
 ## 17. Testing and quality gates
 
 What every build relies on:
-- Time is injected; timer-driven code uses `testing/synctest`. Only `main` reads the wall clock.
-- Each module is tested through its interface (unit, table, property, and fuzz tests) with isolated SQLite databases.
-- **E2E (`e2e`):** real `kman` binary against mock upstreams, pinned Python & Node SDKs, planted-secrets leakage sweep, canary deadline gate, and quickstart/policy doc validation (`bash .github/scripts/test-go.sh`).
-- **Frontend & Browser (`web/`):** OpenAPI/TypeScript type sync (`check:api`), `tsc`, Vitest unit tests, production Vite build, and Playwright end-to-end tests asserting workflows plus zero CSP violations (`web/e2e/`).
-- **Required gates (`gates`, `tools`):** `go vet`, `staticcheck`, `govulncheck`, `go mod tidy -diff`, strict import DAG & no untested `internal/` package, offline `internal/pricing` / `internal/policy/geoip`, `CGO_ENABLED=0` 6-target cross-compile, `tools/releasecheck`, and benchmark/price checks.
-- **Regression tests:** `TestRegression_F1_…` through `F9` (including F8 SQLite zeroing on online rekey).
+- Time is injected; timer-driven module tests use `node:test`'s `mock.timers`. Only `main.ts`, `cmd/`, and `run/` read the wall clock (`server/gates/clock.ts`).
+- Each module is tested through its interface with isolated SQLite databases; pure calculations are checked against recorded Go answers in `golden/data/*.json`.
+- **E2E (`e2e/ts/`):** real `kman` executable (Node in fast and safe modes, and Go while Go remains) against mock upstreams, pinned Python & Node SDKs, planted-secrets leakage sweep, canary deadline gate (`canary_deadline`, 256-way load, its own CI job), and quickstart/policy/SDK doc checks.
+- **Frontend & Browser (`web/`):** shared admin API types imported directly from `server/src/adminapi/types.ts`, OpenAPI sync (`check:api`), `tsc`, Vitest unit tests, production Vite build, and full Playwright end-to-end tests asserting workflows plus zero CSP violations (`web/e2e/`, `npm --prefix web run test:e2e:node`).
+- **Required gates (`server/gates/`, `tools/ts/`):** `tsc`, `oxlint --type-aware --deny-warnings` (banning `fs.copyFile`/`fs.cp`), strict import DAG & no untested `server/src/` module, offline `server/src/pricing/` and `server/src/policy/`, 6-target native builds verified against `server/node-runtime.json`, `server/testing/unit/unit.check.ts` under real systemd in both modes (`amd64`/`arm64`), `tools/ts/releasecheck` (and `tools/releasecheck`), and price checks.
+- **Regression tests:** `TestRegression_F1_…` through `F9` (including F8 SQLite zeroing on online rekey), carried over alongside Go until removal.
 
 ## Milestones: done criteria and build order
 
@@ -424,7 +437,7 @@ Contain keys used for long-lived sessions and from browsers.
 
 All four milestones done, plus:
 - The live suite is green against every supported upstream.
-- The published benchmarks meet p50 under 1 ms and p99 under 5 ms at 256 concurrent.
+- The published benchmarks meet p50 under 1 ms and p99 under 5 ms at 128 concurrent (fast mode; see [ADR 0024](docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md)).
 - The docs set is complete, and each verify command in `SECURITY.md` has been run against the `v1.0.0` release.
 - The compatibility promise is published in `SECURITY.md` or the README.
 - keman's README points to kman, and keman is archived.

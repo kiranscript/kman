@@ -9,6 +9,7 @@ const repoRoot = path.resolve(webDir, "..");
 
 export default async function globalSetup(): Promise<void> {
   if (process.env.KMAN_BIN) {
+    process.env.KMAN_BIN = path.resolve(process.env.KMAN_BIN);
     return;
   }
 

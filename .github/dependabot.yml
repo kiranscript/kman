@@ -16,13 +16,15 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: docker
-    directory: /
+    directories: ["/", "/packaging/node"]
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+  # Node itself, pinned in /server/package.json, is not a package Dependabot
+  # knows: .github/workflows/node-version.yml proposes its updates.
   - package-ecosystem: npm
-    directory: /e2e/testdata/sdk/node
+    directories: ["/e2e/testdata/sdk/node", "/e2e/ts", "/server", "/tools/ts"]
     schedule:
       interval: weekly
     cooldown:

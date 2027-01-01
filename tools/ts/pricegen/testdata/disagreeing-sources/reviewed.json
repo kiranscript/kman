@@ -1,0 +1,1 @@
+{"groq": {"llama-9": {"max_output": 150, "checked": "2026-11-03", "source": "https://example.test/llama-9"}}, "xai": {"grok-4.7": {"max_output": 256000, "checked": "2026-11-03", "source": "https://example.test/grok", "equals_context": "No separate limit is published."}, "gone": {"max_output": 1, "checked": "2026-11-03", "source": "https://example.test/gone"}}}

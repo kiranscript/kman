@@ -1,0 +1,16 @@
+{
+ "gpt-a": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06, "max_input_tokens": 50, "max_output_tokens": 5},
+ "no-output-limit": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_input_tokens": 50},
+ "null-limit": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_output_tokens": null},
+ "limit-in-words": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_output_tokens": "a lot"},
+ "limit-as-a-fraction": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_output_tokens": 4096.0},
+ "reviewed-only": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06},
+ "embed-9": {"litellm_provider": "openai", "mode": "embedding", "input_cost_per_token": 1e-07},
+ "voice-9": {"litellm_provider": "openai", "mode": "realtime", "input_cost_per_second": 0.000833333333333},
+ "xai/voice-9": {"litellm_provider": "xai", "mode": "realtime", "input_cost_per_second": 0.001333333333333, "input_cost_per_text_message": 0.004},
+ "no-output-price": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "max_output_tokens": 5},
+ "no-price": {"litellm_provider": "openai", "mode": "chat", "max_output_tokens": 5},
+ "null-price": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": null, "output_cost_per_token": 1e-06, "max_output_tokens": 5},
+ "dall-e-9": {"litellm_provider": "openai", "mode": "image_generation", "input_cost_per_token": 1e-06, "output_cost_per_token": 1e-06, "max_output_tokens": 5},
+ "sample_spec": {"litellm_provider": "one of the providers", "mode": "one of: chat", "max_output_tokens": "max output tokens"}
+}

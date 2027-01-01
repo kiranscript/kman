@@ -1,6 +1,6 @@
 # Docker and Compose
 
-Multi-arch container images (`linux/amd64`, `linux/arm64`) ship on GHCR with the release binary (`distroless/static-debian12:nonroot`, user `65532`). Signatures and provenance attestations verify via `cosign` or `gh` ([Verify a kman release](../verify.md)).
+Multi-arch container images (`linux/amd64`, `linux/arm64`) ship on GHCR with the release executable (`gcr.io/distroless/base-nossl-debian13:nonroot`, user `65532`, plus `libstdc++`, `libgcc_s`, and `libatomic` from `gcr.io/distroless/nodejs26-debian13:nonroot`; ~54 MB compressed / ~152 MB unpacked). The container image is the supported way to run kman on musl systems such as Alpine Linux, and runs in **fast mode** (measured at 128 concurrent streams; see [Safe mode and fast mode](systemd.md#safe-mode-and-fast-mode)). Signatures and provenance attestations verify via `cosign` or `gh` ([Verify a kman release](../verify.md)).
 
 ## Compose quickstart
 

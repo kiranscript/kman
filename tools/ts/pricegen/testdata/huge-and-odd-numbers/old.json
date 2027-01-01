@@ -1,0 +1,9 @@
+{
+"schema": 1,
+"generated_at": "2026-10-30T00:00:00Z",
+"sources": [],
+"global": {
+"past-2-53": {"mode":"chat","context":9007199254740994,"max_output":9223372036854775806,"input":1000001,"output":1000000}
+},
+"presets": {}
+}

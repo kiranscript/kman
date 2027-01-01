@@ -1,0 +1,1 @@
+{"gpt-x": {"litellm_provider": "openai", "mode": "chat", "input_cost_per_token": 1e-06, "output_cost_per_token": 2e-06, "max_input_tokens": 100, "max_output_tokens": 10}}

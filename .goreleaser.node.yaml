@@ -1,0 +1,260 @@
+# GoReleaser OSS configuration for kman releases from the Node build (ADR 0024).
+# release-node.yml dry-runs it; release.yml takes it over from .goreleaser.yaml
+# at the cutover (docs/releasing.md). Until then it changes nothing about a
+# release: whatever .goreleaser.yaml makes, this makes under the same name, and
+# tools/ts/releasecheck/node-release.test.ts lists every line that differs.
+#
+# It expects each target's build in server/release/<os>/<arch>/ (server/build.mjs,
+# made on that target), and KMAN_VERSION in a snapshot. Reproducibility: every
+# build is the same byte for byte, every timestamp is the commit's, and Node is
+# pinned by the hash of its executable (server/node-runtime.json).
+version: 2
+
+project_name: kman
+
+builds:
+  - id: kman
+    # Takes the executable that is already there. No Go takes part.
+    tool: packaging/node/prebuilt.sh
+    no_main_check: true
+    binary: kman
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+gomod:
+  gobinary: packaging/node/prebuilt.sh
+
+# The packages and the image carry an SBOM of the executable, for scanners.
+before:
+  hooks:
+    - node tools/ts/release/sbom.ts --contents server/release/linux/amd64/contents.json --out server/release/linux/amd64/kman.spdx.json --version {{ .Version }} --commit {{ .FullCommit }} --date {{ .CommitDate }}
+    - node tools/ts/release/sbom.ts --contents server/release/linux/arm64/contents.json --out server/release/linux/arm64/kman.spdx.json --version {{ .Version }} --commit {{ .FullCommit }} --date {{ .CommitDate }}
+
+archives:
+  - id: kman
+    ids: [kman]
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    # Fixed owner and times, so an archive is the same on any machine.
+    builds_info:
+      owner: root
+      group: root
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE*
+        info:
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      # The licences of the datasets the embedded price table is generated from.
+      - src: internal/pricing/NOTICE
+        dst: NOTICE-price-data
+        info:
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      # Node's licence and those of the packages inside the executable. The same
+      # text on every target.
+      - src: server/release/linux/amd64/NOTICE-third-party
+        dst: NOTICE-third-party
+        info:
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: README*
+        info:
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: CHANGELOG*
+        info:
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+
+# The best-effort .deb and .rpm (SPEC §3): the released linux binary, the
+# launcher that starts it, kman.service, and what safe mode needs. The paths are
+# the unit's, and root owns them all. The package scripts create nothing: systemd
+# makes the dynamic user, /var/lib/kman and /etc/kman when the unit starts.
+# The times come from the commit and the RPM build host is fixed (nfpm
+# defaults to the hostname), so the rebuild job can compare the packages.
+nfpms:
+  - id: kman
+    ids: [kman]
+    package_name: kman
+    file_name_template: "{{ .ConventionalFileName }}"
+    formats: [deb, rpm]
+    vendor: kman
+    homepage: https://github.com/kiranscript/kman
+    maintainer: kiranscript <59312528+kiranscript@users.noreply.github.com>
+    description: A key manager and proxy for LLM API keys.
+    license: Apache-2.0
+    bindir: /usr/lib/kman
+    mtime: "{{ .CommitDate }}"
+    section: net
+    contents:
+      - src: packaging/node/kman.service
+        dst: /usr/lib/systemd/system/kman.service
+        file_info:
+          mode: 0o644
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: server/release/linux/{{ .Arch }}/kman-launcher
+        dst: /usr/bin/kman
+        file_info:
+          mode: 0o755
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: server/release/linux/{{ .Arch }}/kman-harden.node
+        dst: /usr/lib/kman/kman-harden.node
+        file_info:
+          mode: 0o644
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: packaging/node/fast-mode.conf
+        dst: /usr/lib/kman/fast-mode.conf
+        file_info:
+          mode: 0o644
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: server/release/linux/{{ .Arch }}/NOTICE-third-party
+        dst: /usr/share/doc/kman/NOTICE-third-party
+        file_info:
+          mode: 0o644
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+      - src: server/release/linux/{{ .Arch }}/kman.spdx.json
+        dst: /usr/share/doc/kman/kman.spdx.json
+        file_info:
+          mode: 0o644
+          owner: root
+          group: root
+          mtime: "{{ .CommitDate }}"
+    # What Node links to, at the versions it was built against. An RPM names the
+    # libraries themselves, because Fedora and openSUSE call the packages
+    # different names.
+    overrides:
+      deb:
+        dependencies: [libc6 (>= 2.28), libstdc++6 (>= 5.2), libgcc-s1, libatomic1]
+      rpm:
+        dependencies: [libc.so.6(GLIBC_2.28)(64bit), libstdc++.so.6(GLIBCXX_3.4.21)(64bit), libgcc_s.so.1()(64bit), libatomic.so.1()(64bit)]
+    rpm:
+      buildhost: kman-release
+
+source:
+  enabled: true
+  format: tar.gz
+  name_template: "{{ .ProjectName }}_{{ .Version }}"
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+# One SPDX 2.3 SBOM per archive and one for the source, named
+# <artifact>.spdx.json (the OpenSSF naming convention). The release job also
+# attests each one. Syft can't see what is inside a Node executable, so the
+# archives' come from what the build recorded: Node, its libraries, and the npm
+# packages of the server and the dashboard.
+sboms:
+  - id: archives
+    artifacts: archive
+    documents: ["{{ .ArtifactName }}.spdx.json"]
+    cmd: node
+    args:
+      - ../tools/ts/release/sbom.ts
+      - --contents=../server/release/{{ .Os }}/{{ .Arch }}/contents.json
+      - --archive=$artifact
+      - --out=$document
+      - --version={{ .Version }}
+      - --commit={{ .FullCommit }}
+      - --date={{ .CommitDate }}
+  - id: source
+    artifacts: source
+    documents: ["{{ .ArtifactName }}.spdx.json"]
+    args: ["$artifact", "--output", "spdx-json@2.3=$document"]
+
+# cosign v3 signs checksums.txt once, keylessly, as release.yml at the tag.
+# The checksums cover every archive and SBOM, so one bundle covers them all.
+signs:
+  - id: checksums
+    cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+    output: true
+
+# The image copies the released linux binaries; nothing is rebuilt in Docker.
+dockers_v2:
+  - id: kman
+    ids: [kman]
+    dockerfile: packaging/node/Dockerfile
+    extra_files:
+      - server/release/linux/amd64/NOTICE-third-party
+      - server/release/linux/amd64/kman.spdx.json
+      - server/release/linux/arm64/NOTICE-third-party
+      - server/release/linux/arm64/kman.spdx.json
+    images: ["ghcr.io/kiranscript/kman"]
+    tags:
+      - "{{ .Version }}"
+      - "{{ if not .Prerelease }}latest{{ end }}"
+    platforms: [linux/amd64, linux/arm64]
+    labels:
+      org.opencontainers.image.title: kman
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.source: https://github.com/kiranscript/kman
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.created: "{{ .CommitDate }}"
+    # A release pushes a multi-arch index and annotates it and each manifest.
+    # A snapshot loads one image per platform into Docker, where buildx
+    # refuses index annotations ("not supported for single platform export"),
+    # so there they go on the manifest only. GoReleaser templates the keys.
+    annotations:
+      "{{ if .IsSnapshot }}manifest{{ else }}index,manifest{{ end }}:org.opencontainers.image.source": https://github.com/kiranscript/kman
+      "{{ if .IsSnapshot }}manifest{{ else }}index,manifest{{ end }}:org.opencontainers.image.revision": "{{ .FullCommit }}"
+      "{{ if .IsSnapshot }}manifest{{ else }}index,manifest{{ end }}:org.opencontainers.image.version": "{{ .Version }}"
+      "{{ if .IsSnapshot }}manifest{{ else }}index,manifest{{ end }}:org.opencontainers.image.created": "{{ .CommitDate }}"
+
+docker_digest:
+  name_template: digests.txt
+
+# Signed by digest, never by tag.
+docker_signs:
+  - id: kman
+    cmd: cosign
+    args: ["sign", "${artifact}@${digest}", "--yes"]
+    output: true
+
+# Every GitHub release starts as a draft while assets upload. kman's stays a
+# draft until release.yml has attached the attestation bundle, then
+# release.yml publishes it. With immutable releases on, nothing changes after.
+# The repository is the one the release runs in (GoReleaser reads it from the
+# origin remote), so its owner and name are not written here.
+release:
+  draft: true
+  replace_existing_draft: true
+  prerelease: auto
+  make_latest: "{{ not .Prerelease }}"
+  mode: replace
+  preflight:
+    fail_on_error: true
+
+# The release notes are the tag's CHANGELOG.md section (--release-notes).
+changelog:
+  disable: true
+
+metadata:
+  mod_timestamp: "{{ .CommitTimestamp }}"
+
+snapshot:
+  # The version the executables were built with.
+  version_template: '{{ trimprefix .Env.KMAN_VERSION "v" }}'

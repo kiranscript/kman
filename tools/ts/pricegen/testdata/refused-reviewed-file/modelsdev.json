@@ -1,0 +1,1 @@
+{"openai": {"models": {"gpt-x": {"cost": {"input": 1, "output": 2}, "limit": {"context": 100, "output": 10}}}}}

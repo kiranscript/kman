@@ -1,0 +1,1397 @@
+[
+  {
+    "platform": "linux",
+    "options": {
+      "action": "install",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/home/op/.config/systemd/user/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=default.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "daemon-reload"
+          ],
+          "ignoreError": false
+        },
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "enable",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "install",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/etc/systemd/system/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=multi-user.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "daemon-reload"
+          ],
+          "ignoreError": false
+        },
+        {
+          "name": "systemctl",
+          "args": [
+            "enable",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "uninstall",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/home/op/.config/systemd/user/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=default.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "disable",
+            "--now",
+            "kman.service"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "daemon-reload"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "uninstall",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/etc/systemd/system/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=multi-user.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "disable",
+            "--now",
+            "kman.service"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "systemctl",
+          "args": [
+            "daemon-reload"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "start",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/home/op/.config/systemd/user/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=default.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "start",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "start",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/etc/systemd/system/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=multi-user.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "start",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "stop",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/home/op/.config/systemd/user/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=default.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "stop",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "stop",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/etc/systemd/system/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=multi-user.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "stop",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/home/op/.config/systemd/user/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=default.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "status",
+            "--no-pager",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/etc/systemd/system/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=multi-user.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "status",
+            "--no-pager",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "install",
+      "configDir": "/srv/a \"b\" & <c>'s \\ 100%\tü",
+      "name": "kman-2.b_c",
+      "system": false,
+      "allowDebug": true,
+      "exe": "/opt/k m&n/\"kman\"\\x",
+      "home": "/home/o & p/",
+      "xdgConfig": "/home/o & p//conf/../cfg/",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman-2.b_c.service",
+      "file": "/home/o & p/cfg/systemd/user/kman-2.b_c.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/opt/k m&n/\\\"kman\\\"\\\\x\" serve --config-dir \"/srv/a \\\"b\\\" & <c>'s \\\\ 100%\tü\" --allow-debug\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=default.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "daemon-reload"
+          ],
+          "ignoreError": false
+        },
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "enable",
+            "kman-2.b_c.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "install",
+      "configDir": "/srv/a \"b\" & <c>'s \\ 100%\tü",
+      "name": "kman-2.b_c",
+      "system": true,
+      "allowDebug": true,
+      "exe": "/opt/k m&n/\"kman\"\\x",
+      "home": "/home/o & p/",
+      "xdgConfig": "/home/o & p//conf/../cfg/",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman-2.b_c.service",
+      "file": "/etc/systemd/system/kman-2.b_c.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/opt/k m&n/\\\"kman\\\"\\\\x\" serve --config-dir \"/srv/a \\\"b\\\" & <c>'s \\\\ 100%\tü\" --allow-debug\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=multi-user.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "daemon-reload"
+          ],
+          "ignoreError": false
+        },
+        {
+          "name": "systemctl",
+          "args": [
+            "enable",
+            "kman-2.b_c.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "install",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Users/op/Library/LaunchAgents/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/Users/op/Library/Logs/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/Users/op/Library/Logs/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "gui/501/dev.kman.kman"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "launchctl",
+          "args": [
+            "bootstrap",
+            "gui/501",
+            "/Users/op/Library/LaunchAgents/dev.kman.kman.plist"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "install",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Library/LaunchDaemons/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/var/log/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/var/log/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "system/dev.kman.kman"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "launchctl",
+          "args": [
+            "bootstrap",
+            "system",
+            "/Library/LaunchDaemons/dev.kman.kman.plist"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "uninstall",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Users/op/Library/LaunchAgents/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/Users/op/Library/Logs/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/Users/op/Library/Logs/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "gui/501/dev.kman.kman"
+          ],
+          "ignoreError": true
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "uninstall",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Library/LaunchDaemons/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/var/log/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/var/log/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "system/dev.kman.kman"
+          ],
+          "ignoreError": true
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "start",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Users/op/Library/LaunchAgents/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/Users/op/Library/Logs/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/Users/op/Library/Logs/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootstrap",
+            "gui/501",
+            "/Users/op/Library/LaunchAgents/dev.kman.kman.plist"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "launchctl",
+          "args": [
+            "kickstart",
+            "-k",
+            "gui/501/dev.kman.kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "start",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Library/LaunchDaemons/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/var/log/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/var/log/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootstrap",
+            "system",
+            "/Library/LaunchDaemons/dev.kman.kman.plist"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "launchctl",
+          "args": [
+            "kickstart",
+            "-k",
+            "system/dev.kman.kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "stop",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Users/op/Library/LaunchAgents/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/Users/op/Library/Logs/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/Users/op/Library/Logs/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "gui/501/dev.kman.kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "stop",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Library/LaunchDaemons/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/var/log/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/var/log/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "system/dev.kman.kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "status",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Users/op/Library/LaunchAgents/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/Users/op/Library/Logs/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/Users/op/Library/Logs/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "print",
+            "gui/501/dev.kman.kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "status",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "/Users/op",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman",
+      "file": "/Library/LaunchDaemons/dev.kman.kman.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/homebrew/bin/kman</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/Users/op/.config/kman</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/var/log/kman.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/var/log/kman.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "print",
+            "system/dev.kman.kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "install",
+      "configDir": "/srv/a \"b\" & <c>'s \\ 100%\tü",
+      "name": "kman-2.b_c",
+      "system": false,
+      "allowDebug": true,
+      "exe": "/opt/k m&n/\"kman\"\\x",
+      "home": "/home/o & p/",
+      "xdgConfig": "/home/o & p//conf/../cfg/",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman-2.b_c",
+      "file": "/home/o & p/Library/LaunchAgents/dev.kman.kman-2.b_c.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman-2.b_c</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/k m&amp;n/&#34;kman&#34;\\x</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/srv/a &#34;b&#34; &amp; &lt;c&gt;&#39;s \\ 100%&#x9;ü</string>\n\t\t<string>--allow-debug</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/home/o &amp; p/Library/Logs/kman-2.b_c.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/home/o &amp; p/Library/Logs/kman-2.b_c.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "gui/501/dev.kman.kman-2.b_c"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "launchctl",
+          "args": [
+            "bootstrap",
+            "gui/501",
+            "/home/o & p/Library/LaunchAgents/dev.kman.kman-2.b_c.plist"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "install",
+      "configDir": "/srv/a \"b\" & <c>'s \\ 100%\tü",
+      "name": "kman-2.b_c",
+      "system": true,
+      "allowDebug": true,
+      "exe": "/opt/k m&n/\"kman\"\\x",
+      "home": "/home/o & p/",
+      "xdgConfig": "/home/o & p//conf/../cfg/",
+      "uid": "501"
+    },
+    "plan": {
+      "manager": "launchd",
+      "id": "dev.kman.kman-2.b_c",
+      "file": "/Library/LaunchDaemons/dev.kman.kman-2.b_c.plist",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n\t<key>Label</key>\n\t<string>dev.kman.kman-2.b_c</string>\n\t<key>ProgramArguments</key>\n\t<array>\n\t\t<string>/opt/k m&amp;n/&#34;kman&#34;\\x</string>\n\t\t<string>serve</string>\n\t\t<string>--config-dir</string>\n\t\t<string>/srv/a &#34;b&#34; &amp; &lt;c&gt;&#39;s \\ 100%&#x9;ü</string>\n\t\t<string>--allow-debug</string>\n\t</array>\n\t<key>RunAtLoad</key>\n\t<true/>\n\t<key>KeepAlive</key>\n\t<dict>\n\t\t<key>SuccessfulExit</key>\n\t\t<false/>\n\t</dict>\n\t<key>StandardOutPath</key>\n\t<string>/var/log/kman-2.b_c.log</string>\n\t<key>StandardErrorPath</key>\n\t<string>/var/log/kman-2.b_c.err.log</string>\n</dict>\n</plist>\n",
+      "commands": [
+        {
+          "name": "launchctl",
+          "args": [
+            "bootout",
+            "system/dev.kman.kman-2.b_c"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "launchctl",
+          "args": [
+            "bootstrap",
+            "system",
+            "/Library/LaunchDaemons/dev.kman.kman-2.b_c.plist"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "install",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "schtasks",
+      "id": "\\kman\\kman",
+      "file": "",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n    </LogonTrigger>\n  </Triggers>\n  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n  </Settings>\n  <Actions Context=\"Author\">\n    <Exec>\n      <Command>C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe</Command>\n      <Arguments>serve --config-dir &#34;C:\\Users\\op\\AppData\\Roaming\\kman&#34;</Arguments>\n    </Exec>\n  </Actions>\n</Task>\n",
+      "commands": [
+        {
+          "name": "schtasks.exe",
+          "args": [
+            "/Create",
+            "/TN",
+            "\\kman\\kman",
+            "/XML",
+            "{{XML}}",
+            "/F"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "install",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "sc",
+      "id": "kman",
+      "file": "",
+      "content": "",
+      "commands": [
+        {
+          "name": "sc.exe",
+          "args": [
+            "create",
+            "kman",
+            "binPath=",
+            "\"C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe\" serve --config-dir \"C:\\Users\\op\\AppData\\Roaming\\kman\"",
+            "start=",
+            "auto",
+            "DisplayName=",
+            "kman (kman)"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "uninstall",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "schtasks",
+      "id": "\\kman\\kman",
+      "file": "",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n    </LogonTrigger>\n  </Triggers>\n  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n  </Settings>\n  <Actions Context=\"Author\">\n    <Exec>\n      <Command>C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe</Command>\n      <Arguments>serve --config-dir &#34;C:\\Users\\op\\AppData\\Roaming\\kman&#34;</Arguments>\n    </Exec>\n  </Actions>\n</Task>\n",
+      "commands": [
+        {
+          "name": "schtasks.exe",
+          "args": [
+            "/End",
+            "/TN",
+            "\\kman\\kman"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "schtasks.exe",
+          "args": [
+            "/Delete",
+            "/TN",
+            "\\kman\\kman",
+            "/F"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "uninstall",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "sc",
+      "id": "kman",
+      "file": "",
+      "content": "",
+      "commands": [
+        {
+          "name": "sc.exe",
+          "args": [
+            "stop",
+            "kman"
+          ],
+          "ignoreError": true
+        },
+        {
+          "name": "sc.exe",
+          "args": [
+            "delete",
+            "kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "start",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "schtasks",
+      "id": "\\kman\\kman",
+      "file": "",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n    </LogonTrigger>\n  </Triggers>\n  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n  </Settings>\n  <Actions Context=\"Author\">\n    <Exec>\n      <Command>C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe</Command>\n      <Arguments>serve --config-dir &#34;C:\\Users\\op\\AppData\\Roaming\\kman&#34;</Arguments>\n    </Exec>\n  </Actions>\n</Task>\n",
+      "commands": [
+        {
+          "name": "schtasks.exe",
+          "args": [
+            "/Run",
+            "/TN",
+            "\\kman\\kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "start",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "sc",
+      "id": "kman",
+      "file": "",
+      "content": "",
+      "commands": [
+        {
+          "name": "sc.exe",
+          "args": [
+            "start",
+            "kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "stop",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "schtasks",
+      "id": "\\kman\\kman",
+      "file": "",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n    </LogonTrigger>\n  </Triggers>\n  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n  </Settings>\n  <Actions Context=\"Author\">\n    <Exec>\n      <Command>C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe</Command>\n      <Arguments>serve --config-dir &#34;C:\\Users\\op\\AppData\\Roaming\\kman&#34;</Arguments>\n    </Exec>\n  </Actions>\n</Task>\n",
+      "commands": [
+        {
+          "name": "schtasks.exe",
+          "args": [
+            "/End",
+            "/TN",
+            "\\kman\\kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "stop",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "sc",
+      "id": "kman",
+      "file": "",
+      "content": "",
+      "commands": [
+        {
+          "name": "sc.exe",
+          "args": [
+            "stop",
+            "kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "status",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "schtasks",
+      "id": "\\kman\\kman",
+      "file": "",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n    </LogonTrigger>\n  </Triggers>\n  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n  </Settings>\n  <Actions Context=\"Author\">\n    <Exec>\n      <Command>C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe</Command>\n      <Arguments>serve --config-dir &#34;C:\\Users\\op\\AppData\\Roaming\\kman&#34;</Arguments>\n    </Exec>\n  </Actions>\n</Task>\n",
+      "commands": [
+        {
+          "name": "schtasks.exe",
+          "args": [
+            "/Query",
+            "/TN",
+            "\\kman\\kman",
+            "/V",
+            "/FO",
+            "LIST"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "status",
+      "configDir": "C:\\Users\\op\\AppData\\Roaming\\kman",
+      "name": "kman",
+      "system": true,
+      "allowDebug": false,
+      "exe": "C:\\Users\\op\\AppData\\Local\\Programs\\kman\\kman.exe",
+      "home": "",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "sc",
+      "id": "kman",
+      "file": "",
+      "content": "",
+      "commands": [
+        {
+          "name": "sc.exe",
+          "args": [
+            "query",
+            "kman"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "install",
+      "configDir": "/srv/a \"b\" & <c>'s \\ 100%\tü",
+      "name": "kman-2.b_c",
+      "system": false,
+      "allowDebug": true,
+      "exe": "/opt/k m&n/\"kman\"\\x",
+      "home": "/home/o & p/",
+      "xdgConfig": "/home/o & p//conf/../cfg/",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "schtasks",
+      "id": "\\kman\\kman-2.b_c",
+      "file": "",
+      "content": "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n  <Triggers>\n    <LogonTrigger>\n      <Enabled>true</Enabled>\n    </LogonTrigger>\n  </Triggers>\n  <Settings>\n    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\n    <RestartOnFailure>\n      <Interval>PT1M</Interval>\n      <Count>3</Count>\n    </RestartOnFailure>\n  </Settings>\n  <Actions Context=\"Author\">\n    <Exec>\n      <Command>/opt/k m&amp;n/&#34;kman&#34;\\x</Command>\n      <Arguments>serve --config-dir &#34;/srv/a &#34;b&#34; &amp; &lt;c&gt;&#39;s \\ 100%&#x9;ü&#34; --allow-debug</Arguments>\n    </Exec>\n  </Actions>\n</Task>\n",
+      "commands": [
+        {
+          "name": "schtasks.exe",
+          "args": [
+            "/Create",
+            "/TN",
+            "\\kman\\kman-2.b_c",
+            "/XML",
+            "{{XML}}",
+            "/F"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "win32",
+    "options": {
+      "action": "install",
+      "configDir": "/srv/a \"b\" & <c>'s \\ 100%\tü",
+      "name": "kman-2.b_c",
+      "system": true,
+      "allowDebug": true,
+      "exe": "/opt/k m&n/\"kman\"\\x",
+      "home": "/home/o & p/",
+      "xdgConfig": "/home/o & p//conf/../cfg/",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "sc",
+      "id": "kman-2.b_c",
+      "file": "",
+      "content": "",
+      "commands": [
+        {
+          "name": "sc.exe",
+          "args": [
+            "create",
+            "kman-2.b_c",
+            "binPath=",
+            "\"/opt/k m&n/\"kman\"\\x\" serve --config-dir \"/srv/a \"b\" & <c>'s \\ 100%\tü\" --allow-debug",
+            "start=",
+            "auto",
+            "DisplayName=",
+            "kman (kman-2.b_c)"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "install",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "not/absolute",
+      "uid": ""
+    },
+    "plan": {
+      "manager": "systemd",
+      "id": "kman.service",
+      "file": "/home/op/.config/systemd/user/kman.service",
+      "content": "[Unit]\nDescription=kman key manager and LLM proxy\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=\"/usr/local/bin/kman\" serve --config-dir \"/home/op/.config/kman\"\nRestart=on-failure\nRestartSec=5s\nUMask=0077\nLimitCORE=0\n\n[Install]\nWantedBy=default.target\n",
+      "commands": [
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "daemon-reload"
+          ],
+          "ignoreError": false
+        },
+        {
+          "name": "systemctl",
+          "args": [
+            "--user",
+            "enable",
+            "kman.service"
+          ],
+          "ignoreError": false
+        }
+      ]
+    }
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "install",
+      "configDir": "/home/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "",
+      "xdgConfig": "not/absolute",
+      "uid": ""
+    },
+    "error": "$HOME or $XDG_CONFIG_HOME is required for user systemd services"
+  },
+  {
+    "platform": "darwin",
+    "options": {
+      "action": "install",
+      "configDir": "/Users/op/.config/kman",
+      "name": "kman",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/opt/homebrew/bin/kman",
+      "home": "",
+      "xdgConfig": "",
+      "uid": "501"
+    },
+    "error": "$HOME is required for macOS LaunchAgents"
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "-x",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "error": "service --name \"-x\" may contain only letters, digits, '-', '_', and '.'"
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "a b",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "error": "service --name \"a b\" may contain only letters, digits, '-', '_', and '.'"
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "a..b",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "error": "service --name \"a..b\" may not contain '..'"
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "ü",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "error": "service --name \"ü\" may contain only letters, digits, '-', '_', and '.'"
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "a/b",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "error": "service --name \"a/b\" may contain only letters, digits, '-', '_', and '.'"
+  },
+  {
+    "platform": "linux",
+    "options": {
+      "action": "status",
+      "configDir": "/home/op/.config/kman",
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "system": false,
+      "allowDebug": false,
+      "exe": "/usr/local/bin/kman",
+      "home": "/home/op",
+      "xdgConfig": "",
+      "uid": ""
+    },
+    "error": "service --name must be 1..64 characters"
+  }
+]

@@ -1,0 +1,4 @@
+[{"id": "openai", "models": [
+ {"id": "gpt-a", "match": {"or": [{"equals": "gpt-a"}, {"equals": "gpt-a-2026-01-01"}, {"starts_with": "gpt-a-"}, {"or": [{"equals": "gpt-a-latest"}]}]}, "prices": {"input_mtok": 1, "output_mtok": 2}},
+ {"id": "gpt-orphan", "prices": {"input_mtok": 1, "output_mtok": 2}},
+ {"id": "voice-by-the-hour", "prices": {"audio_hours": 6, "input_text_messages_kcount": 5}}]}]

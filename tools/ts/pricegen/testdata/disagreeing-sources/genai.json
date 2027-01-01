@@ -1,0 +1,7 @@
+[
+ {"id": "groq", "models": [{"id": "llama-9", "context_window": 2000, "prices": {"input_mtok": 2, "output_mtok": 1, "cache_read_mtok": 0.25, "web_searches_kcount": 40},
+  "price_variants": [{"when": {"service_tier": "flex"}, "prices": {"input_mtok": 0.75, "output_mtok": 0.5}}]}]},
+ {"id": "x-ai", "models": [{"id": "grok-4.7", "prices": {
+  "input_mtok": {"base": 2, "tiers": [{"start": 199999, "price": 4}]}, "output_mtok": {"base": 6, "tiers": [{"start": 199999, "price": 12.5}]}}}]},
+ {"id": "anthropic", "models": [{"id": "claude-9", "prices": {"input_mtok": 4, "output_mtok": 20, "cache_write_1h_mtok": 9}, "price_variants": [{"when": {"processing": "batch"}, "prices": {"input_mtok": 1.5}}]}]}
+]

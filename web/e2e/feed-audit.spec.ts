@@ -215,6 +215,7 @@ test("live event feed streams SSE requests, pauses/resumes, auto-pauses on hover
     });
     expect(statusRetired).toBe(401);
     const retiredRow = page.getByTestId("feed-row").first();
+    await expect(retiredRow).toContainText("beta-app");
     await expect(retiredRow).toContainText("invalid_key");
     await expect(retiredRow.getByRole("link", { name: /Incident #/ })).toHaveAttribute(
       "href",

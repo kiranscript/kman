@@ -1,4 +1,4 @@
-import type { paths } from "./generated.ts";
+import type { paths } from "./types.ts";
 import type { APIErrorEnvelope } from "./types.ts";
 
 export class ApiError extends Error {

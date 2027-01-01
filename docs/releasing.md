@@ -35,11 +35,14 @@ git commit -am "Rename the repository to $REPO"       # then a pull request into
 `scripts/set-repo.sh` reads the current name from the module path in `go.mod` and replaces it, and the owner in `<owner>/homebrew-tap` and `<owner>/tap/kman`, in every tracked text file. `tools/releasecheck` runs it on a copy of the tree, builds the copy, and fails if the old owner is still named anywhere, and if the list below is missing a file. GoReleaser takes the repository from the `origin` remote, so `.goreleaser.yaml` names neither owner nor name. The places that name the repository:
 
 - Go: `go.mod`, `tools/go.mod`, `gates/testdata/planted/go.mod` and every `.go` file (the module path in imports, plus `e2e` and `tools/releasecheck` tests that pin URLs and the signing identity).
-- Release machinery: `.github/workflows/release.yml` (the image, the tap checkout, the identity in the header), `.github/workflows/release-snapshot.yml`, `scripts/apply-repo-settings.sh` (the default `KMAN_REPO`), `scripts/homebrew-formula.sh`, `scripts/scoop-manifest.sh`, `scripts/winget-manifest.sh`, `install.sh`, `install.ps1` (the repositories they download from and the identity they pin), `packaging/kman.service`, `examples/compose/compose.yaml`, `examples/scanners/gitleaks.toml`, `examples/scanners/trufflehog.yaml`.
-- Docs: `README.md`, `SECURITY.md`, `SPEC.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/security-review-v0.3.0.md`, `docs/security-review-v0.4.0.md`, `docs/verify.md`, `docs/releasing.md`, `docs/quickstart.md`, `docs/v0.1.0-scope.md`, `docs/operator-guide/install.md`, `docs/operator-guide/availability.md`, `docs/operator-guide/docker.md`, `docs/operator-guide/systemd.md`, `docs/operator-guide/upgrade.md`, `docs/operator-guide/scan.md`, `docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md`, `docs/adr/0018-the-dashboard-manages-alert-channels.md`.
+- Release machinery: `.github/workflows/release.yml` (the image, the tap checkout, the identity in the header), `.github/workflows/release-snapshot.yml`, `.github/workflows/release-node.yml` (the last Go package it upgrades from), `.goreleaser.node.yaml` (the image and its labels), `scripts/apply-repo-settings.sh` (the default `KMAN_REPO`), `scripts/homebrew-formula.sh`, `scripts/scoop-manifest.sh`, `scripts/winget-manifest.sh`, `install.sh`, `install.ps1` (the repositories they download from and the identity they pin), `packaging/kman.service`, `packaging/node/kman.service`, `examples/compose/compose.yaml`, `examples/scanners/gitleaks.toml`, `examples/scanners/trufflehog.yaml`.
+- Docs: `README.md`, `SECURITY.md`, `SPEC.md`, `AGENTS.md`, `CHANGELOG.md`, `docs/security-review-v0.3.0.md`, `docs/security-review-v0.4.0.md`, `docs/verify.md`, `docs/releasing.md`, `docs/quickstart.md`, `docs/v0.1.0-scope.md`, `docs/operator-guide/install.md`, `docs/operator-guide/availability.md`, `docs/operator-guide/docker.md`, `docs/operator-guide/systemd.md`, `docs/operator-guide/upgrade.md`, `docs/operator-guide/scan.md`, `docs/adr/0016-the-dashboard-signs-in-on-its-own-host-name-and-its-sessions-end-when-kman-stops.md`, `docs/adr/0018-the-dashboard-manages-alert-channels.md`, `docs/adr/0024-the-server-moves-to-typescript-on-nodejs.md`.
+- The Node server: `server/src/cmd/init.ts`, `server/src/cmd/update.ts`, `server/src/cmd/version.test.ts`, `server/src/main.test.ts`.
+- The release tools in TypeScript: `tools/ts/releasecheck/repo.ts`, `tools/ts/release/sbom.ts` (download addresses), `tools/ts/release/rehearse.ts` and `tools/ts/release/release.test.ts` (the signing identity).
+- The end-to-end suite: `e2e/ts/install.test.ts`, `e2e/ts/install_ps1.test.ts`, `e2e/ts/quickstart.test.ts`, `e2e/ts/lib/release.ts` (the repository the fake release stands for and the identity the installers pin).
 - Web dashboard tests: `web/src/pages/settings/GeneralSettingsTab.test.tsx`.
 - Not in the tree, and the script cannot touch: the GitHub repository name itself, the `homebrew-tap` repository (step 5), the Actions secrets, the local `git remote`. GitHub redirects the old name after a rename, but the signing identity and `ghcr.io/<owner>/kman` do not follow a redirect, so do not rely on it. Renaming an account also frees its old username: whoever registers it can take over the old URLs.
-- Not changed on purpose: `maintainer: kiranscript <59312528+kiranscript@users.noreply.github.com>` in `.goreleaser.yaml` is a person's noreply address, not the repository. Edit it by hand if the person changes.
+- Not changed on purpose: `maintainer: kiranscript <59312528+kiranscript@users.noreply.github.com>` in `.goreleaser.yaml` and `.goreleaser.node.yaml` is a person's noreply address, not the repository. Edit it by hand if the person changes.
 
 Then merge the work onto `main`: PR #57 (`m1-contain` into `main`) and this ticket's branch. CI has not run on the branch yet, so expect to fix what it finds: every job, including `systemd-creds`, `sdk-e2e` and the release snapshot, must be green on `main`. SPEC §15 step 1.
 
@@ -90,9 +93,9 @@ rm -f homebrew-tap-deploy homebrew-tap-deploy.pub
 
 `--add-readme` gives the tap its first commit; the job checks it out, and an empty repository has nothing to check out. A deploy key reaches one repository, unlike a personal access token, and does not expire. Without the tap or the secret, the `homebrew` job fails and `brew` with it; the release itself is already published by then.
 
-### 6. Optional: let price-data pull requests run CI
+### 6. Optional: let price-data and Node pull requests run CI
 
-Pull requests the weekly price-data job opens use the default token, so CI does not run on them. To change that, make a fine-grained token for this repository with Contents and Pull requests write, then:
+Pull requests the weekly price-data job and the daily Node version job open use the default token, so CI does not run on them. To change that, make a fine-grained token for this repository with Contents and Pull requests write, then:
 
 ```sh
 gh secret set PRICE_DATA_TOKEN -R "$REPO"
@@ -155,6 +158,81 @@ goreleaser release --snapshot --clean --skip=sign,docker
 
 You need the GoReleaser version pinned in `release.yml`, and Syft for the SBOMs (or add `sbom` to `--skip`). The packages build without Docker. `dist/` is git-ignored. A build output inside the tree would mark the build as modified and change its bytes.
 
+## The release of the Node build
+
+Tags still release the Go build. The Node build ([ADR 0024](adr/0024-the-server-moves-to-typescript-on-nodejs.md)) takes over at the cutover ([#325](https://github.com/kiranscript/kman/issues/325)). Until then `.github/workflows/release-node.yml` rehearses its release on every pull request that touches it. It makes every file a release has today, under the same names, and can't publish: its token only reads, and it has no signing identity, no secrets and no registry login.
+
+1. **dashboard.** Builds the dashboard once, for all targets. It first checks that a release build fails without it.
+2. **node-pins.** Checks `server/node-runtime.json` against the release that Node's maintainers signed.
+3. **build.** Builds each executable on its own system (`.github/actions/build-node`), twice: the second time on another machine and in another folder. Each one is started. Node can only be built into an executable on the system it is for.
+4. **package.** Runs GoReleaser with `.goreleaser.node.yaml` on the first copies. `packaging/node/prebuilt.sh` hands it the finished executables. The job then checks the names, libraries, SBOMs and [sizes](#sizes-of-the-node-build), and tries the image, the `.rpm` and the manifests.
+5. **rebuild.** Packages the second copies and compares the checksums, as `release.yml` does with a published tag.
+6. **install.** Runs `install.sh` and `install.ps1` unchanged on Linux, macOS and Windows, with gh and with cosign.
+7. **upgrade.** Upgrades the last Go `.deb` to the new one under systemd, also with an operator's copy of the old unit, and puts the old package back.
+
+The signatures come from `tools/ts/release/rehearse.ts`, which makes up an authority for the run. A real signature would stay in Sigstore's public log for good. `tools/ts/release/verifiers.ts` makes the `cosign` and `gh` that trust that authority. Everything else they check is the same: the identity `release.yml@refs/tags/<tag>`, the issuer, the log entry and the digests.
+
+### Two builds of one tag
+
+They must match on all six targets, byte for byte:
+
+- Node is pinned by the hash of its executable, not only by version, and `server/build.mjs` takes no other.
+- The bundle, the packages and the archives take their times and owners from the commit.
+- V8 compiles kman ahead of time in the order of a hash table. `--random-seed=1` fixes that order for the build alone.
+- On Windows, Node's own signature is removed before kman goes in. `kman.exe` is unsigned, as today.
+- On macOS the signature is an ad-hoc one. It holds hashes and no time.
+
+What is not pinned is the runner's own tools: `cc` (`kman-harden.node` and the launcher), `strip` on Linux, and `codesign` and the linker on macOS. A new runner image can change those bytes, so rebuild a tag soon after its release or on the same image. The dashboard is built once and shared by both copies, so the comparison does not cover it; the `rebuild` job after a real release builds it again. The source archive's SBOM is not compared, as today: Syft stamps it with a time and a random namespace. The archives' SBOMs do match.
+
+### Sizes of the Node build
+
+The limits are 60 MB to download and 160 MB on disk (`scripts/release-sizes.sh`; the **package** job prints the table for each run). In millions of bytes, for the build of 2026-12-26:
+
+| File | Download | Installed |
+|---|---|---|
+| `linux_amd64.tar.gz` | 45.1 | 124.2 |
+| `amd64.deb` | 45.4 | 124.9 |
+| `x86_64.rpm` | 46.5 | 124.9 |
+| `windows_amd64.zip` | 41.0 | 104.6 |
+| Image, amd64 | about 54 | about 152 |
+| `linux_arm64.tar.gz`, `.deb`, `.rpm` | about 46 | about 132 |
+| `darwin_amd64.tar.gz` | about 47 | about 152 |
+| `darwin_arm64.tar.gz` | about 46 | about 149 |
+| `windows_arm64.zip` | about 37 | about 92 |
+
+"About" marks an executable that was put together on another system, or an image added up from its layers. Linux is without Node's symbol table (`strip`), which saves 33 MB. macOS keeps its own, and is within the limits with it.
+
+### Building it locally
+
+This makes the files for the system it runs on. GoReleaser needs all six, so locally only the executable is practical:
+
+```sh
+npm --prefix web ci --ignore-scripts && npm --prefix web run build
+npm --prefix server ci --ignore-scripts
+npm --prefix server run build      # server/build/kman, with the Node that server/package.json pins
+```
+
+With `KMAN_VERSION`, `KMAN_COMMIT` and `KMAN_DATE` set it is a release build, which fails if the dashboard is missing.
+
+### Moving to a newer Node
+
+A security fix in the bundled Node.js runtime leads to a kman release through this flow:
+
+1. **Detection.** `.github/workflows/node-version.yml` runs `server/scripts/node-version.ts` daily and opens a pull request for the newest release of the pinned major line once it is 7 days old, or immediately when nodejs.org's index marks `"security": true`. Because that index can omit a security flag — Node `26.15.1` fixes a critical flaw in `JSON.parse` (CVE-2026-143945) and is not marked — maintainers also read Node's security announcements directly and bump manually when needed.
+2. **Cryptographic verification and pinning (`server/scripts/node-runtime.ts`).** The script downloads `SHASUMS256.txt.asc` and Node's active release keyring (`pubring.kbx`), verifies the signature with `gpgv` against the hardcoded Node releaser primary key fingerprints, verifies each archive's SHA-256, extracts `bin/node` for Linux/macOS (and takes the signed `node.exe` hash for Windows), and records all six executable SHA-256 digests in `server/node-runtime.json`. Run `node server/scripts/node-runtime.ts` directly to verify the committed pins (CI runs this as **node-pins**). For a manual bump, update `engines.node` in `server/package.json` and `server/package-lock.json`, then regenerate `server/node-runtime.json` with `runtimeOf` from `server/scripts/node-runtime.ts`. `server/build.mjs` refuses any Node binary whose version or SHA-256 does not match both files.
+3. **Release.** Wait for CI (**node-pins**, the six-target `server` builds/tests, `systemd-unit`, and release checks) to pass and merge the PR. If the Node release includes a security fix affecting kman, record the Node version and CVE(s) in `CHANGELOG.md`, tag a new kman release (`vX.Y.Z`), and push the tag so `release.yml` rebuilds all six targets with the new runtime, updates the SPDX 2.3 SBOMs, signs, and publishes.
+
+### The cutover
+
+For [#325](https://github.com/kiranscript/kman/issues/325). Signing has to stay in `release.yml`, because its path is the identity that installers check:
+
+1. Move `.goreleaser.node.yaml` over `.goreleaser.yaml`, and `packaging/node/Dockerfile` over `Dockerfile`. Change its `snapshot.version_template` only if the dry run no longer sets `KMAN_VERSION`.
+2. In `release.yml`, put the jobs **dashboard** and **build** before **release** and **rebuild**, with `KMAN_VERSION` set to the tag, and download their files into `server/release`. Build the second copies after the release, with a dashboard of their own. Take out `setup-go` and govulncheck.
+3. Leave the signing and attesting steps as they are. The file names and the list of archives do not change.
+4. Confirm "Rebuild it yourself" in `docs/verify.md` (already updated for the Node build) matches the final cutover pipeline.
+5. Delete `release-snapshot.yml` and keep this dry run.
+6. Say in the release notes what [the systemd guide](operator-guide/systemd.md#upgrading-from-a-go-package) says about upgrades and going back.
+
 ## Changing the pipeline
 
-`tools/releasecheck` holds the release config to its rules: SHA pins, read-only defaults, harden-runner, the six targets, reproducibility, one signature, an SBOM and attestation for every archive, the image, and the order of draft and publish. If you change a rule on purpose, change its test in the same PR.
+`tools/releasecheck` holds the release config to its rules: SHA pins, read-only defaults, harden-runner, the six targets, reproducibility, one signature, an SBOM and attestation for every archive, the image, and the order of draft and publish. `tools/ts/releasecheck` has the same rules, and `node-release.test.ts` there lists every way the release of the Node build differs from today's. If you change a rule on purpose, change its test in the same PR.

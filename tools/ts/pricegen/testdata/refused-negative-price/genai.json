@@ -1,0 +1,1 @@
+[{"id": "openai", "models": [{"id": "gpt-minus", "prices": {"input_mtok": -1, "output_mtok": 2}}]}]

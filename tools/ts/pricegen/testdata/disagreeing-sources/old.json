@@ -1,0 +1,17 @@
+{
+"schema": 1,
+"generated_at": "2026-10-30T00:00:00Z",
+"sources": [],
+"global": {
+"claude-9": {"mode":"chat","max_output":64000,"input":4000000,"output":20000000},
+"claude-8": {"mode":"chat","max_output":5,"input":1}
+},
+"presets": {
+"groq": {
+"llama-9": {"mode":"chat","context":2000,"max_output":100,"reviewed":true,"input":2000000,"output":3000000,"long":[{"above":1000,"input":3000000}],"tools":{"web_search":40000}}
+},
+"poe": {
+"m": {"mode":"chat","max_output":5}
+}
+}
+}

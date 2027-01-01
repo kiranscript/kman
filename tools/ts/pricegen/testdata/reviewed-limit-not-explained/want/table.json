@@ -1,0 +1,10 @@
+{
+"schema": 1,
+"generated_at": "2026-11-06T00:00:00Z",
+"sources": [{"name":"litellm","url":"https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json","sha256":"d1d97f0f3c545d0ec979abaca9dfa05241dbd04d455de2df6b1ab21d1b808317"},{"name":"genai-prices","url":"https://raw.githubusercontent.com/pydantic/genai-prices/main/prices/new_data/v2/data.json","sha256":"eebecb0a0785b15bdde383b354819449ff62cab2fce402d36fa56703e26dbcf1"},{"name":"models.dev","url":"https://models.dev/api.json","sha256":"c431e0a5f82e51128404f220bc26586c4c17607ad965c05330ac2823f64d4217"}],
+"global": {
+"gpt-x": {"mode":"chat","context":100,"max_output":100,"reviewed":true,"input":1000000,"output":2000000}
+},
+"presets": {
+}
+}

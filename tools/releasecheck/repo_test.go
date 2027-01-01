@@ -44,8 +44,8 @@ func TestDependabotUpdatesEveryEcosystemAfterACooldown(t *testing.T) {
 		}
 	}
 	want := map[string][]string{
-		"gomod": {"/", "/tools"}, "github-actions": {"/", "/.github/actions/*"}, "docker": {"/"},
-		"npm": {"/e2e/testdata/sdk/node"}, "pip": {"/e2e/testdata/sdk/python"},
+		"gomod": {"/", "/tools"}, "github-actions": {"/", "/.github/actions/*"}, "docker": {"/", "/packaging/node"},
+		"npm": {"/e2e/testdata/sdk/node", "/e2e/ts", "/server", "/tools/ts"}, "pip": {"/e2e/testdata/sdk/python"},
 	}
 	for eco, dirs := range want {
 		g := slices.Clone(got[eco])

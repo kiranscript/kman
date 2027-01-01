@@ -1,0 +1,1 @@
+{"openai": {"models": {"gpt-minus": {"limit": {"output": 10}}}}}

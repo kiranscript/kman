@@ -1,0 +1,5 @@
+{
+ "groq": {"models": {"llama-9": {"cost": {"input": 1, "output": 2, "cache_read": 0.1, "cache_write": 3}, "limit": {"context": 1500, "output": 200}, "experimental": {"modes": {"fast": {"cost": {"input": 6}}}}}}},
+ "xai": {"models": {"grok-4.7": {"limit": {"context": 256000, "output": 256000}, "cost": {"input": 2, "output": 6, "tiers": [{"input": 4, "output": 12, "tier": {"type": "context", "size": 200000}}]}}}},
+ "deepseek": {"models": {"deepseek-off-peak": {"cost": {"input": 0.5, "output": 1}, "limit": {"output": 99}}}}
+}

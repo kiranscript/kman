@@ -1,0 +1,43 @@
+{
+ "openai": {
+  "gpt-5.4": {
+   "checked": "2026-11-06",
+   "max_output": 128000,
+   "source": "https://developers.openai.com/api/docs/models/gpt-5.4"
+  }
+ },
+ "anthropic": {
+  "claude-opus-5-5": {
+   "checked": "2026-11-06",
+   "max_output": 128000,
+   "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+  },
+  "claude-haiku-5-5": {
+   "checked": "2026-11-06",
+   "max_output": 128000,
+   "source": "https://platform.claude.com/docs/en/about-claude/models/overview"
+  }
+ },
+ "gemini": {
+  "gemini-2.5-pro": {
+   "checked": "2026-11-06",
+   "max_output": 65536,
+   "source": "https://aistudio.google.com/docs/models/gemini-2.5-pro"
+  }
+ },
+ "xai": {
+  "grok-4.7": {
+   "checked": "2026-11-06",
+   "equals_context": "xAI's models page lists a context window and no separate output limit, so the context window is the upper bound.",
+   "max_output": 500000,
+   "source": "https://docs.x.ai/docs/models"
+  }
+ },
+ "deepseek": {
+  "deepseek-v4-pro": {
+   "checked": "2026-11-03",
+   "max_output": 393216,
+   "source": "https://api-docs.deepseek.com/quick_start/pricing"
+  }
+ }
+}

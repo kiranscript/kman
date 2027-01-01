@@ -1,0 +1,4 @@
+generate: exit 0
+check: exit 0
+::warning title=Price data changed::12 values changed, 1 models added, 2 removed. Review them in the job summary.
+::warning title=Max output equals the context window::1 models. See the job summary.
