@@ -207,7 +207,7 @@ The limits are 60 MB to download and 160 MB on disk (`scripts/release-sizes.sh`;
 This makes the files for the system it runs on. GoReleaser needs all six, so locally only the executable is practical:
 
 ```sh
-npm --prefix web ci && npm --prefix web run build
+npm --prefix web ci --ignore-scripts && npm --prefix web run build
 npm --prefix server ci --ignore-scripts
 npm --prefix server run build      # server/build/kman, with the Node that server/package.json pins
 ```

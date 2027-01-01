@@ -3,22 +3,18 @@
 // falls back from the current UTC month to the previous month only on 404.
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
-import http, { type ClientRequest, type IncomingMessage } from "node:http";
-import https from "node:https";
+import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import { Readable } from "node:stream";
-import tls from "node:tls";
 import zlib from "node:zlib";
 import { GeoIP, readDatabases } from "../policy/geoip.ts";
 import { errorCode, errorText } from "../token/text.ts";
-import { isLoopbackHost } from "./hostport.ts";
+import { openHTTPStream } from "./http-client.ts";
 import type { Env } from "./sys.ts";
 
 export const defaultGeoIPSource = "https://download.db-ip.com/free";
 export const geoipMaxSize = 512 << 20;
 export const geoipTimeoutMs = 10 * 60_000;
-
-const maxRedirects = 10;
 
 export type DownloadOptions = {
   source: string;
@@ -156,109 +152,23 @@ async function downloadOne(
 
 type OpenedStream = { res: IncomingMessage; close: () => void };
 
-function openStream(urlText: string, env: Env, timeoutMs: number, signal?: AbortSignal): Promise<OpenedStream> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortError(signal));
-      return;
-    }
-    let settled = false;
-    let currentReq: ClientRequest | undefined;
-    let currentAgent: http.Agent | https.Agent | undefined;
-    let activeRes: IncomingMessage | undefined;
-    const cleanup = () => {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-    };
-    const destroy = () => {
-      currentReq?.destroy();
-      currentAgent?.destroy();
-    };
-    const fail = (err: Error) => {
-      if (settled) {
-        activeRes?.destroy(err);
-        cleanup();
-        destroy();
-        return;
-      }
-      settled = true;
-      cleanup();
-      destroy();
-      reject(err);
-    };
-    const onAbort = () => fail(abortError(signal!));
-    const timer = setTimeout(() => fail(new Error(`downloading ${urlText}: no answer within ${timeoutMs / 1000} seconds`)), timeoutMs);
-    signal?.addEventListener("abort", onAbort, { once: true });
-
-    const ask = (target: URL, redirects: number) => {
-      if (target.protocol !== "http:" && target.protocol !== "https:") {
-        return fail(new Error(`downloading ${urlText}: unsupported URL scheme ${target.protocol}`));
-      }
-      currentAgent?.destroy();
-      const agent = makeAgent(target, env, timeoutMs);
-      currentAgent = agent;
-      const client = target.protocol === "https:" ? https : http;
-      const req = client.get(target, { agent, headers: { "User-Agent": "kman" } }, (res) => {
-        const status = res.statusCode ?? 0;
-        if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-          res.resume();
-          if (redirects >= maxRedirects) return fail(new Error(`downloading ${urlText}: stopped after ${maxRedirects} redirects`));
-          let next: URL;
-          try {
-            next = new URL(res.headers.location, target);
-          } catch (err) {
-            return fail(new Error(`downloading ${urlText}: invalid redirect URL: ${errorText(err)}`));
-          }
-          if (target.protocol === "https:" && next.protocol !== "https:") {
-            return fail(new Error(`downloading ${urlText}: redirected to ${next.protocol}, not https:`));
-          }
-          if (next.protocol !== "http:" && next.protocol !== "https:") {
-            return fail(new Error(`downloading ${urlText}: redirected to unsupported scheme ${next.protocol}`));
-          }
-          return ask(next, redirects + 1);
-        }
-        if (settled) {
-          res.destroy();
-          return;
-        }
-        activeRes = res;
-        settled = true;
-        resolve({
-          res,
-          close: () => {
-            cleanup();
-            res.destroy();
-            destroy();
-          },
-        });
-      });
-      currentReq = req;
-      req.on("error", (err) => fail(new Error(`downloading ${urlText}: ${errorText(err)}`, { cause: err })));
-    };
-
-    try {
-      ask(new URL(urlText), 0);
-    } catch (err) {
-      fail(new Error(`downloading ${urlText}: ${errorText(err)}`, { cause: err }));
-    }
-  });
-}
-
-function makeAgent(target: URL, env: Env, timeoutMs: number): http.Agent | https.Agent {
-  const host = target.hostname.replace(/^\[(.*)\]$/, "$1");
-  const useProxy = !isLoopbackHost(host);
-  const normalizeProxy = (raw: string | undefined) => (!raw ? "" : raw.includes("://") ? raw : `http://${raw}`);
-  const noProxy = env["NO_PROXY"] || env["no_proxy"] || "";
-  if (target.protocol === "https:") {
-    const httpsProxy = useProxy ? normalizeProxy(env["HTTPS_PROXY"] || env["https_proxy"]) : "";
-    return httpsProxy
-      ? new https.Agent({ proxyEnv: { https_proxy: httpsProxy, no_proxy: noProxy }, ca: tls.getCACertificates("system"), timeout: timeoutMs })
-      : new https.Agent({ ca: tls.getCACertificates("system"), timeout: timeoutMs });
+async function openStream(urlText: string, env: Env, timeoutMs: number, signal?: AbortSignal): Promise<OpenedStream> {
+  if (signal?.aborted) throw abortError(signal);
+  try {
+    const stream = await openHTTPStream(urlText, {
+      env,
+      proxy: "non-loopback",
+      allowHTTP: true,
+      allowDowngrade: false,
+      headers: { "User-Agent": "kman" },
+      timeoutMs,
+      signal,
+    });
+    return { res: stream.res, close: stream.close };
+  } catch (err) {
+    if (signal?.aborted) throw err;
+    throw new Error(`downloading ${urlText}: ${errorText(err)}`, { cause: err });
   }
-  const httpProxy = useProxy ? normalizeProxy(env["HTTP_PROXY"] || env["http_proxy"]) : "";
-  return httpProxy
-    ? new http.Agent({ proxyEnv: { http_proxy: httpProxy, no_proxy: noProxy }, timeout: timeoutMs })
-    : new http.Agent({ timeout: timeoutMs });
 }
 
 async function unpackToFd(res: IncomingMessage, fd: number, maxSize: number): Promise<void> {

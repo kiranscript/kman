@@ -1,4 +1,4 @@
-/* The one piece of C inside kman: what harden.ts does by FFI, for safe mode, where FFI has no executable memory to use.
+/* Process-hardening native add-on for safe mode: what harden.ts does by FFI, for safe mode, where FFI has no executable memory to use.
    Returns the name of the call that failed, or an empty string. */
 #include <node_api.h>
 #include <sys/resource.h>

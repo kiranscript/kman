@@ -368,17 +368,35 @@ test("a page that asks for them gets the requests as they happen, along with wha
 
 test("a page that reads slowly is told how many requests it missed, and still what changed", async (t) => {
   const bus = new Bus(textLogger(() => {}, () => 0));
-  const { port, cookie, use } = await signedIn(t, origin, { events: bus });
-  const stream = await follow(port, cookie, "?feed=1");
+  const { dashboard, cookie, use } = await signedIn(t, origin, { events: bus });
+  let held: (() => void) | undefined;
+  let released = false;
+  const handler = dashboard.wrap(() => assert.fail());
+  const server = http.createServer((req, res) => {
+    const write = res.write.bind(res) as (chunk: string, done: () => void) => boolean;
+    res.write = ((chunk: string, done: () => void) => {
+      if (chunk === opened || released) return write(chunk, done);
+      held = () => {
+        released = true;
+        write(chunk, done);
+      };
+      return false;
+    }) as typeof res.write;
+    void handler(req, res);
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const stream = await follow((server.address() as AddressInfo).port, cookie, "?feed=1");
   await stream.until(opened);
-  stream.res.pause();
+  await new Promise(setImmediate); // the first message's callback
   const event = anEvent({ time: start, model: "m".repeat(4000) });
-  while (!bus.dropped.get("event-stream")) {
-    bus.emit(Array.from({ length: 64 }, () => event));
-    await new Promise((resolve) => setTimeout(resolve, 1));
-  }
+  // 1 enters the held write, 256 fill the subscription buffer, and 10 drop immediately.
+  bus.emit([event]);
+  bus.emit(Array.from({ length: 256 + 10 }, () => event));
+  assert.equal(bus.dropped.get("event-stream"), 10);
   assert.equal((await use("POST", "/ui/api/v1/upstreams", `{"preset":"openai"}`)).status, 201);
-  stream.res.resume();
+  assert.ok(held);
+  held();
   await Promise.all([stream.until(changed), stream.until("event: dropped\n")]);
   assert.match(stream.text(), /event: dropped\ndata: \{"missed":\d+\}\n\n/);
   stream.leave();

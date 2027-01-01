@@ -191,8 +191,10 @@ test("the environment loads nothing into kman, and sets none of Node's options",
   assert.deepEqual(files.map((entry) => entry.name).sort(), ["evil.cjs", "openssl.cnf"]);
 });
 
-test("on Windows kman won't run with a variable that makes Node log requests or write files", { skip: process.platform !== "win32" && "Windows only" }, async () => {
-  const { code, stdout, stderr } = await run(exe, ["keygen"], { env: cleanEnv({ Node_Debug: "http" }) });
-  assert.deepEqual([code, stdout], [1, ""]);
-  assert.match(stderr, /^kman: refusing to run with Node_Debug set: /m);
+test("on Windows kman won't run with a variable that makes Node load bytecode, log requests or write files", { skip: process.platform !== "win32" && "Windows only" }, async (t) => {
+  for (const [name, value] of [["Node_Debug", "http"], ["NODE_COMPILE_CACHE", path.join(tempDir(t), "cache")]] as const) {
+    const { code, stdout, stderr } = await run(exe, ["keygen"], { env: cleanEnv({ [name]: value }) });
+    assert.deepEqual([code, stdout], [1, ""], name);
+    assert.match(stderr, new RegExp(`^kman: refusing to run with ${name} set: `, "m"), name);
+  }
 });

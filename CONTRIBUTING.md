@@ -49,7 +49,7 @@ With `KMAN_LAST_RELEASE_BIN=<kman of the last Go release>` as well, that release
 The embedded React 19 + TypeScript SPA lives in `web/` and builds into `internal/dashboard/spadist/` (gitignored except `.keep`; embedded into `server/build/kman` and built before packaging or running browser tests):
 
 ```sh
-npm --prefix web ci --prefer-offline
+npm --prefix web ci --ignore-scripts --prefer-offline
 npm --prefix web run check:api      # fail if docs/admin-api/openapi.json is stale or generated.ts exists
 npm --prefix web run typecheck
 npm --prefix web run test           # Vitest unit tests

@@ -91,7 +91,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Build dashboard assets
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npm --prefix web run build
       - name: Unit, gate and e2e tests
         run: bash .github/scripts/test-go.sh
@@ -177,7 +177,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Dashboard web checks, build, and Playwright browser e2e
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npx --prefix web playwright install --with-deps chromium
           npm --prefix web run check:api
           npm --prefix web run typecheck
@@ -217,7 +217,7 @@ jobs:
             web/package-lock.json
       - name: Build the dashboard into the Node kman, and test it in a browser
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npx --prefix web playwright install --with-deps chromium
           npm --prefix web run build
           npm --prefix server ci
@@ -309,7 +309,7 @@ jobs:
       - name: Build dashboard assets
         # Without them kman serves a placeholder, and the planted-secrets sweep searches no real page.
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npm --prefix web run build
       - name: Build the Go kman
         env:
@@ -406,7 +406,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Build dashboard assets
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npm --prefix web run build
       - name: go test -race
         env:
@@ -435,7 +435,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Build dashboard assets
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npm --prefix web run build
       - name: Build linux/amd64, linux/arm64, darwin/amd64, darwin/arm64, windows/amd64, windows/arm64
         env:

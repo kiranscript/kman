@@ -133,7 +133,7 @@ Pass `--system` (with root privileges) on Linux or macOS to manage a system-wide
 
 `kman service status --system`, `kman service stop --system`, and `kman service uninstall --system` remain available to inspect, stop, and remove a Go Windows service.
 
-**Execution mode:** `kman`, `kman serve`, `kman service`, Docker, macOS, and Windows run in **fast mode** (measured at 128 concurrent streams). Only the packaged `.deb`/`.rpm` systemd service defaults to **safe mode** (measured at 32 concurrent streams); see [Safe mode and fast mode](systemd.md#safe-mode-and-fast-mode).
+**Execution mode:** `kman`, `kman serve`, `kman service`, Docker, macOS, and Windows run in **fast mode** (measured at 128 concurrent streams). Only the packaged `.deb`/`.rpm` systemd service defaults to **safe mode** (measured at 32 concurrent streams), which requires `kman-harden.node` (packaged only in `.deb` and `.rpm`); see [Safe mode and fast mode](systemd.md#safe-mode-and-fast-mode).
 
 ## Where kman keeps its files
 

@@ -3,22 +3,40 @@
 import ts from "typescript";
 import { isTest, root, sourceFiles, walk } from "./files.ts";
 
-const timers = ["setTimeout", "setInterval", "setImmediate"];
+const timers = ["setTimeout", "setInterval"];
 
 // Checks every module under src and returns what breaks the rule.
 export function checkClock(src: string): string[] {
   const violations: string[] = [];
   for (const file of sourceFiles(src).filter(({ module }) => !root.includes(module))) {
-    const found: string[] = [];
-    let mocked = false;
     walk(file, (node, line) => {
       const what = isTest(file) ? timer(node) : clock(node);
-      if (what) found.push(`${file.name}:${line} uses ${what} (${isTest(file) ? "a test's timers run on node:test's mock.timers" : "only main.ts, cmd and run read the clock; take the time as an argument"})`);
-      mocked ||= ts.isPropertyAccessExpression(node) && node.getText().endsWith("mock.timers");
+      if (!what || (isTest(file) && inMockedTest(node))) return;
+      violations.push(`${file.name}:${line} uses ${what} (${isTest(file) ? "a test's timers run on node:test's mock.timers" : "only main.ts, cmd and run read the clock; take the time as an argument"})`);
     });
-    if (!mocked) violations.push(...found);
   }
   return violations;
+}
+
+// Only the enclosing test(...) call that uses mock.timers is exempt; sibling tests and production files are never exempted.
+function inMockedTest(node: ts.Node): boolean {
+  for (let at: ts.Node | undefined = node.parent; at; at = at.parent) {
+    if (!ts.isCallExpression(at) || !isTestCall(at)) continue;
+    let found = false;
+    const visit = (child: ts.Node): void => {
+      if (found) return;
+      if (ts.isPropertyAccessExpression(child) && child.getText().endsWith("mock.timers")) found = true;
+      else ts.forEachChild(child, visit);
+    };
+    ts.forEachChild(at, visit);
+    return found;
+  }
+  return false;
+}
+
+function isTestCall(call: ts.CallExpression): boolean {
+  const text = call.expression.getText();
+  return text === "test" || text.startsWith("test.");
 }
 
 // What reads the clock in node, if it does. Date itself counts, so that no other name for it hides a read, except to

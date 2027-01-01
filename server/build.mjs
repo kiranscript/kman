@@ -125,7 +125,8 @@ const config = {
   assets,
   disableExperimentalSEAWarning: true,
   execArgv: nodeOptions,
-  // Otherwise NODE_COMPILE_CACHE can name a folder of compiled code to run instead of kman's.
+  // Covers main.cjs; worker threads run via eval, so src/cmd/runtime.ts strips NODE_* via execve on Unix and refuses
+  // NODE_COMPILE_CACHE on Windows so workers never read or write a compile cache directory.
   useCodeCache: true,
   // NODE_OPTIONS must load nothing into kman. Safe mode is asked for on the command line: --node-options=--jitless.
   execArgvExtension: "cli",

@@ -1,7 +1,4 @@
-import http from "node:http";
-import https from "node:https";
 import path from "node:path";
-import tls from "node:tls";
 import { livePath, readyPath } from "../run/health.ts";
 import { isUnspecified, parseAddress, plain } from "../token/address.ts";
 import { errorText } from "../token/text.ts";
@@ -9,6 +6,7 @@ import { configFile, hasTLS, loadConfig } from "./config.ts";
 import { parseCommand } from "./flags.ts";
 import { sentenceOf } from "./help.ts";
 import { joinHostPort, splitHostPort } from "./hostport.ts";
+import { openHTTPStream } from "./http-client.ts";
 import { resolveConfigDir } from "./paths.ts";
 import type { Env, Sys } from "./sys.ts";
 import type { Answer } from "./update.ts";
@@ -25,7 +23,6 @@ const command = {
 
 const timeoutMs = 5000; // longer than the readiness check's own
 const maxBody = 4 << 10;
-const maxRedirects = 10;
 
 // Asks a running kman whether it is ready, for a container or a monitor that has no curl.
 export async function healthcheck(args: string[], { stdout, stderr, env }: Sys): Promise<number> {
@@ -45,7 +42,7 @@ export async function healthcheck(args: string[], { stdout, stderr, env }: Sys):
   }
   let answer: Answer;
   try {
-    answer = await ask(new URL(url), AbortSignal.timeout(timeoutMs));
+    answer = await ask(url);
   } catch (err) {
     return fail(`Get "${url}": ${errorText(err)}`);
   }
@@ -71,29 +68,17 @@ function proxyURL(configDir: string, env: Env): string {
 }
 
 // It uses no proxy: the check is of this kman, not of whatever HTTPS_PROXY names.
-function ask(url: URL, signal: AbortSignal, redirects = 0): Promise<Answer> {
-  return new Promise((resolve, reject) => {
-    const answered = (res: http.IncomingMessage) => {
-      const { statusCode: status = 0, statusMessage: statusText = "" } = res;
-      if ([301, 302, 303, 307, 308].includes(status) && res.headers.location) {
-        res.destroy();
-        if (redirects === maxRedirects) return reject(new Error(`stopped after ${maxRedirects} redirects`));
-        return resolve(ask(new URL(res.headers.location, url), signal, redirects + 1));
-      }
-      let body = "";
-      const done = () => resolve({ status, statusText, body: body.slice(0, maxBody) });
-      res.setEncoding("utf8").on("error", reject).on("end", done);
-      res.on("data", (chunk: string) => {
-        body += chunk;
-        if (body.length < maxBody) return;
-        done();
-        res.destroy();
-      });
-    };
-    const request =
-      url.protocol === "https:"
-        ? https.get(url, { agent: new https.Agent({ ca: tls.getCACertificates("system") }), signal }, answered)
-        : http.get(url, { agent: new http.Agent(), signal }, answered);
-    request.on("error", (err) => reject(signal.aborted ? new Error(`no answer within ${timeoutMs / 1000} seconds`, { cause: err }) : err));
-  });
+async function ask(url: string): Promise<Answer> {
+  const stream = await openHTTPStream(url, { proxy: "none", allowHTTP: true, allowDowngrade: true, timeoutMs });
+  try {
+    let body = "";
+    stream.res.setEncoding("utf8");
+    for await (const chunk of stream.res) {
+      body += chunk as string;
+      if (body.length >= maxBody) break;
+    }
+    return { status: stream.status, statusText: stream.statusText, body: body.slice(0, maxBody) };
+  } finally {
+    stream.close();
+  }
 }

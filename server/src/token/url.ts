@@ -42,3 +42,9 @@ const unescaped = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, (bytes) 
 
 // What a request line can't hold is escaped, and all that it can stays as it is.
 const escaped = (target: string) => target.replace(/[^\x21\x23-\x3b\x3d\x3f-\x5b\x5d\x5f\x61-\x7a\x7e]+/g, encodeURIComponent);
+
+// Whether text is an http or https URL with a non-empty host and no embedded credentials.
+export function isPlainHTTPURL(text: string): boolean {
+  const url = URL.parse(text);
+  return url !== null && (url.protocol === "http:" || url.protocol === "https:") && url.host !== "" && /^https?:\/\/[^/?#@]/i.test(text) && url.username === "" && url.password === "" && !/^[^/]*\/\/[^/?#]*@/.test(text);
+}

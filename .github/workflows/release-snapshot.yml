@@ -74,7 +74,7 @@ jobs:
           node-version: "24"
       - name: Build dashboard assets
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npm --prefix web run build
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:

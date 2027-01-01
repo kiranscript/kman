@@ -54,7 +54,7 @@ systemctl restart kman
 
 <!-- fast-mode:end -->
 
-To go back, delete `/etc/systemd/system/kman.service.d/fast-mode.conf`, then run the last two commands again. The same executable runs both modes, and kman in a terminal, in a container or as a `kman service` always runs in fast mode.
+To go back, delete `/etc/systemd/system/kman.service.d/fast-mode.conf`, then run the last two commands again. The same executable runs both modes, and kman in a terminal, in a container or as a `kman service` always runs in fast mode. Safe mode (`--node-options=--jitless`) requires `/usr/lib/kman/kman-harden.node`, which is shipped only in the `.deb` and `.rpm` packages (standalone release archives, `install.sh`, Homebrew, and the Docker image do not ship it and run in fast mode).
 
 Fast mode removes `MemoryDenyWriteExecute` and nothing else. What it gives up: someone who has already found a way to run code inside kman could then build machine code in memory and run it.
 

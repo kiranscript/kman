@@ -18,6 +18,7 @@ test("the clock seam catches planted violations", () => {
     `gateway/clock.ts:2 uses new Date() ${read}`,
     `gateway/clock.ts:3 uses Date ${read}`,
     `gateway/clock.ts:4 uses Date ${read}`,
+    `meter/mocked-sleep.test.ts:7 uses setTimeout ${wait}`,
   ]);
 });
 

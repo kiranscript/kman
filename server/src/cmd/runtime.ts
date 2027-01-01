@@ -1,8 +1,9 @@
 import type { Env } from "./sys.ts";
 
 // Those that have done their harm by the time kman runs: they log what passes through Node, headers and keys among it, or
-// write files.
-const telling = ["NODE_DEBUG", "NODE_DEBUG_NATIVE", "NODE_REDIRECT_WARNINGS", "NODE_V8_COVERAGE"];
+// write files. NODE_COMPILE_CACHE initializes Node's process-wide compile cache before JS runs, so Worker(..., { eval: true })
+// threads still read and write bytecode in that directory on Windows even after deleting the variable from process.env.
+const telling = ["NODE_COMPILE_CACHE", "NODE_DEBUG", "NODE_DEBUG_NATIVE", "NODE_REDIRECT_WARNINGS", "NODE_V8_COVERAGE"];
 
 // Windows takes a variable's name in any case, and has none that is empty.
 export const tellingVariable = (env: Env): string | undefined => Object.keys(env).find((name) => telling.includes(name.toUpperCase()) && env[name] !== "");
@@ -17,7 +18,7 @@ export function ignoreRuntimeOptions(env: Env): void {
   if (process.platform === "win32") {
     const told = tellingVariable(env);
     if (told !== undefined) {
-      console.error(`kman: refusing to run with ${told} set: Node would log requests or write files, and on Windows kman can't stop it. Unset it and start kman again`);
+      console.error(`kman: refusing to run with ${told} set: Node would load bytecode, log requests or write files, and on Windows kman can't stop it. Unset it and start kman again`);
       process.exit(1);
     }
     // This one is read later. What the rest do is harmless, or is off in build.mjs, or doesn't reach upstreams, whose

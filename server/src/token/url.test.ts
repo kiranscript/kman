@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseWebAddress } from "./url.ts";
+import { isPlainHTTPURL, parseWebAddress } from "./url.ts";
 
 test("an address keeps its host and its path as they were written", () => {
   const read = (text: string) => {
@@ -20,4 +20,13 @@ test("what is no address is told apart", () => {
     "", "hooks.slack.com/x", "https:", "https://", "https:///x", "https:hooks.example.com", "://x", "https://:443/x", "https://a b/", "https://a:b/", "https://a:1:2/", "https://a%41/", "https://a^/", "https://a/%zz", "https://a/#%", "https://a/\n",
     "https://[::1", "https://[::1]x/", "https://[127.0.0.1]/", "https://[x]/", "https://x[::1]/", "https://m\\e@a/", "https://m%@a/", "https://a%2", " https://a/",
   ]) assert.equal(parseWebAddress(text), undefined, text);
+});
+
+test("isPlainHTTPURL accepts plain http and https URLs and rejects credentials or other schemes", () => {
+  for (const text of ["http://127.0.0.1:8080/free", "https://download.db-ip.com/free", "http://[::1]:9999/db"]) {
+    assert.equal(isPlainHTTPURL(text), true, text);
+  }
+  for (const text of ["", "ftp://example.com/db", "http:///path", "https://", "http://user:pass@example.com/db", "http://@example.com/db", "https://user@example.com/db"]) {
+    assert.equal(isPlainHTTPURL(text), false, text);
+  }
 });

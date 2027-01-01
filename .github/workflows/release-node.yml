@@ -77,7 +77,7 @@ jobs:
           grep -F "The dashboard's pages are not built" "$RUNNER_TEMP/refused.txt"
       - name: Build dashboard assets
         run: |
-          npm --prefix web ci
+          npm --prefix web ci --ignore-scripts
           npm --prefix web run build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

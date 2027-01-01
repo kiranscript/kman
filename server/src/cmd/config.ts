@@ -5,6 +5,7 @@ import path from "node:path";
 import { isMap, isScalar, stringify, type ParsedNode } from "yaml";
 import { parseProxy } from "../admin/proxies.ts";
 import { errorCode, errorText, quote } from "../token/text.ts";
+import { isPlainHTTPURL } from "../token/url.ts";
 import { isLoopbackHost, splitHostPort } from "./hostport.ts";
 import type { Env } from "./sys.ts";
 import { parseYAML, tagOf, type Decoder } from "./yaml.ts";
@@ -92,7 +93,7 @@ export function checkConfig(c: Config): void {
   for (const name of ["country_db", "asn_db"] as const) {
     if (c.geoip[name] !== "" && !path.isAbsolute(c.geoip[name])) refuse(`geoip.${name} ${quote(c.geoip[name])} is not an absolute path`);
   }
-  if (c.geoip.source !== "" && !isPlainURL(c.geoip.source)) refuse(`geoip.source ${quote(c.geoip.source)} must be an http or https URL without credentials`);
+  if (c.geoip.source !== "" && !isPlainHTTPURL(c.geoip.source)) refuse(`geoip.source ${quote(c.geoip.source)} must be an http or https URL without credentials`);
   for (const [name, tls] of Object.entries(c.tls)) {
     if (hasTLS(tls) && (tls.cert_file === "" || tls.key_file === "")) refuse(`tls.${name} needs both cert_file and key_file`);
   }
@@ -125,11 +126,6 @@ function hostOf(setting: string, address: string): string {
   } catch (err) {
     throw new Error(`${setting} ${quote(address)}: ${(err as Error).message}`, { cause: err });
   }
-}
-
-function isPlainURL(text: string): boolean {
-  const url = URL.parse(text);
-  return url !== null && ["http:", "https:"].includes(url.protocol) && /^https?:\/\/[^/?#@]/i.test(text) && url.username === "" && url.password === "" && !/^[^/]*\/\/[^/?#]*@/.test(text);
 }
 
 // The settings kman picks when it sets itself up.

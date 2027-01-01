@@ -52,6 +52,7 @@ V8 compiles code while it runs, which needs memory that is both writable and exe
 - A module is a folder under `server/src/`, not a Go package. `server/gates/` checks the rule against TypeScript's imports. A type counts as an import, as it does in Go.
 - `server/src/main.ts`, `cmd/` (commands) and `run/` (the threads and the messages between them) are the composition root. They may import any module, and no module may import them.
 - The snapshot is still immutable and read without locks. It is replaced by a message from the control thread, not by an atomic pointer.
+- `server/src/token/` stays a zero-internal-dependency leaf and holds the small shared cross-module leaf helpers (`address`, `http`, `sse`, `json`, `log`, `text`, `time`, `url`) alongside ADR 0001 token types. `server/gates/imports.ts` enforces that `token` imports no other module, and `server/gates/offline.ts` walks transitive file-level imports so offline modules (`pricing`, `policy`) may import pure helpers from `token/` without pulling in `token/http.ts` (`node:http2`).
 - `sessions` is not carried over. It is an empty placeholder in Go, and realtime comes after the port.
 
 **In ADR 0022**, the dashboard is carried inside the Node executable, and takes its API types from the server's own definitions. Those still generate the OpenAPI document. Sign-in, sessions, step-up and the content security policy do not change.

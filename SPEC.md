@@ -60,7 +60,7 @@ One process runs two main threads that share no memory, plus a dedicated backup 
 The same executable runs in two modes:
 
 - **Fast mode** (V8 JIT compiler enabled): default everywhere outside the packaged Linux systemd unit (`kman`, `kman serve`, `kman service`, Docker, macOS, Windows), and an explicit opt-in there via `/usr/lib/kman/fast-mode.conf`. Measured at **128 concurrent streams**.
-- **Safe mode** (`--node-options=--jitless`, V8 JIT compiler disabled): default in the packaged Linux systemd unit so `MemoryDenyWriteExecute=yes` remains enforced. Measured at **32 concurrent streams**.
+- **Safe mode** (`--node-options=--jitless`, V8 JIT compiler disabled): default in the packaged Linux systemd unit so `MemoryDenyWriteExecute=yes` remains enforced (its `kman-harden.node` add-on ships only in `.deb`/`.rpm` packages). Measured at **32 concurrent streams**.
 
 | Module | Interface | Owns |
 |---|---|---|
@@ -156,7 +156,7 @@ Or on Windows PowerShell: `irm https://raw.githubusercontent.com/kiranscript/kma
 - Credentials are encrypted with a **data key** (AES-256-GCM, bound to the credential id as AAD). The data key is stored only wrapped under the **master key**.
 - **Key sources** (four adapters): file (default; also Docker and Kubernetes secret mounts), systemd-creds (`$CREDENTIALS_DIRECTORY`), env `KMAN_MASTER_KEY` (warns on every start), passphrase sealed with Argon2id (prompts on every start).
 - The master key is wiped once the data key is unwrapped. kman holds one decrypted copy of each credential as a wipeable byte buffer (`Uint8Array`) on the gateway thread, wiped on rotation, delete, or close.
-- Before reading any secret: `PR_SET_DUMPABLE=0` and `RLIMIT_CORE=0` (`--allow-debug` opts out), applied via `node:ffi` in fast mode and the bundled `kman-harden.node` C add-on in safe mode. At the Node runtime boundary, `NODE_OPTIONS` is ignored, `SIGUSR1` is disabled, `OPENSSL_CONF` is neutralized, `NODE_*` variables are stripped via `execve` on Linux/macOS (and `NODE_TLS_REJECT_UNAUTHORIZED` deleted / logging and coverage vars refused on Windows), and any CLI `--node-options=` other than `--jitless` is refused before reading secrets.
+- Before reading any secret: `PR_SET_DUMPABLE=0` and `RLIMIT_CORE=0` (`--allow-debug` opts out), applied via `node:ffi` in fast mode and the bundled `kman-harden.node` C add-on in safe mode. At the Node runtime boundary, `NODE_OPTIONS` is ignored, `SIGUSR1` is disabled, `OPENSSL_CONF` is neutralized, `NODE_*` variables are stripped via `execve` on Linux/macOS (and `NODE_TLS_REJECT_UNAUTHORIZED` deleted / `NODE_COMPILE_CACHE`, logging, and coverage vars refused on Windows), and any CLI `--node-options=` other than `--jitless` is refused before reading secrets.
 - Online file-backed rekeying (**Maintenance → Rekey** / `POST /ui/api/system/rekey`) generates a fresh data key and master key, re-seals all credentials/channels in one `secure_delete(ON)` transaction, swaps the live vault atomically, removes the old key file, and scrubs residual SQLite pages.
 - `kman keygen` prints a fresh master key and stores nothing.
 - `THREAT-MODEL.md` lists what is and isn't resisted, as recorded in the secrets ticket. Root, `CAP_SYS_PTRACE`, a same-user process reading the key file, and a lost master key are not resisted.

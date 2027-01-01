@@ -13,6 +13,7 @@ import { prepareBackup, type Backup } from "../store/restore.ts";
 import { databaseFile, stagePrefix } from "../store/swap.ts";
 import { listUpstreams } from "../store/upstreams.ts";
 import { errorText } from "../token/text.ts";
+import { isPlainHTTPURL } from "../token/url.ts";
 import { replaceKeyFile } from "../vault/keyfile.ts";
 import { encodeMasterKey, fileSource, newMasterKey } from "../vault/keysource.ts";
 import { Vault, WrongMasterKey } from "../vault/vault.ts";
@@ -168,8 +169,7 @@ export function systemStatus(admin: Admin, caller: Caller): Infer<typeof SystemS
 }
 
 export function checkGeoIPSourceURL(raw: string): void {
-  const parsed = URL.parse(raw);
-  if (!parsed || (parsed.protocol !== "http:" && parsed.protocol !== "https:") || parsed.host === "" || parsed.username !== "" || parsed.password !== "" || /^[^/]*\/\/[^/?#]*@/.test(raw)) {
+  if (!isPlainHTTPURL(raw)) {
     throw invalid("invalid GeoIP source URL: must be an http or https URL without credentials");
   }
 }
