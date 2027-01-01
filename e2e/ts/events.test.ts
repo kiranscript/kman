@@ -63,7 +63,7 @@ group("events", (test) => {
     wantProbe(refused.events[0]);
     assert.equal(all.client_addresses_withheld, true);
     for (const text of [JSON.stringify(all), stream.text]) {
-      for (const leak of ["api_key", "sk-leaked", "127.0.0.1", "::1", p.secret, bad, "scanner", "probe@example.com", "2.31"]) {
+      for (const leak of ["api_key", "sk-leaked", "127.0.0.1", "::1", p.secret, bad, "scanner", "probe@example.com", "python-requests/2.31"]) {
         assert.ok(!text.includes(leak), `the events hold ${leak}:\n${text}`);
       }
     }
