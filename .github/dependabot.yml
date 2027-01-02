@@ -9,12 +9,18 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      go-dependencies:
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directories: ["/", "/.github/actions/*"]
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
   - package-ecosystem: docker
     directories: ["/", "/packaging/node"]
     schedule:
@@ -29,9 +35,15 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      npm-dependencies:
+        patterns: ["*"]
   - package-ecosystem: pip
     directory: /e2e/testdata/sdk/python
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      python-sdk:
+        patterns: ["*"]

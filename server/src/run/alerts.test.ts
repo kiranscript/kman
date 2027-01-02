@@ -7,7 +7,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 import { administered, json, request, type Api, type Reply } from "../../testing/dashboard.ts";
 import { write } from "../../testing/files.ts";
 import { adoptOpenAI, install, serve, type Install } from "../../testing/install.ts";
@@ -135,6 +135,7 @@ function inDB<T>(home: Install, fn: (db: DatabaseSync) => T): T {
   }
 }
 
+describe("alerts", { concurrency: 2 }, () => {
 test("an outbox failure rolls back the change, and an audit failure leaves no alert", async (t) => {
   const sink = await startReceiver(t, 200);
   const home = withTZ(install(t, "v0.4.0.db"));
@@ -532,4 +533,5 @@ test("the Go kman sends the same Slack messages, signed webhooks, channel answer
   assert.deepEqual(normalizeList(ours.hookMed), normalizeList(theirs.hookMed));
   assert.deepEqual(normalizeList(ours.hookHigh), normalizeList(theirs.hookHigh));
   assert.deepEqual(normalizeList(ours.api), normalizeList(theirs.api));
+});
 });

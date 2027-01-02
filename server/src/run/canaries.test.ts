@@ -5,7 +5,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 import { administered, adminToken, json, request, type Api, type Reply } from "../../testing/dashboard.ts";
 import { install, serve, type Install } from "../../testing/install.ts";
 import { exe } from "../../testing/kman.ts";
@@ -62,6 +62,7 @@ async function startUpstream(t: TestContext) {
   return { port: (server.address() as AddressInfo).port, get hits() { return hits; } };
 }
 
+describe("canaries", { concurrency: 2 }, () => {
 test("canaries never forward, ignore wrong secrets, honour ignore lists and ignore known sources", async (t) => {
   const upstream = await startUpstream(t);
   const sink = await startSink(t, 200);
@@ -253,4 +254,5 @@ test("canary and incident lifecycle matches the Go kman", { skip: !go && "set KM
     }),
   );
   for (const [i, reply] of ours.entries()) assert.deepEqual(reply, theirs[i]);
+});
 });

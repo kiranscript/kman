@@ -290,15 +290,21 @@ async function runCondition(
   rounds: number,
   limit: number,
   vs: Baseline,
+  directCache: Map<string, RunResult>,
 ): Promise<ConditionReport> {
   const { mode, streams, how, measureMs } = condition;
   console.log(`\n# ${mode} mode, ${streams} streams, ${how}, ${measureMs / 1000} s/run, vs ${vs}, ${new Date().toISOString()}`);
-  const direct: RunResult = {
-    kind: "direct",
-    ...(await runLoad(inst, certFile, inst.mockPort, true, streams, measureMs)),
-    backups: 0,
-    reads: 0,
-  };
+  const directKey = `${streams}:${measureMs}`;
+  let direct = directCache.get(directKey);
+  if (!direct) {
+    direct = {
+      kind: "direct",
+      ...(await runLoad(inst, certFile, inst.mockPort, true, streams, measureMs)),
+      backups: 0,
+      reads: 0,
+    };
+    directCache.set(directKey, direct);
+  }
   console.log(formatLine(direct, false));
 
   const roundResults: { go?: RunResult; node: RunResult }[] = [];
@@ -367,9 +373,10 @@ try {
   const keyFile = path.join(baseDir, "key.pem");
 
   mocks = await startMocks(3, inst.mockPort, keyFile, certFile);
+  const directCache = new Map<string, RunResult>();
   const reports: ConditionReport[] = [];
   for (const condition of args.conditions) {
-    reports.push(await runCondition(root, inst, certFile, condition, args.rounds, args.limit, args.vs));
+    reports.push(await runCondition(root, inst, certFile, condition, args.rounds, args.limit, args.vs, directCache));
   }
 
   const resultsFile = path.join(root, "results.json");
