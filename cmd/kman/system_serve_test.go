@@ -235,21 +235,22 @@ func TestServeSystemGeoIPHotReloadUpdatesGatewayWithoutRestart(t *testing.T) {
 		t.Fatalf("proxy from non-US after GeoIP hot-reload = %d, want 403", code)
 	}
 
-	// Verify event carries country & ASN.
+	// Verify event carries country & ASN (the 403 refusal may flush before the 200 request under -race).
 	var evs admin.EventPage
-	for range 50 {
+	var sawCountryASN bool
+	for range 100 {
 		_, bodyEv := doDashJSON(t, client, dashBase, "GET", "/ui/api/v1/events?key="+createdKey.Key.ID, "")
 		_ = json.Unmarshal(bodyEv, &evs)
-		if len(evs.Events) >= 1 {
+		for _, e := range evs.Events {
+			if e.Country == "US" && e.ASN == 64500 {
+				sawCountryASN = true
+				break
+			}
+		}
+		if sawCountryASN {
 			break
 		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	var sawCountryASN bool
-	for _, e := range evs.Events {
-		if e.Country == "US" && e.ASN == 64500 {
-			sawCountryASN = true
-		}
+		time.Sleep(50 * time.Millisecond)
 	}
 	if !sawCountryASN {
 		t.Fatalf("events did not record Country=US ASN=64500: %+v", evs.Events)
