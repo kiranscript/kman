@@ -44,7 +44,14 @@ export function adminAPIAt(prefix: string, admin: Admin, log: Logger, authorize:
       if (!caller) return;
       if (route.kind === "download") return serveDownload(req, res, await route.download(admin, caller), route.id, log);
       const request = { params: paramsOf(route.params, params), query: queryOf(route.query, query), body: await bodyOf(route.body, req) };
-      if (route.kind === "stream") return serveStream(res, (options) => route.open(admin, caller, request, options));
+      if (route.kind === "stream") {
+        if (req.method === "HEAD") {
+          res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+          res.end();
+          return;
+        }
+        return serveStream(res, (options) => route.open(admin, caller, request, options));
+      }
       [status, body] = [route.status ?? 200, `${encode(route.response, await route.run(admin, caller, request))}\n`];
     } catch (err) {
       if (req.destroyed && !req.complete) return; // its client has gone

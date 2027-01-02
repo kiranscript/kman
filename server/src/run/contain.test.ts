@@ -139,13 +139,17 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     const rotate = async (grace_seconds: number) => json<{ secret: string; previous_valid_until?: string }>(await api("POST", `/keys/${id}/rotate`, { grace_seconds }));
     const secrets = [first];
     const [old, current] = [load(t, proxy, () => first), load(t, proxy, () => secrets.at(-1)!)];
-    const replace = async (grace: number) => {
+    const rotateAndMark = async (grace: number) => {
       const { secret, previous_valid_until: until } = await rotate(grace);
       secrets.push(secret);
       old.changed();
       current.changed();
-      await Promise.all([old.more(200), current.more(200)]);
       return until === undefined ? undefined : Date.parse(until);
+    };
+    const replace = async (grace: number) => {
+      const until = await rotateAndMark(grace);
+      await Promise.all([old.more(200), current.more(200)]);
+      return until;
     };
     await old.more(200);
     assert.ok((await replace(3600))! > Date.now()); // both work
@@ -158,11 +162,14 @@ for (const [name, file] of [["kman", exe], ["the Go kman", go]] as const) {
     second.changed();
     const third = load(t, proxy, () => secrets[2]);
     await Promise.all([second.more(200), third.more(200)]);
+    await Promise.all([second.stop(), third.stop()]);
     const fourthEnds = performance.now() + 2000; // or later
-    const until = (await replace(3))!; // the fourth, for three seconds more
+    const until = (await rotateAndMark(3))!; // the fourth, for three seconds more
     const fourth = load(t, proxy, () => secrets[3]);
+    const settled = Promise.all([old.more(200), current.more(200)]);
     while (Date.now() <= until + 2 * apart) await fourth.more(20);
-    await Promise.all([old, current, second, third, fourth].map((apps) => apps.stop()));
+    await settled;
+    await Promise.all([old, current, fourth].map((apps) => apps.stop()));
 
     const refused = ["401 invalid_key"];
     // A slow request may begin before one rotation and be answered after the next, which may have ended its secret.

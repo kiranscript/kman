@@ -136,7 +136,13 @@ start().catch(async (err: unknown) => {
 });
 
 async function start(): Promise<void> {
-  if (process.platform === "linux") os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness); // only this thread, there
+  if (process.platform === "linux") {
+    try {
+      os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness); // only this thread, there
+    } catch {
+      // Best-effort under restricted container seccomp profiles.
+    }
+  }
   tidyDataDir(config.data_dir);
   store = Store.open(config.data_dir, now(), log);
   closers.unshift(() => store.close());

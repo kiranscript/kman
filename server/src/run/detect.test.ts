@@ -182,6 +182,7 @@ async function openOperator(kman: Serving, address: string) {
   return { api, backup, restore, tokenSecret };
 }
 
+describe("detect", { concurrency: 2 }, () => {
 test("new-location, known sources, this-was-me, retired secrets, and exposure match Go", { skip: !go && "set KMAN_GO_BIN to kman built from cmd/kman" }, async (t) => {
   const port = await startUpstream(t);
   const base = withTZ(install(t, "v0.4.0.db"));
@@ -341,7 +342,7 @@ test("a new location is persisted atomically and not re-raised after SIGKILL res
   await after.stop();
 });
 
-describe("keys that finished learning stay finished across upgrade from v0.4.0 DB fixture and live Go binaries", () => {
+describe("keys that finished learning stay finished across upgrade from v0.4.0 DB fixture and live Go binaries", { concurrency: 2 }, () => {
   test("seeded v0.4.0.db with finished learning period", async (st) => {
     const port = await startUpstream(st);
     const home = withTZ(install(st, "v0.4.0.db"));
@@ -436,4 +437,5 @@ test("online restore pauses detection, drops pre-restore state, and detects clea
   assert.equal(postInc.id, 1);
   await sink.waitFor(['"kind":"incident"', '"new_client"', "after/1"]);
   await kman.stop();
+});
 });

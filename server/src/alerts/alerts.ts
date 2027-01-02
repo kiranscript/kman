@@ -122,7 +122,9 @@ export class Alerts {
   // Has the outbox and the channels looked at again: call it after the commit of what may have changed either. It returns
   // before that happens.
   wake(): void {
-    if (this.#started) this.#woken ??= setImmediate(() => this.#deliver());
+    if (!this.#started) return;
+    for (const courier of this.#couriers.values()) courier.preempt();
+    this.#woken ??= setImmediate(() => this.#deliver());
   }
 
   #deliver(): void {

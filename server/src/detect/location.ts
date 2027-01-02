@@ -89,9 +89,9 @@ export function readPolicyOrDefault(raw: string, log: Logger, keyId: string, mes
   }
 }
 
-// Makes text from a database file or header safe to display: control chars to spaces, whitespace runs collapsed, capped at 64 runes.
+// Makes text from a database file or header safe to display: control and bidi format chars to spaces, whitespace runs collapsed, capped at 64 runes.
 export function cleanText(s: string): string {
-  const cleaned = s.replace(/\p{Cc}/gu, " ").split(/\p{White_Space}+/u).filter((word) => word !== "").join(" ");
+  const cleaned = s.replace(/[\p{Cc}\p{Cf}]/gu, " ").split(/\p{White_Space}+/u).filter((word) => word !== "").join(" ");
   const runes = Array.from(cleaned);
   return runes.length > maxText ? `${runes.slice(0, maxText).join("")}…` : cleaned;
 }

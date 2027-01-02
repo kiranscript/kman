@@ -22,10 +22,24 @@ export function policyRefusal({ method, path, body }: { method: string; path: st
 
 // Takes a reservation against the key's spend, or says why the request is refused. Without either there is nothing to
 // reserve.
-export function reserve(meter: Meter, now: number, body: Buffer, { key, upstream }: Ruled): { model: string; reservation?: Reservation; refusal?: Refusal } {
+export function reserve(meter: Meter, now: number, body: Buffer, { key, upstream }: Ruled, path = ""): { model: string; reservation?: Reservation; refusal?: Refusal } {
   const { dailyCapMicro, monthlyCapMicro, requiresMetering: strict } = key.compiled;
   const profile = profileOf(upstream.profile);
-  const { model, metered, maxTokens, serviceTier } = profile.ask(body);
+  const asked = profile.askForReservation(path, body);
+  let { model, metered } = asked;
+  const { maxTokens, serviceTier } = asked;
+  // Cap-only keys must parse "model" with the same strictness as model-allowlisted keys so duplicate keys,
+  // case variants, invalid UTF-8, or malformed trailing JSON cannot hide or confuse the metered model.
+  if (strict && profile.meters) {
+    const exact = modelOf(body);
+    if (!exact) {
+      model = "";
+      metered = false;
+    } else {
+      model = exact;
+      metered = true;
+    }
+  }
   const got = meter.reserve(now, {
     keyId: key.id, upstreamId: upstream.id, preset: upstream.preset, multiplierPPM: upstream.priceMultiplierPPM,
     meters: profile.meters, metered, model, maxTokens, serviceTier, requestBytes: body.length,
@@ -57,7 +71,7 @@ function unknownPrice(model: string, upstream: string): string {
 // not judged, so a spend cap is never the answer. Nothing is spent but in meter, which must be the caller's own.
 export function wouldRefuse(ruled: Ruled, meter: Meter, now: number, method: string, path: string, model: string): string {
   const body = model === "" ? nothing : Buffer.from(JSON.stringify({ model }));
-  const refusal = policyRefusal({ method, path: escaped(path), body }, ruled) ?? reserve(meter, now, body, ruled).refusal;
+  const refusal = policyRefusal({ method, path: escaped(path), body }, ruled) ?? reserve(meter, now, body, ruled, path).refusal;
   return refusal === undefined || refusal.code === "spend_cap_reached" ? "" : refusal.code;
 }
 

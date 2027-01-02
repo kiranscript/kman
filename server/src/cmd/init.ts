@@ -48,8 +48,14 @@ export async function initialize(configDir: string, sys: Sys, { passphrase, demo
   // What kman serve would refuse later is refused now, before anything is written.
   const config = fullConfig(first);
   checkConfig(config);
-  if (config.master_key_file !== "" && isInside(dataDir, config.master_key_file)) {
-    throw new Error(`${config.master_key_file}: ${keyInDataDir}; pick a data directory apart from ${configDir}`);
+  const effectiveKeyPath =
+    config.master_key_file !== ""
+      ? config.master_key_file
+      : config.key_source === "systemd-creds" && sys.env["CREDENTIALS_DIRECTORY"]
+        ? path.join(sys.env["CREDENTIALS_DIRECTORY"], "master.key")
+        : "";
+  if (effectiveKeyPath !== "" && isInside(dataDir, effectiveKeyPath)) {
+    throw new Error(`${effectiveKeyPath}: ${keyInDataDir}; pick a data directory apart from ${configDir}`);
   }
 
   const created: string[] = []; // oldest first

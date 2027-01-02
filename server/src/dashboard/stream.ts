@@ -7,8 +7,9 @@ import { peekSession, SessionEnded, type SignedIn } from "../admin/browser-auth.
 import { AdminError } from "../admin/errors.ts";
 import type { EventStream } from "../admin/events.ts";
 import type { Admin } from "../admin/service.ts";
+import { liftBodyTimeout } from "../token/http.ts";
 import type { Logger } from "../token/log.ts";
-import { MessageStream } from "../token/sse.ts";
+import { hasLeft, MessageStream } from "../token/sse.ts";
 
 const perSession = 4;
 const inAll = 64;
@@ -24,10 +25,16 @@ export class Streams {
 
   serve(res: ServerResponse, admin: Admin, log: Logger, browser: Browser, query: URLSearchParams): void {
     const signedIn = peekSession(admin, browser.cookies, browser.clientIP);
+    if (res.closed || hasLeft(res)) return;
     const { session } = signedIn;
     const ofSession = [...this.#open.values()].filter((id) => id === session.id).length;
     if (this.#stopped || ofSession >= perSession || this.#open.size >= inAll) throw new AdminError("rate_limited", "too many active streams");
+    liftBodyTimeout(res.req);
     const [stream, leave] = follow(res, admin, log, browser, signedIn, eventsAsked(query));
+    if (res.closed || hasLeft(res)) {
+      leave();
+      return;
+    }
     this.#open.set(stream, session.id);
     res.once("close", () => {
       leave();

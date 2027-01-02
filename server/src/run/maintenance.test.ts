@@ -7,7 +7,7 @@ import http from "node:http";
 import net, { type AddressInfo } from "node:net";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { test, type TestContext } from "node:test";
+import { describe, test, type TestContext } from "node:test";
 import zlib from "node:zlib";
 import { Browser, json, password, request, type Reply } from "../../testing/dashboard.ts";
 import { fixture, fixtureKey, tempDir } from "../../testing/files.ts";
@@ -163,6 +163,7 @@ for (const [label, maker, restorer] of [
   });
 }
 
+describe("maintenance", { concurrency: 2 }, () => {
 test("online restore ends SSE streams, rejects pre/post sessions and post keys, reloads meter, handles v0.3.1.db, and cleans crash leftovers", async (t) => {
   const upPort = await mockUpstream(t, (_req, res) => {
     res.writeHead(200, { "Content-Type": "application/json" }).end('{"model":"m","usage":{"prompt_tokens":1,"completion_tokens":3}}');
@@ -433,4 +434,5 @@ test("unpriced_models reports unknown_model_price refusals and clears when overr
   const after = json<{ unpriced_models: { model: string }[] }>(await op.browser.ask("GET", "/ui/api/system/status")).unpriced_models;
   assert.deepEqual(after, []);
   await kman.stop();
+});
 });

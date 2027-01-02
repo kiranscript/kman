@@ -213,3 +213,16 @@ test("addresses are withheld when the setting can't be read", async (t) => {
   failing.mock.restore();
   assert.ok(!stream.text().includes("203.0.113.9") && !stream.text().includes("key_name"));
 });
+
+test("HEAD on /admin/v1/events/stream ends immediately without holding stream slots", async (t) => {
+  const { admin, call, bearer, open } = await live(t);
+  for (let i = 0; i < 20; i++) {
+    const reply = await call("HEAD", "/admin/v1/events/stream", undefined, bearer);
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers["content-type"], "text/event-stream");
+  }
+  const streams = await Promise.all(Array.from({ length: 16 }, () => open()));
+  assert.ok(streams.every(({ status }) => status === 200));
+  admin.stopEventStreams();
+  await Promise.all(streams.map(({ ended }) => ended));
+});

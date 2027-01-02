@@ -159,3 +159,12 @@ test("in HTTP/2 an app that reads slowly holds back its own stream only", async 
   for await (const part of slow) got += (part as Buffer).length;
   assert.equal(got, total);
 });
+
+test("HTTP/2 rejects lowercase and unsafe methods even on wildcard upstreams", async (t) => {
+  const { mock, open, read } = await overHTTP2(t);
+  for (const method of ["trace", "TRACE", "connect", "get", "post", "head"]) {
+    const { headers } = await read(open({ ":method": method, ":path": "/v1/things" }, { endStream: true }));
+    assert.deepEqual([headers[":status"], headers["x-kman-error"]], [403, "path_not_allowed"], method);
+  }
+  assert.equal(mock.got.length, 0);
+});

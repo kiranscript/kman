@@ -10,6 +10,7 @@ import { StoreError } from "../store/errors.ts";
 import { newId } from "../store/ids.ts";
 import { listKeys } from "../store/keys.ts";
 import { prepareBackup, type Backup } from "../store/restore.ts";
+import { Store } from "../store/store.ts";
 import { databaseFile, stagePrefix } from "../store/swap.ts";
 import { listUpstreams } from "../store/upstreams.ts";
 import { errorText } from "../token/text.ts";
@@ -226,6 +227,27 @@ export async function restoreDatabase(admin: Admin, caller: Caller, stage: strin
       plain.fill(0);
     }
 
+    // Dry-run the full post-swap load against the staged database before touching live state.
+    let staged: Store | undefined;
+    try {
+      staged = Store.open(stage, now());
+      const dryLoaded = load(staged, newVault);
+      try {
+        staged.do((tx) => {
+          loadSettings(tx, settingDefaults);
+          publishedOverrides(tx);
+        });
+        admin.options.check?.(dryLoaded.change);
+      } finally {
+        for (const [, secret] of dryLoaded.secrets) secret.fill(0);
+        for (const [, secret] of dryLoaded.channels) secret.fill(0);
+      }
+    } catch (err) {
+      throw invalid(`backup contains invalid configuration: ${errorText(err)}`);
+    } finally {
+      staged?.close();
+    }
+
     return await admin.exclusive(async () => {
       const resumeSettling = admin.settling.pause();
       const resumeRetention = admin.retention.pause();
@@ -394,10 +416,16 @@ export async function rekeyMasterKey(admin: Admin, caller: Caller): Promise<Infe
         keyFile.undo();
         throw err;
       }
-      keyFile.keep();
+      // Swap the live vault before removing the backup key file so a cleanup failure never
+      // leaves the running process holding the retired DEK while disk holds the new one.
       vault.become(afterVault);
       afterVault = undefined;
-      store.forgetReplaced();
+      try {
+        keyFile.keep();
+      } catch {
+        // Best-effort cleanup of .before-rekey; the new key file and database are already committed.
+      }
+      if (!store.forgetReplaced()) store.forgetReplaced();
       alerts?.wake();
       return {
         ok: true,

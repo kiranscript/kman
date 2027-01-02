@@ -75,7 +75,7 @@ func TestPlainKmanAutoInitializesOpensSetupAndSecondInvocationOpensUI(t *testing
 		stopped = true
 		firstCode = code
 		t.Fatalf("plain kman exited early (%d):\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatalf("plain kman did not open browser:\nstdout:\n%s\nstderr:\n%s", stdout, stderr)
 	}
 

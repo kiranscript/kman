@@ -32,10 +32,10 @@ export class EventPipeline {
     this.#observers = observers;
     this.bus = new Bus(log);
     this.#writer = new Writer((events) => this.#save(store, events), log, flushEveryMs);
-    this.bus.listen("store", (events) => this.#writer.add(events));
-    this.bus.listen("metrics", (events) => this.#metrics.count(events));
     this.bus.listen("alerts", alerts.urgent);
     this.bus.listen("credential-warnings", alerts.refusals);
+    this.bus.listen("store", (events) => this.#writer.add(events));
+    this.bus.listen("metrics", (events) => this.#metrics.count(events));
   }
 
   take({ events, last, ...sent }: Batch): void {

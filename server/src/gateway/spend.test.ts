@@ -271,3 +271,31 @@ test("regression F3: a cap added after spending counts what was spent", async (t
   assert.equal((await send()).status, 200);
   assert.equal(mock.got.length, 4);
 });
+
+test("cap-only keys enforce strict model parsing and endpoint-aware reservation bounds", async (t) => {
+  const { mock, send, today } = await spending(t, '{"daily_cap_micro":1000000}');
+  for (const sneaky of [
+    '{"model":"m","model":"gpt-5"}',
+    '{"model":"m","Model":"gpt-5"}',
+    '{"model":"m"} trailing',
+    '{"model":""}',
+  ]) {
+    wantRefusal(await send({ body: sneaky }), 403, "unmetered_request");
+  }
+  assert.equal(mock.got.length, 0);
+  assert.deepEqual(today(), spent());
+
+  // Cross-endpoint output token parameter cannot shrink a reservation.
+  const tight = await spending(t, '{"daily_cap_micro":2000}');
+  wantRefusal(await tight.send({ path: "/v1/chat/completions", body: '{"model":"m","max_output_tokens":1}' }), 403, "spend_cap_reached");
+  wantRefusal(await tight.send({ path: "/v1/responses", body: '{"model":"m","max_tokens":1}' }), 403, "spend_cap_reached");
+  assert.equal((await tight.send({ path: "/v1/chat/completions", body: '{"model":"m","max_tokens":1}' })).status, 200);
+  assert.equal((await tight.send({ path: "/v1/responses", body: '{"model":"m","max_output_tokens":1}' })).status, 200);
+
+  // Anthropic fast mode cannot be downgraded by service_tier, and conflicting service_tier falls back to dearest.
+  const { profileOf } = await import("../profiles/profile.ts");
+  assert.equal(profileOf("anthropic").askForReservation("/v1/messages", Buffer.from('{"model":"m","speed":"fast","service_tier":"standard","max_tokens":100}')).serviceTier, "");
+  assert.equal(profileOf("anthropic").askForReservation("/v1/messages", Buffer.from('{"model":"m","max_output_tokens":1}')).maxTokens, 0);
+  assert.equal(profileOf("openai").askForReservation("/v1/chat/completions", Buffer.from('{"model":"m","service_tier":"priority","service_tier":"flex"}')).serviceTier, "");
+  assert.equal(profileOf("openai").askForReservation("/v1/chat/completions", Buffer.from('{"model":"m","max_tokens":1,"max_tokens":null}')).maxTokens, 0);
+});

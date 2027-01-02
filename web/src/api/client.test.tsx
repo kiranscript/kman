@@ -5,6 +5,7 @@ import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AuthProvider, useAuth } from "../auth/AuthProvider.tsx";
 import { AuthOverlays } from "../components/AuthOverlays.tsx";
+import { ShowOnceSecretModal } from "../components/ShowOnceSecretModal.tsx";
 import { ApiError, createApiClient, type AuthChallengeHandler } from "./client.ts";
 
 async function readBlobBytes(blob: Blob): Promise<Uint8Array> {
@@ -520,5 +521,184 @@ describe("AuthProvider inline overlays preserve form state and retry", () => {
     );
 
     expect(await screen.findByTestId("demo-state")).toHaveTextContent("true:true:ds_demo");
+  });
+
+  it("does not open Session expired overlay when an in-flight request returns 401 after explicit logout", async () => {
+    let resolveInFlight!: (res: Response) => void;
+    const inFlightPromise = new Promise<Response>((resolve) => {
+      resolveInFlight = resolve;
+    });
+    let inFlightStarted!: () => void;
+    const inFlightReady = new Promise<void>((resolve) => {
+      inFlightStarted = resolve;
+    });
+
+    function LogoutRaceProbe() {
+      const { api, authenticated, logout } = useAuth();
+      const [inFlightErr, setInFlightErr] = useState("");
+      return (
+        <div>
+          <div data-testid="auth-flag">{String(authenticated)}</div>
+          <div data-testid="inflight-err">{inFlightErr}</div>
+          <button
+            type="button"
+            onClick={() => {
+              void api.fetchJson("/ui/api/v1/incidents").catch((err: unknown) => {
+                setInFlightErr(err instanceof ApiError ? String(err.status) : "err");
+              });
+            }}
+          >
+            start background fetch
+          </button>
+          <button type="button" onClick={() => void logout()}>
+            sign out
+          </button>
+        </div>
+      );
+    }
+
+    const fetchFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/ui/api/auth/status") {
+        return new Response(
+          JSON.stringify({
+            needs_setup: false,
+            authenticated: true,
+            demo: true,
+            session: {
+              id: "ds_1",
+              created_at: "2026-12-01T00:00:00Z",
+              last_used_at: "2026-12-01T00:00:00Z",
+              idle_until: "2026-12-01T12:00:00Z",
+              expires_at: "2026-12-08T00:00:00Z",
+              remembered: false,
+              client: "Chrome",
+              client_ip: "127.0.0.1",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/ui/api/v1/incidents") {
+        inFlightStarted();
+        return inFlightPromise;
+      }
+      if (url === "/ui/api/auth/logout" && init?.method === "POST") {
+        return new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const qc = new QueryClient();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthProvider fetchFn={fetchFn as typeof fetch} disableSSE>
+          <LogoutRaceProbe />
+          <AuthOverlays />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("auth-flag")).toHaveTextContent("true");
+
+    await user.click(screen.getByRole("button", { name: /start background fetch/i }));
+    await inFlightReady;
+
+    await user.click(screen.getByRole("button", { name: /sign out/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-flag")).toHaveTextContent("false");
+    });
+
+    resolveInFlight(
+      new Response(JSON.stringify({ error: { code: "unauthorized", message: "session ended" } }), {
+        status: 401,
+        headers: { "Content-Type": "application/json", "Kman-Session": "ended" },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("inflight-err")).toHaveTextContent("401");
+    });
+    expect(screen.queryByRole("heading", { name: /session expired/i })).not.toBeInTheDocument();
+  });
+
+  it("clears an open ShowOnceSecretModal as soon as reauthOpen triggers on session revocation", async () => {
+    let triggerRevoke!: () => void;
+    function SecretModalProbe() {
+      const { api } = useAuth();
+      const [secret, setSecret] = useState<string | null>("kmn_secret_must_wipe");
+      triggerRevoke = () => {
+        void api.fetchJson("/ui/api/v1/keys").catch(() => {});
+      };
+      return (
+        <div>
+          <div data-testid="secret-state">{secret ?? "cleared"}</div>
+          <ShowOnceSecretModal
+            secret={secret}
+            onClear={() => setSecret(null)}
+            title="New virtual key"
+          />
+        </div>
+      );
+    }
+
+    const fetchFn = vi.fn(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url === "/ui/api/auth/status") {
+        return new Response(
+          JSON.stringify({
+            needs_setup: false,
+            authenticated: true,
+            session: {
+              id: "ds_1",
+              created_at: "2026-12-01T00:00:00Z",
+              last_used_at: "2026-12-01T00:00:00Z",
+              idle_until: "2026-12-01T12:00:00Z",
+              expires_at: "2026-12-08T00:00:00Z",
+              remembered: false,
+              client: "Chrome",
+              client_ip: "127.0.0.1",
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url === "/ui/api/v1/keys") {
+        return new Response(
+          JSON.stringify({ error: { code: "unauthorized", message: "session ended" } }),
+          {
+            status: 401,
+            headers: { "Content-Type": "application/json", "Kman-Session": "ended" },
+          },
+        );
+      }
+      return new Response("{}", { status: 404 });
+    });
+
+    const qc = new QueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <AuthProvider fetchFn={fetchFn as typeof fetch} disableSSE>
+          <SecretModalProbe />
+          <AuthOverlays />
+        </AuthProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("show-once-secret-value")).toHaveTextContent(
+      "kmn_secret_must_wipe",
+    );
+
+    triggerRevoke();
+
+    expect(await screen.findByRole("heading", { name: /session expired/i })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("secret-state")).toHaveTextContent("cleared");
+    });
+    expect(screen.queryByTestId("show-once-secret-value")).not.toBeInTheDocument();
   });
 });

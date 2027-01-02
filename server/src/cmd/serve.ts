@@ -123,9 +123,15 @@ async function prepare(asked: string, makesKey: boolean, demo: DemoStart | undef
   } catch (err) {
     throw new Error(`${config.data_dir} holds no kman database (${errorText(err)}): kman serve never creates a database when kman.yaml already exists`, { cause: err });
   }
-  if (config.master_key_file !== "" && isInside(config.data_dir, config.master_key_file)) {
-    if (!config.allow_key_in_data_dir) throw new Error(`${config.master_key_file}: ${keyInDataDir}. Move it out, or set allow_key_in_data_dir: true if you accept that`);
-    log.warn("the master key file is inside the data directory (allow_key_in_data_dir is set)", { path: config.master_key_file });
+  const effectiveKeyPath =
+    config.master_key_file !== ""
+      ? config.master_key_file
+      : config.key_source === "systemd-creds" && sys.env["CREDENTIALS_DIRECTORY"]
+        ? path.join(sys.env["CREDENTIALS_DIRECTORY"], "master.key")
+        : "";
+  if (effectiveKeyPath !== "" && isInside(config.data_dir, effectiveKeyPath)) {
+    if (!config.allow_key_in_data_dir) throw new Error(`${effectiveKeyPath}: ${keyInDataDir}. Move it out, or set allow_key_in_data_dir: true if you accept that`);
+    log.warn("the master key file is inside the data directory (allow_key_in_data_dir is set)", { path: effectiveKeyPath });
   }
   const { geoip, paths } = openGeoIP(config);
   return { start: { config, dashboard, geoip: paths, ...(demo && { demo }) }, geoip };

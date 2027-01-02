@@ -43,6 +43,54 @@ export function ask(body: Buffer): Asked {
   return { model: model ?? "", metered: Boolean(model), maxTokens, serviceTier };
 }
 
+// Conservative top-level request reader used for pre-forward spend reservations:
+// - only honors the output-token parameter native to the profile and endpoint so an ignored field cannot shrink a reservation;
+// - never lets service_tier downgrade Anthropic fast mode ("speed":"fast"), and falls back to "" (dearest tier) on conflicting or invalid service_tier values.
+export function askForReservation(profile: "openai" | "anthropic", path: string, body: Buffer): Asked {
+  let model: string | undefined;
+  let maxTokens = 0;
+  let ambiguousLimit = false;
+  let fast = false;
+  let badTier = false;
+  const tiers = new Set<string>();
+  const acceptLimit = (name: string): boolean => {
+    if (profile === "anthropic") return name === "max_tokens";
+    if (path === "") return name === "max_tokens" || name === "max_completion_tokens" || name === "max_output_tokens";
+    if (path.endsWith("/responses") || path.endsWith("/responses/")) return name === "max_output_tokens";
+    if (path.endsWith("/completions") || path.endsWith("/completions/")) return name === "max_tokens" || name === "max_completion_tokens";
+    return false;
+  };
+  eachField(body, (name, value) => {
+    switch (name) {
+      case "model":
+        model = stringValue(value);
+        break;
+      case "max_tokens":
+      case "max_completion_tokens":
+      case "max_output_tokens":
+        if (acceptLimit(name)) {
+          const limit = tokenLimit(value);
+          if (limit === 0) ambiguousLimit = true;
+          else maxTokens = Math.max(maxTokens, limit);
+        }
+        break;
+      case "service_tier": {
+        const tier = stringValue(value);
+        if (tier === undefined) badTier = true;
+        else tiers.add(tier);
+        break;
+      }
+      case "speed":
+        if (stringValue(value) === "fast") fast = true;
+        break;
+    }
+  });
+  let serviceTier = "";
+  if (fast) serviceTier = tiers.size === 0 && !badTier ? "fast" : "";
+  else if (!badTier && tiers.size === 1) serviceTier = [...tiers][0];
+  return { model: model ?? "", metered: Boolean(model), maxTokens: ambiguousLimit ? 0 : maxTokens, serviceTier };
+}
+
 // The string a JSON value holds, or undefined for anything else.
 function stringValue(raw: Buffer): string | undefined {
   if (raw.length < 2 || raw[0] !== 0x22) return undefined;
@@ -184,8 +232,10 @@ function withoutSpace(value: Buffer, parts: Buffer[]): void {
   const strings = new Strings(value);
   let from = 0;
   for (let i = 0; i < value.length; i++) {
-    if (value[i] === 0x22) i = strings.end(i);
-    else if (isSpace(value[i])) {
+    if (value[i] === 0x22) {
+      i = strings.end(i);
+      if (i < 0) break;
+    } else if (isSpace(value[i])) {
       if (i > from) parts.push(value.subarray(from, i));
       from = i + 1;
     }

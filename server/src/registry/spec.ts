@@ -43,7 +43,7 @@ export function checkSpec(spec: Spec): void {
   const { profile, host, port, tls, serverName, paths, injectUsage, auth, sdkEnv, sdkBasePath } = spec;
   if (!["openai", "anthropic", "generic"].includes(profile)) throw new Error(`profile ${quote(profile)}: use openai, anthropic or generic`);
   within(`host ${quote(host)}`, () => checkHost(host));
-  if (port < 1 || port > 65535) throw new Error(`port ${port}: use 1 to 65535`);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`port ${port}: use 1 to 65535`);
   if (serverName !== "") {
     if (!tls) throw new Error("server name: it only applies with TLS");
     within(`server name ${quote(serverName)}`, () => checkHost(serverName));

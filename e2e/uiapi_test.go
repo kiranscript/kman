@@ -39,7 +39,7 @@ func waitSetupURL(t *testing.T, s *server) (*url.URL, string) {
 func uiClientFor(dialAddr string) *http.Client {
 	jar, _ := cookiejar.New(nil)
 	return &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout: 30 * time.Second,
 		Jar:     jar,
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse

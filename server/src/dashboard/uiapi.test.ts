@@ -428,3 +428,16 @@ test("what goes wrong inside kman is logged and not told, and no secret of a req
   assert.equal((await use("GET", "/ui/api/v1/keys")).status, 500);
   for (const secret of [password, cookie.split("=")[1]]) assert.ok(!logged.join("").includes(secret));
 });
+
+test("HEAD on /ui/api/stream returns 200 immediately without consuming any stream slots", async (t) => {
+  const { port, cookie, use, dashboard } = await signedIn(t);
+  for (let i = 0; i < 10; i++) {
+    const reply = await use("HEAD", "/ui/api/stream");
+    assert.equal(reply.status, 200);
+    assert.equal(reply.headers["content-type"], "text/event-stream");
+  }
+  const streams = await Promise.all(Array.from({ length: 4 }, () => follow(port, cookie)));
+  assert.ok(streams.every(({ status }) => status === 200));
+  dashboard.stopStreams();
+  await Promise.all(streams.map(({ ended }) => ended));
+});

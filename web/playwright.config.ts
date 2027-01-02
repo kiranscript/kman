@@ -6,8 +6,8 @@ export default defineConfig({
   expect: {
     timeout: 10_000,
   },
-  fullyParallel: false,
-  workers: 1,
+  fullyParallel: true,
+  workers: process.env.CI ? 2 : undefined,
   retries: 0,
   reporter: [["list"]],
   globalSetup: "./e2e/global-setup.ts",

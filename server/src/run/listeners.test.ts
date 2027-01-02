@@ -9,7 +9,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { selfSigned } from "../../testing/cert.ts";
 import { tempDir, write } from "../../testing/files.ts";
-import { liftBodyTimeout } from "../token/http.ts";
+import { answer, liftBodyTimeout } from "../token/http.ts";
 import { textLogger } from "../token/log.ts";
 import { Listener, openOnLoopbackPair, type Handler, type ListenerOptions } from "./listeners.ts";
 
@@ -46,7 +46,7 @@ async function raw(port: number, text: string): Promise<string> {
   socket.setEncoding("utf8").on("data", (s) => (got += s));
   socket.on("error", () => {});
   socket.write(text);
-  await once(socket, "close");
+  await new Promise((resolve) => socket.once("close", resolve));
   return got;
 }
 
@@ -209,4 +209,17 @@ test("closing lets a request end, and cuts off one that does not in time", async
   const cut = assert.rejects(answers[1], { code: "ECONNRESET" });
   assert.equal(await stuck.close(100), false);
   await cut;
+});
+
+test("an early refusal with an unread body closes the HTTP/1.1 connection without waiting for the rest", { timeout: 10_000 }, async (t) => {
+  const { port } = await open(t, {
+    handler: (req, res) => {
+      answer(req, res, 401, '{"error":"denied"}\n', { "Content-Type": "application/json" });
+    },
+    bodyTimeoutMs: 10_000,
+  });
+  const reply = await raw(port, "POST /admin/v1/keys HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 100000\r\n\r\npartial");
+  assert.match(reply, /^HTTP\/1\.1 401 /);
+  assert.match(reply, /\r\nConnection: close\r\n/i);
+  assert.match(reply, /\{"error":"denied"\}\n$/);
 });

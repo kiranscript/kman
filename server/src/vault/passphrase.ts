@@ -55,8 +55,12 @@ export const passphraseSource = (file: string, prompt: () => Promise<Uint8Array>
       throw new Error(`read the passphrase: ${(err as Error).message}`, { cause: err });
     }
     if (passphrase.length === 0) throw new Error("the passphrase is empty");
-    const key = sealingKey(sealed, passphrase);
-    passphrase.fill(0);
+    let key: Uint8Array;
+    try {
+      key = sealingKey(sealed, passphrase);
+    } finally {
+      passphrase.fill(0);
+    }
     try {
       const mk = open(key, sealed.nonce, sealed.ciphertext, bound(sealed));
       if (!mk) throw new Error(`${file}: vault: the passphrase does not unseal the master key`);

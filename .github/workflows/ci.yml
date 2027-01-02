@@ -38,6 +38,8 @@ defaults:
 
 jobs:
   lint:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -69,6 +71,8 @@ jobs:
       - uses: ./.github/actions/save-go-cache
 
   test:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -102,24 +106,26 @@ jobs:
         run: go -C tools test -count=1 ./...
       - uses: ./.github/actions/save-go-cache
 
-  # Frontend checks, admin API OpenAPI sync, Vitest, Vite build, and
-  # Playwright browser e2e / CSP security suite run in dashboard-browser below.
+  # Decides which gate families a pull request can affect. A push to main always
+  # runs every gate; so do unrecognized paths, API failures, or >= 3000 files.
   changes:
-    # Whether a pull request can change what the dashboard-browser gate tests.
-    # It runs unless every file changed is one no browser test builds from or
-    # reads: docs, Markdown outside the code, tools/, scripts/, examples/,
-    # packaging/ and the release config. A push to main always runs it.
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      browser: ${{ steps.files.outputs.browser }}
+      go: ${{ steps.files.outputs.go }}
+      go_heavy: ${{ steps.files.outputs.go_heavy }}
+      e2e_ts: ${{ steps.files.outputs.e2e_ts }}
+      node: ${{ steps.files.outputs.node }}
+      browser_go: ${{ steps.files.outputs.browser_go }}
+      browser_node: ${{ steps.files.outputs.browser_node }}
+      tools_ts: ${{ steps.files.outputs.tools_ts }}
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
-      - name: Does the change reach the dashboard?
+      - name: Which gates does the change reach?
         id: files
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,37 +133,92 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
-          browser=true
+          go=true
+          go_heavy=true
+          e2e_ts=true
+          node=true
+          browser_go=true
+          browser_node=true
+          tools_ts=true
           if [ "$EVENT" = pull_request ]; then
             if files=$(gh api --paginate "repos/$REPO/pulls/$PR/files" \
                 --jq '.[] | .filename, (.previous_filename // empty)'); then
               count=$(printf '%s\n' "$files" | grep -c . || true)
               # The API lists at most 3000 files. Count both ends of a rename
-              # so moving a source file out of a watched directory runs the gate.
+              # so moving a source file out of a watched directory runs its gates.
               if [ "$count" -gt 0 ] && [ "$count" -lt 3000 ]; then
-                browser=false
+                go=false
+                go_heavy=false
+                e2e_ts=false
+                node=false
+                browser_go=false
+                browser_node=false
+                tools_ts=false
                 while IFS= read -r f; do
                   case "$f" in
-                    docs/admin-api/openapi.json) browser=true ;;
-                    internal/*|cmd/*|e2e/*|gates/*|web/*) browser=true ;;
-                    docs/*|*.md|tools/*|scripts/*|examples/*|packaging/*) ;;
-                    .github/rulesets/*|.github/workflows/release*.yml|install.sh|install.ps1|Dockerfile|.goreleaser.yaml|LICENSE) ;;
-                    *) browser=true ;;
+                    docs/admin-api/openapi.json)
+                      go=true; go_heavy=true; node=true; browser_go=true; browser_node=true; tools_ts=true ;;
+                    docs/quickstart.md|docs/sdks.md)
+                      go=true; go_heavy=true; e2e_ts=true; node=true; tools_ts=true ;;
+                    docs/cli.md)
+                      go=true; node=true; tools_ts=true ;;
+                    docs/*|*.md)
+                      go=true; tools_ts=true ;;
+                    server/src/cmd/testdata/service-plans.json)
+                      go=true; node=true; tools_ts=true ;;
+                    server/*)
+                      node=true; browser_node=true; tools_ts=true ;;
+                    web/*)
+                      go=true; go_heavy=true; e2e_ts=true; browser_go=true; browser_node=true; tools_ts=true ;;
+                    e2e/ts/*)
+                      e2e_ts=true; node=true ;;
+                    e2e/testdata/*)
+                      go=true; go_heavy=true; e2e_ts=true; node=true ;;
+                    e2e/*|gates/*)
+                      go=true; go_heavy=true; browser_go=true ;;
+                    cmd/*|internal/*|go.mod|go.sum)
+                      go=true; go_heavy=true; e2e_ts=true; node=true; browser_go=true; browser_node=true; tools_ts=true ;;
+                    golden/*)
+                      go=true; node=true ;;
+                    tools/ts/reference/*)
+                      node=true; tools_ts=true ;;
+                    tools/ts/*)
+                      tools_ts=true ;;
+                    tools/*)
+                      go=true ;;
+                    packaging/node/*|.goreleaser.node.yaml|.github/workflows/release-node.yml|.github/workflows/node-version.yml|.github/actions/build-node/*)
+                      node=true; tools_ts=true ;;
+                    packaging/*)
+                      go=true; go_heavy=true; node=true; tools_ts=true ;;
+                    scripts/*|install.sh|install.ps1|Dockerfile|.goreleaser.yaml)
+                      go=true; go_heavy=true; e2e_ts=true; node=true; tools_ts=true ;;
+                    .github/dependabot.yml|.github/rulesets/*|.github/workflows/release*.yml|.github/workflows/scorecard.yml|.github/workflows/price-data.yml)
+                      go=true; tools_ts=true ;;
+                    examples/*|LICENSE)
+                      go=true; tools_ts=true ;;
+                    *)
+                      go=true; go_heavy=true; e2e_ts=true; node=true; browser_go=true; browser_node=true; tools_ts=true ;;
                   esac
-                  if [ "$browser" = true ]; then break; fi
                 done <<< "$files"
               fi
               printf 'Changed files:\n%s\n' "$files"
             else
-              echo "::warning::Could not list the changed files; running the dashboard browser gate."
+              echo "::warning::Could not list the changed files; running all gates."
             fi
           fi
-          echo "dashboard-browser runs: $browser"
-          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+          {
+            echo "go=$go"
+            echo "go_heavy=$go_heavy"
+            echo "e2e_ts=$e2e_ts"
+            echo "node=$node"
+            echo "browser_go=$browser_go"
+            echo "browser_node=$browser_node"
+            echo "tools_ts=$tools_ts"
+          } | tee -a "$GITHUB_OUTPUT"
 
   dashboard-browser:
     needs: changes
-    if: needs.changes.outputs.browser == 'true'
+    if: needs.changes.outputs.browser_go == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -175,10 +236,20 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
       - name: Dashboard web checks, build, and Playwright browser e2e
         run: |
           npm --prefix web ci --ignore-scripts
-          npx --prefix web playwright install --with-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx --prefix web playwright install-deps chromium
+          else
+            npx --prefix web playwright install --with-deps chromium
+          fi
           npm --prefix web run check:api
           npm --prefix web run typecheck
           npm --prefix web run test
@@ -198,7 +269,7 @@ jobs:
     # The full Playwright browser suite against the Node kman, which has the same
     # dashboard inside. dashboard-browser checks web/ itself and runs against Go.
     needs: changes
-    if: needs.changes.outputs.browser == 'true'
+    if: needs.changes.outputs.browser_node == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -215,12 +286,22 @@ jobs:
           cache-dependency-path: |
             server/package-lock.json
             web/package-lock.json
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
       - name: Build the dashboard into the Node kman, and test it in a browser
         run: |
           npm --prefix web ci --ignore-scripts
-          npx --prefix web playwright install --with-deps chromium
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            npx --prefix web playwright install-deps chromium
+          else
+            npx --prefix web playwright install --with-deps chromium
+          fi
           npm --prefix web run build
-          npm --prefix server ci
+          npm --prefix server ci --ignore-scripts
           npm --prefix server run build
           npm --prefix web run test:e2e:node
       - name: Keep Playwright failure diagnostics
@@ -235,6 +316,8 @@ jobs:
     # SPEC §17: the pinned official SDKs, through the real binary. KMAN_E2E_SDK
     # makes a missing SDK fail instead of skip, which it does in the test job.
     # It runs on Linux only: what's under test is kman, not the SDKs' OS support.
+    needs: changes
+    if: needs.changes.outputs.go_heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -267,6 +350,8 @@ jobs:
     # The end-to-end suite in TypeScript (e2e/ts), against the Go kman. It gets
     # nothing but the executable's path, so that the same tests can judge the Node
     # build. The pinned SDKs run on Linux only, as in sdk-e2e.
+    needs: changes
+    if: needs.changes.outputs.e2e_ts == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -290,6 +375,7 @@ jobs:
           cache-dependency-path: |
             e2e/ts/package-lock.json
             e2e/testdata/sdk/node/package-lock.json
+            web/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: runner.os == 'Linux'
         with:
@@ -326,6 +412,8 @@ jobs:
     # 256-way load with another channel hung, on the real binary and the real clock.
     # A job of its own, so that a slow alert is named in the checks and not lost
     # among the unit tests.
+    needs: changes
+    if: needs.changes.outputs.go_heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -343,6 +431,8 @@ jobs:
   canary-deadline-ts:
     # The same gate from the TypeScript suite (e2e/ts), which leaves it out of the
     # e2e-ts job's parallel run: it measures time, so it runs alone on its machine.
+    needs: changes
+    if: needs.changes.outputs.e2e_ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -367,6 +457,8 @@ jobs:
 
   canary-deadline-node:
     # The same gate against the Node executable, alone on its machine.
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -388,6 +480,8 @@ jobs:
         run: KMAN_E2E_BIN="server/build/kman" npm --prefix e2e/ts test -- --node canary_deadline
 
   race:
+    needs: changes
+    if: needs.changes.outputs.go_heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -415,8 +509,10 @@ jobs:
       - uses: ./.github/actions/save-go-cache
 
   cross-compile:
-    # One job for the six targets: with the cache each build takes seconds,
-    # less than starting a runner for it.
+    # One job for the six targets: builds run in parallel across the runner's
+    # cores, with Go's build cache warm from main.
+    needs: changes
+    if: needs.changes.outputs.go_heavy == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -441,11 +537,16 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
+          pids=()
           for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
-            echo "::group::$target"
-            GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/kman
-            echo "::endgroup::"
+            (GOOS="${target%/*}" GOARCH="${target#*/}" go build -trimpath -o /dev/null ./cmd/kman) &
+            pids+=($!)
           done
+          status=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || status=$?
+          done
+          exit "$status"
       - uses: ./.github/actions/save-go-cache
 
   bench:
@@ -559,6 +660,8 @@ jobs:
     # The container installs systemd while the job builds the tests: it
     # starts first, from the Azure mirror the runners themselves use, and the
     # test binary reaches it through the bind mount once built.
+    needs: changes
+    if: needs.changes.outputs.go_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -627,6 +730,8 @@ jobs:
   # The TypeScript server that will replace the Go one (ADR 0024). It takes its
   # Node from server/package.json, because that Node ships inside kman.
   server-lint:
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -640,7 +745,7 @@ jobs:
           node-version-file: server/package.json
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - run: npm --prefix server ci
+      - run: npm --prefix server ci --ignore-scripts
       - name: Known vulnerabilities in the dependencies
         run: npm --prefix server audit
       - run: npm --prefix server run typecheck
@@ -649,6 +754,8 @@ jobs:
   server:
     # Builds the executable on each target, because a build carries the Node of
     # the machine it runs on, then starts it and compares it with the Go build.
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -664,13 +771,22 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-go
         with:
-          cache: test
+          cache: server
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: server/package.json
           cache: npm
-          cache-dependency-path: server/package-lock.json
-      - run: npm --prefix server ci
+          cache-dependency-path: |
+            server/package-lock.json
+            e2e/ts/package-lock.json
+            e2e/testdata/sdk/node/package-lock.json
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.os == 'Linux'
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: e2e/testdata/sdk/python/requirements.txt
+      - run: npm --prefix server ci --ignore-scripts
       - name: Build the Go kman to compare with
         env:
           CGO_ENABLED: "0"
@@ -678,7 +794,14 @@ jobs:
           go build -trimpath -o "$RUNNER_TEMP/kman-go$(go env GOEXE)" ./cmd/kman
           echo "KMAN_GO_BIN=$RUNNER_TEMP/kman-go$(go env GOEXE)" >> "$GITHUB_ENV"
       # What the Node build upgrades, the last Go release must still open.
+      - name: Cache the last Go release binary
+        id: last-release-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kman-last-cache
+          key: kman-last-release-v0.4.0-${{ runner.os }}-${{ runner.arch }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.last-release-cache.outputs.cache-hit != 'true'
         with:
           ref: v0.4.0
           path: last-release
@@ -687,9 +810,14 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          go -C last-release build -trimpath -o "$RUNNER_TEMP/kman-last$(go env GOEXE)" ./cmd/kman
-          echo "KMAN_LAST_RELEASE_BIN=$RUNNER_TEMP/kman-last$(go env GOEXE)" >> "$GITHUB_ENV"
-          rm -rf last-release # it would make both builds say that the checkout was modified
+          mkdir -p "$RUNNER_TEMP/kman-last-cache"
+          bin="$RUNNER_TEMP/kman-last-cache/kman-last$(go env GOEXE)"
+          if [ ! -f "$bin" ]; then
+            go -C last-release build -trimpath -o "$bin" ./cmd/kman
+            rm -rf last-release # it would make both builds say that the checkout was modified
+          fi
+          chmod +x "$bin"
+          echo "KMAN_LAST_RELEASE_BIN=$bin" >> "$GITHUB_ENV"
       - name: Build the executable, and run the unit tests, the gates and the executable's tests
         shell: bash
         run: |
@@ -715,6 +843,7 @@ jobs:
       - name: End-to-end tests in safe mode (Linux)
         if: runner.os == 'Linux'
         run: KMAN_E2E_BIN="server/build/kman" npm --prefix e2e/ts test -- --node --safe
+      - uses: ./.github/actions/save-go-cache
 
   systemd-unit:
     # The packaged unit of the Node build (packaging/node) under real systemd,
@@ -724,6 +853,8 @@ jobs:
     # packages install it. A probe in the service tries to run and load what it
     # writes, and does the same without the rule, where it has to succeed
     # (server/testing/unit).
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -757,6 +888,8 @@ jobs:
     # Control Manager: a service that the Go build installed runs the Node build
     # once it is in the executable's place (server/testing/service). The runner
     # is thrown away, so the services are installed on the runner itself.
+    needs: changes
+    if: needs.changes.outputs.node == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -805,6 +938,8 @@ jobs:
     # The project's tools in TypeScript (tools/ts): the price generator against
     # the results the Go one recorded, the release checks, and the generated
     # reference pages. The Go tools run in the test job until Go goes (#326).
+    needs: changes
+    if: needs.changes.outputs.tools_ts == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -836,6 +971,7 @@ jobs:
     # ADR 0024 load benchmark gate: measures the finished Node executable
     # against Go in fast mode (128 streams, idle and busy) and safe mode
     # (32 streams, idle and busy). Keeps the Go bench job intact above.
+    # Runs only when a pull request touches server/Go runtime code or the gate itself.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -846,22 +982,39 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Does the change reach the Node benchmark?
+        id: relevant
+        run: |
+          BASE_SHA=$(git rev-parse HEAD^1)
+          if git diff --quiet "$BASE_SHA" HEAD -- server/src server/build.mjs server/package.json server/package-lock.json server/node-runtime.json server/testing/bench internal cmd go.mod go.sum .github/workflows/ci.yml; then
+            echo "The change does not reach the Node benchmark."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: ./.github/actions/setup-go
+        if: steps.relevant.outputs.run == 'true'
         with:
           cache: test
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.relevant.outputs.run == 'true'
         with:
           node-version-file: server/package.json
           cache: npm
           cache-dependency-path: server/package-lock.json
-      - run: npm --prefix server ci
+      - if: steps.relevant.outputs.run == 'true'
+        run: npm --prefix server ci --ignore-scripts
       - name: Build the Node kman
+        if: steps.relevant.outputs.run == 'true'
         run: npm --prefix server run build
       - name: Build the Go kman to compare with
+        if: steps.relevant.outputs.run == 'true'
         env:
           CGO_ENABLED: "0"
         run: go build -trimpath -o "$RUNNER_TEMP/kman-go" ./cmd/kman
       - name: Load benchmark gate (fast 128 and safe 32, idle and busy)
+        if: steps.relevant.outputs.run == 'true'
         run: KMAN_GO_BIN="$RUNNER_TEMP/kman-go" KMAN_NODE_BIN="server/build/kman" KMAN_BENCH_DIR="$RUNNER_TEMP/kman-bench" node server/testing/bench/bench.ts --gate --rounds 3 --limit 5
 
   required:

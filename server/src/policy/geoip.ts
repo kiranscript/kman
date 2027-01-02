@@ -39,34 +39,25 @@ export function readDatabases(country: string, asn: string): DatabaseFiles {
 
 function read(path: string): DatabaseFile {
   return opening(path, () => {
-    // Asked first, because to open a pipe could wait for ever.
-    const { size } = stat(path);
-    if (size === 0) throw new BadDatabase("file is empty");
-    if (size > maxMiB << 20) throw new BadDatabase(`the file is over ${maxMiB} MiB, which no GeoIP database is`);
-    const bytes = new Uint8Array(size);
-    const fd = fs.openSync(path, "r");
+    // Open with O_NONBLOCK on POSIX so a FIFO never blocks, then fstat the opened fd to avoid a stat-open TOCTOU.
+    const flags = fs.constants.O_RDONLY | (process.platform === "win32" ? 0 : (fs.constants.O_NONBLOCK ?? 0));
+    const fd = fs.openSync(path, flags);
     try {
+      const stats = fs.fstatSync(fd);
+      if (!stats.isFile()) throw new BadDatabase("it is not a file");
+      const { size } = stats;
+      if (size === 0) throw new BadDatabase("file is empty");
+      if (size > maxMiB << 20) throw new BadDatabase(`the file is over ${maxMiB} MiB, which no GeoIP database is`);
+      const bytes = new Uint8Array(size);
       for (let at = 0, got; at < size; at += got) {
         got = fs.readSync(fd, bytes, at, size - at, null);
         if (got === 0) throw new BadDatabase("the file became shorter while it was read");
       }
+      return { path, bytes };
     } finally {
       fs.closeSync(fd);
     }
-    return { path, bytes };
   });
-}
-
-function stat(path: string): fs.Stats {
-  let stats: fs.Stats;
-  try {
-    stats = fs.statSync(path);
-  } catch (err) {
-    if (err instanceof Error) Object.assign(err, { syscall: "open" }); // what the operator asked for
-    throw err;
-  }
-  if (!stats.isFile()) throw new BadDatabase("it is not a file");
-  return stats;
 }
 
 function opening<T>(path: string, run: () => T): T {

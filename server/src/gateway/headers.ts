@@ -39,7 +39,7 @@ export function outboundHeaders(inbound: Headers): Headers {
   const outbound: Headers = Object.create(null) as Headers;
   for (const name in inbound) {
     const value = inbound[name];
-    if (droppedOut.has(name) || named?.has(name)) continue;
+    if (droppedOut.has(name) || name.startsWith("x-forwarded-") || named?.has(name)) continue;
     if (typeof value === "string" ? !holdsKey(value) : !value.some(holdsKey)) outbound[name] = value;
   }
   return outbound;

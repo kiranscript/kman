@@ -84,6 +84,7 @@ test("over TLS the dashboard is served on HTTP/2, with a cookie that is bound to
   const cookie = done.head["set-cookie"]![0];
   assert.match(cookie, /^__Host-kman_session_8443=[\w-]+; Path=\/; HttpOnly; Secure; SameSite=Strict$/);
   assert.equal((await ask("GET", "/ui/api/auth/sessions", { cookie: cookie.split(";")[0] })).status, 200);
+  assert.equal((await ask("GET", "/ui/api/v1/events/stream", { cookie: cookie.split(";")[0] })).status, 404);
   assert.equal((await ask("GET", "/ui/", { ":authority": "evil.example" })).status, 421);
 
   if (process.platform === "win32") {

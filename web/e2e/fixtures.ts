@@ -11,21 +11,30 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../..");
 const defaultBin = path.resolve(repoRoot, "web/.vite/kman-e2e");
 
-async function getFreePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer();
-    srv.unref();
-    srv.on("error", reject);
-    srv.listen(0, "127.0.0.1", () => {
+async function getFreePorts(count: number): Promise<number[]> {
+  const servers: net.Server[] = [];
+  const ports: number[] = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      const srv = net.createServer();
+      srv.unref();
+      await new Promise<void>((resolve, reject) => {
+        srv.once("error", reject);
+        srv.listen(0, "127.0.0.1", () => resolve());
+      });
       const addr = srv.address();
-      if (!addr || typeof addr === "string") {
-        srv.close(() => reject(new Error("failed to allocate port")));
-        return;
-      }
-      const { port } = addr;
-      srv.close((err) => (err ? reject(err) : resolve(port)));
-    });
-  });
+      if (!addr || typeof addr === "string") throw new Error("failed to allocate port");
+      servers.push(srv);
+      ports.push(addr.port);
+    }
+    return ports;
+  } finally {
+    await Promise.all(
+      servers.map(
+        (srv) => new Promise<void>((resolve) => srv.close(() => resolve())),
+      ),
+    );
+  }
 }
 
 export interface CSPViolationRecord {
@@ -78,36 +87,45 @@ export class KmanInstance {
       throw new Error(`Compiled kman binary not found at ${binPath}`);
     }
 
-    const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "kman-pw-"));
-    const configDir = path.join(rootDir, "config");
-    const dataDir = path.join(rootDir, "data");
-    const proxyPort = await getFreePort();
-    const adminPort = await getFreePort();
-
-    fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
-    const masterKeyPath = path.join(configDir, "master.key");
     const masterKey = execFileSync(binPath, ["keygen"], {
       encoding: "utf8",
       env: cleanEnv(),
     });
-    fs.writeFileSync(masterKeyPath, masterKey, { mode: 0o600 });
 
-    const instance = new KmanInstance({
-      binPath,
-      rootDir,
-      configDir,
-      dataDir,
-      proxyPort,
-      adminPort,
-    });
+    for (let attempt = 1; ; attempt++) {
+      const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "kman-pw-"));
+      const configDir = path.join(rootDir, "config");
+      const dataDir = path.join(rootDir, "data");
+      fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
+      const masterKeyPath = path.join(configDir, "master.key");
+      fs.writeFileSync(masterKeyPath, masterKey, { mode: 0o600 });
 
-    await instance.spawnServe({
-      KMAN_MASTER_KEY_FILE: masterKeyPath,
-      KMAN_DATA_DIR: dataDir,
-      KMAN_PROXY_LISTEN: `127.0.0.1:${proxyPort}`,
-      KMAN_ADMIN_LISTEN: `127.0.0.1:${adminPort}`,
-    });
-    return instance;
+      const [proxyPort, adminPort] = await getFreePorts(2);
+      const instance = new KmanInstance({
+        binPath,
+        rootDir,
+        configDir,
+        dataDir,
+        proxyPort,
+        adminPort,
+      });
+
+      try {
+        await instance.spawnServe({
+          KMAN_MASTER_KEY_FILE: masterKeyPath,
+          KMAN_DATA_DIR: dataDir,
+          KMAN_PROXY_LISTEN: `127.0.0.1:${proxyPort}`,
+          KMAN_ADMIN_LISTEN: `127.0.0.1:${adminPort}`,
+        });
+        return instance;
+      } catch (err) {
+        await instance.cleanup();
+        if (attempt < 4 && err instanceof Error && err.message.includes("address already in use")) {
+          continue;
+        }
+        throw err;
+      }
+    }
   }
 
   get ownerToken(): string {

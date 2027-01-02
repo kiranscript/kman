@@ -284,7 +284,7 @@ test("regression F8: online rekey leaves nothing of the old data key", { timeout
   assert.equal(await verify.stop(), 0);
 });
 
-describe("every released database fixture upgrades through the Node executable with its data intact", () => {
+describe("every released database fixture upgrades through the Node executable with its data intact", { concurrency: 2 }, () => {
   test("all six released fixtures are present", () => {
     for (const name of expectedFixtures) {
       assert.ok(fixtures.includes(name), `missing expected fixture ${name} in ${JSON.stringify(fixtures)}`);
@@ -359,7 +359,7 @@ describe("every released database fixture upgrades through the Node executable w
   }
 });
 
-describe("older fixtures with seeded events backfill places, learning and callers, and v0.4.0 state survives intact", () => {
+describe("older fixtures with seeded events backfill places, learning and callers, and v0.4.0 state survives intact", { concurrency: 2 }, () => {
   const day = 86_400_000;
   const start = Math.floor(Date.now() / day) * day - 2 * day;
   for (const name of ["v0.1.0.db", "v0.3.1.db"]) {

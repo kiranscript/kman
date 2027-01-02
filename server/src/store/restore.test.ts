@@ -175,3 +175,29 @@ test("whatever a kill in the middle of a restore leaves, the next start has one 
   };
   assert.deepEqual(make(swapped), ["new", `${databaseFile} ${databaseFile}.before-restore`]);
 });
+
+test("inspectBackup refuses backups with injected views, virtual tables, triggers, or unexpected tables", (t) => {
+  const dir = tempDir(t);
+  const { store } = storeWith(t, "one");
+  const whole = backupOf(t, store);
+  const mutated = (name: string, sql: string) => {
+    const file = write(dir, name, whole);
+    const db = new DatabaseSync(file);
+    db.exec(sql);
+    db.close();
+    return file;
+  };
+  const cases: [file: string, pattern: RegExp][] = [
+    [mutated("with-view.db", "CREATE VIEW evil_view AS SELECT 1"), /unexpected view evil_view/],
+    [mutated("with-vtab.db", "CREATE VIRTUAL TABLE evil_vtab USING fts5(content)"), /virtual table evil_vtab/],
+    [mutated("with-trig.db", "CREATE TRIGGER evil_trig AFTER INSERT ON settings BEGIN SELECT 1; END"), /unexpected trigger evil_trig/],
+    [
+      mutated("tampered-trig.db", "DROP TRIGGER audit_log_no_update; CREATE TRIGGER audit_log_no_update BEFORE UPDATE ON audit_log BEGIN SELECT 1; END"),
+      /unexpected trigger audit_log_no_update/,
+    ],
+    [mutated("extra-table.db", "CREATE TABLE evil_extra (x TEXT)"), /unexpected table evil_extra/],
+  ];
+  for (const [file, pattern] of cases) {
+    assert.throws(() => inspectBackup(file), pattern, file);
+  }
+});

@@ -97,3 +97,43 @@ test("an upstream's address is named as an SDK would name it", async () => {
   ];
   for (const [changes, want] of cases) assert.equal(hostHeader(anUpstream(changes)), want);
 });
+
+test("arbitrary x-forwarded-* headers are stripped outbound and hop-by-hop trailers are stripped inbound", async (t) => {
+  const { proxy, mock, secret } = await behind(t, (_req, res) => {
+    res.writeHead(200, { Trailer: "X-Checksum, Keep-Alive" });
+    res.write("ok");
+    res.addTrailers({ "X-Checksum": "abc", "Keep-Alive": "timeout=99" });
+    res.end();
+  });
+  const answer = await proxy.send({
+    headers: { ...bearer(secret), "X-Forwarded-Prefix": "/internal", "X-Forwarded-Ssl": "on", "X-Custom": "kept" },
+  });
+  assert.equal(answer.status, 200);
+  assert.equal(mock.only.headers["x-forwarded-prefix"], undefined);
+  assert.equal(mock.only.headers["x-forwarded-ssl"], undefined);
+  assert.deepEqual(mock.only.headers["x-custom"], ["kept"]);
+});
+
+test("multiple or empty-first Location headers on 3xx responses cannot bypass redirect blocking", async (t) => {
+  const cases: [name: string, raw: string[], wantStatus: number, wantLocation?: string][] = [
+    ["empty first, off-host second", ["Location", "", "Location", "https://elsewhere.example/steal"], 502],
+    ["conflicting same-host targets", ["Location", "/v1/a", "Location", "/v1/b"], 502],
+    ["same-host first, off-host second", ["Location", "/v1/a", "Location", "https://elsewhere.example/"], 502],
+    ["empty first, same-host second collapses to one", ["Location", "", "Location", "/v1/safe"], 302, "/v1/safe"],
+  ];
+  for (const [name, rawHeaders, wantStatus, wantLocation] of cases) {
+    const { proxy, secret } = await behind(t, (_req, res) => {
+      res.writeHead(302, rawHeaders);
+      res.end();
+    });
+    const answer = await proxy.send({ headers: bearer(secret) });
+    assert.equal(answer.status, wantStatus, name);
+    if (wantLocation !== undefined) {
+      assert.equal(answer.headers.location, wantLocation, name);
+      assert.equal(answer.raw.filter((h, i) => i % 2 === 0 && h.toLowerCase() === "location").length, 1, name);
+    } else {
+      assert.equal(answer.headers["x-kman-error"], "upstream_unavailable", name);
+      assert.equal(answer.headers.location, undefined, name);
+    }
+  }
+});

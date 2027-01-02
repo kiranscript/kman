@@ -64,6 +64,6 @@ export const usableCountry = (country: string): string => (/^[A-Z]{2}$/.test(cou
 export const clean = (text: string): string => cleanTo(text, maxLabel);
 
 export function cleanTo(text: string, max: number): string {
-  const letters = Array.from(text.replace(/\p{Cc}/gu, " ").split(/\p{White_Space}+/u).filter((word) => word !== "").join(" "));
+  const letters = Array.from(text.replace(/[\p{Cc}\p{Cf}]/gu, " ").split(/\p{White_Space}+/u).filter((word) => word !== "").join(" "));
   return letters.length > max ? `${letters.slice(0, max).join("")}…` : letters.join("");
 }
