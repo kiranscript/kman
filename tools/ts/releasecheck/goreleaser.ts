@@ -6,7 +6,8 @@ export type FileInfo = { mode?: number; owner?: string; group?: string; mtime?: 
 
 export type Goreleaser = {
   version: number;
-  builds: { goos: string[]; goarch: string[]; ignore?: { goos: string; goarch: string }[]; mod_timestamp: string }[];
+  before?: { hooks?: string[] };
+  builds: { tool?: string; no_main_check?: boolean; goos: string[]; goarch: string[]; ignore?: { goos: string; goarch: string }[]; mod_timestamp: string }[];
   archives: {
     formats: string[];
     format_overrides?: { goos: string; formats: string[] }[];
@@ -16,9 +17,9 @@ export type Goreleaser = {
   }[];
   source: { enabled: boolean; name_template: string };
   checksum: { name_template: string; algorithm: string };
-  sboms: { artifacts: string; documents: string[]; args: string[] }[];
+  sboms: { artifacts: string; documents: string[]; cmd?: string; args: string[] }[];
   signs: { cmd: string; artifacts: string; signature: string; args: string[] }[];
-  dockers_v2: { images: string[]; tags: string[]; platforms: string[]; annotations: Record<string, string> }[];
+  dockers_v2: { dockerfile?: string; extra_files?: string[]; images: string[]; tags: string[]; platforms: string[]; annotations: Record<string, string> }[];
   docker_digest: { name_template: string };
   docker_signs: { cmd: string; args: string[] }[];
   nfpms: Nfpm[];

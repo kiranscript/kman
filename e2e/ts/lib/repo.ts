@@ -8,7 +8,7 @@ export const repo = join(import.meta.dirname, "..", "..", "..");
 
 /**
  * The sh lines a doc gives between its <!-- name:begin --> and <!-- name:end -->
- * markers, as scripts/doc-steps.sh prints them. CI's release-snapshot job reads the
+ * markers, as scripts/doc-steps.sh prints them. CI's release-node dry run reads the
  * Docker and systemd guides the same way.
  */
 export async function docSteps(doc: string, name: string): Promise<string[]> {

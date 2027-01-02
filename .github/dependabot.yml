@@ -22,7 +22,7 @@ updates:
       actions:
         patterns: ["*"]
   - package-ecosystem: docker
-    directories: ["/", "/packaging/node"]
+    directory: /
     schedule:
       interval: weekly
     cooldown:

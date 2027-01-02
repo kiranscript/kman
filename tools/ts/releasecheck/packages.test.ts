@@ -19,7 +19,7 @@ test("the unit runs kman as a dynamic user with an encrypted key", () => {
 test("the unit uses state dir and encrypted master key credential", () => {
   const unit = readUnit();
   assert.ok(!("LoadCredential" in unit.Service), "LoadCredential should not pre-mount kman.yaml");
-  assert.equal(one(unit, "Service", "ExecStart"), "/usr/bin/kman serve --config-dir %S/kman");
+  assert.equal(one(unit, "Service", "ExecStart"), "/usr/bin/kman --node-options=--jitless serve --config-dir %S/kman");
 });
 
 // Nothing in the unit may hand the service a way back to root or to write outside its state directory.
@@ -32,14 +32,27 @@ test("the unit is sandboxed", () => {
 
 const packages = (): Nfpm => only(readGoreleaser().nfpms, "nfpms");
 
-// SPEC §3: a .deb and an .rpm of the released Linux executable, shipping kman.service.
+// SPEC §3: a .deb and an .rpm of the released Linux executable, shipping kman.service, the launcher, and safe-mode support.
 test("the deb and RPM ship the binary and the unit", () => {
   const p = packages();
-  assert.deepEqual([p.formats.toSorted(), p.ids, p.bindir, p.package_name], [["deb", "rpm"], ["kman"], "/usr/bin", "kman"]);
+  assert.deepEqual([p.formats.toSorted(), p.ids, p.bindir, p.package_name], [["deb", "rpm"], ["kman"], "/usr/lib/kman", "kman"]);
   // deb and rpm have their own naming rules (kman_0.1.0_amd64.deb, kman-0.1.0-1.x86_64.rpm).
   assert.equal(p.file_name_template, "{{ .ConventionalFileName }}");
   const units = p.contents.filter((content) => content.src === unitFile);
   assert.deepEqual(units.map((u) => [u.dst, u.file_info?.mode]), [["/usr/lib/systemd/system/kman.service", 0o644]]);
+  assert.deepEqual(
+    p.contents.map((c) => [c.dst, c.file_info?.mode]),
+    [
+      ["/usr/lib/systemd/system/kman.service", 0o644],
+      ["/usr/bin/kman", 0o755],
+      ["/usr/lib/kman/kman-harden.node", 0o644],
+      ["/usr/lib/kman/fast-mode.conf", 0o644],
+      ["/usr/share/doc/kman/NOTICE-third-party", 0o644],
+      ["/usr/share/doc/kman/kman.spdx.json", 0o644],
+    ],
+  );
+  assert.deepEqual(p.overrides?.deb, { dependencies: ["libc6 (>= 2.28)", "libstdc++6 (>= 5.2)", "libgcc-s1", "libatomic1"] });
+  assert.deepEqual(p.overrides?.rpm, { dependencies: ["libc.so.6(GLIBC_2.28)(64bit)", "libstdc++.so.6(GLIBCXX_3.4.21)(64bit)", "libgcc_s.so.1()(64bit)", "libatomic.so.1()(64bit)"] });
 });
 
 // SPEC §3: systemd makes the user and the directories when the unit starts, so the packages carry only files.
@@ -64,21 +77,21 @@ test("the packages are reproducible", () => {
   for (const { dst, file_info: info } of p.contents) assert.deepEqual([info?.mtime, info?.owner, info?.group], ["{{ .CommitDate }}", "root", "root"], dst);
 });
 
-// The snapshot dry run checks every best-effort channel it built, and runs whenever one of their files changes.
-test("the snapshot runs the documented setup of every package", () => {
-  const { paths } = readWorkflow("release-snapshot.yml").on.pull_request as { paths: string[] };
+// The release dry run checks every best-effort channel it built, and runs whenever one of their files changes.
+test("the dry run checks the documented setup of every package", () => {
+  const { paths } = readWorkflow("release-node.yml").on.pull_request as { paths: string[] };
   for (const want of ["packaging/**", "examples/compose/**", "docs/operator-guide/docker.md", "docs/operator-guide/systemd.md"]) assert.ok(paths.includes(want), want);
   assertIncludes(
-    scriptOf(readJob("release-snapshot.yml", "snapshot")),
+    scriptOf(readJob("release-node.yml", "package")),
     [
       "sh scripts/doc-steps.sh docs/operator-guide/docker.md compose",
-      "sh scripts/doc-steps.sh docs/operator-guide/systemd.md systemd",
+      "dnf install",
       "sh scripts/homebrew-formula.sh",
       "ruby -c",
-      String.raw`grep -c '\.deb$' dist/checksums.txt`,
-      String.raw`grep -c '\.rpm$' dist/checksums.txt`,
-      "systemd-analyze verify",
+      "amd64.deb",
+      "x86_64.rpm",
     ],
-    "the snapshot job",
+    "the package job",
   );
+  assertIncludes(scriptOf(readJob("release-node.yml", "upgrade")), ["server/testing/unit/package.check.ts"], "the upgrade job");
 });

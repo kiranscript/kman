@@ -1,5 +1,5 @@
 #!/bin/sh
-# What .goreleaser.node.yaml runs in the place of go. Node can only be built into
+# What .goreleaser.yaml runs in the place of go. Node can only be built into
 # kman on the system it is for, so each executable is made on its own runner
 # beforehand (server/build.mjs) and is waiting in server/release/<os>/<arch>/.
 # This hands it to GoReleaser. Importing executables is a GoReleaser Pro feature.

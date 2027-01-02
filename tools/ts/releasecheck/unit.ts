@@ -1,9 +1,10 @@
-// The systemd unit the packages ship, and the one they will ship with the Node build.
+// The systemd unit the packages ship (Node build), and the previous Go unit kept for upgrade tests until #326.
 import assert from "node:assert/strict";
 import { read } from "./repo.ts";
 
-export const unitFile = "packaging/kman.service";
-export const nodeUnitFile = "packaging/node/kman.service";
+export const unitFile = "packaging/node/kman.service";
+export const goUnitFile = "packaging/kman.service";
+export const nodeUnitFile = unitFile;
 
 // Section, then key, then its values in file order.
 export type Unit = Record<string, Record<string, string[]>>;

@@ -3,8 +3,12 @@ import { test } from "node:test";
 import { buildTargets, type Goreleaser, only, readGoreleaser } from "./goreleaser.ts";
 import { read, readJob, slug, stepsUsing, targets } from "./repo.ts";
 
-test("the build makes the six static targets", () => {
-  assert.deepEqual(buildTargets(readGoreleaser()), targets);
+test("the build packages the six release targets", () => {
+  const config = readGoreleaser();
+  assert.deepEqual(buildTargets(config), targets);
+  const build = only(config.builds, "builds");
+  assert.equal(build.tool, "packaging/node/prebuilt.sh");
+  assert.equal(build.no_main_check, true);
 });
 
 // What each file of an archive says about itself doesn't depend on the machine or the time of the build.
@@ -18,11 +22,12 @@ test("the build is reproducible", () => {
   }
 });
 
-// The executable embeds the price table, which comes from MIT-licensed datasets whose notices must travel with it. The
-// source archive has the file by being the tree.
-test("every archive ships the price data notice", () => {
-  const notices = only(readGoreleaser().archives, "archive configs").files.filter((file) => file.src === "internal/pricing/NOTICE");
-  assert.deepEqual(notices.map((file) => file.dst), ["NOTICE-price-data"]);
+// The executable embeds the price table, which comes from MIT-licensed datasets whose notices must travel with it, and
+// bundles Node.js and npm dependencies whose licences travel in NOTICE-third-party.
+test("every archive ships the price data and third-party notices", () => {
+  const files = only(readGoreleaser().archives, "archive configs").files;
+  assert.deepEqual(files.filter((file) => file.src === "internal/pricing/NOTICE").map((file) => file.dst), ["NOTICE-price-data"]);
+  assert.deepEqual(files.filter((file) => file.dst === "NOTICE-third-party").map((file) => file.src), ["server/release/linux/amd64/NOTICE-third-party"]);
 });
 
 // Every archive the release attaches: one per target (zip on Windows) and the source.
@@ -38,12 +43,20 @@ function archiveNames(config: Goreleaser, version: string): string[] {
 }
 
 test("one SPDX 23 SBOM per archive and for the source", () => {
-  const { sboms } = readGoreleaser();
+  const config = readGoreleaser();
+  const { sboms } = config;
   assert.deepEqual(sboms.map((sbom) => sbom.artifacts).sort(), ["archive", "source"]);
   for (const sbom of sboms) {
     assert.deepEqual(sbom.documents, ["{{ .ArtifactName }}.spdx.json"]);
-    assert.ok(sbom.args.includes("spdx-json@2.3=$document"), sbom.args.join(" "));
+    if (sbom.artifacts === "archive") {
+      assert.equal(sbom.cmd, "node");
+      assert.ok(sbom.args.includes("../tools/ts/release/sbom.ts"), sbom.args.join(" "));
+    } else {
+      assert.ok(sbom.args.includes("spdx-json@2.3=$document"), sbom.args.join(" "));
+    }
   }
+  const hooks = config.before?.hooks ?? [];
+  for (const arch of ["amd64", "arm64"]) assert.ok(hooks.some((hook) => hook.includes(`linux/${arch}/kman.spdx.json`)), arch);
 });
 
 // Bound to that archive's digest.
@@ -94,7 +107,12 @@ const dockerfile = (instruction: string): string[] =>
 
 test("the dockerfile copies the released binary onto pinned distroless", () => {
   assert.deepEqual(dockerfile("RUN"), [], "the image only copies the released binary");
-  assert.match(only(dockerfile("FROM"), "FROM lines"), /^FROM gcr\.io\/distroless\/static-debian12:nonroot@sha256:[0-9a-f]{64}$/);
+  assert.deepEqual(
+    dockerfile("FROM").map((line) => /^FROM gcr\.io\/distroless\/([\w-]+):nonroot@sha256:[0-9a-f]{64}( AS node)?$/.exec(line)?.[1]),
+    ["nodejs26-debian13", "base-nossl-debian13"],
+  );
+  const copied = dockerfile("COPY").filter((line) => line.startsWith("COPY --from=node ")).join("\n");
+  for (const lib of ["libstdc++.so.6", "libgcc_s.so.1", "libatomic.so.1"]) assert.ok(copied.includes(lib), lib);
   assert.deepEqual(dockerfile("USER"), ["USER 65532:65532"]);
 });
 

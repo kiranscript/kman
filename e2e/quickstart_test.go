@@ -232,7 +232,7 @@ func TestTheQuickstartRunsAsWritten(t *testing.T) {
 
 // docSteps is the sh lines of the doc at doc (from the repository root) between its <!-- name:begin --> and
 // <!-- name:end --> markers, as scripts/doc-steps.sh prints them (CI's
-// release-snapshot job reads the Docker and systemd guides the same way).
+// release-node dry run reads the Docker and systemd guides the same way).
 func docSteps(t *testing.T, doc, name string) []string {
 	t.Helper()
 	sh, err := exec.LookPath("sh")

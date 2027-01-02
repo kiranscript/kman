@@ -44,25 +44,22 @@ test("the release job installs cosign v3", () => {
 
 // The same config, unsigned and unpublished.
 test("pull requests touching release config get a snapshot dry run", () => {
-  const { on, jobs } = readWorkflow("release-snapshot.yml");
+  const { on, jobs } = readWorkflow("release-node.yml");
   assert.deepEqual(Object.keys(on), ["pull_request"]);
   const { paths } = on.pull_request as { paths: string[] };
-  for (const want of [".goreleaser.yaml", "Dockerfile", "install.sh", "install.ps1", "scripts/**", ".github/workflows/release.yml", ".github/workflows/release-snapshot.yml"]) {
+  for (const want of [".goreleaser.yaml", "Dockerfile", "install.sh", "install.ps1", "scripts/**", ".github/workflows/release.yml", ".github/workflows/release-node.yml"]) {
     assert.ok(paths.includes(want), `the paths lack ${want}`);
   }
   for (const [id, job] of Object.entries(jobs)) assert.equal(job.permissions, undefined, `job ${id} needs only the read-only default`);
   const runs = Object.values(jobs).flatMap((job) => stepsUsing(job, goreleaser));
-  assert.equal(runs.length, 1);
-  const args = runs[0].with.args.split(/\s+/);
-  for (const want of ["release", "--snapshot", "--clean"]) assert.ok(args.includes(want), `${args.join(" ")} lacks ${want}`);
-  const skipped = args.filter((arg) => arg.startsWith("--skip=")).flatMap((arg) => arg.slice("--skip=".length).split(","));
-  assert.ok(skipped.includes("sign"), "a pull request has no signing identity");
-  const count = `= ${targets.length + 1}`;
-  assertIncludes(
-    scriptOf(jobs.snapshot),
-    [String.raw`grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" ${count}`, String.raw`grep -c '\.spdx\.json$' dist/checksums.txt)" ${count}`],
-    "the snapshot job",
-  );
+  assert.equal(runs.length, 2);
+  for (const run of runs) {
+    const args = run.with.args.split(/\s+/);
+    for (const want of ["release", "--snapshot", "--clean"]) assert.ok(args.includes(want), `${args.join(" ")} lacks ${want}`);
+    const skipped = args.filter((arg) => arg.startsWith("--skip=")).flatMap((arg) => arg.slice("--skip=".length).split(","));
+    assert.ok(skipped.includes("sign"), "a pull request has no signing identity");
+  }
+  assertIncludes(scriptOf(jobs.package), [...targets.map((target) => `${target}.`), "spdx.json"], "the package job");
 });
 
 // The installer runs with gh as the only verifier, then again once cosign is there.
@@ -76,12 +73,14 @@ function installsWithEachVerifier(job: Job, installer: string): boolean {
 // installers with each verifier.
 test("the post release jobs check the published release", () => {
   const { jobs } = readWorkflow("release.yml");
-  const runs = { verify: "sh scripts/verify-release.sh", rebuild: "sh scripts/compare-checksums.sh", install: "sh install.sh", "install-windows": "KMAN_REQUIRE_SIGNATURE" };
-  for (const [id, want] of Object.entries(runs)) {
+  const direct = { verify: "sh scripts/verify-release.sh", install: "sh install.sh", "install-windows": "KMAN_REQUIRE_SIGNATURE" };
+  for (const [id, want] of Object.entries(direct)) {
     assert.ok(jobs[id], `release.yml has no ${id} job`);
     assert.deepEqual(jobs[id].needs, ["release"], id);
     assertIncludes(scriptOf(jobs[id]), [want], `job ${id}`);
   }
+  assert.deepEqual([jobs["rebuild-dashboard"]?.needs, jobs["rebuild-build"]?.needs, jobs.rebuild?.needs], [["release"], ["rebuild-dashboard"], ["release", "rebuild-build"]]);
+  assertIncludes(scriptOf(jobs.rebuild), ["sh scripts/compare-checksums.sh"], "job rebuild");
   for (const step of stepsUsing(jobs.rebuild, goreleaser)) assertIncludes(step.with.args, ["--skip=publish,sign,sbom,docker,announce,validate"], "the rebuild");
   assert.ok(JSON.stringify(jobs.install.strategy).includes("macos"), "install.sh is tried on Linux and macOS");
   assertIncludes(scriptOf(jobs.install), ["KMAN_REQUIRE_SIGNATURE=1"], "job install");
@@ -99,23 +98,23 @@ test("every goreleaser run builds the pushed tag", () => {
   for (const run of runs) assert.equal(run.env.GORELEASER_CURRENT_TAG, "${{ github.ref_name }}");
 });
 
-test("release rebuild and snapshot build frontend with pinned node", () => {
-  for (const { workflow, id, cached } of [
-    { workflow: "release.yml", id: "release", cached: false },
-    { workflow: "release.yml", id: "rebuild", cached: false },
-    { workflow: "release-snapshot.yml", id: "snapshot", cached: true },
+test("release rebuild and dry run build frontend with pinned node", () => {
+  for (const { workflow, id } of [
+    { workflow: "release.yml", id: "dashboard" },
+    { workflow: "release.yml", id: "rebuild-dashboard" },
+    { workflow: "release-node.yml", id: "dashboard" },
   ]) {
     const where = `${workflow}: job ${id}`;
     const job = readJob(workflow, id);
-    for (const step of stepsUsing(job, "actions/setup-node")) {
-      assert.equal(step.with["node-version"], "24", where);
-      if (!cached) assert.ok(!step.with.cache, `${where}: release builds must not reuse the npm cache`);
-    }
+    const setupNodes = stepsUsing(job, "actions/setup-node");
+    assert.equal(setupNodes.length, 1, where);
+    assert.equal(setupNodes[0].with["node-version-file"], "server/package.json", where);
+    assert.equal(setupNodes[0].with["package-manager-cache"], "false", `${where}: release builds must not reuse the npm cache`);
     assertIncludes(scriptOf(job), ["npm --prefix web ci", "npm --prefix web run build"], where);
     const node = job.steps.findLastIndex((step) => actionOf(step) === "actions/setup-node");
     const web = job.steps.findLastIndex((step) => step.run.includes("npm --prefix web run build"));
-    const build = job.steps.findLastIndex((step) => actionOf(step) === goreleaser);
-    assert.ok(node >= 0 && node < build && web < build, `${where}: setup-node (${node}) and the web build (${web}) must run before GoReleaser (${build})`);
+    const upload = job.steps.findLastIndex((step) => actionOf(step) === "actions/upload-artifact");
+    assert.ok(node >= 0 && node < web && web < upload, `${where}: setup-node (${node}) and the web build (${web}) must run before artifact upload (${upload})`);
   }
 });
 

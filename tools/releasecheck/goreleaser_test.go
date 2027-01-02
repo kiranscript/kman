@@ -10,15 +10,16 @@ import (
 
 type goreleaser struct {
 	Version int
-	Builds  []struct {
+	Before  struct {
+		Hooks []string
+	}
+	Builds []struct {
 		ID           string
-		Main         string
-		Env          []string
+		Tool         string
+		NoMainCheck  bool `yaml:"no_main_check"`
 		Goos         []string
 		Goarch       []string
 		Ignore       []struct{ Goos, Goarch string }
-		Flags        []string
-		Ldflags      []string
 		ModTimestamp string `yaml:"mod_timestamp"`
 	}
 	Archives []struct {
@@ -46,6 +47,7 @@ type goreleaser struct {
 	Sboms []struct {
 		Artifacts string
 		Documents []string
+		Cmd       string
 		Args      []string
 	}
 	Signs []struct {
@@ -123,36 +125,18 @@ func TestTheBuildMakesTheSixStaticTargets(t *testing.T) {
 		t.Errorf("targets = %v, want %v", got, targets)
 	}
 	b := g.Builds[0]
-	if b.Main != "./cmd/kman" {
-		t.Errorf("main = %q, want ./cmd/kman", b.Main)
-	}
-	if !slices.Contains(b.Env, "CGO_ENABLED=0") {
-		t.Errorf("env = %v, want CGO_ENABLED=0", b.Env)
+	if b.Tool != "packaging/node/prebuilt.sh" || !b.NoMainCheck {
+		t.Errorf("build = %+v, want tool=packaging/node/prebuilt.sh no_main_check=true", b)
 	}
 }
 
-// Reproducible: -trimpath, the commit's timestamps and never the build time,
-// and VCS stamping kept (gomod.proxy would drop it).
+// Reproducible: every timestamp from the commit, never the build time, and
+// fixed archive ownership.
 func TestTheBuildIsReproducible(t *testing.T) {
 	g := loadGoreleaser(t)
 	b := g.Builds[0]
-	if !slices.Contains(b.Flags, "-trimpath") {
-		t.Errorf("flags = %v, want -trimpath", b.Flags)
-	}
 	if b.ModTimestamp != "{{ .CommitTimestamp }}" {
 		t.Errorf("mod_timestamp = %q, want {{ .CommitTimestamp }}", b.ModTimestamp)
-	}
-	ld := strings.Join(b.Ldflags, " ")
-	for _, want := range []string{"-X main.version=", "-X main.commit={{ .FullCommit }}", "-X main.date={{ .CommitDate }}"} {
-		if !strings.Contains(ld, want) {
-			t.Errorf("ldflags %q lack %q", ld, want)
-		}
-	}
-	if regexp.MustCompile(`\.Date\b|\.Now\b|\.Timestamp\b`).MatchString(ld) {
-		t.Errorf("ldflags %q stamp the build time", ld)
-	}
-	if g.Gomod.Proxy {
-		t.Error("gomod.proxy drops the VCS stamp kman version prints")
 	}
 	for _, a := range g.Archives {
 		if a.BuildsInfo != reproducible {
@@ -226,7 +210,11 @@ func TestOneSPDX23SBOMPerArchiveAndForTheSource(t *testing.T) {
 		if !slices.Equal(s.Documents, []string{"{{ .ArtifactName }}.spdx.json"}) {
 			t.Errorf("sbom %s documents = %v, want <artifact>.spdx.json", s.Artifacts, s.Documents)
 		}
-		if !slices.Contains(s.Args, "spdx-json@2.3=$document") {
+		if s.Artifacts == "archive" {
+			if s.Cmd != "node" || !slices.Contains(s.Args, "../tools/ts/release/sbom.ts") {
+				t.Errorf("sbom archive = %s %v, want node ../tools/ts/release/sbom.ts", s.Cmd, s.Args)
+			}
+		} else if !slices.Contains(s.Args, "spdx-json@2.3=$document") {
 			t.Errorf("sbom %s args = %v, want SPDX 2.3 JSON", s.Artifacts, s.Args)
 		}
 	}
@@ -346,10 +334,11 @@ func TestTheImageAnnotatesTheIndexOnlyWhenItPushesOne(t *testing.T) {
 	}
 }
 
-var distrolessByDigest = regexp.MustCompile(`^FROM gcr\.io/distroless/static-debian12:nonroot@sha256:[0-9a-f]{64}$`)
+var distrolessNodeByDigest = regexp.MustCompile(`^FROM gcr\.io/distroless/nodejs26-debian13:nonroot@sha256:[0-9a-f]{64} AS node$`)
+var distrolessBaseByDigest = regexp.MustCompile(`^FROM gcr\.io/distroless/base-nossl-debian13:nonroot@sha256:[0-9a-f]{64}$`)
 
 func TestTheDockerfileCopiesTheReleasedBinaryOntoPinnedDistroless(t *testing.T) {
-	var from, user []string
+	var from, user, copyFromNode []string
 	for _, line := range strings.Split(string(read(t, "Dockerfile")), "\n") {
 		line = strings.TrimSpace(line)
 		switch {
@@ -357,12 +346,20 @@ func TestTheDockerfileCopiesTheReleasedBinaryOntoPinnedDistroless(t *testing.T) 
 			from = append(from, line)
 		case strings.HasPrefix(line, "USER "):
 			user = append(user, line)
+		case strings.HasPrefix(line, "COPY --from=node "):
+			copyFromNode = append(copyFromNode, line)
 		case strings.HasPrefix(line, "RUN "):
 			t.Errorf("Dockerfile runs %q; the image only copies the released binary", line)
 		}
 	}
-	if len(from) != 1 || !distrolessByDigest.MatchString(from[0]) {
-		t.Errorf("FROM = %v, want one distroless/static-debian12:nonroot pinned by digest", from)
+	if len(from) != 2 || !distrolessNodeByDigest.MatchString(from[0]) || !distrolessBaseByDigest.MatchString(from[1]) {
+		t.Errorf("FROM = %v, want pinned distroless nodejs26-debian13 AS node and base-nossl-debian13", from)
+	}
+	copied := strings.Join(copyFromNode, "\n")
+	for _, lib := range []string{"libstdc++.so.6", "libgcc_s.so.1", "libatomic.so.1"} {
+		if !strings.Contains(copied, lib) {
+			t.Errorf("Dockerfile does not copy %s from the distroless node stage", lib)
+		}
 	}
 	if !slices.Equal(user, []string{"USER 65532:65532"}) {
 		t.Errorf("USER = %v, want 65532:65532", user)

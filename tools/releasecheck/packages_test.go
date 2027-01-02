@@ -43,7 +43,7 @@ func (u unit) one(t *testing.T, section, key string) string {
 	return v[0]
 }
 
-const unitFile = "packaging/kman.service"
+const unitFile = "packaging/node/kman.service"
 
 // SPEC §3: the packaged unit runs as a dynamic user, with systemd owning the
 // state and config directories and the master key an encrypted credential.
@@ -78,8 +78,8 @@ func TestTheUnitUsesStateDirAndEncryptedMasterKeyCredential(t *testing.T) {
 	if _, ok := u["Service"]["LoadCredential"]; ok {
 		t.Error("[Service] LoadCredential should not pre-mount kman.yaml")
 	}
-	if got := u.one(t, "Service", "ExecStart"); got != "/usr/bin/kman serve --config-dir %S/kman" {
-		t.Errorf("[Service] ExecStart = %q, want /usr/bin/kman serve --config-dir %%S/kman", got)
+	if got := u.one(t, "Service", "ExecStart"); got != "/usr/bin/kman --node-options=--jitless serve --config-dir %S/kman" {
+		t.Errorf("[Service] ExecStart = %q, want /usr/bin/kman --node-options=--jitless serve --config-dir %%S/kman", got)
 	}
 }
 
@@ -149,8 +149,8 @@ func TestTheDebAndRPMShipTheBinaryAndTheUnit(t *testing.T) {
 	if f := slices.Sorted(slices.Values(p.Formats)); !slices.Equal(f, []string{"deb", "rpm"}) {
 		t.Errorf("formats = %v, want deb and rpm", p.Formats)
 	}
-	if !slices.Equal(p.IDs, []string{"kman"}) || p.Bindir != "/usr/bin" {
-		t.Errorf("ids %v into %q, want the kman build into /usr/bin (the unit's ExecStart)", p.IDs, p.Bindir)
+	if !slices.Equal(p.IDs, []string{"kman"}) || p.Bindir != "/usr/lib/kman" {
+		t.Errorf("ids %v into %q, want the kman build into /usr/lib/kman (with /usr/bin/kman launcher)", p.IDs, p.Bindir)
 	}
 	if p.PackageName != "kman" {
 		t.Errorf("package_name = %q, want kman", p.PackageName)
@@ -217,34 +217,40 @@ func TestThePackagesAreReproducible(t *testing.T) {
 	}
 }
 
-// The snapshot dry run checks every best-effort channel it built, and runs
+// The release dry run checks every best-effort channel it built, and runs
 // whenever one of their files changes.
 func TestTheSnapshotRunsTheDocumentedSetupOfEveryPackage(t *testing.T) {
-	w := loadWorkflow(t, "release-snapshot.yml")
+	w := loadWorkflow(t, "release-node.yml")
 	paths := map[string]bool{}
 	for _, p := range w.On["pull_request"].(map[string]any)["paths"].([]any) {
 		paths[p.(string)] = true
 	}
 	for _, want := range []string{"packaging/**", "examples/compose/**", "docs/operator-guide/docker.md", "docs/operator-guide/systemd.md"} {
 		if !paths[want] {
-			t.Errorf("release-snapshot.yml paths lack %s", want)
+			t.Errorf("release-node.yml paths lack %s", want)
 		}
 	}
-	var script string
-	for _, s := range w.Jobs["snapshot"].Steps {
-		script += s.Run + "\n"
+	var pkgScript string
+	for _, s := range w.Jobs["package"].Steps {
+		pkgScript += s.Run + "\n"
 	}
 	for _, want := range []string{
 		"sh scripts/doc-steps.sh docs/operator-guide/docker.md compose",
-		"sh scripts/doc-steps.sh docs/operator-guide/systemd.md systemd",
+		"dnf install",
 		"sh scripts/homebrew-formula.sh",
 		"ruby -c",
-		`grep -c '\.deb$' dist/checksums.txt`,
-		`grep -c '\.rpm$' dist/checksums.txt`,
-		"systemd-analyze verify",
+		"amd64.deb",
+		"x86_64.rpm",
 	} {
-		if !strings.Contains(script, want) {
-			t.Errorf("the snapshot job does not run %q", want)
+		if !strings.Contains(pkgScript, want) {
+			t.Errorf("the package job does not run %q", want)
 		}
+	}
+	var upgScript string
+	for _, s := range w.Jobs["upgrade"].Steps {
+		upgScript += s.Run + "\n"
+	}
+	if !strings.Contains(upgScript, "server/testing/unit/package.check.ts") {
+		t.Error("the upgrade job does not run server/testing/unit/package.check.ts")
 	}
 }
