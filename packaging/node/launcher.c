@@ -8,6 +8,7 @@
    no restriction away. */
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -33,11 +34,16 @@ int main(int argc, char **argv) {
   if (asked || may_compile()) {
     execv(KMAN, argv);
   } else {
-    char *safe[argc + 2];
+    char **safe = calloc((size_t)argc + 2, sizeof *safe);
+    if (!safe) {
+      fprintf(stderr, "kman: start " KMAN ": %s\n", strerror(errno));
+      return 1;
+    }
     safe[0] = argv[0];
     safe[1] = OPTIONS "--jitless";
     memcpy(safe + 2, argv + 1, (size_t)argc * sizeof *argv); /* the NULL at the end too */
     execv(KMAN, safe);
+    free(safe);
   }
   fprintf(stderr, "kman: start " KMAN ": %s\n", strerror(errno));
   return 1;

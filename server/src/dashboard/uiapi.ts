@@ -188,8 +188,16 @@ export class Dashboard {
         await auth.changePassword(admin, signedIn, current_password, new_password);
         return this.#answer(req, res, Done, { ok: true });
       }
-      case "GET /ui/api/stream":
-        return this.#streams.serve(res, admin, log, this.#browser(req), new URLSearchParams((req.url ?? "").replace(/^[^?]*/, "")));
+      case "GET /ui/api/stream": {
+        const browser = this.#browser(req);
+        if (req.method === "HEAD") {
+          auth.peekSession(admin, browser.cookies, browser.clientIP);
+          res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
+          res.end();
+          return;
+        }
+        return this.#streams.serve(res, admin, log, browser, new URLSearchParams((req.url ?? "").replace(/^[^?]*/, "")));
+      }
     }
     this.#session(req);
     throw new AdminError("not_found", `no such UI API route: ${req.method} ${path}`);

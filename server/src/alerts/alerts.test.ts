@@ -385,3 +385,38 @@ test("regression F7: a hung channel neither drops nor delays other channels' ale
   await i.pass(minute, 5000);
   assert.deepEqual(i.outbox("hung"), { pending: 0, failed: 0, delivered: total, lastError: "" });
 });
+
+test("a priority alert preempts an ordinary backlog and disabled-key alerts scrub bidi format characters", async (t) => {
+  const i = await ready(t);
+  i.channel("slack", { minSeverity: "low" });
+  let releaseFirst!: () => void;
+  const firstBlocked = new Promise<void>((resolve) => {
+    releaseFirst = resolve;
+  });
+  let calls = 0;
+  i.hosts.set("slack.test", async () => {
+    if (++calls === 1) await firstBlocked;
+    return answer(200);
+  });
+  i.store.do((tx) => {
+    for (let n = 0; n < 5; n++) i.alerts.notify(tx, { ...sample, title: `ordinary-${n}`, priority: false });
+  });
+  i.alerts.wake();
+  await i.pass(0);
+  assert.equal(i.got("slack").length, 1);
+  i.store.do((tx) => {
+    i.alerts.notify(tx, { ...sample, title: "canary-urgent", severity: "critical", priority: true });
+  });
+  i.alerts.wake();
+  releaseFirst();
+  await i.pass(0);
+  const titles = i.bodies("slack").map((b) => (JSON.parse(b) as { text: string }).text.split("\n", 1)[0]);
+  assert.equal(titles[0], "*[HIGH] ordinary-0*");
+  assert.equal(titles[1], "*[CRITICAL] canary-urgent*");
+
+  i.key("bidi1234", "bidi-key", "{}");
+  i.alerts.urgent([disabledUse("bidi1234", { asOrg: "Safe\u202eEvilOrg" })]);
+  await i.pass(0);
+  const last = i.bodies("slack").at(-1)!;
+  assert.ok(!last.includes("\u202e"), `bidi override leaked into alert: ${last}`);
+});

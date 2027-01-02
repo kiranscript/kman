@@ -143,7 +143,7 @@ function makeServer({ name, tls, handler, asksForBodies, bodyTimeoutMs = 0, log 
       if (res.headersSent) cutOff(res);
       else res.writeHead(500).end();
     } finally {
-      clearBodyTimer?.();
+      if (req.complete || res.closed || !res.shouldKeepAlive) clearBodyTimer?.();
     }
   };
   // node:http2 keeps to node:http's interface.

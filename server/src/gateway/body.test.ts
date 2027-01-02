@@ -5,7 +5,7 @@ import { once } from "node:events";
 import http from "node:http";
 import { mock as nodeMock, test } from "node:test";
 import { bearer, behind, read, until, wantRefusal } from "../../testing/gateway.ts";
-import { defaultBounds } from "./body.ts";
+import { defaultBounds, readBody, statedLength } from "./body.ts";
 
 const MiB = 1 << 20;
 
@@ -120,4 +120,47 @@ test("the bodies in memory are bounded across requests", async (t) => {
   assert.match(first.text(), /^HTTP\/1\.1 200 /);
   assert.equal((await proxy.send({ method: "POST", headers: bearer(secret), body: "a".repeat(1000) })).status, 200);
   assert.deepEqual(mock.got.map(({ body }) => body.length), [800, 1000]);
+});
+
+test("oversized Expect: 100-continue is refused without sending 100 Continue, and statedLength guards overflow", async (t) => {
+  assert.equal(statedLength(undefined), -1);
+  assert.equal(statedLength("not-a-number"), -1);
+  assert.equal(statedLength("-5"), -1);
+  assert.equal(statedLength("99999999999999999999999999"), Infinity);
+
+  const { proxy, secret } = await behind(t, undefined, { bounds: { maxBody: 100 } });
+  let continued = false;
+  const req = http.request({ port: proxy.port, method: "POST", agent: false, headers: { ...bearer(secret), Expect: "100-continue", "Content-Length": 101 } });
+  req.on("error", () => {}).on("continue", () => {
+    continued = true;
+    req.end("x".repeat(101));
+  });
+  req.flushHeaders();
+  const [res] = (await once(req, "response")) as [http.IncomingMessage];
+  const answer = await read(res);
+  wantRefusal(answer, 413, "request_too_large");
+  assert.equal(continued, false);
+});
+
+test("body buffer allocation never preallocates from untrusted Content-Length or exceeds maxBody", async () => {
+  const { PassThrough } = await import("node:stream");
+  const req = new PassThrough() as unknown as http.IncomingMessage;
+  const bounds = { maxBody: 256, stallMs: 5000, timeoutMs: 5000, maxBuffered: 1024 };
+  const reading = readBody(req, 200, bounds, () => true);
+  (req as unknown as InstanceType<typeof PassThrough>).write(Buffer.alloc(1, 0x61));
+  (req as unknown as InstanceType<typeof PassThrough>).end();
+  const got = await reading;
+  assert.ok(Buffer.isBuffer(got));
+  assert.equal(got.length, 1);
+  assert.ok(got.buffer.byteLength <= 2, `backing store grew to ${got.buffer.byteLength} bytes for 1 byte read`);
+
+  // Chunked body growing past half of maxBody stays clamped to maxBody.
+  const chunked = new PassThrough() as unknown as http.IncomingMessage;
+  const readingChunked = readBody(chunked, -1, bounds, () => true);
+  for (let i = 0; i < 4; i++) (chunked as unknown as InstanceType<typeof PassThrough>).write(Buffer.alloc(64, 0x62));
+  (chunked as unknown as InstanceType<typeof PassThrough>).end();
+  const gotChunked = await readingChunked;
+  assert.ok(Buffer.isBuffer(gotChunked));
+  assert.equal(gotChunked.length, 256);
+  assert.ok(gotChunked.buffer.byteLength <= bounds.maxBody, `backing store ${gotChunked.buffer.byteLength} exceeded maxBody ${bounds.maxBody}`);
 });

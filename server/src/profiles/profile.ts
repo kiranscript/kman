@@ -1,7 +1,7 @@
 // The upstream profiles, OpenAI, Anthropic and generic: how a credential is presented, and how requests and responses
 // are read for what they cost.
 import type { Auth } from "../registry/spec.ts";
-import { ask, askForUsage, asksNothing, type Asked } from "./request.ts";
+import { ask, askForReservation, askForUsage, asksNothing, type Asked } from "./request.ts";
 import { UsageReader } from "./usage.ts";
 
 export type { Asked } from "./request.ts";
@@ -23,6 +23,8 @@ export type Profile = {
   usageReader(headers: Headers): UsageReader | undefined;
   // What a request body says about what it will cost. A profile that doesn't meter reads nothing.
   ask(body: Buffer): Readonly<Asked>;
+  // Endpoint-aware conservative version of ask() used for spend reservations.
+  askForReservation(path: string, body: Buffer): Readonly<Asked>;
   // Whether a route costs nothing and reports no usage, so that a response with none isn't charged as one that ran.
   free(path: string): boolean;
 };
@@ -33,6 +35,7 @@ const generic: Profile = {
   prepare: (_headers, _path, body) => body,
   usageReader: () => undefined,
   ask: () => asksNothing,
+  askForReservation: () => asksNothing,
   free: () => false,
 };
 
@@ -46,6 +49,7 @@ const openai: Profile = {
   },
   usageReader: (headers) => reader("openai", headers),
   ask,
+  askForReservation: (path, body) => askForReservation("openai", path, body),
   // Token counting and moderation report no usage, and bill nothing.
   free: (path) => endsIn(path, "/input_tokens") || endsIn(path, "/moderations"),
 };
@@ -59,6 +63,7 @@ const anthropic: Profile = {
   },
   usageReader: (headers) => reader("anthropic", headers),
   ask,
+  askForReservation: (path, body) => askForReservation("anthropic", path, body),
   free: (path) => endsIn(path, "/count_tokens"),
 };
 
@@ -70,7 +75,11 @@ export function profileOf(name: string): Profile {
 function authorize(headers: Headers, auth: Auth, secret: Buffer): void {
   if (auth.style === "basic") {
     const pair = auth.basicUsername === "" ? secret : Buffer.concat([Buffer.from(`${auth.basicUsername}:`), secret]);
-    headers["authorization"] = `Basic ${pair.toString("base64")}`;
+    try {
+      headers["authorization"] = `Basic ${pair.toString("base64")}`;
+    } finally {
+      if (pair !== secret) pair.fill(0);
+    }
     return;
   }
   // The registry holds the template to "Name: value {key}".

@@ -15,9 +15,6 @@ export type Bounds = {
 const MiB = 1 << 20;
 export const defaultBounds: Bounds = { maxBody: 32 * MiB, stallMs: 30_000, timeoutMs: 5 * 60_000, maxBuffered: 16 * 32 * MiB };
 
-// What a stated length can make kman set aside before any of the body has arrived.
-const initialBuffer = MiB;
-
 const tooLarge: Refusal = { code: "request_too_large" };
 const full: Refusal = { code: "rate_limited", retryAfterMs: 1000, message: "kman is holding as many request bodies as it can. Try again in a moment." };
 
@@ -25,8 +22,12 @@ export type BodyRead = Buffer | Refusal | "gone" | "too slow";
 
 export const nothing = Buffer.alloc(0);
 
-// The length a request states, or -1 when it states none.
-export const statedLength = (length: string | undefined): number => (length === undefined ? -1 : Number(length));
+// The length a request states, -1 when it states none, or Infinity when the digits overflow safe integers.
+export const statedLength = (length: string | undefined): number => {
+  if (length === undefined || !/^\d+$/.test(length)) return -1;
+  const n = Number(length);
+  return Number.isSafeInteger(n) ? n : Infinity;
+};
 
 // hold counts bytes against the bound across requests, and says whether they fit.
 export function readBody(req: http.IncomingMessage, stated: number, bounds: Bounds, hold: (bytes: number) => boolean): Promise<BodyRead> {
@@ -61,8 +62,10 @@ export function readBody(req: http.IncomingMessage, stated: number, bounds: Boun
       if (size === 0 && chunk.length === stated) body = chunk; // whole at once, as most are
       else {
         // One buffer, and not a list of chunks: each of those costs far more than the byte it may hold.
+        // Never preallocate from an untrusted Content-Length beyond what has arrived, and never exceed maxBody.
         if (size + chunk.length > body.length) {
-          const larger = Buffer.allocUnsafeSlow(Math.max(size + chunk.length, 2 * body.length, Math.min(stated, initialBuffer)));
+          const cap = stated > 0 ? Math.min(stated, bounds.maxBody) : bounds.maxBody;
+          const larger = Buffer.allocUnsafeSlow(Math.min(cap, Math.max(size + chunk.length, 2 * body.length)));
           body.copy(larger, 0, 0, size);
           body = larger;
         }

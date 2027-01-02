@@ -123,3 +123,18 @@ test("a control thread that does not answer at the end is not waited for", async
   await done;
   assert.match(lines.join(), /level=ERROR msg="the last events could not be saved" err="the store did not answer in 1 s"/);
 });
+
+test("canary events keep dedicated headroom under a disabled-key priority flood and drain first", async (t) => {
+  const { box, emit, pass, taken, sent } = outbox(t);
+  emit(50);
+  pass(0);
+  sent();
+  emit(8200, true); // fills and overflows the disabled-key priority lane
+  box.emit(anEvent({ time: 999_001, priority: true, canary: true }));
+  await taken();
+  pass(0);
+  const [first] = sent();
+  assert.equal(first.from, 999_001);
+  assert.equal(first.n, 1);
+  assert.equal(first.droppedPriority, 8);
+});

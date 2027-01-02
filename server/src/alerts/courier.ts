@@ -41,6 +41,11 @@ export class Courier {
     else void this.#work();
   }
 
+  // Flags an active round to re-query the outbox before its next ordinary alert (without touching the store now).
+  preempt(): void {
+    if (this.#busy) this.#again = true;
+  }
+
   // Ends at once, with the attempt that is on its way: what it would have delivered stays in the outbox.
   stop(): void {
     clearTimeout(this.#timer);
@@ -67,6 +72,8 @@ export class Courier {
       return rescanMs;
     }
     for (const waiting of due) {
+      // Preempt ordinary backlog immediately if a wake arrived (e.g. a newly queued priority canary alert).
+      if (!waiting.priority && this.#again) return 0;
       const outcome = this.#unrecorded.get(waiting.id) ?? (await attempt(this.#channel, waiting, this.#stop));
       if (this.#stop.signal.aborted) return 0;
       try {

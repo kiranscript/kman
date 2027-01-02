@@ -18,6 +18,19 @@ export type Backup = {
   secrets: SealedSecret[]; // every live one
 };
 
+const allowedTables = new Set([
+  "meta", "data_keys", "settings", "upstreams", "credentials", "virtual_keys", "key_secrets",
+  "admin_tokens", "price_overrides", "spend_daily", "budget_alerts", "events", "usage_hourly",
+  "audit_log", "alert_channels", "alert_outbox", "baseline_places", "key_learning", "canaries",
+  "incidents", "detections", "known_sources", "caller_buckets", "operator_auth",
+  "dashboard_sessions", "setup_tokens", "sqlite_sequence", "sqlite_stat1", "sqlite_stat4",
+]);
+
+const allowedTriggers = new Map([
+  ["audit_log_no_update", "UPDATE"],
+  ["audit_log_no_delete", "DELETE"],
+]);
+
 // Reads a backup, or a copy from before a migration, as it is. Throws for a file that is not a kman database, for a damaged
 // one, and for one that a newer kman made.
 export function inspectBackup(file: string): Backup {
@@ -30,10 +43,17 @@ export function inspectBackup(file: string): Backup {
   url.search = "?mode=ro&immutable=1"; // so that no log is made beside it
   const isNone = (why: string, cause?: unknown) => new Error(`store: ${file} is not a kman database: ${why}`, { cause });
   let db: DatabaseSync | undefined;
+  const open = (): DatabaseSync => {
+    if (!db) {
+      db = new DatabaseSync(url);
+      db.enableDefensive(true);
+      db.exec("PRAGMA trusted_schema = OFF");
+    }
+    return db;
+  };
   const ask = <Row>(sql: string): Row[] => {
     try {
-      db ??= new DatabaseSync(url);
-      return db.prepare(sql).all() as Row[];
+      return open().prepare(sql).all() as Row[];
     } catch (err) {
       throw isNone((err as Error).message, err);
     }
@@ -44,8 +64,29 @@ export function inspectBackup(file: string): Backup {
     const [{ user_version: schemaVersion }] = ask<{ user_version: number }>("PRAGMA user_version");
     if (schemaVersion > newestSchema) throw new StoreError("newer_schema", file, `: it is at schema ${schemaVersion} and this kman knows up to ${newestSchema}`);
     if (schemaVersion === 0) throw isNone("it has no schema");
+    const objects = ask<{ type: string; name: string; tbl_name: string; sql: string | null }>(
+      "SELECT type, name, tbl_name, sql FROM sqlite_master",
+    );
+    for (const obj of objects) {
+      if (obj.type === "view") throw isNone(`it contains unexpected view ${obj.name}`);
+      if (obj.type === "table" && /^\s*CREATE\s+VIRTUAL\s+TABLE\b/i.test(obj.sql ?? "")) {
+        throw isNone(`it contains virtual table ${obj.name}`);
+      }
+      if (obj.type === "trigger") {
+        const event = allowedTriggers.get(obj.name);
+        const body = obj.sql ?? "";
+        if (!event || obj.tbl_name !== "audit_log" || !new RegExp(`BEFORE\\s+${event}\\s+ON\\s+audit_log\\b[\\s\\S]*RAISE\\s*\\(\\s*ABORT\\b`, "i").test(body)) {
+          throw isNone(`it contains unexpected trigger ${obj.name}`);
+        }
+      }
+    }
     const [meta] = ask<{ id: string }>("SELECT install_id AS id FROM meta WHERE id = 1");
     if (!meta) throw isNone("it does not say which install it is of");
+    for (const obj of objects) {
+      if (obj.type === "table" && !allowedTables.has(obj.name)) {
+        throw isNone(`it contains unexpected table ${obj.name}`);
+      }
+    }
     const [dataKey] = ask<DataKey>("SELECT dek_id AS id, wrapped, nonce, kek_fingerprint AS fingerprint FROM data_keys WHERE retired_at IS NULL");
     if (!dataKey) throw new Error(`store: ${file} holds no current data key, so no master key could open it`);
     return { schemaVersion, installId: meta.id, dataKey, secrets: ask<SealedSecret>(liveSecrets) };

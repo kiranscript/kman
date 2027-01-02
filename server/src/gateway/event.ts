@@ -10,6 +10,13 @@ import { first } from "./headers.ts";
 export const safeModel = /^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}$/;
 
 const maxPathBytes = 256; // of an operation
+const maxAsOrg = 512;
+
+function clampAsOrg(raw: string): string {
+  const cleaned = raw.replace(/[\p{Cc}\p{Cf}]/gu, " ");
+  const runes = Array.from(cleaned);
+  return runes.length > maxAsOrg ? runes.slice(0, maxAsOrg).join("") : cleaned;
+}
 
 // The event of a request that is over. now is the time it ended.
 export function eventOf(x: Readonly<Exchange>, now: number): Event {
@@ -25,7 +32,7 @@ export function eventOf(x: Readonly<Exchange>, now: number): Event {
     clientIP: x.address ? formatAddress(x.address.bytes) : "",
     country: geo.country,
     asn: geo.asn,
-    asOrg: geo.asOrg,
+    asOrg: clampAsOrg(geo.asOrg),
     client: clientOf(first(x.headers["user-agent"])),
     upstreamId: x.route?.upstream.id ?? "",
     model: safeModel.test(x.model) ? x.model : "",

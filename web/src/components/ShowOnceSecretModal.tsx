@@ -1,5 +1,6 @@
 import { Check, Copy, KeyRound, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useOptionalAuth } from "../auth/AuthProvider.tsx";
 import type { KeySnippets } from "../lib/snippets.ts";
 import { Badge } from "./ui/alert.tsx";
 import { Button } from "./ui/button.tsx";
@@ -44,6 +45,16 @@ export function ShowOnceSecretModal({
   doneLabel = "Done",
 }: ShowOnceSecretModalProps) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const auth = useOptionalAuth();
+  const reauthOpen = auth?.reauthOpen ?? false;
+  const hasMultiSecrets = Array.isArray(secrets) && secrets.length > 0;
+  const hasActiveSecret = secret !== null || hasMultiSecrets;
+
+  useEffect(() => {
+    if (!reauthOpen || !hasActiveSecret) return;
+    setCopiedKey(null);
+    onClear();
+  }, [reauthOpen, hasActiveSecret, onClear]);
 
   useEffect(() => {
     const clearAll = () => {
@@ -74,8 +85,7 @@ export function ShowOnceSecretModal({
     }
   };
 
-  const hasMultiSecrets = Array.isArray(secrets) && secrets.length > 0;
-  if (secret === null && !hasMultiSecrets) {
+  if (!hasActiveSecret) {
     return null;
   }
 

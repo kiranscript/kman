@@ -9,6 +9,7 @@ import { createSetupToken, needsSetup } from "../admin/browser-auth.ts";
 import { proxyNetworks } from "../admin/proxies.ts";
 import { adminAPI, adminAPIAt } from "../adminapi/handler.ts";
 import { prefix } from "../adminapi/openapi.ts";
+import { routes as adminRoutes } from "../adminapi/routes.ts";
 import type { Config } from "../cmd/config.ts";
 import { originURL, type Origin } from "../dashboard/origin.ts";
 import { systemHandler } from "../dashboard/system.ts";
@@ -96,7 +97,8 @@ export function dashboardHandler(admin: Admin, log: Logger, origin: Origin, othe
     file: pageFile,
   });
   const api = "/ui/api/v1";
-  dashboard.mount(api, adminAPIAt(api, admin, log, dashboard.authorize));
+  // Browser live feeds use /ui/api/stream (which enforces session revocation, expiry, stream caps and write deadlines).
+  dashboard.mount(api, adminAPIAt(api, admin, log, dashboard.authorize, adminRoutes.filter((route) => route.kind !== "stream")));
   dashboard.mount("/ui/api/system", systemHandler(dashboard, admin, log, origin));
   return { handler: dashboard.wrap(other), stopStreams: () => dashboard.stopStreams() };
 }

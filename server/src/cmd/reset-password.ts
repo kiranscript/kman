@@ -43,6 +43,7 @@ export async function resetPassword(args: string[], sys: Sys): Promise<number> {
 }
 
 async function resetLink(asked: string, allowDebug: boolean, { env, stderr, now }: Sys): Promise<string> {
+  if (!allowDebug) hardened();
   const config = loadConfig(path.join(resolveConfigDir(asked, env), configFile), env);
   const origin = dashboardOrigin(config, env);
   try {
@@ -52,7 +53,6 @@ async function resetLink(asked: string, allowDebug: boolean, { env, stderr, now 
   }
   const store = Store.open(config.data_dir, now());
   try {
-    if (!allowDebug) hardened();
     const vault = await Vault.unlock(keySource(config, env, stderr), store.do(currentDataKey));
     vault.close(); // it only had to open: that is the proof of being allowed to
     const admin = new Admin({

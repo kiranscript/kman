@@ -54,6 +54,7 @@ export class Paths {
   // with an empty segment (other than a last one), a . or .. segment, or a segment that decodes to hold a slash, a
   // backslash or a control character. Segments are compared decoded, so %63hat is chat.
   match(method: string, path: string): boolean {
+    if (!/^[A-Z]+$/.test(method) || method === "TRACE" || method === "CONNECT") return false;
     const segments = decoded(path);
     return segments !== undefined && this.#rules.some((rule) => (rule.method === "" || rule.method === method) && matches(rule, segments));
   }

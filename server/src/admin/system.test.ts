@@ -230,3 +230,24 @@ test("rekeyMasterKey rotates file and DEK, wipes old ciphertext, refuses externa
     assert.ok(!bytes.includes(oldSecret.ciphertext), `${name} still holds old ciphertext`);
   }
 });
+
+test("restoreDatabase rejects backups with malformed settings or configuration before touching live state", async (t) => {
+  const f = await fileBench(t);
+  const setup = await createSetupToken(f.admin, owner, "setup");
+  const session = await completeSetup(f.admin, setup.token, "correct-horse-battery-staple", { userAgent: "curl/8", clientIP: "127.0.0.1" });
+  await addUpstream(f.admin, operator, { name: "live-up", preset: "openai", credential: { name: "c1", secret: new Secret("sk-live-secret-0123456789") } });
+
+  const stage = path.join(f.dir, "bad-config-stage");
+  fs.mkdirSync(stage);
+  const stagedFile = path.join(stage, "kman.db");
+  makeBackup(f.store.file, stagedFile);
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(stagedFile);
+  db.exec("INSERT INTO settings (key, value_json, updated_at, generation) VALUES ('trusted_proxies', '{not json', 1, 1)");
+  db.close();
+
+  await assert.rejects(restoreDatabase(f.admin, operator, stage), /invalid configuration/);
+  assert.equal(f.restored(), 0);
+  assert.equal(checkSession(f.admin, [session.cookie], "127.0.0.1").session.id, session.session.id);
+  assert.deepEqual(f.store.do((tx) => tx.all<{ name: string }>("ups", "SELECT name FROM upstreams WHERE deleted_at IS NULL").map(({ name }) => name)), ["live-up"]);
+});

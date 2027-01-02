@@ -22,7 +22,13 @@ export type BackupReply =
 const niceness = 10;
 const port = parentPort!;
 
-if (process.platform === "linux") os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness);
+if (process.platform === "linux") {
+  try {
+    os.setPriority(Number(path.basename(fs.readlinkSync("/proc/thread-self"))), niceness);
+  } catch {
+    // Best-effort under restricted container seccomp profiles.
+  }
+}
 
 port.on("message", (message: BackupRequest) => {
   if (message.type === "stop") {

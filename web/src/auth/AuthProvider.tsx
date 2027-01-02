@@ -94,6 +94,8 @@ export function AuthProvider({
   const reauthPendingRef = useRef<PendingChallenge | null>(null);
   const stepUpPendingRef = useRef<PendingChallenge | null>(null);
   const loggingOutRef = useRef(false);
+  const authenticatedRef = useRef(false);
+  const sseCleanupRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     document.documentElement.classList.toggle("dark", theme === "dark");
@@ -129,6 +131,9 @@ export function AuthProvider({
   }, []);
 
   const requireReauth = useCallback(() => {
+    if (loggingOutRef.current || !authenticatedRef.current) {
+      return Promise.resolve(false);
+    }
     if (reauthPendingRef.current) {
       return reauthPendingRef.current.promise;
     }
@@ -143,6 +148,9 @@ export function AuthProvider({
   }, []);
 
   const requireStepUp = useCallback(() => {
+    if (loggingOutRef.current || !authenticatedRef.current) {
+      return Promise.resolve(false);
+    }
     if (stepUpPendingRef.current) {
       return stepUpPendingRef.current.promise;
     }
@@ -167,6 +175,7 @@ export function AuthProvider({
 
   const refreshStatus = useCallback(async () => {
     const status = await api.fetchJson<AuthStatusResponse>("/ui/api/auth/status");
+    authenticatedRef.current = status.authenticated;
     setNeedsSetup(status.needs_setup);
     setAuthenticated(status.authenticated);
     setDemo(Boolean(status.demo));
@@ -175,6 +184,7 @@ export function AuthProvider({
   }, [api]);
 
   const applyAuthenticatedSession = useCallback((nextSession: BrowserSession) => {
+    authenticatedRef.current = true;
     setNeedsSetup(false);
     setAuthenticated(true);
     setSignedOutExplicitly(false);
@@ -218,19 +228,27 @@ export function AuthProvider({
 
   useEffect(() => {
     if (disableSSE || !authenticated) {
+      sseCleanupRef.current = null;
       setStreamState("disconnected");
       return;
     }
-    return subscribeUIStream({
+    const stop = subscribeUIStream({
       enabled: true,
       queryClient,
       onStatusChange: setStreamState,
       onSessionEnded: () => {
-        if (loggingOutRef.current) return;
+        if (loggingOutRef.current || !authenticatedRef.current) return;
         setSession(null);
         void requireReauth();
       },
     });
+    sseCleanupRef.current = stop;
+    return () => {
+      if (sseCleanupRef.current === stop) {
+        sseCleanupRef.current = null;
+      }
+      stop();
+    };
   }, [authenticated, disableSSE, queryClient, requireReauth]);
 
   const resolveReauthWithLogin = useCallback(
@@ -239,6 +257,7 @@ export function AuthProvider({
         method: "POST",
         body: JSON.stringify({ password, remember }),
       });
+      authenticatedRef.current = true;
       setNeedsSetup(false);
       setAuthenticated(true);
       setSignedOutExplicitly(false);
@@ -253,6 +272,7 @@ export function AuthProvider({
   );
 
   const cancelReauth = useCallback(() => {
+    authenticatedRef.current = false;
     setReauthOpen(false);
     setAuthenticated(false);
     setSession(null);
@@ -285,6 +305,10 @@ export function AuthProvider({
 
   const logout = useCallback(async () => {
     loggingOutRef.current = true;
+    authenticatedRef.current = false;
+    sseCleanupRef.current?.();
+    sseCleanupRef.current = null;
+    void queryClient.cancelQueries();
     try {
       await api.fetchJson("/ui/api/auth/logout", { method: "POST" });
     } finally {
@@ -350,6 +374,10 @@ export function AuthProvider({
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
 }
 
 export function useAuth(): AuthContextValue {

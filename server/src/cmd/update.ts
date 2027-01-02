@@ -49,6 +49,7 @@ function readRelease(body: string): Release {
   try {
     const { tag_name: tag = "", html_url: url = "" } = (JSON.parse(body) ?? {}) as Record<string, unknown>;
     if (typeof tag !== "string" || typeof url !== "string") throw new Error("tag_name and html_url are not text");
+    if (url !== "" && (!url.startsWith("https://") || /[\p{Cc}\p{Cf}\s]/u.test(url))) throw new Error("html_url is not a safe HTTPS URL");
     return { tag, url };
   } catch (err) {
     throw new Error(`GitHub's answer is not the releases JSON: ${(err as Error).message}`, { cause: err });

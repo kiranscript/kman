@@ -147,8 +147,10 @@ export class Gateway {
       x.body = nothing;
       return undefined;
     }
+    const stated = statedLength(x.req.headers["content-length"]);
+    if (stated > this.#bounds.maxBody) return { code: "request_too_large" };
     if (/^100-continue$/i.test(first(x.headers["expect"]))) x.res.writeContinue();
-    const read = await readBody(x.req, statedLength(x.req.headers["content-length"]), this.#bounds, (bytes) => {
+    const read = await readBody(x.req, stated, this.#bounds, (bytes) => {
       x.held += bytes;
       return (this.#buffered += bytes) <= this.#bounds.maxBuffered;
     });
@@ -176,7 +178,7 @@ export class Gateway {
 
   // Takes a reservation against the key's spend before anything is forwarded, or refuses the request.
   #reserve(x: Exchange): Refusal | undefined {
-    const { model, reservation, refusal } = reserve(this.#options.meter, this.#options.now(), x.body!, x.route!);
+    const { model, reservation, refusal } = reserve(this.#options.meter, this.#options.now(), x.body!, x.route!, decodedPath(x.target.path));
     x.model = model;
     x.reservation = reservation;
     return refusal;
@@ -187,7 +189,7 @@ export class Gateway {
     const { req, target } = x;
     const { credential, upstream } = x.route!;
     // TRACE would echo the credential to the app, and CONNECT and OPTIONS * have no path to forward.
-    if (req.method === "TRACE" || req.method === "CONNECT" || !target.path.startsWith("/")) return { code: "path_not_allowed" };
+    if (!/^[A-Z]+$/.test(req.method!) || req.method === "TRACE" || req.method === "CONNECT" || !target.path.startsWith("/")) return { code: "path_not_allowed" };
     const { log } = this.#options;
     const named = { key: x.keyId, upstream: upstream.name };
     const secret = this.#options.credentials.get(credential.id);
@@ -210,19 +212,50 @@ export class Gateway {
       return { code: "upstream_unavailable" };
     }
     if (x.over) return undefined;
-    const { location } = response.headers;
-    if (location && response.statusCode! >= 300 && response.statusCode! <= 399) {
-      const here = keepOnKman(location, upstream);
-      if (here === undefined) {
-        response.destroy();
-        log.warn("blocked a redirect off the upstream", { ...named, status: response.statusCode });
-        return { code: "upstream_unavailable", message: "The upstream answered with a redirect to somewhere else, which kman does not follow." };
+    let rawHeaders: readonly string[] = response.rawHeaders;
+    if (response.statusCode! >= 300 && response.statusCode! <= 399) {
+      const locations: string[] = [];
+      for (let i = 0; i < rawHeaders.length; i += 2) {
+        if (rawHeaders[i].toLowerCase() === "location") locations.push(rawHeaders[i + 1]);
       }
-      for (let i = 0; i < response.rawHeaders.length; i += 2) if (response.rawHeaders[i].toLowerCase() === "location") response.rawHeaders[i + 1] = here;
+      if (locations.length > 0) {
+        const targets = new Set<string>();
+        for (const value of locations) {
+          if (value.trim() === "") continue;
+          const here = keepOnKman(value, upstream);
+          if (here === undefined) {
+            response.destroy();
+            log.warn("blocked a redirect off the upstream", { ...named, status: response.statusCode });
+            return { code: "upstream_unavailable", message: "The upstream answered with a redirect to somewhere else, which kman does not follow." };
+          }
+          targets.add(here);
+        }
+        if (targets.size > 1) {
+          response.destroy();
+          log.warn("blocked a redirect off the upstream", { ...named, status: response.statusCode });
+          return { code: "upstream_unavailable", message: "The upstream answered with a redirect to somewhere else, which kman does not follow." };
+        }
+        if (targets.size === 1) {
+          const [here] = targets;
+          const kept: string[] = [];
+          let wrote = false;
+          for (let i = 0; i < rawHeaders.length; i += 2) {
+            if (rawHeaders[i].toLowerCase() === "location") {
+              if (!wrote) {
+                kept.push(rawHeaders[i], here);
+                wrote = true;
+              }
+            } else {
+              kept.push(rawHeaders[i], rawHeaders[i + 1]);
+            }
+          }
+          rawHeaders = kept;
+        }
+      }
     }
     x.status = response.statusCode!;
     x.usage = profile.usageReader(response.headers);
-    this.#respond(x, response);
+    this.#respond(x, response, rawHeaders);
     return undefined;
   }
 
@@ -249,7 +282,7 @@ export class Gateway {
   }
 
   // Passes the upstream's response to the app as it arrives, so that a stream stays a stream, reading usage on the way.
-  #respond(x: Exchange, response: http.IncomingMessage): void {
+  #respond(x: Exchange, response: http.IncomingMessage, rawHeaders: readonly string[]): void {
     const { req, res } = x;
     // The app has the whole response once its last byte is out, or its head when no body follows, and may send its next
     // request that instant. What this one holds is given back before that, or the app could be refused for a cap or a
@@ -260,7 +293,7 @@ export class Gateway {
       left = -1;
     }
     named(res, x.status);
-    res.writeHead(x.status, returnedHeaders(response.rawHeaders, response.headers.connection));
+    res.writeHead(x.status, returnedHeaders(rawHeaders, response.headers.connection));
     const http1 = !http2Response(res);
     if (http1) res.write(nothing); // sends the head now, and its bytes as they came, which flushHeaders does not
     const framed = http1 && res.chunkedEncoding;
@@ -268,6 +301,7 @@ export class Gateway {
     response.on(
       "data",
       this.#contained(x, (chunk: Buffer) => {
+        if (chunk.length === 0) return;
         x.responseBytes += chunk.length;
         x.usage?.feed(chunk);
         if (left >= 0 && (left -= chunk.length) === 0) this.#release(x);
@@ -283,7 +317,10 @@ export class Gateway {
       "end",
       this.#contained(x, () => {
         if (!response.complete) return;
-        if (response.rawTrailers.length > 0) res.addTrailers(readHeaders(response.rawTrailers));
+        if (response.rawTrailers.length > 0) {
+          const trailers = returnedHeaders(response.rawTrailers, response.headers.connection);
+          if (trailers.length > 0) res.addTrailers(readHeaders(trailers));
+        }
         this.#finish(x);
         res.end();
       }),
