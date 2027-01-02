@@ -75,6 +75,6 @@ test("the release renders and validates windows package manifests once verified"
   assert.ok(stepsUsing(job, "actions/upload-artifact").length > 0, "the manifests are not uploaded");
 });
 
-test("the snapshot renders windows package manifests", () => {
-  assertIncludes(scriptOf(readJob("release-snapshot.yml", "snapshot")), renders, "the snapshot job");
+test("the dry run renders windows package manifests", () => {
+  assertIncludes(scriptOf(readJob("release-node.yml", "package")), renders, "the package job");
 });

@@ -32,15 +32,25 @@ function dump(data: string): unknown {
   }
 }
 
+function userVersion(data: string): number {
+  const db = new DatabaseSync(path.join(data, "kman.db"), { readOnly: true });
+  try {
+    return Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+  } finally {
+    db.close();
+  }
+}
+
 for (const name of fixtures) {
   test(`kman serve opens the install that ${name.replace(/\.db$/, "")} left`, async (t) => {
     const home = install(t, name);
+    const beforeVersion = userVersion(home.data);
     const kman = serve(t, home);
     const ready = await fetch(`http://${await kman.address("proxy")}/kman/readyz`);
     assert.deepEqual([ready.status, await ready.json()], [200, { status: "ready", checks: { master_key: "ok", store: "ok", spend_flush: "ok" } }]);
     assert.equal(await kman.stop(), 0);
     if (process.platform !== "win32") assert.match(kman.log, /msg="shutting down"\n.*msg=stopped\n$/);
-    assert.equal(fs.existsSync(path.join(home.data, "kman.db.pre-0004")), !name.startsWith("v0.4.0"));
+    assert.equal(fs.existsSync(path.join(home.data, "kman.db.pre-0004")), beforeVersion < 4);
   });
 }
 
@@ -72,8 +82,9 @@ const go = process.env["KMAN_GO_BIN"];
 test("an upgrade writes what Go's kman writes", { skip: !go && "set KMAN_GO_BIN to a kman built with go build" }, async (t) => {
   const day = 24 * 60 * 60 * 1000;
   const start = Math.floor(Date.now() / day) * day - 3 * day;
-  for (const name of fixtures.filter((f) => !f.startsWith("v0.4.0"))) {
+  for (const name of fixtures) {
     const homes = [install(t, name), install(t, name)];
+    if (userVersion(homes[0].data) >= 4) continue;
     for (const { data } of homes) {
       const db = new DatabaseSync(path.join(data, "kman.db"));
       const client = db.prepare("SELECT count(*) AS n FROM pragma_table_info('events') WHERE name = 'client'").get()!["n"] === 1;

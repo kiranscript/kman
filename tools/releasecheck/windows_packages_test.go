@@ -249,9 +249,9 @@ func TestTheReleaseRendersAndValidatesWindowsPackageManifestsOnceVerified(t *tes
 }
 
 func TestTheSnapshotRendersWindowsPackageManifests(t *testing.T) {
-	w := loadWorkflow(t, "release-snapshot.yml")
+	w := loadWorkflow(t, "release-node.yml")
 	var script string
-	for _, s := range w.Jobs["snapshot"].Steps {
+	for _, s := range w.Jobs["package"].Steps {
 		script += s.Run + "\n"
 	}
 	for _, want := range []string{
@@ -260,7 +260,7 @@ func TestTheSnapshotRendersWindowsPackageManifests(t *testing.T) {
 		"sh scripts/winget-manifest.sh",
 	} {
 		if !strings.Contains(script, want) {
-			t.Errorf("release-snapshot.yml does not run %q", want)
+			t.Errorf("release-node.yml package job does not run %q", want)
 		}
 	}
 }

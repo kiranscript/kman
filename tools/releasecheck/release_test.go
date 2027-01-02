@@ -93,21 +93,21 @@ func TestTheReleaseJobInstallsCosignV3(t *testing.T) {
 // A pull request that touches release config gets a GoReleaser snapshot run:
 // the same config, unsigned and unpublished.
 func TestPullRequestsTouchingReleaseConfigGetASnapshotDryRun(t *testing.T) {
-	w := loadWorkflow(t, "release-snapshot.yml")
+	w := loadWorkflow(t, "release-node.yml")
 	pr, ok := w.On["pull_request"].(map[string]any)
 	if !ok || len(w.On) != 1 {
-		t.Fatalf("release-snapshot.yml triggers = %#v, want only pull_request", w.On)
+		t.Fatalf("release-node.yml triggers = %#v, want only pull_request", w.On)
 	}
 	paths := map[string]bool{}
 	for _, p := range pr["paths"].([]any) {
 		paths[p.(string)] = true
 	}
 	for _, want := range []string{
-		".goreleaser.yaml", "Dockerfile", "install.sh", "install.ps1", "go.mod", "go.sum", "scripts/**",
-		".github/workflows/release.yml", ".github/workflows/release-snapshot.yml",
+		".goreleaser.yaml", "Dockerfile", "install.sh", "install.ps1", "scripts/**",
+		".github/workflows/release.yml", ".github/workflows/release-node.yml",
 	} {
 		if !paths[want] {
-			t.Errorf("release-snapshot.yml paths lack %s", want)
+			t.Errorf("release-node.yml paths lack %s", want)
 		}
 	}
 	runs := 0
@@ -120,30 +120,26 @@ func TestPullRequestsTouchingReleaseConfigGetASnapshotDryRun(t *testing.T) {
 			args := strings.Fields(s.With["args"])
 			for _, want := range []string{"release", "--snapshot", "--clean"} {
 				if !slices.Contains(args, want) {
-					t.Errorf("snapshot args %v lack %s", args, want)
+					t.Errorf("dry-run args %v lack %s", args, want)
 				}
 			}
 			if !slices.ContainsFunc(args, func(a string) bool {
 				return strings.HasPrefix(a, "--skip=") && slices.Contains(strings.Split(strings.TrimPrefix(a, "--skip="), ","), "sign")
 			}) {
-				t.Errorf("snapshot args %v must skip signing: a PR has no signing identity", args)
+				t.Errorf("dry-run args %v must skip signing: a PR has no signing identity", args)
 			}
 		}
 	}
-	if runs != 1 {
-		t.Errorf("release-snapshot.yml runs GoReleaser %d times, want once", runs)
+	if runs != 2 {
+		t.Errorf("release-node.yml runs GoReleaser %d times, want 2 (package and rebuild)", runs)
 	}
-	var snapScript string
-	for _, s := range w.Jobs["snapshot"].Steps {
-		snapScript += s.Run + "\n"
+	var pkgScript string
+	for _, s := range w.Jobs["package"].Steps {
+		pkgScript += s.Run + "\n"
 	}
-	wantCount := fmt.Sprintf("= %d", len(targets)+1)
-	for _, pat := range []string{
-		`grep -c '\.tar\.gz$\|\.zip$' dist/checksums.txt)" ` + wantCount,
-		`grep -c '\.spdx\.json$' dist/checksums.txt)" ` + wantCount,
-	} {
-		if !strings.Contains(snapScript, pat) {
-			t.Errorf("release-snapshot.yml lacks %q", pat)
+	for _, tg := range targets {
+		if !strings.Contains(pkgScript, tg+".") {
+			t.Errorf("release-node.yml package job lacks check for %s", tg)
 		}
 	}
 }
@@ -156,12 +152,11 @@ func TestThePostReleaseJobsCheckThePublishedRelease(t *testing.T) {
 	runs := func(j job, want string) bool {
 		return slices.ContainsFunc(j.Steps, func(s step) bool { return strings.Contains(s.Run, want) })
 	}
-	checks := map[string]string{
+	direct := map[string]string{
 		"verify":  "sh scripts/verify-release.sh",
-		"rebuild": "sh scripts/compare-checksums.sh",
 		"install": "sh install.sh",
 	}
-	for id, want := range checks {
+	for id, want := range direct {
 		j, ok := w.Jobs[id]
 		if !ok {
 			t.Errorf("release.yml has no %s job", id)
@@ -174,7 +169,22 @@ func TestThePostReleaseJobsCheckThePublishedRelease(t *testing.T) {
 			t.Errorf("job %s does not run %q", id, want)
 		}
 	}
-	rebuild := w.Jobs["rebuild"]
+	if got := needsOf(w.Jobs["rebuild-dashboard"]); !slices.Equal(got, []string{"release"}) {
+		t.Errorf("job rebuild-dashboard needs %v, want [release]", got)
+	}
+	if got := needsOf(w.Jobs["rebuild-build"]); !slices.Equal(got, []string{"rebuild-dashboard"}) {
+		t.Errorf("job rebuild-build needs %v, want [rebuild-dashboard]", got)
+	}
+	rebuild, ok := w.Jobs["rebuild"]
+	if !ok {
+		t.Fatal("release.yml has no rebuild job")
+	}
+	if got := needsOf(rebuild); !slices.Equal(got, []string{"release", "rebuild-build"}) {
+		t.Errorf("job rebuild needs %v, want [release rebuild-build]", got)
+	}
+	if !runs(rebuild, "sh scripts/compare-checksums.sh") {
+		t.Error("job rebuild does not run sh scripts/compare-checksums.sh")
+	}
 	for _, s := range stepsUsing(rebuild, "goreleaser/goreleaser-action") {
 		if !strings.Contains(s.With["args"], "--skip=publish,sign,sbom,docker,announce,validate") {
 			t.Errorf("rebuild args %q, want the documented rebuild", s.With["args"])
@@ -269,28 +279,27 @@ func TestReleaseRebuildAndSnapshotBuildFrontendWithPinnedNode(t *testing.T) {
 	type checkJob struct {
 		workflow string
 		jobName  string
-		noCache  bool
 	}
 	for _, tc := range []checkJob{
-		{workflow: "release.yml", jobName: "release", noCache: true},
-		{workflow: "release.yml", jobName: "rebuild", noCache: true},
-		{workflow: "release-snapshot.yml", jobName: "snapshot", noCache: false},
+		{workflow: "release.yml", jobName: "dashboard"},
+		{workflow: "release.yml", jobName: "rebuild-dashboard"},
+		{workflow: "release-node.yml", jobName: "dashboard"},
 	} {
 		w := loadWorkflow(t, tc.workflow)
 		j, ok := w.Jobs[tc.jobName]
 		if !ok {
 			t.Fatalf("%s has no %s job", tc.workflow, tc.jobName)
 		}
-		nodeIdx, buildIdx, goreleaserIdx := -1, -1, -1
+		nodeIdx, buildIdx, uploadIdx := -1, -1, -1
 		hasCI, hasBuild := false, false
 		for i, s := range j.Steps {
 			if actionPath(s.Uses) == "actions/setup-node" {
 				nodeIdx = i
-				if got := s.With["node-version"]; got != "24" {
-					t.Errorf("%s: job %s: setup-node node-version = %q, want 24", tc.workflow, tc.jobName, got)
+				if got := s.With["node-version-file"]; got != "server/package.json" {
+					t.Errorf("%s: job %s: setup-node node-version-file = %q, want server/package.json", tc.workflow, tc.jobName, got)
 				}
-				if tc.noCache && s.With["cache"] != "" {
-					t.Errorf("%s: job %s: release builds must not reuse npm cache (cache=%q)", tc.workflow, tc.jobName, s.With["cache"])
+				if got := s.With["package-manager-cache"]; got != "false" {
+					t.Errorf("%s: job %s: release builds must disable npm cache (package-manager-cache=%q)", tc.workflow, tc.jobName, got)
 				}
 			}
 			if strings.Contains(s.Run, "npm --prefix web ci") {
@@ -300,8 +309,8 @@ func TestReleaseRebuildAndSnapshotBuildFrontendWithPinnedNode(t *testing.T) {
 				hasBuild = true
 				buildIdx = i
 			}
-			if actionPath(s.Uses) == "goreleaser/goreleaser-action" {
-				goreleaserIdx = i
+			if actionPath(s.Uses) == "actions/upload-artifact" {
+				uploadIdx = i
 			}
 		}
 		if nodeIdx < 0 {
@@ -310,8 +319,8 @@ func TestReleaseRebuildAndSnapshotBuildFrontendWithPinnedNode(t *testing.T) {
 		if !hasCI || !hasBuild {
 			t.Errorf("%s: job %s: must run npm --prefix web ci and npm --prefix web run build", tc.workflow, tc.jobName)
 		}
-		if goreleaserIdx < 0 || nodeIdx > goreleaserIdx || buildIdx > goreleaserIdx {
-			t.Errorf("%s: job %s: setup-node (%d) and web build (%d) must run before goreleaser (%d)", tc.workflow, tc.jobName, nodeIdx, buildIdx, goreleaserIdx)
+		if uploadIdx < 0 || nodeIdx > buildIdx || buildIdx > uploadIdx {
+			t.Errorf("%s: job %s: setup-node (%d) and web build (%d) must run before artifact upload (%d)", tc.workflow, tc.jobName, nodeIdx, buildIdx, uploadIdx)
 		}
 	}
 }

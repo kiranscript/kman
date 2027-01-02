@@ -186,7 +186,7 @@ jobs:
                       tools_ts=true ;;
                     tools/*)
                       go=true ;;
-                    packaging/node/*|.goreleaser.node.yaml|.github/workflows/release-node.yml|.github/workflows/node-version.yml|.github/actions/build-node/*)
+                    packaging/node/*|.github/workflows/release-node.yml|.github/workflows/node-version.yml|.github/actions/build-node/*)
                       node=true; tools_ts=true ;;
                     packaging/*)
                       go=true; go_heavy=true; node=true; tools_ts=true ;;

@@ -1,5 +1,5 @@
 # kman's executable from the Node server for the system this runs on, where
-# GoReleaser looks for it (.goreleaser.node.yaml). Node can only be built into
+# GoReleaser looks for it (.goreleaser.yaml). Node can only be built into
 # an executable on its own system, so a release needs one runner per target.
 # The dashboard's pages must be built already: they are the same for every
 # target. Nothing here is published, and no cache is used.
